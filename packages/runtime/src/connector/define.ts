@@ -26,7 +26,7 @@ import type {
 } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
-import type { Api, RouteText } from "./api.ts";
+import type { Api, RouteText, VendorErrors } from "./api.ts";
 import { fromBase64 } from "./content.ts";
 import type { ActionManifest, Route } from "./manifest.ts";
 import {
@@ -295,12 +295,13 @@ export type ToolDeclaration<
 
 /**
  * What a tool knows of its connector: its name, the hosts it may reach,
- * and the path its routes are under.
+ * the path its routes are under, and how its vendor's error answers read.
  */
 interface ToolConnector {
   title: string;
   hosts: readonly string[];
   base?: string;
+  errors?: VendorErrors;
 }
 
 /** A tool, as `tool` declares it and `defineConnector` takes it. */
@@ -616,6 +617,13 @@ interface ApiConnectorDeclaration extends DeclarationBase {
     readonly scheme?: string;
   };
   auth: ConnectorAuth;
+  /**
+   * How its vendor's error answers read, where they differ from
+   * `{ error: { code } }` and 400 or 422 for a request refused as not
+   * valid: so a caller sees the vendor's code, and a rate limit the
+   * vendor answers with another status than 429 is one.
+   */
+  errors?: VendorErrors;
   tools: Readonly<Record<string, ConnectorTool>>;
 }
 
@@ -632,6 +640,7 @@ interface McpConnectorDeclaration extends DeclarationBase {
   base?: never;
   openapi?: never;
   auth?: never;
+  errors?: never;
   tools?: never;
   events?: never;
   syncs?: never;
@@ -1018,8 +1027,13 @@ const builtTool = <
           : async (data: typeof parsed.value, effect: { key: string }) => {
               const found = await find(
                 data,
-                apiFor(connector.title, connector.hosts, reads, connector.base)
-                  .api,
+                apiFor(
+                  connector.title,
+                  connector.hosts,
+                  reads,
+                  connector.base,
+                  connector.errors
+                ).api,
                 { key: effect.key, stamp: meta.stamp, changed }
               );
               return found === null ? null : { output: found };
@@ -1036,7 +1050,8 @@ const builtTool = <
         connector.title,
         connector.hosts,
         routes,
-        connector.base
+        connector.base,
+        connector.errors
       );
       try {
         output = await handler(parsed.value, api, {
@@ -1171,6 +1186,7 @@ export const defineConnector = (
     title,
     hosts = [],
     base,
+    errors,
     tools = {},
     events = {},
     syncs = {},
@@ -1197,7 +1213,7 @@ export const defineConnector = (
   // Its tools first: a route to a host it doesn't list says so before
   // anything about where its credential goes.
   const served = Object.entries(tools).map(([toolName, each]) =>
-    each.serve(toolName, { title, hosts, base })
+    each.serve(toolName, { title, hosts, base, errors })
   );
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.

@@ -43,6 +43,7 @@ export type {
   QueryValue,
   RouteMethod,
   RouteText,
+  VendorErrors,
 } from "./api.ts";
 export {
   credentialStandIn,
