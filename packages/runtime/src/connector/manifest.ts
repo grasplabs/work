@@ -521,6 +521,14 @@ export const connectorManifestSchema = z
     "The login goes to one of the hosts the credential goes to"
   )
   .refine(
+    ({ signIn, credentialHosts }) =>
+      signIn?.kind !== "oauth2" ||
+      signIn.idToken?.userinfo === undefined ||
+      credentialHosts.includes(endpointHost(signIn.idToken.userinfo) ?? ""),
+    // It carries the token, as the lookup does.
+    "The userinfo endpoint is on one of the hosts the credential goes to"
+  )
+  .refine(
     ({ signIn, hosts }) =>
       hosts.every((host) => {
         const template = hostTemplateOf(host);
