@@ -9,6 +9,8 @@ import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { isRecord } from "@grasp-os/shared/json";
 import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
 
+import { builtOnce } from "#connector-manifest";
+
 import { jsonSchemaOf } from "../common/json-schema.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
@@ -805,7 +807,6 @@ const resultOf = (
   };
 };
 
-/** A declared tool as the runtime's server serves it. */
 /**
  * A tool's card, as its manifest holds it, if it declares one. Throws for
  * a field whose arg isn't among its args, or names one twice.
@@ -837,7 +838,8 @@ const describeOf = (
   };
 };
 
-const toolOf = <
+/** A declared tool as the runtime's server serves it, built whole. */
+const builtTool = <
   Args extends ValueShape,
   Returns extends AnySchema,
   Routes extends readonly RouteText[],
@@ -1008,6 +1010,36 @@ const toolOf = <
 };
 
 /**
+ * A declared tool as the runtime's server serves it. Outside a connector's
+ * isolate it is built here, so `defineConnector` throws for a tool that
+ * breaks the contract before it checks anything of the connector's own
+ * (manifest-check.ts). In the isolate it is built when first read: an
+ * isolate serves one call, and builds only the tool it calls (or every
+ * description, for `tools/list`).
+ */
+const toolOf = <
+  Args extends ValueShape,
+  Returns extends AnySchema,
+  Routes extends readonly RouteText[],
+>(
+  connector: ToolConnector,
+  name: string,
+  declaration: ToolDeclaration<Args, Returns, Routes>
+): Tool => {
+  const build = builtOnce(() => builtTool(connector, name, declaration));
+  return {
+    name,
+    get action() {
+      return build().action;
+    },
+    get description() {
+      return build().description;
+    },
+    call: async (input, sent) => await build().call(input, sent),
+  };
+};
+
+/**
  * A tool: one route of the vendor's API. Throws if it declares more than
  * one write, both `repeatable` and `find`, or redirects for anything but
  * a GET route of its own.
@@ -1106,8 +1138,10 @@ export const defineConnector = (
       "The connector has several hosts: its auth names those its credential goes to (hosts)"
     );
   }
-  return {
-    ...serveConnector(
+  // Assigned, not spread: spreading would read the manifest, which an
+  // isolate builds only when it is read.
+  return Object.assign(
+    serveConnector(
       {
         name,
         title,
@@ -1121,6 +1155,6 @@ export const defineConnector = (
       },
       served
     ),
-    declaration,
-  };
+    { declaration }
+  );
 };
