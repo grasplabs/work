@@ -185,6 +185,12 @@ interface ToolBase<
   /** An object; the answer is checked against it before anyone sees it. */
   returns: Returns;
   /**
+   * The answer's field that names what it read, where the vendor's isn't
+   * `id` (a Google spreadsheet's `spreadsheetId`): its string is a read's
+   * own provenance.
+   */
+  idField?: string;
+  /**
    * The one argument that names the record a call acts on (a mailbox, a
    * board), so a permission can be held to one. A path parameter of that
    * name is held to the record the call's permission names.
@@ -779,9 +785,13 @@ const provenanceFits = (ids: readonly string[]): boolean =>
   ids.length <= maxProvenanceItems &&
   ids.every((id) => id.length > 0 && id.length <= identifierMaxLength);
 
-/** A record's `id`, as provenance names it: a string, or a finite number as text. */
-const idOf = (record: unknown): string[] => {
-  const id: unknown = isRecord(record) ? record.id : undefined;
+/**
+ * A record's `field` (`id` unless named), as provenance names it: a
+ * string, or a finite number as text.
+ */
+const idOf = (record: unknown, field = "id"): string[] => {
+  const id: unknown =
+    isRecord(record) && Object.hasOwn(record, field) ? record[field] : undefined;
   if (typeof id === "string") {
     return [id];
   }
@@ -789,14 +799,33 @@ const idOf = (record: unknown): string[] => {
 };
 
 /**
- * What a read's answer says it read: the `id` of each of its `items` (a
- * list, as `page` answers one), or else its own `id`, or nothing; only
- * its own `id` for a tool that answers an item.
+ * The field of a tool's answer that is its provenance: `id`, or the one it
+ * declares, which must be among the answer's fields.
  */
-const provenanceOf = (answer: JsonObject, item: boolean): string[] =>
+const idFieldOf = (
+  name: string,
+  declared: string | undefined,
+  answer: { fields: Readonly<Record<string, unknown>> }
+): string => {
+  if (declared !== undefined && !Object.hasOwn(answer.fields, declared)) {
+    throw new Error(`${name}: its idField is a field of its answer`);
+  }
+  return declared ?? "id";
+};
+
+/**
+ * What a read's answer says it read: the `id` of each of its `items` (a
+ * list, as `page` answers one), or else its own `idField`, or nothing;
+ * only its own `idField` for a tool that answers an item.
+ */
+const provenanceOf = (
+  answer: JsonObject,
+  item: boolean,
+  idField: string
+): string[] =>
   !item && Array.isArray(answer.items)
-    ? answer.items.flatMap(idOf)
-    : idOf(answer);
+    ? answer.items.flatMap((each: unknown) => idOf(each))
+    : idOf(answer, idField);
 
 /**
  * The files a call may use: those of a write that takes files, checked
@@ -847,7 +876,13 @@ const resultOf = (
     returns,
     readOnly,
     answersItem,
-  }: { returns: AnySchema; readOnly: boolean; answersItem: boolean }
+    idField,
+  }: {
+    returns: AnySchema;
+    readOnly: boolean;
+    answersItem: boolean;
+    idField: string;
+  }
 ): CallResult => {
   const checked = returns["~standard"].validate(output);
   const answer =
@@ -856,7 +891,9 @@ const resultOf = (
       : undefined;
   // A write's answer is what it made or changed, which it didn't read.
   const provenance =
-    answer === undefined || !readOnly ? [] : provenanceOf(answer, answersItem);
+    answer === undefined || !readOnly
+      ? []
+      : provenanceOf(answer, answersItem, idField);
   const [change, ...more] = changes;
   if (
     answer === undefined ||
@@ -967,6 +1004,7 @@ const builtTool = <
     throw new Error(`${name}: its resource must be a string argument`);
   }
   checkFiles(name, declaration);
+  const idField = idFieldOf(name, declaration.idField, returns.descriptor);
   const mail = mailOf(name, declaration.mail, properties);
   const takesFiles = declaration.takesFiles === true;
   const answersItem = declaration.answersItem === true;
@@ -1075,7 +1113,12 @@ const builtTool = <
         );
       }
     }
-    return resultOf(output, changes, { returns, readOnly, answersItem });
+    return resultOf(output, changes, {
+      returns,
+      readOnly,
+      answersItem,
+      idField,
+    });
   };
   return {
     name,
