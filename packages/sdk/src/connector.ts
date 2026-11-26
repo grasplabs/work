@@ -30,6 +30,7 @@ export type {
   IdTokenDeclaration,
   Infer,
   InferInput,
+  LoginDeclaration,
   McpDeclaration,
   OAuth2Declaration,
   QueryValue,
