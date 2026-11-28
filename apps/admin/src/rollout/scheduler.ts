@@ -256,7 +256,7 @@ const runStatusOf = async (
 /**
  * Client `row` once its deploy is settled: one whose run ended without
  * recording how is recorded failed (`recordRunEnded`: `run_ended`, or
- * `restore_failed` when it ended mid-restore), and read so; one whose
+ * `restore_failed` when its restore stopped short), and read so; one whose
  * run was never created (a pass cut off between its claim and the run's
  * create) as the platform's fault (`run_not_created`). One whose run
  * can't be read now is logged and read as still deploying: the next pass
@@ -285,7 +285,9 @@ const settled = async (
       code = "run_not_created";
       await recordEnd(db, ending, code);
     } else {
-      code = await recordRunEnded(db, ending);
+      code = await recordRunEnded(db, ending, {
+        terminated: status === "terminated",
+      });
     }
   } catch (error) {
     log.error("rollout.settle_failed", {

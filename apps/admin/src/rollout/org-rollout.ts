@@ -31,8 +31,9 @@
  * recorded on `client_deploys`, audited, alerted and the claim given back
  * (`endRun`): by `record`, by the restore, or else by the rollback of
  * `start`, which runs last. A run that ends without any of them is
- * settled by the fleet's pass (`recordRunEnded`): terminated without
- * rollback, or a restore whose retries ran out, `restore_failed`.
+ * settled by the fleet's pass (`recordRunEnded`): `run_ended` when
+ * staff terminated it without rollback, `restore_failed` when its
+ * restore stopped part way or before it got anywhere.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
@@ -75,7 +76,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { failureCodeOf, recordEnd, restoreStep } from "./deploy.ts";
+import { failureCodeOf, recordEnd } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runningRelease, targetClient } from "./targets.ts";
 
@@ -93,11 +94,10 @@ type Step = (typeof steps)[number];
 /**
  * Each step's place in the run, from 1, as it takes the client
  * (`takeAttempt`): a later one takes it from any attempt of an earlier
- * one. The restore comes after every step (`restoreStep`), as it runs
- * once they stopped.
+ * one. The restore comes after every step, as it runs once they stopped.
  */
 const ordinalOf = (step: Step | "restore"): number =>
-  step === "restore" ? restoreStep : steps.indexOf(step) + 1;
+  step === "restore" ? steps.length + 1 : steps.indexOf(step) + 1;
 
 /**
  * How many times a step is tried again after a failure a retry can fix.

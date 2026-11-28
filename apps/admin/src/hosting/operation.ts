@@ -348,6 +348,13 @@ export const stepReached = (step: string | null): string => {
   return provisionSteps[done + 1] ?? "route";
 };
 
+/**
+ * Whether an operation recorded at `step` finished its install: the
+ * client's Workers run its release, probed or not.
+ */
+export const hasInstalled = (step: string | null): boolean =>
+  stepIndexOf(step) >= stepIndexOf("core");
+
 /** What a lost attempt is recorded as: its code and the step it reached. */
 export const attemptLostCode = (step: string): string =>
   `attempt_lost: ${step}`;

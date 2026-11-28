@@ -26,15 +26,15 @@ import { z } from "zod";
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clientDeploys, clientProvisions, clientRuns } from "../db/schema.ts";
+import { clientDeploys, clientProvisions } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { InventoryError } from "../hosting/inventory.ts";
 import {
   ProvisionOperationError,
+  hasInstalled,
   lostAttemptOf,
-  operationPhases,
   provisionOf,
   recordUnstarted,
   runClientProvision,
@@ -207,34 +207,28 @@ export const recordEnd = async (
 };
 
 /**
- * The step an organization's restore takes its client at (`takeAttempt`):
- * after its run's `start` and every phase of the operation
- * (src/rollout/org-rollout.ts).
- */
-export const restoreStep = operationPhases.length + 2;
-
-/**
  * Records run `runId`'s deploy of client `clientId` failed, its run ended
  * without recording how, and returns its code: `restore_failed`, which
- * tells staff at once, when the run's restore had the client then (its
- * retries spent, or its last try timed out: the organization may be part
- * way back); otherwise `run_ended`.
+ * tells staff at once, when its restore was under way (it aimed the
+ * operation back at the release before) or should have been (the run
+ * failed, not `terminated` by staff, with its operation past the install
+ * and not done), so the organization may run a release that failed its
+ * probe, or be part way back, whatever stopped the restore: its reads
+ * failing on every try, its tries timing out, its retries spent.
+ * Otherwise `run_ended`.
  */
 export const recordRunEnded = async (
   db: AdminDatabase,
-  ending: { clientId: string; runId: string; releaseId: string }
+  ending: { clientId: string; runId: string; releaseId: string },
+  { terminated }: { terminated: boolean }
 ): Promise<string> => {
-  const runner = await db
-    .select({ step: clientRuns.step })
-    .from(clientRuns)
-    .where(
-      and(
-        eq(clientRuns.clientId, ending.clientId),
-        eq(clientRuns.runId, ending.runId)
-      )
-    )
-    .get();
-  if (runner?.step === restoreStep) {
+  const operation = await provisionOf(db, ending.clientId);
+  if (
+    operation?.runId === ending.runId &&
+    operation.status !== "done" &&
+    (operation.releaseId !== ending.releaseId ||
+      (!terminated && hasInstalled(operation.step)))
+  ) {
     await recordEnd(db, ending, "restore_failed", { cause: "run_ended" });
     return "restore_failed";
   }
