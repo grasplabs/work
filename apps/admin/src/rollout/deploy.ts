@@ -20,26 +20,28 @@
  */
 import "@tanstack/react-start/server-only";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clientDeploys } from "../db/schema.ts";
+import { clientDeploys, clientProvisions } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { InventoryError } from "../hosting/inventory.ts";
 import {
   ProvisionOperationError,
+  hasGoneLive,
   lostAttemptOf,
   provisionOf,
   recordUnstarted,
   runClientProvision,
   startClientRelease,
 } from "../hosting/operation.ts";
-import { releaseRun, takeAttempt } from "../runners.ts";
+import { releaseRun, stillHolds, takeAttempt } from "../runners.ts";
+import type { HeldClient } from "../runners.ts";
 import {
   deployStepConfig,
   guarded,
@@ -75,7 +77,7 @@ const lostAttemptErrors: ReadonlySet<string> = new Set([
  * attempt the engine cut off, the step the operation was left in
  * (`lostAttemptOf`), not the engine's own words; otherwise the stop's.
  */
-const failureCodeOf = async (
+export const failureCodeOf = async (
   db: AdminDatabase,
   { clientId, runId }: { clientId: string; runId: string },
   error: unknown
@@ -88,9 +90,41 @@ const failureCodeOf = async (
 };
 
 /**
+ * How a failed deploy ended, beyond its code: put back on the release
+ * before (`restored`), or the failure (`cause`) a restore was refused or
+ * failed after (src/rollout/org-rollout.ts).
+ */
+export interface DeployEnd {
+  restored?: boolean;
+  cause?: string;
+  /**
+   * The attempt that records it, which must still hold the client: one
+   * that timed out records nothing over the attempt after it, nor gives
+   * that one's claim back.
+   */
+  held?: HeldClient;
+  /**
+   * Whether the run gave the client back already, as finishing its
+   * operation does: then recorded only while the run holds the client no
+   * more and its operation is still done on the run's release, never over
+   * a restore that claimed it back since (staff terminating the run just
+   * after), whose claim it leaves be, nor once that restore put the
+   * release before back.
+   */
+  gaveBack?: boolean;
+}
+
+/** The codes of a restore that didn't put the release before back: each tells staff at once. */
+const unrestored = ["restore_refused", "restore_failed"] as const;
+const isUnrestored = (error: string): error is (typeof unrestored)[number] =>
+  unrestored.some((code) => code === error);
+
+/**
  * Records run `runId`'s deploy of client `clientId` ended, `error` null
  * when it worked, and gives the client back, audited once, and alerted:
- * only while the client's deploy is still this run's.
+ * only while the client's deploy is still this run's. A failure restored
+ * to the release before tells nobody by itself (the rollout counts it);
+ * one whose restore was refused or failed tells staff as urgent.
  */
 export const recordEnd = async (
   db: AdminDatabase,
@@ -99,7 +133,8 @@ export const recordEnd = async (
     runId,
     releaseId,
   }: { clientId: string; runId: string; releaseId: string },
-  error: string | null
+  error: string | null,
+  { restored = false, cause, held, gaveBack = false }: DeployEnd = {}
 ): Promise<void> => {
   const recorded = await actIfChanged(
     db,
@@ -115,7 +150,14 @@ export const recordEnd = async (
         and(
           eq(clientDeploys.clientId, clientId),
           eq(clientDeploys.runId, runId),
-          eq(clientDeploys.status, "deploying")
+          eq(clientDeploys.status, "deploying"),
+          held === undefined ? undefined : stillHolds(held),
+          gaveBack
+            ? and(
+                not(stillHolds({ clientId, runId })),
+                sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.clientId} = ${clientId} AND ${clientProvisions.runId} = ${runId} AND ${clientProvisions.releaseId} = ${releaseId} AND ${clientProvisions.status} = 'done')`
+              )
+            : undefined
         )
       ),
     error === null
@@ -129,20 +171,70 @@ export const recordEnd = async (
           action: "deploy.fail",
           clientId,
           target: releaseId,
-          detail: { run: runId, error },
+          detail: {
+            run: runId,
+            error,
+            ...(restored ? { restored } : {}),
+            ...(cause === undefined ? {} : { cause }),
+          },
         },
-    [releaseRun(db, clientId, runId)]
+    gaveBack
+      ? []
+      : [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]
   );
   // A failed deploy alerts staff once, and the next one that works says
   // it recovered (src/alerts/alert.ts).
-  if (recorded) {
-    await alert(
-      db,
-      error === null
-        ? { kind: "deployed", clientId, releaseId }
-        : { kind: "deploy_failed", clientId, releaseId, code: codeOf(error) }
-    );
+  if (!recorded || (error !== null && restored)) {
+    return;
   }
+  if (error === null) {
+    await alert(db, { kind: "deployed", clientId, releaseId });
+  } else if (isUnrestored(error)) {
+    await alert(db, {
+      kind: error,
+      clientId,
+      releaseId,
+      code: codeOf(cause ?? error),
+    });
+  } else {
+    await alert(db, {
+      kind: "deploy_failed",
+      clientId,
+      releaseId,
+      code: codeOf(error),
+    });
+  }
+};
+
+/**
+ * Records run `runId`'s deploy of client `clientId` failed, its run ended
+ * without recording how, and returns its code: `restore_failed`, which
+ * tells staff at once, when its restore was under way (it aimed the
+ * operation back at the release before) or should have been (the run
+ * failed, not `terminated` by staff, with a Worker of its operation's
+ * live on the release and the operation not done), so the organization
+ * may run a release that failed its probe, be split between it and the
+ * one before, or be part way back, whatever stopped the restore: its reads
+ * failing on every try, its tries timing out, its retries spent.
+ * Otherwise `run_ended`.
+ */
+export const recordRunEnded = async (
+  db: AdminDatabase,
+  ending: { clientId: string; runId: string; releaseId: string },
+  { terminated }: { terminated: boolean }
+): Promise<string> => {
+  const operation = await provisionOf(db, ending.clientId);
+  if (
+    operation?.runId === ending.runId &&
+    operation.status !== "done" &&
+    (operation.releaseId !== ending.releaseId ||
+      (!terminated && hasGoneLive(operation.step)))
+  ) {
+    await recordEnd(db, ending, "restore_failed", { cause: "run_ended" });
+    return "restore_failed";
+  }
+  await recordEnd(db, ending, "run_ended");
+  return "run_ended";
 };
 
 /**
