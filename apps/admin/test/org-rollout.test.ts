@@ -14,6 +14,7 @@ import {
   clientRuns,
   clients,
   clientWorkers,
+  rollouts as rolloutRows,
 } from "../src/db/schema.ts";
 import { operationPhases } from "../src/hosting/operation.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
@@ -202,10 +203,14 @@ const uploading =
   (call: { method: string; path: string }): boolean =>
     call.method === "PUT" && call.path.endsWith(`/scripts/${script}`);
 
-/** Run `id`'s attempts at its step `name`, as its journal keeps them. */
-const attemptsAt = async (id: string, name: string) => {
+/** Run `id`'s attempts at its step `name` (or that step's rollback), as its journal keeps them. */
+const attemptsAt = async (
+  id: string,
+  name: string,
+  type: "do" | "rollback" = "do"
+) => {
   const { steps, attempts } = await journalOf(rollouts, id);
-  const step = steps.find((row) => row.name === name && row.type === "do");
+  const step = steps.find((row) => row.name === name && row.type === type);
   return attempts
     .filter((row) => row.ordinal === step?.ordinal)
     .map(({ ended: how, error, retry_at: retryAt, ended_at: endedAt }) => ({
@@ -215,10 +220,29 @@ const attemptsAt = async (id: string, name: string) => {
     }));
 };
 
-/** How run `id`'s attempts at its step `name` ended. */
-const endsAt = async (id: string, name: string) => {
-  const attempts = await attemptsAt(id, name);
+/** How run `id`'s attempts at its step `name` (or that step's rollback) ended. */
+const endsAt = async (
+  id: string,
+  name: string,
+  type: "do" | "rollback" = "do"
+) => {
+  const attempts = await attemptsAt(id, name, type);
   return attempts.map(({ ended: how }) => how);
+};
+
+/** How run `id`'s restore's tries ended: the attempts at the rollback of `install`. */
+const restoreEndsOf = async (id: string) =>
+  await endsAt(id, restoresFrom, "rollback");
+
+/** Once run `id`'s restore has had `count` tries fail. */
+const restoreFailed = async (id: string, count: number): Promise<void> => {
+  await vi.waitFor(async () => {
+    const ends = await restoreEndsOf(id);
+    const failed = ends.filter((how) => how === "failed");
+    if (failed.length < count) {
+      throw new Error(`Run ${id}'s restore failed ${failed.length} times`);
+    }
+  }, patiently);
 };
 
 /**
@@ -750,17 +774,7 @@ describe("an organization's rollout", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const runId = await rollOut(client.clientId, to);
-      await vi.waitFor(async () => {
-        const { attempts, steps } = await journalOf(rollouts, runId);
-        const restore = steps.find(({ type }) => type === "rollback");
-        const failed = attempts.some(
-          ({ ordinal, ended: how }) =>
-            ordinal === restore?.ordinal && how === "failed"
-        );
-        if (!failed) {
-          throw new Error("The restore's first try hasn't failed yet");
-        }
-      }, patiently);
+      await restoreFailed(runId, 1);
       delete client.core.coreProbe;
       await using runs = followAdminRuns();
       await hurriedToEnd(runId);
@@ -787,6 +801,200 @@ describe("an organization's rollout", () => {
         // Started once, from the release that failed.
         rollbacks: [{ from: to }],
         failed: [{ error: "probe_release_mismatch", restored: true }],
+        deploys: [],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("puts the release before back at once when the probe step never got an answer, every retry of the restore its own", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    // Core never answers the signed probe, as one that crashes at its
+    // start: every try of the probe step fails, and so does the release
+    // before's probe in the restore's first try.
+    client.core.coreProbe = "absent";
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await restoreFailed(runId, 1);
+      delete client.core.coreProbe;
+      await hurriedToEnd(runId);
+
+      expect({
+        probe: await endsAt(runId, "probe"),
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+        ]),
+        deploys: runs.of(adminWorkflows.deploy),
+      }).toStrictEqual({
+        probe: ["failed", "failed", "failed", "failed"],
+        // Never probing the release that failed again: put back at once,
+        // and tried again once its own probe failed a moment.
+        restore: ["failed", "succeeded"],
+        deploy: { releaseId: to, status: "failed", error: "probe_unanswered" },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "probe_unanswered", restored: true }],
+        deploys: [],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("spends none of the restore's retries on tries the admin's redeploys cut off", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { core } = await scriptsOf(client.clientId);
+    // The release's core answers as another release: the restore runs.
+    client.core.coreProbe = { asRelease: "26.01.1" };
+    // From core's upload on, the client key's first read is the probe
+    // step's; each of the restore's next three tries is held at its own,
+    // where the admin's redeploy cuts it off.
+    const cuts = 3;
+    const holding = { on: false, released: Promise.withResolvers<unknown>() };
+    let reads = 0;
+    await using runs = followAdminRuns(async (stub, workflow) => {
+      if (workflow !== rollouts) {
+        return;
+      }
+      await wrapBindingOf(stub, "CLIENT_KEY", (secret) => ({
+        get: async () => {
+          if (holding.on) {
+            reads += 1;
+            if (reads > 1 && reads <= cuts + 1) {
+              await holding.released.promise;
+            }
+          }
+          return await secret.get();
+        },
+      }));
+    });
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.afterAnswering(uploading(core), async () => {
+      holding.on = true;
+    });
+    // oxlint-enable require-await
+    const readsReached = async (count: number) => {
+      await vi.waitFor(() => {
+        if (reads < count) {
+          throw new Error(`The client key was read ${reads} times`);
+        }
+      }, patiently);
+    };
+    const takeovers: Promise<void>[] = [];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await rollOut(client.clientId, to);
+      // The release before's core doesn't answer at first.
+      await readsReached(2);
+      client.core.coreProbe = "absent";
+      for (let cut = 1; cut <= cuts; cut += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one try at a time
+        await readsReached(cut + 1);
+        takeovers.push(deliverAlarm(rollouts, runId));
+      }
+      // The try after the cut-offs fails for a moment, and is tried again.
+      await restoreFailed(runId, 1);
+      delete client.core.coreProbe;
+      // The tries cut off go on where they were held, and act no more: the
+      // run's alarm, its retry's, waits for their activations to end.
+      holding.released.resolve(true);
+      await hurriedToEnd(runId);
+
+      expect({
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+        ]),
+        deploys: runs.of(adminWorkflows.deploy),
+      }).toStrictEqual({
+        restore: [
+          "superseded",
+          "superseded",
+          "superseded",
+          "failed",
+          "succeeded",
+        ],
+        deploy: {
+          releaseId: to,
+          status: "failed",
+          error: "probe_release_mismatch",
+        },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "probe_release_mismatch", restored: true }],
+        deploys: [],
+      });
+    } finally {
+      holding.released.resolve(true);
+      await Promise.allSettled(takeovers);
+      errors.mockRestore();
+    }
+  });
+
+  it("records a restore whose every retry failed a moment as failed once the pass settles its run, and tells staff at once", async () => {
+    const { client, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's core answers as another release; once the restore put
+    // the release before back, its core never answers the probe.
+    client.core.coreProbe = { asRelease: "26.01.1" };
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        client.core.coreProbe = "absent";
+      });
+    });
+    // oxlint-enable require-await
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      // For Edge's rollout, as the pass claims it: there its failure
+      // counts, and holds it back from starting the organization again.
+      const edge = await db
+        .select({ id: rolloutRows.id })
+        .from(rolloutRows)
+        .where(
+          and(eq(rolloutRows.channel, "edge"), eq(rolloutRows.releaseId, to))
+        )
+        .get();
+      await db
+        .update(clientDeploys)
+        .set({ rolloutId: edge?.id })
+        .where(eq(clientDeploys.clientId, client.clientId));
+      const run = await hurriedToEnd(runId);
+      const unsettled = await deployOf(client.clientId);
+      await rolloutPass(env);
+
+      expect({
+        status: run.status,
+        restore: await restoreEndsOf(runId),
+        unsettled: unsettled.deploy?.status,
+        ...(await deployOf(client.clientId)),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "cause",
+        ]),
+        alert: await alertOf(client.clientId),
+        deploys: runs.of(adminWorkflows.deploy),
+      }).toStrictEqual({
+        status: "errored",
+        restore: ["failed", "failed", "failed", "failed"],
+        // The run ended with its deploy out; the pass settled it.
+        unsettled: "deploying",
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        failed: [{ error: "restore_failed", cause: "run_ended" }],
+        alert: { failing: true, kind: "restore_failed" },
         deploys: [],
       });
     } finally {
@@ -890,9 +1098,9 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("ends a probe step that never got to its own work in a probe all the same, and restores what fails it", async () => {
+  it("ends a probe step that never got to its own work as lost at the probe, and restores the release before", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
-    const { connect, core } = await scriptsOf(client.clientId);
+    const { core } = await scriptsOf(client.clientId);
     // From core's upload on, every read of the client key hangs: each try
     // of the probe step stops there, before probing, and times out.
     const holding = { on: false, released: Promise.withResolvers<unknown>() };
@@ -939,15 +1147,9 @@ describe("an organization's rollout", () => {
         const { delivered } = await timeOut(runId, tries);
         deliveries.push(delivered);
       }
-      // The restore reads the key too; its probe of the release finds core
-      // answering as another release, and the release before goes back.
+      // The restore reads the key too, then puts the release before back
+      // without probing the release the probe step never got through.
       await readsReached(5);
-      client.core.coreProbe = { asRelease: "26.01.1" };
-      // oxlint-disable require-await -- the fake waits on these; nothing to wait for
-      cloudflare.beforeAnswering(uploading(connect), async () => {
-        delete client.core.coreProbe;
-      });
-      // oxlint-enable require-await
       holding.released.resolve(true);
       const run = await ended(rollouts, runId);
 

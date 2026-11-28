@@ -25,13 +25,14 @@
  *
  * Once `install` started, any failure, and staff terminating the run with
  * rollback, restores the release before (`restore`, the rollback of
- * `install`): reconciled first, so a release that's live and passes its
- * probe after all is called done. Its migrations are never undone. However
- * it ends, the deploy's end is recorded on `client_deploys`, audited,
- * alerted and the claim given back (`endRun`): by `record`, by the
- * restore, or else by the rollback of `start`, which runs last. A run
- * that ends without any of them (terminated without rollback) is settled
- * by the fleet's pass.
+ * `install`): reconciled first when it failed after its probe passed, so
+ * a release that's live and passes it again is called done. Its
+ * migrations are never undone. However it ends, the deploy's end is
+ * recorded on `client_deploys`, audited, alerted and the claim given back
+ * (`endRun`): by `record`, by the restore, or else by the rollback of
+ * `start`, which runs last. A run that ends without any of them is
+ * settled by the fleet's pass (`recordRunEnded`): terminated without
+ * rollback, or a restore whose retries ran out, `restore_failed`.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
@@ -61,6 +62,7 @@ import {
   recordUnstarted,
   runOperationPhase,
   startClientRelease,
+  stepReached,
 } from "../hosting/operation.ts";
 import type { OperationPhase, Stopped } from "../hosting/operation.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
@@ -73,7 +75,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { failureCodeOf, recordEnd } from "./deploy.ts";
+import { failureCodeOf, recordEnd, restoreStep } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runningRelease, targetClient } from "./targets.ts";
 
@@ -91,10 +93,11 @@ type Step = (typeof steps)[number];
 /**
  * Each step's place in the run, from 1, as it takes the client
  * (`takeAttempt`): a later one takes it from any attempt of an earlier
- * one. The restore comes after every step, as it runs once they stopped.
+ * one. The restore comes after every step (`restoreStep`), as it runs
+ * once they stopped.
  */
 const ordinalOf = (step: Step | "restore"): number =>
-  step === "restore" ? steps.length + 1 : steps.indexOf(step) + 1;
+  step === "restore" ? restoreStep : steps.indexOf(step) + 1;
 
 /**
  * How many times a step is tried again after a failure a retry can fix.
@@ -160,7 +163,8 @@ const configOf = (step: Step) =>
  * The restore's: it may reconcile (a probe, the route), then run every
  * phase for the release before, its uploads whole after a failed probe,
  * so it may take a whole deploy's time: the longest a Workerflow
- * attempt runs.
+ * attempt runs. Its retries are counted by Workerflow as a step's are:
+ * a try the admin's redeploy cut off spends none.
  */
 const restoreConfig = {
   retries: { limit: retries, delay: retryDelay, backoff: "constant" },
@@ -452,13 +456,12 @@ const hasNothingBefore = (
     (operation.previousReleaseId === null ||
       operation.previousReleaseId === releaseId));
 
-/** A restore under way: what it works with, why, and whether it's its last try. */
+/** A restore under way: what it works with, and why. */
 interface Restoring {
   context: DeployContext;
   held: HeldClient;
   /** What the run failed with. */
   cause: string;
-  last: boolean;
   /**
    * Whether an earlier try started it already: the operation is on the
    * release before, and goes on there, never rolled back again (which
@@ -486,35 +489,34 @@ const runsWhole = async (
 
 /**
  * The release that's live probed, routed and recorded again: done when
- * it passes. Undefined when it's broken, or on the last try when it
- * can't be told, for the release before to go back; thrown, to be tried
- * again, when a retry may tell.
+ * it passes. Undefined, for the release before to go back, when its
+ * probe fails now, for a moment too (the release before is known to
+ * work), or what follows it fails for good; what follows failing for a
+ * moment thrown, to be tried again.
  */
 const reconciled = async ({
   context,
   held,
-  last,
 }: Restoring): Promise<Outcome | undefined> => {
   const stopped = await runPhases(context, held, afterUpload);
   if (stopped === undefined) {
     return { error: null };
   }
-  if (!last && !isFinal(stopped)) {
-    throw stepError(stopped);
+  if (stopped.step === "probe" || isFinal(stopped)) {
+    return undefined;
   }
-  return undefined;
+  throw stepError(stopped);
 };
 
 /**
  * The release before put back, every phase run for it, and probed:
- * restored, refused (`restore_refused`) or failed (`restore_failed`); a
- * failure a retry may fix thrown, but on the last try.
+ * restored, refused (`restore_refused`) or failed for good
+ * (`restore_failed`); a failure a retry may fix thrown.
  */
 const putBack = async ({
   context,
   held,
   cause,
-  last,
   started,
 }: Restoring): Promise<Outcome> => {
   try {
@@ -530,7 +532,7 @@ const putBack = async ({
       return { error: "restore_refused", end: { cause }, code };
     }
     const failed = asOperationStepError(error);
-    if (!last && !(failed instanceof NonRetryableError)) {
+    if (!(failed instanceof NonRetryableError)) {
       throw failed;
     }
     return { error: "restore_failed", end: { cause }, code };
@@ -539,7 +541,7 @@ const putBack = async ({
   if (stopped === undefined) {
     return { error: cause, end: { restored: true } };
   }
-  if (!last && !isFinal(stopped)) {
+  if (!isFinal(stopped)) {
     throw stepError(stopped);
   }
   return { error: "restore_failed", end: { cause }, code: stopped.code };
@@ -552,10 +554,11 @@ const putBack = async ({
  * a run of the release it runs again, or its first, has nothing to go
  * back to, and the rollback of `start` records its failure.
  *
- * 1. Reconciled first, unless staff terminated the run: the client on
- *    the run's release whole, and its probe passing now, the route and
- *    record run again, and the deploy is done. The step that failed came
- *    after the switch: a lost answer.
+ * 1. Reconciled first when the run failed after its probe passed, and
+ *    staff didn't terminate it: the client on the run's release whole,
+ *    and its probe passing again, the route and record run again, and
+ *    the deploy is done; a lost answer failed it. One the probe failed
+ *    goes back at once, its retries all the restore's own.
  * 2. The restore, refused when the release before can't take the client
  *    back (`canMove`: a Durable Object migration ran, or it can't open the
  *    chats stored since): the client stays on the release that failed,
@@ -568,9 +571,11 @@ const putBack = async ({
  *    its probe or before, is recorded `restore_failed`, for staff.
  *
  * A failure a retry can fix is thrown, and the restore runs again,
- * reading where it got to, until its last try: that one records
- * `restore_failed`. Counted by its attempts, a try the admin's redeploy
- * cut off included.
+ * reading where it got to, while its retries last (`restoreConfig`):
+ * Workerflow counts the tries that failed or timed out, never one the
+ * admin's redeploy cut off. Once they're spent the run ends with its
+ * deploy still out, and the fleet's pass records it `restore_failed`
+ * (`recordRunEnded`), which tells staff at once.
  */
 const restore = async (
   env: Env,
@@ -615,14 +620,13 @@ const restore = async (
     log.error("deploy.restore_unheld", { clientId, runId, attempt });
     return;
   }
-  const last = attempt > restoreConfig.retries.limit;
   let context: DeployContext;
   try {
     context = await contextFor(env, db, held);
   } catch (contextError) {
     // What it deploys with can't be read (a secret gone from Secrets
-    // Store): on its last try, or for good, the restore failed.
-    if (!last && !(contextError instanceof NonRetryableError)) {
+    // Store): for good, the restore failed.
+    if (!(contextError instanceof NonRetryableError)) {
       throw contextError;
     }
     log.error("deploy.restore_failed", {
@@ -634,14 +638,19 @@ const restore = async (
     await endRun(env, ending, "restore_failed", { cause, held });
     return;
   }
-  const restoring = { context, held, cause, last, started: !onTarget };
+  const restoring = { context, held, cause, started: !onTarget };
   try {
-    // Staff terminating the run asked for the release before: never
-    // reconciled onto the one they stopped.
+    // Only past its probe: one the probe failed is broken. Staff
+    // terminating the run asked for the release before: never reconciled
+    // onto the one they stopped.
+    const reconciles =
+      !terminated &&
+      onTarget &&
+      stepReached(operation.step) === "route" &&
+      (await runsWhole(db, clientId, releaseId));
     const outcome =
-      (!terminated && onTarget && (await runsWhole(db, clientId, releaseId))
-        ? await reconciled(restoring)
-        : undefined) ?? (await putBack(restoring));
+      (reconciles ? await reconciled(restoring) : undefined) ??
+      (await putBack(restoring));
     if (outcome.code !== undefined) {
       log.error(`deploy.${outcome.error ?? "restored"}`, {
         clientId,

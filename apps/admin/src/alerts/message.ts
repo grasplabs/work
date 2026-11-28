@@ -129,7 +129,7 @@ const wordsOf = (
   if (event.kind === "restore_failed") {
     return {
       subject: `Urgent: ${organization} failed ${event.releaseId} and the release before`,
-      text: `The deploy of release ${event.releaseId} to ${organization} failed (${event.code}), and putting the release before back failed its probe too. It may serve nothing: look at its Setup now.`,
+      text: `The deploy of release ${event.releaseId} to ${organization} failed (${event.code}), and putting the release before back failed too. It may serve nothing: look at its Setup now.`,
     };
   }
   return event.kind === "deploy_failed"

@@ -274,7 +274,7 @@ const contentOf = (
       next:
         event.kind === "restore_refused"
           ? "It stays on the release that failed: the release before can't open what it stored. Release a fix to it."
-          : "The release before failed its probe too: it may serve nothing. Look at its Setup now.",
+          : "Putting the release before back failed too: it may serve nothing. Look at its Setup now.",
       fields: [
         ...where,
         field("Failure code", code(event.code, limits.fieldValue), false),
