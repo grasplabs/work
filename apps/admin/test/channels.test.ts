@@ -366,8 +366,9 @@ const coreUpload = async (
 };
 
 /**
- * Sets aside what earlier tests left: their clients offboarded, and no
- * release on any channel.
+ * Sets aside what earlier tests left: their clients offboarded, no
+ * release on any channel, and no count of the API's budget their runs
+ * recorded.
  */
 const setAsideEarlierTests = async (): Promise<void> => {
   await db
@@ -375,6 +376,7 @@ const setAsideEarlierTests = async (): Promise<void> => {
     .set({ status: "offboarded" })
     .where(inArray(clients.status, ["active", "provisioning"]));
   await db.delete(channels);
+  await db.delete(apiBudget);
 };
 
 describe("release channels", () => {
@@ -1033,6 +1035,90 @@ describe("release channels", () => {
     }
   });
 
+  it("starts the next organization as a run ends: the run's own end runs the pass, with no pass or tick after the first", async () => {
+    const before = await placedRelease("feat(core): before the next");
+    const first = await live("edge", before);
+    const second = await live("edge", before);
+    const both = [first.clientId, second.clientId];
+    const release = await placedRelease("feat(core): one run starts the next");
+    await releaseToEdge(env, [release]);
+    await using held = holdRuns();
+
+    // Slow start: the first alone, held before it writes anything.
+    await rolloutPass(env);
+    const afterPass = await startedOf(both);
+    held.release();
+    await vi.waitFor(
+      async () => {
+        const deploys = await Promise.all(
+          both.map(async (clientId) => await deployOf(clientId))
+        );
+        if (deploys.some((deploy) => deploy?.status !== "done")) {
+          throw new Error("Both haven't deployed yet");
+        }
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      afterPass,
+      started: await startedOf(both),
+      first: await releasesOf(first.clientId),
+      second: await releasesOf(second.clientId),
+    }).toStrictEqual({
+      afterPass: 1,
+      started: 2,
+      first: on(release),
+      second: on(release),
+    });
+  });
+
+  it.each([
+    "no row",
+    "a row from a window since reset, none left in it",
+  ] as const)(
+    "reads the API's budget as a fresh window when it has %s: the reserve kept back and every run out counted",
+    async (budgetRow) => {
+      const release = await placedRelease(`feat(core): budget, ${budgetRow}`);
+      const waiting = await waitingClients("edge", "q-unknown", 4);
+      // 10 on the release, so slow start leaves room for 11.
+      await runOn(await waitingClients("edge", "q-on", 10), release);
+      // 14 deploys out already, as an older admin started them.
+      const busy = await waitingClients("stable", "q-busy", 14);
+      const now = new Date();
+      await db.insert(clientDeploys).values(
+        busy.map((clientId) => ({
+          clientId,
+          releaseId: release,
+          runId: `deploy-older-${clientId}`,
+          status: "deploying" as const,
+          startedAt: now,
+        }))
+      );
+      if (budgetRow !== "no row") {
+        // Read as it stands, it would start no one.
+        await db.insert(apiBudget).values({
+          token: "DEPLOYER_API_TOKEN",
+          remaining: 0,
+          resetAt: new Date(now.getTime() - 1000),
+          blockedUntil: null,
+          updatedAt: new Date(now.getTime() - 5 * 60_000),
+        });
+      }
+      await releaseToEdge(env, [release]);
+      await using held = holdRuns();
+
+      try {
+        await rolloutPass(env);
+        // A fresh window's 1,000 beyond the reserve cover 16 runs of 62:
+        // the 14 out leave 2.
+        await expect(startedOf(waiting)).resolves.toBe(2);
+      } finally {
+        held.release();
+      }
+    }
+  );
+
   it("loses nothing when a pass is cut off mid-way: once its lease runs out, the next starts what it didn't, and no client twice", async () => {
     const release = await placedRelease("feat(core): a pass cut off");
     const waiting = await waitingClients("edge", "m-cut", 4);
@@ -1359,7 +1445,6 @@ describe("release channels", () => {
       .where(eq(apiBudget.token, "DEPLOYER_API_TOKEN"));
     await rolloutPass(env);
     const underReserve = await startedOf(waiting);
-    await db.delete(apiBudget);
 
     expect({ whileBlocked, underReserve }).toStrictEqual({
       whileBlocked: { started: 0, audited: 1, told: 1 },

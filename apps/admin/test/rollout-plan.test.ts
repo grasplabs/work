@@ -325,7 +325,7 @@ describe("how many start at once", () => {
     ]);
   });
 
-  it("starts one more only while the budget's left covers its reserve and every run out, and none while a 429 blocks", () => {
+  it("starts one more only while the budget's left covers its reserve and every run out, the one it starts included, reads an unknown budget as a fresh window, and starts none while a 429 blocks", () => {
     const onIt = Array.from({ length: 30 }, (_, index) =>
       org(`on-${String(index).padStart(2, "0")}`, { running: release })
     );
@@ -335,13 +335,18 @@ describe("how many start at once", () => {
     const now = new Date("2026-11-28T10:00:00Z");
     const plan = (budget: PassFacts["budget"], inFlight = 0) =>
       planPass(factsOf([...onIt, ...waiting], { budget, inFlight, now }));
+    const unknown = { remaining: null, blockedUntil: null };
 
     expect({
-      // 290 left: 200 kept back, 30 a run, from 0 to 3 out.
-      some: plan({ remaining: 290, blockedUntil: null }).admit.length,
-      busy: plan({ remaining: 290, blockedUntil: null }, 2).admit.length,
+      // 448 left: 200 kept back, 62 a run, room for 4 out.
+      some: plan({ remaining: 448, blockedUntil: null }).admit.length,
+      busy: plan({ remaining: 448, blockedUntil: null }, 2).admit.length,
       none: plan({ remaining: 199, blockedUntil: null }).admit.length,
-      barely: plan({ remaining: 229, blockedUntil: null }).admit.length,
+      short: plan({ remaining: 261, blockedUntil: null }).admit.length,
+      barely: plan({ remaining: 262, blockedUntil: null }).admit.length,
+      // A fresh window: 1,000 beyond the reserve, 16 runs of 62.
+      unknown: plan(unknown).admit.length,
+      unknownBusy: plan(unknown, 10).admit.length,
       blocked: (({ blocked, admit }) => [blocked, admit])(
         plan({ remaining: null, blockedUntil: new Date(now.getTime() + 1) })
       ),
@@ -350,9 +355,12 @@ describe("how many start at once", () => {
       some: 4,
       busy: 2,
       none: 0,
+      short: 0,
       barely: 1,
+      unknown: 16,
+      unknownBusy: 6,
       blocked: [true, []],
-      blockPassed: rolloutLimits.maxInFlight,
+      blockPassed: 16,
     });
   });
 
