@@ -50,10 +50,7 @@ const queued = (thread: string, text: string): QueueEntry => ({
   }),
 });
 
-/**
- * What an object still stores once its alarm has run (it may have already):
- * its keys and its tables.
- */
+/** What an object still stores once its alarm has run: its keys and its tables. */
 const storedIn = async (name: string) => {
   const object = env.CHAT_STATE.getByName(name);
   await runDurableObjectAlarm(object);
@@ -72,9 +69,15 @@ describe("Chat SDK's state on Durable Objects", () => {
   // The objects read the time from `Date.now()`, in the same isolate as
   // the tests: a test moves the clock on (`later`) instead of waiting, so
   // nothing expires between two calls that run slowly, and what should
-  // have expired has, however fast the calls ran.
+  // have expired has, however fast the calls ran. workerd fires their
+  // alarms by its own clock, though, which the fake one doesn't move: the
+  // fake clock starts far past it, so no alarm comes due by itself while
+  // the clock stands still (it would find nothing expired and set itself
+  // again, over and over), and a test runs an object's alarm itself
+  // (`storedIn`).
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2100-01-01T00:00:00Z"));
   });
   afterEach(() => {
     vi.useRealTimers();
