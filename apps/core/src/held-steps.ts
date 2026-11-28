@@ -60,7 +60,7 @@ export const HeldDecision = defineSignal({
   name: "grasp.held-decision",
   version: 1,
   schema: obj({
-    decision: oneOf(["approve", "decline", "settled"]),
+    decision: oneOf(["approve", "decline", "settled", "expired"]),
     /** For `approve`: the input the person was shown, as connect hashed it. */
     inputHash: opt(str()),
     /** For `decline`: what the person wrote instead, if a message declined it. */
@@ -72,10 +72,11 @@ export const HeldDecision = defineSignal({
  * A decision: run it with the input the person saw (`approve`), don't
  * (`decline`, with what they wrote instead when their message declined
  * it), or read how connect ended it (`settled`): decided outside the chat,
- * on a Teams card, in the Inbox, or by a page of the release before.
+ * on a Teams card, in the Inbox, or by a page of the release before; or
+ * ended there with its day (`expired`), which connect keeps as declined.
  */
 export interface HeldDecisionValue {
-  decision: "approve" | "decline" | "settled";
+  decision: "approve" | "decline" | "settled" | "expired";
   inputHash?: string;
   reason?: string;
 }
@@ -256,7 +257,9 @@ const storedAnswer = async (
   env: Env,
   scope: AgentScope,
   id: string,
-  waitUntil: (work: Promise<unknown>) => void
+  waitUntil: (work: Promise<unknown>) => void,
+  /** Its action, where the step knows it: kept should the read fail. */
+  known = ""
 ): Promise<HeldAnswer> => {
   try {
     let held = await heldReadOf(env, scope, id);
@@ -292,8 +295,15 @@ const storedAnswer = async (
       );
     }
     return answerOf(id, action, outcome);
-  } catch (error) {
-    return { id, action: "", notRun: reasonOf(error) };
+  } catch {
+    // Taken by connect, and how it ended can't be read: it may have gone
+    // out, so its outcome isn't known, never that it didn't run.
+    return {
+      id,
+      action: known,
+      error: "connect.outcome_unknown",
+      output: null,
+    };
   }
 };
 
@@ -354,15 +364,25 @@ const approved = async (
     const code = connectErrors.codeOf(error);
     // Taken already, or taken now and sent: connect keeps its answer.
     if (code === "connect.pending_not_found" || wasTaken(error)) {
-      return { answer: await storedAnswer(env, scope, held.id, waitUntil) };
+      return {
+        answer: await storedAnswer(env, scope, held.id, waitUntil, held.action),
+      };
     }
     if (code === "connect.pending_expired") {
       return { answer: expired(held.id, held.action) };
     }
     const still = await env.CONNECT.pendingAction({ person, id: held.id });
+    // No longer held: taken, here or elsewhere, or declined meanwhile, as
+    // connect keeps it.
     return still === null
       ? {
-          answer: { id: held.id, action: held.action, notRun: reasonOf(error) },
+          answer: await storedAnswer(
+            env,
+            scope,
+            held.id,
+            waitUntil,
+            held.action
+          ),
         }
       : { refused: reasonOf(error) };
   }
@@ -401,6 +421,16 @@ const carryOut = async (
     person: decider.person,
     id,
   });
+  // Ended with its day as connect was asked to run it elsewhere (a Teams
+  // card, a page of the release before): connect keeps it as declined.
+  if (
+    decided !== "revoked" &&
+    decided.kind === "value" &&
+    decided.value.decision === "expired"
+  ) {
+    const ended = held ?? (await storedAnswer(env, scope, id, waitUntil));
+    return { answer: expired(id, ended.action) };
+  }
   // Decided in connect already, here or anywhere: as it ended there.
   if (held === null) {
     return { answer: await storedAnswer(env, scope, id, waitUntil) };

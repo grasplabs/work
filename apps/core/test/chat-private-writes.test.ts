@@ -22,6 +22,7 @@ import { heldStartMs } from "../src/held-starts.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  askHolding,
   codeResults,
   codeStep,
   model,
@@ -1040,19 +1041,21 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is marked by the answer of a write through the person's own mailbox they confirmed, read with `outcome`",
+    "is marked by the answer of a write through the person's own mailbox they approved, as it comes back into the step",
     slow,
     async () => {
       const title = `after-send-${unique()}`;
-      const notes = await notesChat(() => [
+      const notes = await notesChat((app, release) => [
         codeStep(
           `export default async (self, env) => await env.connections.call("MYMAIL", "mail.send", ${JSON.stringify(
             { to: "ben@acme.test", subject: "Invoice" }
           )});`
         ),
+        says("Sent."),
+        writesNote(app, release, title),
         says("It waits for you."),
       ]);
-      const { admin, person, chats, chat, app, release, ask, titles } = notes;
+      const { admin, person, chats, chat, ask, titles } = notes;
       const mine = await mailConnection([], mailWithSearch, {
         provider: "mail_own",
         owner: person.userId,
@@ -1063,33 +1066,44 @@ describe("what a chat writes for others once it used something only its person m
         actions: ["mail.send"],
         binding: "MYMAIL",
       });
-      await ask("Send ben@acme.test the invoice.");
-      const [sent] = await person.api.pendingActions.list();
-      const confirmedSend = await outcome(
-        person.api.pendingActions.confirm(sent?.id ?? "", sent?.inputHash ?? "")
+      let markedWhileHeld: boolean | undefined;
+      const answer = await askHolding(
+        person,
+        { id: chats.id, stub: chats.stub, chat },
+        ask("Send ben@acme.test the invoice."),
+        async ({ step, held: [sent] }) => {
+          markedWhileHeld = await chats.stub.isChatPrivateRead(chat.id);
+          await person.api.chats.decide(chat.id, step.step, [
+            {
+              id: sent?.id ?? "",
+              decision: "approve",
+              inputHash: sent?.inputHash ?? "",
+            },
+          ]);
+        }
       );
-      await fakeProvider(
-        codeStep(
-          `export default async (self, env) => {
-            await env.connections.outcome(${JSON.stringify(sent?.id ?? "")});
-            return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
-              callOf(release, "notes.create", { title })
-            )}]).stream());
-          };`
-        ),
-        says("It waits for you.")
-      );
+      const marked = await chats.stub.isChatPrivateRead(chat.id);
       await ask(`Note what became of the ${word()} invoice.`);
       const results = await codeResults(chats.stub, chat.id);
 
       expect({
-        confirmedSend,
+        markedWhileHeld,
+        answer,
+        sent: await mine.did(),
+        marked,
+        // The next write to an App waits for the person.
         last: answeredSchema.safeParse(
           returnedOf(results.at(-1)?.text ?? returnedText({}))
         ).data,
         after: await titles(),
       }).toMatchObject({
-        confirmedSend: "ok",
+        markedWhileHeld: false,
+        answer: "Sent.",
+        sent: {
+          calls: 1,
+          sent: [{ to: "ben@acme.test", subject: "Invoice" }],
+        },
+        marked: true,
         last: { held: {} },
         after: [],
       });

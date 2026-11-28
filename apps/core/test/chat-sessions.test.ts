@@ -20,14 +20,19 @@ import {
   model,
   pausedReply,
   personalChatsOf,
+  readResult,
   says,
   setObjectEnv,
+  turnEnded,
+  waitingStep,
 } from "./agent-chat.ts";
 import { runRecords } from "./agent-code-runs.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -52,6 +57,9 @@ const tablesOf = async (id: WorkspaceId, chatId: string): Promise<string[]> =>
         .toArray()
         .map(({ name }) => name)
   );
+
+/** What a held call that ran answered, whatever it was. */
+const anAnswer: unknown = expect.anything();
 
 /** A model of a 32,768-token window, as pi's catalog has it. */
 const smallModel = "mistral/voxtral-small-latest";
@@ -495,26 +503,38 @@ describe("a chat's ChatSession", () => {
     }
   );
 
-  it("tells the chat's agent a held call's decision once, though it is sent again after both objects restarted, and another decision too", async () => {
-    const { userId } = await signedInWithRole(idp, "user");
-    const asking = await chatOf(userId, says("Noted."));
-    const { session } = sessionOf(asking, userId);
-    // A stub of its own each time: one to an object that restarted stays
-    // broken.
-    const decide = async (id: string) => {
-      await workspace(env, asking.id).heldDecided(
-        asking.chat.id,
-        userId,
-        { id, action: "mail.send" },
-        "confirmed"
-      );
-    };
-    const held = crypto.randomUUID();
-    const other = crypto.randomUUID();
-    await decide(held);
-    // Both objects restart after the notice was kept, and its decider
-    // sends the decision again, as it does when its call broke
-    // (pending-actions.ts).
+  it("takes a decision told twice, after both objects restarted, as one signal, and waits on for the step's other call", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["mail.send"], {
+      audience: "everyone",
+    });
+    const mails = ["One", "Two"].map((subject) => ({
+      to: "ben@acme.test",
+      subject,
+    }));
+    const asking = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connections.call("MAIL", "mail.send", mail); } };`
+      ),
+      says("Both sent.")
+    );
+    await requestGranted(idp, admin, {
+      subject: asking.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send"],
+      binding: "MAIL",
+    });
+    const { session } = sessionOf(asking, person.userId);
+    const waiting = await asking.ask("Send Ben both mails.");
+    const {
+      held: [first, second],
+    } = await waitingStep(person, asking.chat.id, 2);
+    if (first === undefined || second === undefined) {
+      throw new Error("Expected two held calls");
+    }
+    // Both objects restart while the step waits, as an eviction does.
     for (const stub of [session(), workspace(env, asking.id)]) {
       // oxlint-disable-next-line no-await-in-loop -- one restart after the other
       await runInDurableObject(stub, (_instance, state) => {
@@ -523,21 +543,58 @@ describe("a chat's ChatSession", () => {
         // Aborting fails the call that aborted: that is the restart.
       });
     }
-    await decide(held);
-    await decide(other);
-    await workspace(env, asking.id).ask(asking.chat.id, {
-      text: "Anything new?",
-      model,
-    });
-    // The turn's request: the one its notices went into.
-    const body =
-      asking.provider.requests
-        .map((request) => JSON.stringify(request.body))
-        .find((sent) => sent.includes(held)) ?? "";
+    // Confirmed outside the chat, which tells the chat once; then its
+    // decider tells it again, as it does when its call broke
+    // (pending-actions.ts `tellChat`). A stub of its own: one to an
+    // object that restarted stays broken.
+    await person.api.pendingActions.confirm(first.id, first.inputHash);
+    await workspace(env, asking.id).heldDecided(
+      asking.chat.id,
+      person.userId,
+      { id: first.id, action: first.action },
+      "confirmed"
+    );
+    const read = await person.api.chats.heldStep(asking.chat.id);
+    const meanwhile = {
+      read: read?.calls.map(({ id, state }) => ({ id, state })),
+      asked: asking.provider.requests.length,
+    };
+    await person.api.pendingActions.confirm(second.id, second.inputHash);
+    const answer = await turnEnded(asking);
+
+    const results = await codeResults(
+      workspace(env, asking.id),
+      asking.chat.id
+    );
     expect({
-      held: body.split(`pending ID ${held}`).length - 1,
-      other: body.split(`pending ID ${other}`).length - 1,
-    }).toStrictEqual({ held: 1, other: 1 });
+      outcome: waiting.outcome,
+      meanwhile,
+      answer,
+      asked: asking.provider.requests.length - meanwhile.asked,
+      results: results.length,
+      held: readResult(results[0]?.text).held,
+      sent: await mail.did(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      outcome: "waiting",
+      meanwhile: {
+        read: [
+          { id: first.id, state: "decided" },
+          { id: second.id, state: "waiting" },
+        ],
+        asked: 1,
+      },
+      answer: "Both sent.",
+      asked: 1,
+      results: 1,
+      held: [first, second].map(({ id }) => ({
+        id,
+        action: "mail.send",
+        output: anAnswer,
+      })),
+      sent: { calls: 2, sent: mails },
+      waiting: [],
+    });
   });
 
   it("ends a turn whose step pi parked after restarts cut it off, so the chat can be deleted and its person erased", async () => {

@@ -17,8 +17,9 @@ import {
   model,
   readResult,
   returnedOf,
-  returnedText,
   says,
+  turnEnded,
+  waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -26,7 +27,6 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -83,11 +83,48 @@ const eventsOf = async (
   return await mine();
 };
 
-/** The model reads how the held call `id` ended, or why it can't. */
-const outcomeOf = (id: string) =>
-  codeStep(
-    `export default async (self, env) => { try { return await env.connections.outcome(${JSON.stringify(id)}); } catch (error) { return error.message; } };`
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+type Chat = Awaited<ReturnType<typeof chatOf>>;
+
+/**
+ * Approves the one call the step `asked` in `chat` holds, once `meanwhile`
+ * ran (the person left an audience, say), then declines it as it waits
+ * again: why its confirmation was refused, and the call, once the turn
+ * ended.
+ */
+const refusedOnApproval = async (
+  person: Person,
+  chat: Chat,
+  asked: Promise<{ outcome: string }>,
+  meanwhile: () => Promise<unknown>
+) => {
+  const waiting = await asked;
+  expect(waiting.outcome).toBe("waiting");
+  const {
+    step,
+    held: [held],
+  } = await waitingStep(person, chat.chat.id);
+  if (held === undefined) {
+    throw new Error("Expected a held call");
+  }
+  await meanwhile();
+  await person.api.chats.decide(chat.chat.id, step.step, [
+    { id: held.id, decision: "approve", inputHash: held.inputHash },
+  ]);
+  const again = await vi.waitFor(
+    async () => {
+      const read = await person.api.chats.heldStep(chat.chat.id);
+      expect(read?.calls[0]?.reason).toBeTruthy();
+      return read;
+    },
+    { timeout: 20_000, interval: 50 }
   );
+  await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
+    { id: held.id, decision: "decline" },
+  ]);
+  await turnEnded(chat);
+  return { held, refused: again?.calls[0]?.reason };
+};
 
 /** What the chat's code steps returned, as the model read them. */
 const texts = async (
@@ -191,14 +228,26 @@ describe("a chat's connections", setUpTime, () => {
     );
     await grant(mail.id, "MAIL");
 
-    await chat.ask("Find the mail about the contract.");
+    let held: string[] = [];
+    await askHolding(
+      person,
+      chat,
+      chat.ask("Find the mail about the contract."),
+      async ({ step, held: waiting }) => {
+        held = waiting.map(({ input }) => input);
+        await person.api.chats.decide(
+          chat.chat.id,
+          step.step,
+          waiting.map(({ id }) => ({ id, decision: "decline" as const }))
+        );
+      }
+    );
 
     const [read, computed] = await texts(chat.stub, chat.chat.id);
-    const held = await person.api.pendingActions.list();
     expect({
       read: readResult(read),
       computed: readResult(computed),
-      held: held.map(({ input }) => input),
+      held,
       sent: await mail.did(),
     }).toStrictEqual({
       read: {
@@ -777,15 +826,14 @@ describe("a chat's connections", setUpTime, () => {
     const send = codeStep(
       `export default async (self, env) => await env.connections.call("MAIL", "MAIL_SEND", ${JSON.stringify(invoiceMail)});`
     );
-    const waits = says("It waits for you to confirm it.");
-    // One turn in the Teams chat, then one in the web chat, then one more
-    // in the Teams chat once its write ended.
+    // One turn in the Teams chat, then one in the web chat, each waiting
+    // on its write; the Teams one goes on once its write ended, and the
+    // web one once it is declined.
     const { person, admin, chat } = await setUp(
       send,
-      waits,
       send,
-      waits,
-      says("It ended.")
+      says("It ended."),
+      says("Not sent.")
     );
     const timeZone = "Pacific/Auckland";
     await admin.api.organization.update({ timeZone });
@@ -809,8 +857,8 @@ describe("a chat's connections", setUpTime, () => {
       "teams"
     );
     const asked = "Send ben@acme.test the invoice.";
-    await chat.stub.ask(teams.id, { text: asked, model });
-    await chat.ask(asked);
+    const askedThere = await chat.stub.ask(teams.id, { text: asked, model });
+    const askedHere = await chat.ask(asked);
 
     // Where each was held: the Teams chat's in a chat app, the web chat's
     // in Grasp.
@@ -827,11 +875,13 @@ describe("a chat's connections", setUpTime, () => {
     );
     const endsIn = Date.parse(fromTeams?.endsAt ?? "") - Date.now();
     expect({
+      waiting: [askedThere.outcome, askedHere.outcome],
       held: [fromTeams, fromWeb].every((held) => held !== undefined),
       teams: clockIn(timeZone, fromTeams?.endsAt),
       withinTheDay: endsIn > 0 && endsIn <= dayMs,
       web: fromWeb?.endsAt,
     }).toStrictEqual({
+      waiting: ["waiting", "waiting"],
       held: true,
       teams: "00:00",
       withinTheDay: true,
@@ -851,28 +901,39 @@ describe("a chat's connections", setUpTime, () => {
         )
       )
     ).resolves.toBe("connect.pending_expired");
-    // Its chat's agent is told it ended; the web chat's still waits.
-    // It reads that with its next request there.
-    await chat.stub.ask(teams.id, { text: "Did it go?", model });
-    const sent = chat.provider.requests.map(({ body }) => JSON.stringify(body));
+    // Its step is told it ended, and goes on to answer; the web chat's
+    // still waits.
+    const ended = await turnEnded({
+      id: chat.id,
+      stub: chat.stub,
+      chat: teams,
+    });
+    const [result] = await codeResults(chat.stub, teams.id);
     const after = await person.api.pendingActions.list();
     expect({
+      ended,
+      held: readResult(result?.text).held,
       sent: await mail.did(),
       waiting: after.map(({ id }) => id),
-      told: sent.some(
-        (body) =>
-          body.includes("Did it go?") &&
-          body.includes(
-            `pending ID ${fromTeams?.id}), was decided. It waited past the end of the company's day`
-          )
-      ),
-      toldWeb: sent.some((body) => body.includes(`pending ID ${fromWeb?.id})`)),
     }).toStrictEqual({
+      ended: "It ended.",
+      held: [
+        {
+          id: fromTeams?.id,
+          action: "MAIL_SEND",
+          notRun:
+            "it waited past the end of the company's day, so it ended: ask for it afresh, with today's values, if it is still wanted",
+        },
+      ],
       sent: { calls: 0, sent: [] },
       waiting: [fromWeb?.id],
-      told: true,
-      toldWeb: false,
     });
+    // Settled: the web chat's is declined, and its turn goes on too.
+    const { step } = await waitingStep(person, chat.chat.id);
+    await person.api.chats.decide(chat.chat.id, step.step, [
+      { id: fromWeb?.id ?? "", decision: "decline" },
+    ]);
+    await expect(turnEnded(chat)).resolves.toBe("Not sent.");
   });
 });
 
@@ -1118,9 +1179,26 @@ describe(
         calling(mail.id, "mail.send", invoiceMail),
         says("Found it.")
       );
-      await chat.ask("Find the mail, then send the invoice.");
+      let held: unknown;
+      await askHolding(
+        person,
+        chat,
+        chat.ask("Find the mail, then send the invoice."),
+        async ({ step, held: [waiting] }) => {
+          const { sent: did } = await mail.did();
+          held = {
+            connectionId: waiting?.connectionId,
+            action: waiting?.action,
+            did,
+          };
+          await person.api.chats.decide(chat.chat.id, step.step, [
+            { id: waiting?.id ?? "", decision: "decline" },
+          ]);
+        }
+      );
 
       const [listed, read, sent] = await codeResults(chat.stub, chat.chat.id);
+      const { sent: did } = await mail.did();
       const event = await vi.waitFor(
         async () => {
           const events = await allEvents();
@@ -1138,8 +1216,6 @@ describe(
         },
         { timeout: 10_000, interval: 50 }
       );
-      const did = await mail.did();
-      const [held] = await person.api.pendingActions.list();
       expect({
         listed: listed?.text.includes(
           JSON.stringify({
@@ -1150,9 +1226,10 @@ describe(
           })
         ),
         read: read?.text.includes(`${marker}-1`),
-        sent: sent?.text,
-        held: { connectionId: held?.connectionId, action: held?.action },
-        did: did.sent,
+        sent: readResult(sent?.text),
+        held,
+        did,
+        waiting: await person.api.pendingActions.list(),
         // No one person's: it marks nothing.
         marked: await chat.stub.isChatPrivateRead(chat.chat.id),
         audited: {
@@ -1163,10 +1240,21 @@ describe(
       }).toStrictEqual({
         listed: true,
         read: true,
-        // Held: `calling` returns its output, none while it waits.
-        sent: returnedText(null),
-        held: { connectionId: mail.id, action: "mail.send" },
+        // Held: `calling` returns its output, none while it waits, and
+        // the step's result says how it ended.
+        sent: {
+          returned: null,
+          held: [
+            {
+              id: someId,
+              action: "mail.send",
+              notRun: "the person declined it",
+            },
+          ],
+        },
+        held: { connectionId: mail.id, action: "mail.send", did: [] },
         did: [],
+        waiting: [],
         marked: false,
         audited: { onBehalfOf: person.userId, connection: mail.id },
       });
@@ -1275,51 +1363,65 @@ describe(
       const chat = await chatOf(
         person.userId,
         calling(mail.id, "mail.send", invoiceMail),
-        says("It waits for you.")
+        says("It wasn't sent.")
       );
-      await chat.ask("Send Ben the invoice.");
-      const [held] = await person.api.pendingActions.list();
-      await env.DB.prepare(
-        "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
-      )
-        .bind(teamId, person.userId)
-        .run();
-      const confirmed = await outcome(
-        person.api.pendingActions.confirm(held?.id ?? "", held?.inputHash ?? "")
+      const { held, refused } = await refusedOnApproval(
+        person,
+        chat,
+        chat.ask("Send Ben the invoice."),
+        async () =>
+          await env.DB.prepare(
+            "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
+          )
+            .bind(teamId, person.userId)
+            .run()
       );
       const { sent } = await mail.did();
 
-      expect({ held: held?.connectionId, confirmed, did: sent }).toStrictEqual({
+      expect({
+        held: held.connectionId,
+        refused,
+        did: sent,
+        waiting: await person.api.pendingActions.list(),
+      }).toStrictEqual({
         held: mail.id,
-        confirmed: "connect.connection_not_found",
+        refused: "connect.connection_not_found",
         did: [],
+        waiting: [],
       });
     });
 
     it("sends no write held under a grant to the agent once the person left the audience it was asked under", async () => {
       const { person, admin, mail, chat, grant } = await setUp(
         calling("MAIL", "mail.send", invoiceMail),
-        says("It waits for you.")
+        says("It wasn't sent.")
       );
       const teamId = await newTeam(admin, [person]);
       await chooseAudience(admin.api, mail.id, { kind: "team", teamId });
       await grant(mail.id, "MAIL");
-      await chat.ask("Send Ben the invoice.");
-      const [held] = await person.api.pendingActions.list();
-      await env.DB.prepare(
-        "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
-      )
-        .bind(teamId, person.userId)
-        .run();
-      const confirmed = await outcome(
-        person.api.pendingActions.confirm(held?.id ?? "", held?.inputHash ?? "")
+      const { held, refused } = await refusedOnApproval(
+        person,
+        chat,
+        chat.ask("Send Ben the invoice."),
+        async () =>
+          await env.DB.prepare(
+            "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
+          )
+            .bind(teamId, person.userId)
+            .run()
       );
       const { sent } = await mail.did();
 
-      expect({ held: held?.connectionId, confirmed, did: sent }).toStrictEqual({
+      expect({
+        held: held.connectionId,
+        refused,
+        did: sent,
+        waiting: await person.api.pendingActions.list(),
+      }).toStrictEqual({
         held: mail.id,
-        confirmed: "permission.denied",
+        refused: "permission.denied",
         did: [],
+        waiting: [],
       });
     });
 

@@ -458,9 +458,9 @@ export class ChatSession extends DurableObject<Env> {
    * Tells the step that waits on the held call `id` that connect decided
    * it (`ChatHarness.heldDecided`).
    */
-  async heldDecided(id: string): Promise<void> {
+  async heldDecided(id: string, expired = false): Promise<void> {
     await this.#work(async (harness) => {
-      await harness.heldDecided(id);
+      await harness.heldDecided(id, expired);
     });
   }
 

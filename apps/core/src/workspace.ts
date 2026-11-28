@@ -7403,15 +7403,15 @@ export class Workspace extends DurableObject<Env> {
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
    * for them (pending-actions.ts), so the code step that waits on it reads
-   * how it ended and goes on (`ChatSession.heldDecided`). The outcome is
-   * the release before's to read, whose Workspace took it for a note. Told
-   * twice, the step reads it once. No turn starts here.
+   * how it ended and goes on (`ChatSession.heldDecided`): from connect,
+   * but for a call that ended with its day, which connect keeps as
+   * declined. Told twice, the step reads it once. No turn starts here.
    */
   async heldDecided(
     chatId: unknown,
     personId: string,
     held: { id: string; action: string },
-    _outcome: HeldOutcome
+    outcome: HeldOutcome
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
     const { id } = heldSchema.parse(held);
@@ -7419,7 +7419,7 @@ export class Workspace extends DurableObject<Env> {
       throw agentErrors.create("agent.chat_not_found");
     }
     await this.#toSession(chat.id, async (session) => {
-      await session.heldDecided(id);
+      await session.heldDecided(id, outcome === "expired");
     });
   }
 

@@ -2526,8 +2526,8 @@ export class ChatHarness {
    * it outside the chat (a Teams card, the Inbox, a page of the release
    * before): it reads how it ended there. Nothing when no step waits on it.
    */
-  async heldDecided(id: string): Promise<void> {
-    await this.#signal(id, { decision: "settled" });
+  async heldDecided(id: string, expired = false): Promise<void> {
+    await this.#signal(id, { decision: expired ? "expired" : "settled" });
   }
 
   /** The turn's code step that waits on its held calls, if one does. */
@@ -3100,8 +3100,6 @@ export class ChatHarness {
       });
       this.#told.waiting = waiting;
     }
-    // After the copy, so what it said before it waits is kept first.
-    await this.#showParked(scope);
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
@@ -3125,6 +3123,10 @@ export class ChatHarness {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await this.#deliver(scope, key);
     }
+    // After the copy, so what it said before it waits is kept first; and
+    // last, so a Workspace of the release before, which knows no such
+    // call, holds up nothing else (the sync tries it again, `#syncSoon`).
+    await this.#showParked(scope);
   }
 
   /**
