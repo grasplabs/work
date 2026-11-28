@@ -777,6 +777,10 @@ export const buildLock = async (
         bundle: true,
         format: "esm",
         platform: "neutral",
+        // Smaller to keep, send and parse in a page or an isolate; the
+        // packages' licence comments stay, at the end (esbuild's
+        // `legalComments` when bundling).
+        minify: true,
         write: false,
         logLevel: "silent",
         // Packages branch on it for their production build; neither a page
