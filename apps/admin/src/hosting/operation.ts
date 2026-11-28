@@ -349,11 +349,11 @@ export const stepReached = (step: string | null): string => {
 };
 
 /**
- * Whether an operation recorded at `step` finished its install: the
- * client's Workers run its release, probed or not.
+ * Whether an operation recorded at `step` took a Worker of the client to
+ * its release: connect, or core too, probed or not.
  */
-export const hasInstalled = (step: string | null): boolean =>
-  stepIndexOf(step) >= stepIndexOf("core");
+export const hasGoneLive = (step: string | null): boolean =>
+  stepIndexOf(step) >= stepIndexOf("connect");
 
 /** What a lost attempt is recorded as: its code and the step it reached. */
 export const attemptLostCode = (step: string): string =>

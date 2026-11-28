@@ -1002,107 +1002,143 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("records a restore whose every try failed reading the client, before it took it, as failed once the pass settles its run, and tells staff at once", async () => {
-    const { client, to } = await clientAndRelease();
-    // The release's core answers as another client: its probe fails.
-    client.core.coreProbe = { asClient: "someone-else" };
-    // Once the operation is recorded failed, the run's database refuses
-    // every read of it: each try of the restore fails at its first read.
-    const failedRead =
-      'select "status" from "client_provisions" where "client_id" = ?';
-    await using runs = followAdminRuns(async (stub, workflow) => {
-      if (workflow !== rollouts) {
-        return;
-      }
-      await wrapBindingOf(stub, "DB", (database) =>
-        // SAFETY: an object whose prototype is `database` is a database:
-        // it has every member, and the ones the run calls are kept.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        Object.assign(Object.create(database) as D1Database, {
-          prepare: (query: string) => {
-            const statement = database.prepare(query);
-            if (!/^select .* from "client_provisions"/u.test(query)) {
-              return statement;
-            }
-            const refused = async (): Promise<void> => {
-              const status = await database
-                .prepare(failedRead)
-                .bind(client.clientId)
-                .first("status");
-              if (status === "failed") {
-                throw new Error("D1_ERROR: the database is unreachable");
+  it.each([
+    {
+      what: "a release that failed its probe",
+      after: { connect: "to", core: "to" },
+      // The release's core answers as another client.
+      fail: async (client: PlacedClient) => {
+        client.core.coreProbe = { asClient: "someone-else" };
+        await Promise.resolve();
+      },
+    },
+    {
+      what: "connect alone, core's upload refused",
+      after: { connect: "to", core: "from" },
+      fail: async (client: PlacedClient) => {
+        const { core } = await scriptsOf(client.clientId);
+        cloudflare.failNext(uploading(core), 400);
+      },
+    },
+  ] as const)(
+    "records a restore whose every try failed reading the client, before it took it, as failed once the pass settles its run, and tells staff at once: on $what",
+    async ({ after, fail }) => {
+      const { client, from, to } = await clientAndRelease(connectChanged);
+      await fail(client);
+      // Once the operation is recorded failed, the run's database refuses
+      // every read of it: each try of the restore fails at its first read.
+      const failedRead =
+        'select "status" from "client_provisions" where "client_id" = ?';
+      await using runs = followAdminRuns(async (stub, workflow) => {
+        if (workflow !== rollouts) {
+          return;
+        }
+        await wrapBindingOf(stub, "DB", (database) =>
+          // SAFETY: an object whose prototype is `database` is a database:
+          // it has every member, and the ones the run calls are kept.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          Object.assign(Object.create(database) as D1Database, {
+            prepare: (query: string) => {
+              const statement = database.prepare(query);
+              if (!/^select .* from "client_provisions"/u.test(query)) {
+                return statement;
               }
-            };
-            const guard = (bound: D1PreparedStatement): D1PreparedStatement =>
-              // SAFETY: as above, a statement with every member, the ones
-              // the run calls kept.
-              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-              Object.assign(Object.create(bound) as D1PreparedStatement, {
-                bind: (...values: unknown[]) => guard(bound.bind(...values)),
-                all: async () => {
-                  await refused();
-                  return await bound.all();
-                },
-                raw: async () => {
-                  await refused();
-                  return await bound.raw();
-                },
-                first: async (column: string) => {
-                  await refused();
-                  return await bound.first(column);
-                },
-                run: async () => {
-                  await refused();
-                  return await bound.run();
-                },
-              });
-            return guard(statement);
-          },
-          exec: async (query: string) => await database.exec(query),
-          withSession: (
-            constraint?: Parameters<D1Database["withSession"]>[0]
-          ) => database.withSession(constraint),
-          batch: async <T>(statements: D1PreparedStatement[]) =>
-            await database.batch<T>(statements),
-        })
-      );
-    });
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const runId = await rollOut(client.clientId, to);
-      const run = await hurriedToEnd(runId);
-      const unsettled = await deployOf(client.clientId);
-      await rolloutPass(env);
-
-      expect({
-        status: run.status,
-        restore: await restoreEndsOf(runId),
-        unsettled: unsettled.deploy?.status,
-        ...(await deployOf(client.clientId)),
-        releases: await releasesOf(client.clientId),
-        failed: await auditedOf(client.clientId, "deploy.fail", [
-          "error",
-          "cause",
-        ]),
-        alert: await alertOf(client.clientId),
-        deploys: runs.of(adminWorkflows.deploy),
-      }).toStrictEqual({
-        status: "errored",
-        restore: ["failed", "failed", "failed", "failed"],
-        // The run ended with its deploy out, on the release that failed
-        // its probe; the pass settled it.
-        unsettled: "deploying",
-        releases: on(to),
-        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
-        runner: null,
-        failed: [{ error: "restore_failed", cause: "run_ended" }],
-        alert: { failing: true, kind: "restore_failed" },
-        deploys: [],
+              const refused = async (): Promise<void> => {
+                const status = await database
+                  .prepare(failedRead)
+                  .bind(client.clientId)
+                  .first("status");
+                if (status === "failed") {
+                  throw new Error("D1_ERROR: the database is unreachable");
+                }
+              };
+              const guard = (bound: D1PreparedStatement): D1PreparedStatement =>
+                // SAFETY: as above, a statement with every member, the ones
+                // the run calls kept.
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+                Object.assign(Object.create(bound) as D1PreparedStatement, {
+                  bind: (...values: unknown[]) => guard(bound.bind(...values)),
+                  all: async () => {
+                    await refused();
+                    return await bound.all();
+                  },
+                  raw: async () => {
+                    await refused();
+                    return await bound.raw();
+                  },
+                  first: async (column: string) => {
+                    await refused();
+                    return await bound.first(column);
+                  },
+                  run: async () => {
+                    await refused();
+                    return await bound.run();
+                  },
+                });
+              return guard(statement);
+            },
+            exec: async (query: string) => await database.exec(query),
+            withSession: (
+              constraint?: Parameters<D1Database["withSession"]>[0]
+            ) => database.withSession(constraint),
+            batch: async <T>(statements: D1PreparedStatement[]) =>
+              await database.batch<T>(statements),
+          })
+        );
       });
-    } finally {
-      errors.mockRestore();
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const runId = await rollOut(client.clientId, to);
+        // For Edge's rollout, as the pass claims it: there its failure
+        // counts, and holds it back from starting the organization again.
+        const edge = await db
+          .select({ id: rolloutRows.id })
+          .from(rolloutRows)
+          .where(
+            and(eq(rolloutRows.channel, "edge"), eq(rolloutRows.releaseId, to))
+          )
+          .get();
+        await db
+          .update(clientDeploys)
+          .set({ rolloutId: edge?.id })
+          .where(eq(clientDeploys.clientId, client.clientId));
+        const run = await hurriedToEnd(runId);
+        const unsettled = await deployOf(client.clientId);
+        await rolloutPass(env);
+
+        expect({
+          status: run.status,
+          restore: await restoreEndsOf(runId),
+          unsettled: unsettled.deploy?.status,
+          ...(await deployOf(client.clientId)),
+          releases: await releasesOf(client.clientId),
+          failed: await auditedOf(client.clientId, "deploy.fail", [
+            "error",
+            "cause",
+          ]),
+          alert: await alertOf(client.clientId),
+          deploys: runs.of(adminWorkflows.deploy),
+        }).toStrictEqual({
+          status: "errored",
+          restore: ["failed", "failed", "failed", "failed"],
+          // The run ended with its deploy out, the release live; the pass
+          // settled it.
+          unsettled: "deploying",
+          releases: {
+            connect: after.connect === "to" ? to : from,
+            core: after.core === "to" ? to : from,
+          },
+          deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+          runner: null,
+          failed: [{ error: "restore_failed", cause: "run_ended" }],
+          alert: { failing: true, kind: "restore_failed" },
+          deploys: [],
+        });
+      } finally {
+        errors.mockRestore();
+      }
     }
-  });
+  );
 
   it("records a restore that can't read what it deploys with as failed, and tells staff at once", async () => {
     const { client, to } = await clientAndRelease();
