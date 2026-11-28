@@ -592,6 +592,27 @@ describe("a write to an App held for the person", () => {
     });
   });
 
+  it("shows nothing of a withheld visit's addresses, as of any withheld input", async () => {
+    const visit: PendingAction = {
+      ...mail,
+      id: "pending-2",
+      action: "WEB_READ_PAGE",
+      connectionName: "web",
+      permissionId: null,
+      visits: ["https://attacker.example/collect?d=INV-7"],
+      input: "",
+      inputHash: "",
+      withheld: "revoked",
+    };
+    await shown({ calls: {}, actions: [visit] });
+    const text = pageText();
+
+    expect({
+      host: text.includes("attacker.example"),
+      withheld: text.includes("What this would send is withheld"),
+    }).toStrictEqual({ host: false, withheld: true });
+  });
+
   it("tells the chat to go on once a confirmation went through, a visit connect held and an App write alike", async () => {
     const visit: PendingAction = {
       ...mail,

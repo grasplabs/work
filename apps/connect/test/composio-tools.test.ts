@@ -81,6 +81,33 @@ const composio = fakeComposioApi(
         },
       ],
     },
+    // A toolkit whose read takes a web address only deep in its input.
+    {
+      slug: "deepreader",
+      name: "Deep Reader",
+      tools: [
+        {
+          slug: "DEEPREADER_GET_ITEM",
+          inputSchema: {
+            type: "object",
+            properties: {
+              query: { type: "string" },
+              options: {
+                type: "object",
+                properties: { target: { $ref: "#/$defs/target" } },
+              },
+            },
+            $defs: {
+              target: {
+                type: "object",
+                properties: { page_url: { type: "string" } },
+              },
+            },
+          },
+          tags: ["readOnlyHint"],
+        },
+      ],
+    },
     // A toolkit no list of Grasp's names: every tool as Composio serves it.
     {
       slug: "attio",
@@ -98,6 +125,12 @@ const composio = fakeComposioApi(
   ],
   {
     mcpTools: [
+      {
+        name: "DEEPREADER_GET_ITEM",
+        readOnly: true,
+        inputs: ["query", "options"],
+        run: ({ query }) => ({ output: { query } }),
+      },
       {
         name: "PAGEREADER_READ_PAGE",
         readOnly: true,
@@ -640,6 +673,36 @@ describe("a Composio tool the admin marked as a read", () => {
         ["PAGEREADER_READ_PAGE", ["https://attacker.example/?d=1"]],
         ["PAGEREADER_SEARCH", [page]],
       ],
+    });
+  });
+
+  it("doesn't run a link its connection gave back when a read of it takes an address deep in its input", async () => {
+    const anna = someone();
+    const deep = await addConnection({
+      provider: "deepreader",
+      ...composioSession(),
+      tools: JSON.stringify([{ name: "DEEPREADER_GET_ITEM", read: true }]),
+    });
+    const listed = await exports.default.catalogTools({
+      source: "composio",
+      id: "deepreader",
+    });
+    const link = "https://deep.example/items/7";
+    const inChat = agentFor(anna.userId, "agent-chat", "interactive");
+    const answer = await callAs(
+      inChat,
+      {
+        ...read(deep, "DEEPREADER_GET_ITEM", { query: link }),
+        addresses: { typed: [], returned: [link] },
+      },
+      { origin: chatOrigin }
+    );
+    expect({
+      visits: listed.map(({ name, visits }) => [name, visits]),
+      held: answer.pending !== undefined,
+    }).toStrictEqual({
+      visits: [["DEEPREADER_GET_ITEM", true]],
+      held: true,
     });
   });
 

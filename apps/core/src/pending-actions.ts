@@ -532,7 +532,8 @@ const withRestricted = async (
 /**
  * `waiting`, each a run made shown only while its run may still read what
  * it read (`callRunsEvidence`, checked together): otherwise `withheld`,
- * with nothing of its input (its description, input, hash or files), as
+ * with nothing of its input (its description, input, hash, files or the
+ * web addresses it would visit), as
  * a decision's ask is withheld (GRA-1999). Its confirmation is refused
  * then too (`requireHeldRunCallAllowed`); declining sends nothing.
  */
@@ -554,6 +555,7 @@ const withInputsChecked = async (
     const {
       description: _description,
       attachments: _attachments,
+      visits: _visits,
       ...shown
     } = held;
     return {

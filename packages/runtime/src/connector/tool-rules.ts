@@ -982,14 +982,22 @@ export const takesWebAddress = (schema: Json): boolean =>
   allProperties(schema).some(([name]) => namesWebAddress(name));
 
 /**
- * A web address in text, whatever the property holding it is called: from
- * a scheme a fetch follows (`http`, `https`, `ws`, `wss`, `ftp`, in any
- * case, with or without its slashes, which a URL parser adds) where a
- * scheme can start, or from `www.` where a host can start, up to the next
- * space or character RFC 3986 never lets an address hold unescaped.
+ * Where a web address starts in text, whatever the property holding it is
+ * called: a scheme a fetch follows (`http`, `https`, `ws`, `wss`, `ftp`,
+ * in any case, with or without its slashes, which a URL parser adds) where
+ * a scheme can start, or `www.` where a host can start.
  */
-const webAddressPattern =
-  /(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)[^\s<>"`{}|^]*/giu;
+const webAddressStart = String.raw`(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)`;
+
+/**
+ * A web address in text: from where one starts up to the next space. Any
+ * other character a URL parser takes as part of it, escaping what it must
+ * (`^`, `|`, `"`), so none ends it.
+ */
+const webAddressPattern = new RegExp(String.raw`${webAddressStart}\S*`, "giu");
+
+/** A text that is a web address from its start. */
+const startsAsWebAddress = new RegExp(`^${webAddressStart}`, "iu");
 
 /** The web addresses `text` holds anywhere in it (`webAddressPattern`). */
 export const webAddressesInText = (text: string): string[] =>
@@ -997,8 +1005,10 @@ export const webAddressesInText = (text: string): string[] =>
 
 /**
  * Every web address a JSON value names, each once: every string under a
- * property whose name says it is one (`namesWebAddress`), whole but for
- * the spaces around it, and every address any string holds
+ * property whose name says it is one (`namesWebAddress`), and every one
+ * that starts as an address, each whole but for the spaces around it, as
+ * a URL parser takes a whole string (dropping a line break inside it,
+ * escaping a space); and every address any string holds
  * (`webAddressesInText`). The same for a call's input and for what a call
  * answered. Walked with a stack of its own: the value was checked for size
  * where it came in.
@@ -1010,7 +1020,7 @@ export const webAddressesIn = (value: Json): string[] => {
     const [at, named] = next;
     if (typeof at === "string") {
       const whole = at.trim();
-      if (named && whole !== "") {
+      if ((named && whole !== "") || startsAsWebAddress.test(whole)) {
         found.add(whole);
       }
       for (const address of webAddressesInText(at)) {

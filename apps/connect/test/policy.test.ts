@@ -118,8 +118,27 @@ describe("the web addresses a call names", () => {
         "HTTP://Attacker.example/x",
         "www.attacker.example/?d=1",
         "https:attacker.example/a",
+        // As a URL parser takes the whole value.
+        "https:attacker.example/a and https:\\\\attacker.example/b",
         "https:\\\\attacker.example/b",
         "ws://attacker.example/s",
+      ].toSorted()
+    );
+  });
+
+  it("run to the next space whatever else a URL parser would take, and are a value whole when it starts as one", () => {
+    expect(
+      webAddressesIn({
+        query: "https://example.test/^secret|more{x}",
+        ids: ["https://example.test/a\nsecret"],
+        text: "see https://example.test/b then more",
+      }).toSorted()
+    ).toStrictEqual(
+      [
+        "https://example.test/^secret|more{x}",
+        "https://example.test/a\nsecret",
+        "https://example.test/a",
+        "https://example.test/b",
       ].toSorted()
     );
   });

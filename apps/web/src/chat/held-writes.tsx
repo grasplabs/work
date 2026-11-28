@@ -481,7 +481,7 @@ const useHeldName = (action: PendingAction): string => {
   const { t } = useLingui();
   const title = action.description?.title ?? action.action;
   const connection = action.connectionName ?? action.connectionId;
-  if (action.visits !== undefined) {
+  if (action.visits !== undefined && action.withheld === undefined) {
     const { hosts } = hostsOf(action.visits);
     return t`${connection} visiting ${hosts}`;
   }
@@ -673,7 +673,8 @@ export const HeldWrite = ({
   const pausedBy = pause.held ? pauseId : undefined;
   const title = action.description?.title ?? action.action;
   const what = useHeldName(action);
-  const { visits } = action;
+  // Withheld, its addresses are its input too: shown as any withheld write.
+  const visits = action.withheld === undefined ? action.visits : undefined;
   const connection = action.connectionName ?? action.connectionId;
   const visited = visits === undefined ? undefined : hostsOf(visits).hosts;
   // Read again however it went: a failed decision may have changed

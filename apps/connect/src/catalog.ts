@@ -1,4 +1,4 @@
-import { namesWebAddress } from "@grasp-os/runtime/connector";
+import { takesWebAddress } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
   catalogLogoUrl,
@@ -261,9 +261,13 @@ const descriptionOf = (description: unknown): string | null => {
 const toolSchema = z.object({
   slug: z.string().min(1).max(256),
   description: z.string().max(4096).nullish(),
-  /** Its input's JSON Schema, of which only the property names are read. */
+  /**
+   * Its input's JSON Schema, of which only the property names are read:
+   * its top ones as its inputs, and every one at any depth for whether it
+   * takes a web address (`visits`).
+   */
   input_parameters: z
-    .object({ properties: z.record(z.string(), z.unknown()).optional() })
+    .looseObject({ properties: z.record(z.string(), z.unknown()).optional() })
     .nullish(),
   /** Its behaviour tags, read on their own ({@link tagsSchema}). */
   tags: z.unknown().optional(),
@@ -559,6 +563,9 @@ const toolsOf = async (
     .filter((tool) => !isDeprecated(tool))
     .map(({ slug, description, input_parameters: input, tags }) => {
       const inputs = Object.keys(input?.properties ?? {});
+      // One that can't be read as a schema may take one.
+      const schema = z.json().safeParse(input ?? {});
+      const visits = !schema.success || takesWebAddress(schema.data);
       return {
         name: slug,
         description: description ?? null,
@@ -566,7 +573,7 @@ const toolsOf = async (
         // Strictly the tag: a tool that says nothing isn't taken for a read.
         readOnly:
           tagsSchema.safeParse(tags).data?.includes(readOnlyTag) === true,
-        ...(inputs.some(namesWebAddress) ? { visits: true as const } : {}),
+        ...(visits ? { visits: true as const } : {}),
       };
     });
 };
