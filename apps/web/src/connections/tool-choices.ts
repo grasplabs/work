@@ -160,6 +160,7 @@ export const appToolsOf = (
     name: toolWords(tool.name, integration.id),
     ...(tool.description === null ? {} : { description: tool.description }),
     kind: tool.readOnly ? "read" : "write",
+    ...(tool.visits === true ? { visits: true as const } : {}),
     choice: choiceOf(tool),
   }));
   const offered = new Set(tools.map(({ name }) => name));

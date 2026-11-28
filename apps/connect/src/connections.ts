@@ -7,6 +7,7 @@ import {
   toolClassOf,
 } from "@grasp-os/shared/connect";
 import type {
+  CatalogTool,
   ConnectionOwner,
   PersonalAccount,
   ToolClass,
@@ -272,33 +273,68 @@ export const allowedTool = (
 };
 
 /**
- * The names of the tools Composio tags read-only now in `toolkit`, as the
- * catalog lists them (`composioTools`): none while connect has no key or
- * the catalog can't be read, so that nothing is taken for a read then.
+ * The tools of `toolkit` as the catalog lists them now (`composioTools`):
+ * undefined while connect has no key or the catalog can't be read.
  */
-export const readOnlyNow = async (
+const catalogToolsNow = async (
   env: Env,
   toolkit: string
-): Promise<ReadonlySet<string>> => {
+): Promise<CatalogTool[] | undefined> => {
   const key = composioKey(env);
   if (key === undefined) {
-    return new Set();
+    return undefined;
   }
   try {
-    const tools = await composioTools(key, toolkit);
-    return new Set(
-      tools.flatMap(({ name, readOnly }) => (readOnly ? [name] : []))
-    );
+    return await composioTools(key, toolkit);
   } catch (error) {
     const code = connectErrors.codeOf(error);
     if (
       code === "connect.catalog_unavailable" ||
       code === "connect.catalog_entry_not_found"
     ) {
-      return new Set();
+      return undefined;
     }
     throw error;
   }
+};
+
+/**
+ * The names of the tools Composio tags read-only now in `toolkit`, as the
+ * catalog lists them (`catalogToolsNow`): none while it can't be read, so
+ * that nothing is taken for a read then.
+ */
+export const readOnlyNow = async (
+  env: Env,
+  toolkit: string
+): Promise<ReadonlySet<string>> =>
+  new Set(
+    ((await catalogToolsNow(env, toolkit)) ?? []).flatMap(
+      ({ name, readOnly }) => (readOnly ? [name] : [])
+    )
+  );
+
+/**
+ * Whether a tool a Composio connection runs as a read (`allowedTool`)
+ * takes a web address (`CatalogTool.visits`): then it may visit one, so a
+ * link the connection answered with is no more the person's than any
+ * other (call.ts `visitsOf`). Yes while the catalog can't be read, so no
+ * link is taken for the vendor's own for want of it.
+ */
+export const composioReadsAddresses = async (
+  env: Env,
+  connection: Pick<Connection, "tools" | "scope" | "provider">
+): Promise<boolean> => {
+  const tools = await catalogToolsNow(env, connection.provider);
+  if (tools === undefined) {
+    return true;
+  }
+  const tagged = new Set(
+    tools.flatMap(({ name, readOnly }) => (readOnly ? [name] : []))
+  );
+  return tools.some(
+    ({ name, visits }) =>
+      visits === true && allowedTool(connection, name, tagged)?.read === true
+  );
 };
 
 /**

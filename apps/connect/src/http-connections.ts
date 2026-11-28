@@ -98,10 +98,9 @@ import { resealBatchSize, vaultFor } from "./vault.ts";
 //   (redirects included); a request body is at most `requestBodyBytes`
 //   and a response's is read up to `responseBodyBytes`, counted as it
 //   arrives, then the call fails.
-// - Exfiltration from restricted data: a call from a context that read
-//   restricted data is held for its person like any change, reads too
-//   (policy.ts), as a Composio call is: its path and query go to a third
-//   party.
+// - Exfiltration through a read: its path and query go only to the one
+//   origin under the admin's paths, so no read visits an address of the
+//   caller's choosing (call.ts `visitsOf` holds those of remote servers).
 // - A call nobody can trace: each one is audited by call.ts's
 //   `connection.call` with its method, path (no query), status and the
 //   response's size (`HttpTrace`); never headers or bodies.

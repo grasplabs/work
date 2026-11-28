@@ -173,7 +173,10 @@ export type CallOutcome =
 /** One call, as far as connect got with it. */
 export interface CallRecord {
   /** The call as core stated it, once it parsed. */
-  call?: Omit<ConnectCall, "capability" | "input" | "attachments">;
+  call?: Omit<
+    ConnectCall,
+    "capability" | "input" | "attachments" | "addresses"
+  >;
   /** What its capability says, once verified: who called, for whom. */
   claims?: CapabilityClaims;
   /** Known once the action is found, or from a stored result. */
@@ -201,6 +204,8 @@ export interface CallRecord {
   provider?: string;
   /** The held action it made, or the one its person confirmed. */
   pendingActionId?: string;
+  /** For a read that visits web addresses (call.ts `visitsOf`): how many. */
+  visits?: number;
   /**
    * The SHA-256 of the old and new values it changed, as connect keeps
    * them (`call_changes`), for a write that said what it changed.
@@ -344,6 +349,8 @@ export const auditCall = async (
   // Which of the App's versions made the call, for a call from App code.
   add("appVersion", claims?.authority.appVersion);
   add("sideEffect", sideEffect);
+  // Only for a read that visits web addresses: how many, never which.
+  add("visits", record.visits);
   // Only when it is: from a context that had read restricted data.
   add("restricted", claims?.restricted === true ? true : undefined);
   add("reason", reason);

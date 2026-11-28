@@ -1,3 +1,4 @@
+import { namesWebAddress } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
   catalogLogoUrl,
@@ -556,13 +557,18 @@ const toolsOf = async (
   }
   return tools
     .filter((tool) => !isDeprecated(tool))
-    .map(({ slug, description, input_parameters: input, tags }) => ({
-      name: slug,
-      description: description ?? null,
-      inputs: Object.keys(input?.properties ?? {}),
-      // Strictly the tag: a tool that says nothing isn't taken for a read.
-      readOnly: tagsSchema.safeParse(tags).data?.includes(readOnlyTag) === true,
-    }));
+    .map(({ slug, description, input_parameters: input, tags }) => {
+      const inputs = Object.keys(input?.properties ?? {});
+      return {
+        name: slug,
+        description: description ?? null,
+        inputs,
+        // Strictly the tag: a tool that says nothing isn't taken for a read.
+        readOnly:
+          tagsSchema.safeParse(tags).data?.includes(readOnlyTag) === true,
+        ...(inputs.some(namesWebAddress) ? { visits: true as const } : {}),
+      };
+    });
 };
 
 /**

@@ -287,12 +287,19 @@ const callOutcome = ({
   return failed ? "failed" : "ok";
 };
 
-type StatedCall = Omit<ConnectCall, "capability" | "input" | "attachments">;
+type StatedCall = Omit<
+  ConnectCall,
+  "capability" | "input" | "attachments" | "addresses"
+>;
 
-/** The call as the audit log states it: never its input or its files. */
+/**
+ * The call as the audit log states it: never its input, its files or the
+ * addresses core found in it.
+ */
 const statedOf = ({
   input: _input,
   attachments: _attachments,
+  addresses: _addresses,
   ...stated
 }: Omit<ConnectCall, "capability">): StatedCall => stated;
 
@@ -1103,6 +1110,7 @@ export default class Connect
         recovery: progress.recovery,
         pendingActionId: held?.id,
         http: progress.http,
+        visits: progress.visits,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(progress, lost ? undefined : detailsOf(error))
@@ -1127,6 +1135,7 @@ export default class Connect
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
       http: progress.http,
+      visits: progress.visits,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

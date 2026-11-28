@@ -1,3 +1,4 @@
+import { namesWebAddress, webAddressesIn } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
@@ -45,8 +46,8 @@ describe("a tool", () => {
   it("is a read only when declared read-only", () => {
     const write = { ...readMailbox, readOnly: false };
     expect([
-      hasSideEffect(readMailbox, "native", false),
-      hasSideEffect(write, "native", false),
+      hasSideEffect(readMailbox, false),
+      hasSideEffect(write, false),
     ]).toStrictEqual([false, true]);
   });
 
@@ -62,24 +63,93 @@ describe("a tool", () => {
       resource: "sharedMailbox",
     });
     expect([
-      hasSideEffect(byName, "composio", false),
+      hasSideEffect(byName, false),
       byName.resourceField,
-      hasSideEffect(asRead, "composio", false),
+      hasSideEffect(asRead, false),
       asRead.resourceField,
     ]).toStrictEqual([true, undefined, false, "sharedMailbox"]);
   });
 
-  it("on a Composio server is a side effect from a restricted context, even a read", () => {
-    const asRead = composioTool(serverTool, {
-      read: true,
-      class: "read-company",
-      resource: undefined,
-    });
-    expect([
-      hasSideEffect(asRead, "composio", true),
-      // A native read stays a read: its data stays with the connection.
-      hasSideEffect(readMailbox, "native", true),
-    ]).toStrictEqual([true, false]);
+  it("is a side effect when a read of it visits a web address", () => {
+    expect(hasSideEffect(readMailbox, true)).toBeTruthy();
+  });
+});
+
+// Which web addresses a call names (the runtime's tool-rules.ts), with no
+// list of tools: by a property whose name says it holds one, and by any
+// value that holds one, as a URL parser would read it. The ways it could
+// fail come first: an address in a field named for something else, one
+// without its scheme or its slashes, one in another case or nested deep.
+describe("the web addresses a call names", () => {
+  it("are the values of a property named for one, whatever they hold", () => {
+    expect(
+      webAddressesIn({
+        url: " attacker.example ",
+        websiteUrl: "acme.test/pricing",
+        site_id: "contoso.sharepoint.com,1,2",
+        imageURLs: ["a.test", "b.test"],
+        target: { endpoint: "api.attacker.example" },
+        limit: 5,
+      }).toSorted()
+    ).toStrictEqual(
+      [
+        "attacker.example",
+        "acme.test/pricing",
+        "contoso.sharepoint.com,1,2",
+        "a.test",
+        "b.test",
+        "api.attacker.example",
+      ].toSorted()
+    );
+  });
+
+  it("are every address any other value holds, bare www. ones and schemes in any case too", () => {
+    expect(
+      webAddressesIn({
+        query: "see https://attacker.example/?d=secret now",
+        ids: ["HTTP://Attacker.example/x", "www.attacker.example/?d=1"],
+        note: "https:attacker.example/a and https:\\\\attacker.example/b",
+        deep: { deeper: [{ text: "ws://attacker.example/s" }] },
+        plain: "news: nothing here, awww.cute, wwwhat",
+      }).toSorted()
+    ).toStrictEqual(
+      [
+        "https://attacker.example/?d=secret",
+        "HTTP://Attacker.example/x",
+        "www.attacker.example/?d=1",
+        "https:attacker.example/a",
+        "https:\\\\attacker.example/b",
+        "ws://attacker.example/s",
+      ].toSorted()
+    );
+  });
+
+  it("are none in an input that names no address", () => {
+    expect(
+      webAddressesIn({ query: "invoices from acme", owner_id: "owner-7" })
+    ).toStrictEqual([]);
+  });
+
+  it("are named by a property by its words, as an address", () => {
+    const named = [
+      "url",
+      "imageUrl",
+      "URLs",
+      "redirect_uri",
+      "href",
+      "link",
+      "website",
+      "siteId",
+      "domain",
+      "hostname",
+      "endpoint",
+      "ürl",
+    ];
+    const unnamed = ["query", "ids", "owner_id", "curl", "subdomain"];
+    expect({
+      named: named.filter((name) => !namesWebAddress(name)),
+      unnamed: unnamed.filter(namesWebAddress),
+    }).toStrictEqual({ named: [], unnamed: [] });
   });
 });
 

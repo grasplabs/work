@@ -75,6 +75,20 @@ export const connectCallSchema = z.strictObject({
    * hands: only core's workflow host sets it.
    */
   attachments: attachmentBytesSchema.optional(),
+  /**
+   * Of the web addresses `input` names (the runtime's `webAddressesIn`),
+   * those the chat's person typed in the chat (`typed`), and those this
+   * connection answered with in it (`returned`), as core finds them: only
+   * on a call of a chat's agent, and only when there are any. Connect holds
+   * a read of a remote server that names any other for the person, as a
+   * visit (call.ts `visitsOf`).
+   */
+  addresses: z
+    .strictObject({
+      typed: z.array(z.string().min(1)),
+      returned: z.array(z.string().min(1)),
+    })
+    .optional(),
 });
 export type ConnectCall = z.infer<typeof connectCallSchema>;
 
@@ -1485,6 +1499,12 @@ export interface CatalogTool {
    * changes things.
    */
   readOnly: boolean;
+  /**
+   * Present on a Composio tool whose input names a web address (the
+   * runtime's `namesWebAddress`): run as a read, it still asks its person
+   * first whenever the address isn't one they typed.
+   */
+  visits?: true;
 }
 
 /**
@@ -1907,9 +1927,15 @@ export interface PendingAction {
   restricted: boolean;
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because of where it was asked.
+   * (core's ungranted-reads.ts), held because it would visit a web address.
    */
   permissionId: string | null;
+  /**
+   * The web addresses a read held for its person would visit, none of them
+   * typed by the person (`ConnectCall.addresses`): it is shown as a visit
+   * to their hosts. Absent for any other held call.
+   */
+  visits?: string[];
   connectionId: string;
   /**
    * The connection as people know it, by what it reaches and its account,

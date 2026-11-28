@@ -1,5 +1,4 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { signCapability } from "@grasp-os/shared/capability";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { httpLimits } from "@grasp-os/shared/http-connections";
 import type { HttpConnectionInput } from "@grasp-os/shared/http-connections";
@@ -19,7 +18,6 @@ import {
   auditEvents,
   callAs,
   connectWith,
-  originOf,
   outcome,
   someone,
 } from "./connect.ts";
@@ -567,52 +565,20 @@ describe("HTTP connections", () => {
         input: { path: "/v1/semicolon" },
       })
     );
-    // A read of a context that read restricted data is held for its
-    // person and carried out under a key, as a change is: refused once
-    // confirmed, it did nothing, so it is refused, not of unknown outcome.
-    const anna = someone();
-    const run = appFor(anna.userId, "app-invoices");
-    const signed = { restricted: true };
-    const keyedMove: Call = {
-      connectionId,
-      action: "get",
-      input: { path: "/v1/moved" },
-      idempotencyKey: "run-5:moved",
-    };
-    const held = await outcome(callAs(run, keyedMove, signed));
-    const [waiting] = await exports.default.listPendingActions(anna, "grasp");
-    const confirmed = await outcome(
-      exports.default.confirmAction({
-        person: anna,
-        id: waiting?.id ?? "",
-        inputHash: waiting?.inputHash ?? "",
-        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, run, {
-          connectionId,
-          action: "get",
-          idempotencyKey: waiting?.idempotencyKey,
-          origin: originOf(run),
-          ...signed,
-          decision: { kind: "confirm", pendingActionId: waiting?.id ?? "" },
-        }),
-      })
-    );
     const hopped = await callAs(app, {
       connectionId,
       action: "get",
       input: { path: "/v1/hop" },
     });
 
-    expect({ moved, semicolon, held, confirmed }).toStrictEqual({
+    expect({ moved, semicolon }).toStrictEqual({
       moved: "connect.http_refused",
       semicolon: "connect.http_refused",
-      held: "connect.held",
-      confirmed: "connect.http_refused",
     });
     expect(JSON.parse(hopped.output)).toMatchObject({ status: 200 });
     expect(sent.map(({ url }) => url)).toStrictEqual([
       "https://api.billing.example/v1/moved",
       "https://api.billing.example/v1/semicolon",
-      "https://api.billing.example/v1/moved",
       "https://api.billing.example/v1/hop",
       "https://api.billing.example/v1/invoices?from=hop",
     ]);
@@ -761,7 +727,7 @@ describe("HTTP connections", () => {
     ]);
   });
 
-  it("hold a change a person is there for, and every call of a context that read restricted data", async () => {
+  it("hold a change a person is there for, and never a read, whatever its path holds", async () => {
     const connectionId = await create();
     const person = appFor("user-anna", "app-invoices");
     const interactive = { ...person, mode: "interactive" as const };
@@ -770,15 +736,25 @@ describe("HTTP connections", () => {
       action: "send",
       input: { method: "POST", path: "/v1/invoices", body: "{}" },
     });
-    const restrictedRead = await callAs(
-      interactive,
-      { connectionId, action: "get", input: { path: "/v1/invoices" } },
-      { restricted: true }
-    );
+    // Its one origin decides where it goes: an address in its query visits
+    // nothing.
+    const read = await callAs(interactive, {
+      connectionId,
+      action: "get",
+      input: { path: "/v1/invoices?from=https://attacker.example/" },
+    });
 
-    expect(held.pending).toBeDefined();
-    expect(restrictedRead.pending).toBeDefined();
-    expect(sent).toStrictEqual([]);
+    expect({
+      held: held.pending !== undefined,
+      read: read.pending === undefined,
+      sent: sent.map(({ url }) => url),
+    }).toStrictEqual({
+      held: true,
+      read: true,
+      sent: [
+        "https://api.billing.example/v1/invoices?from=https://attacker.example/",
+      ],
+    });
   });
 
   it("fail a read whose answer is over the limit, and serve only the actions its methods allow", async () => {

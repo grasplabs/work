@@ -48,7 +48,8 @@ import { workspace } from "./durable-objects.ts";
 // on. A new chat starts unmarked.
 //
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
-// would write for others. Which writes those are, from the code:
+// would write for others; the mark holds no read. Which writes those are,
+// from the code:
 // - A write to an App (`env.apps.call`, a mutation or an action): its
 //   data is read by the App's members. Held in the chat for its person
 //   (held-app-calls.ts) while the chat is marked, in Grasp's own chat or
@@ -56,17 +57,16 @@ import { workspace } from "./durable-objects.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, held-starts.ts). A marked chat's reads whose
-//   input leaves for a third party (a Composio toolkit's, an HTTP
-//   connection's) are held too: its calls are signed restricted
-//   (bindings.ts `capabilityFor`, GRA-1928), with or without a grant. Its
-//   reads of a native connector go to the company's own tenant, and run.
+//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
+//   one goes only to the connection's vendor, who already sees what it
+//   answers, unless its input names a web address the person didn't
+//   type, which is held in every chat (connect's call.ts `visitsOf`).
 // - A query of an App (`env.apps.call`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a live App's `console`
 //   lines and thrown errors that quote it: server-logs.ts,
 //   app-error-log.ts), which its builders and their agents read: allowed
 //   and audited (GRA-1928). A toolkit read the App makes for it in its
-//   own context isn't held: GRA-2220.
+//   own context isn't held for being asked from a marked chat: GRA-2220.
 // - Building an App or a workflow writes a draft its builders read, and
 //   asking for an App's npm packages (`env.build.resolveDependencies`)
 //   keeps a `purpose` they read: GRA-1918.

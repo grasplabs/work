@@ -347,7 +347,7 @@ export const ToolSelect = ({
 }) => {
   const note = {
     never: words.neverNote,
-    read: words.toolReadNote,
+    read: tool.visits === true ? words.toolVisitsNote : words.toolReadNote,
     write: words.toolWriteNote,
   };
   return (

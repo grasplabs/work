@@ -56,6 +56,9 @@ export const ToolChoice = ({
         {tool.description === null ? null : (
           <ItemDescription>{tool.description}</ItemDescription>
         )}
+        {tool.visits === true && tool.readOnly ? (
+          <ItemDescription>{t`Visits web addresses: asks first`}</ItemDescription>
+        ) : null}
       </ItemContent>
       <ItemActions>
         {choice === undefined ? (

@@ -34,6 +34,11 @@ import { parameterSegment } from "./protocol.ts";
 //   until someone sends it. It reaches conversations when its name reads
 //   or writes what people said. Anything else reaches what its connection
 //   holds: the person's own, or the company's.
+// - A call whose input names a web address, by a property's name or by a
+//   value (`webAddressesIn`), may send it to whoever that address names:
+//   connect holds such a read of a remote server for its person, in every
+//   chat, unless they typed the address (connect's call.ts `visitsOf`).
+//   It stays a read: its class, and so who may call it, doesn't change.
 // - A declared tool's routes are read too: the author picks its name, but
 //   not the vendor's paths, and egress holds it to them (GRA-2356). A
 //   path's literal words say what its name may not: one Grasp never runs
@@ -940,6 +945,88 @@ const namesPeople = (
   const toFirst = to !== "none" && nameWords[0] === "to";
   const toLast = to === "either" && nameWords.at(-1) === "to";
   return (toFirst || toLast) && !namesNobody(schema);
+};
+
+/**
+ * Input property words, matched where a word starts (`websiteUrl`,
+ * `site_id`, `URLs`), that say its value is a web address: whoever the
+ * address names may get the request, whatever the tool reads.
+ */
+const webAddressWords: readonly string[] = [
+  "domain",
+  "endpoint",
+  "host",
+  "href",
+  "link",
+  "site",
+  "uri",
+  "url",
+  "website",
+];
+
+/**
+ * Whether an input property's name says its value is a web address. A
+ * name outside plain ASCII can't be read by words, so it counts as one.
+ */
+export const namesWebAddress = (name: string): boolean =>
+  !plainName.test(name) ||
+  wordsOf(name).some((word) =>
+    webAddressWords.some((start) => word.startsWith(start))
+  );
+
+/**
+ * Whether a tool whose input schema is `schema` takes a web address: a
+ * property at any depth names one (`namesWebAddress`).
+ */
+export const takesWebAddress = (schema: Json): boolean =>
+  allProperties(schema).some(([name]) => namesWebAddress(name));
+
+/**
+ * A web address in text, whatever the property holding it is called: from
+ * a scheme a fetch follows (`http`, `https`, `ws`, `wss`, `ftp`, in any
+ * case, with or without its slashes, which a URL parser adds) where a
+ * scheme can start, or from `www.` where a host can start, up to the next
+ * space or character RFC 3986 never lets an address hold unescaped.
+ */
+const webAddressPattern =
+  /(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)[^\s<>"`{}|^]*/giu;
+
+/** The web addresses `text` holds anywhere in it (`webAddressPattern`). */
+export const webAddressesInText = (text: string): string[] =>
+  [...text.matchAll(webAddressPattern)].map(([address]) => address);
+
+/**
+ * Every web address a JSON value names, each once: every string under a
+ * property whose name says it is one (`namesWebAddress`), whole but for
+ * the spaces around it, and every address any string holds
+ * (`webAddressesInText`). The same for a call's input and for what a call
+ * answered. Walked with a stack of its own: the value was checked for size
+ * where it came in.
+ */
+export const webAddressesIn = (value: Json): string[] => {
+  const found = new Set<string>();
+  const pending: [Json, boolean][] = [[value, false]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [at, named] = next;
+    if (typeof at === "string") {
+      const whole = at.trim();
+      if (named && whole !== "") {
+        found.add(whole);
+      }
+      for (const address of webAddressesInText(at)) {
+        found.add(address);
+      }
+    } else if (isJsonArray(at)) {
+      pending.push(...at.map((each): [Json, boolean] => [each, named]));
+    } else if (isRecord(at)) {
+      for (const [key, each] of Object.entries(at)) {
+        if (each !== undefined) {
+          pending.push([each, named || namesWebAddress(key)]);
+        }
+      }
+    }
+  }
+  return [...found];
 };
 
 /** What the rules find in a tool's name and input schema. */

@@ -48,7 +48,7 @@ export const composioToolkits = [
   },
   // The toolkits of the tests' connections to a mail provider's server
   // (test/mail-connection.ts), each holding the tools of `taggedTools`.
-  ...["mail", "mail_own", "crm", "bulk"].map((slug) => ({
+  ...["mail", "mail_own", "crm", "bulk", "web"].map((slug) => ({
     slug,
     name: slug,
     composio_managed_auth_schemes: ["OAUTH2"],
@@ -77,10 +77,14 @@ const mailChanges = ["mail.send", "MAIL_SEND", "MAIL_REPLY"];
 
 /**
  * Each toolkit's tools: those Composio tags read-only (`readOnlyHint`),
- * which the tests allow as reads, and the rest, listed without the tag.
- * Connect runs a tool as a read only if Composio tags it so.
+ * which the tests allow as reads, and the rest, listed without the tag,
+ * and the input properties of those that list any (`inputs`). Connect runs
+ * a tool as a read only if Composio tags it so.
  */
-const taggedTools: Record<string, { reads: string[]; changes: string[] }> = {
+const taggedTools: Record<
+  string,
+  { reads: string[]; changes: string[]; inputs?: Record<string, string[]> }
+> = {
   // With the CRM's tools in Stephen's eval (fixtures/stephen-world.ts).
   hubspot: {
     reads: ["HUBSPOT_LIST_CONTACTS", "HUBSPOT_SEARCH_NOTES"],
@@ -91,6 +95,12 @@ const taggedTools: Record<string, { reads: string[]; changes: string[] }> = {
   mail_own: { reads: mailReads, changes: mailChanges },
   crm: { reads: ["CRM_LIST_CONTACTS"], changes: [] },
   bulk: { reads: bulkTools, changes: [] },
+  // A scraper's: its read takes a web address, which it visits.
+  web: {
+    reads: ["WEB_READ_PAGE", "WEB_SEARCH"],
+    changes: [],
+    inputs: { WEB_READ_PAGE: ["url"], WEB_SEARCH: ["query"] },
+  },
 };
 
 /** The one key Acme CRM's provider accepts. */
@@ -159,7 +169,12 @@ const composioApi = async (request, url) => {
       items: [
         ...tools.reads.map((slug) => ({ slug, tags: ["readOnlyHint"] })),
         ...tools.changes.map((slug) => ({ slug })),
-      ],
+      ].map((tool) => ({
+        ...tool,
+        input_parameters: {
+          properties: Object.fromEntries((tools.inputs?.[tool.slug] ?? []).map((name) => [name, { type: "string" }])),
+        },
+      })),
       next_cursor: null,
     });
   }

@@ -34,7 +34,7 @@ import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
-import { formatDateTime } from "../format.ts";
+import { formatDateTime, formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { DecisionButton } from "./decision-button.tsx";
@@ -63,6 +63,12 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
   },
   list: { margin: 0, paddingInlineStart: 0, listStyleType: "none" },
+  // A web address a held visit sends to, whole: long ones wrap anywhere.
+  address: {
+    fontFamily: font.mono,
+    fontSize: font.textSm,
+    overflowWrap: "anywhere",
+  },
   stack: {
     display: "grid",
     justifyItems: "start",
@@ -449,12 +455,65 @@ export const useShown = ({
   };
 };
 
-/** A held write's name: what it does, on which connection. */
+/**
+ * The host a web address names, as a URL parser reads it, one without a
+ * scheme as if it had `https://`; the address whole when none reads.
+ */
+const hostOf = (address: string): string => {
+  const direct = URL.parse(address)?.host ?? "";
+  if (direct !== "") {
+    return direct;
+  }
+  const host = URL.parse(`https://${address}`)?.host ?? "";
+  return host === "" ? address : host;
+};
+
+/** The hosts a held visit's addresses name, each once (`hostOf`), joined as the page's language joins a list. */
+const hostsOf = (
+  visits: readonly string[]
+): { hosts: string; count: number } => {
+  const hosts = [...new Set(visits.map(hostOf))];
+  return { hosts: formatList(hosts.map(shownVisibly)), count: hosts.length };
+};
+
+/** A held write's name: what it does, on which connection; a visit by its hosts. */
 const useHeldName = (action: PendingAction): string => {
   const { t } = useLingui();
   const title = action.description?.title ?? action.action;
   const connection = action.connectionName ?? action.connectionId;
+  if (action.visits !== undefined) {
+    const { hosts } = hostsOf(action.visits);
+    return t`${connection} visiting ${hosts}`;
+  }
   return t`${title} on ${connection}`;
+};
+
+/**
+ * Where a held visit would send its request, and why that asks: each
+ * address it visits, whole, every character nobody sees as an escape.
+ */
+const VisitNote = ({ visits }: { visits: readonly string[] }) => {
+  const { hosts, count } = hostsOf(visits);
+  return (
+    <div {...stylex.props(styles.stack)}>
+      <Text as="p" size="sm">
+        <Plural
+          one={`This sends the address and the request below to ${hosts}, a website outside Grasp. They can carry what this chat has read.`}
+          other={`This sends the addresses and the request below to ${hosts}, websites outside Grasp. They can carry what this chat has read.`}
+          value={count}
+        />
+      </Text>
+      <ul {...stylex.props(styles.list, styles.value)}>
+        {visits.map((address) => (
+          <li key={address}>
+            <code {...stylex.props(styles.address)}>
+              {shownVisibly(address)}
+            </code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 };
 
 /** The person's yes to a held write, as core takes it: for exactly the input they were shown. */
@@ -614,6 +673,9 @@ export const HeldWrite = ({
   const pausedBy = pause.held ? pauseId : undefined;
   const title = action.description?.title ?? action.action;
   const what = useHeldName(action);
+  const { visits } = action;
+  const connection = action.connectionName ?? action.connectionId;
+  const visited = visits === undefined ? undefined : hostsOf(visits).hosts;
   // Read again however it went: a failed decision may have changed
   // something too (the action gone already, say).
   const decide = async (
@@ -638,32 +700,55 @@ export const HeldWrite = ({
       <Confirmation approval={{ id: action.id }} state="approval-requested">
         <ConfirmationTitle>
           <ConfirmationRequest>
-            <Trans>Waiting for you: {title}</Trans>
+            {visited === undefined ? (
+              <Trans>Waiting for you: {title}</Trans>
+            ) : (
+              <Trans>
+                Let {connection} visit {visited}?
+              </Trans>
+            )}
           </ConfirmationRequest>
         </ConfirmationTitle>
+        {visits === undefined ? null : <VisitNote visits={visits} />}
         <HeldWriteDetails action={action} shown={shown} />
         <ConfirmationActions>
           <DecisionButton
             disabled={busy}
-            label={t`Reject ${what}`}
+            label={
+              visited === undefined
+                ? t`Reject ${what}`
+                : t`Don't let ${connection} visit ${visited}`
+            }
             onPress={async () => {
               await decide(declineHeld(action), false);
             }}
             pausedBy={pausedBy}
             variant="outline"
           >
-            <Trans>Reject</Trans>
+            {visited === undefined ? (
+              <Trans>Reject</Trans>
+            ) : (
+              <Trans>Don&apos;t visit</Trans>
+            )}
           </DecisionButton>
           <DecisionButton
             describedBy={shown.unseen ? shown.unseenId : undefined}
             disabled={busy || shown.unseen}
-            label={t`Confirm ${what}`}
+            label={
+              visited === undefined
+                ? t`Confirm ${what}`
+                : t`Let ${connection} visit ${visited}`
+            }
             onPress={async () => {
               await decide(confirmHeld(action), true);
             }}
             pausedBy={pausedBy}
           >
-            <Trans>Confirm</Trans>
+            {visited === undefined ? (
+              <Trans>Confirm</Trans>
+            ) : (
+              <Trans>Visit</Trans>
+            )}
           </DecisionButton>
         </ConfirmationActions>
       </Confirmation>

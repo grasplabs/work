@@ -45,6 +45,7 @@ import {
 } from "./bindings.ts";
 import type { ConnectionGrant, UngrantedRead } from "./bindings.ts";
 import { textsOf } from "./channels/stephen-rules.ts";
+import { chatAddressesOf, keepReturnedAddresses } from "./chat-addresses.ts";
 import {
   askInChat,
   askableConnections,
@@ -1208,7 +1209,19 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
         action,
         input
       );
-      return { grant: named, request: signed, shape: checked };
+      // Which of its web addresses the person typed, or the connection
+      // gave back, in this chat: connect asks before visiting any other.
+      const addresses = await chatAddressesOf(
+        this.env,
+        scope,
+        named.connection.connectionId,
+        signed.input
+      );
+      return {
+        grant: named,
+        request: addresses === undefined ? signed : { ...signed, addresses },
+        shape: checked,
+      };
     })().catch(
       async (error: unknown) =>
         await auditRefusal(
@@ -1290,6 +1303,7 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     if (shape !== undefined) {
       await keptForChatApp(this.env, scope, shape, output);
     }
+    await keepReturnedAddresses(this.env, scope, connectionId, result.output);
     await recordSources(this.env, scope, [connectionId], [read]);
     // Recorded with the chat first: a run that ended since keeps nothing.
     // Kept in the Brain once the agent has its answer, never in its way.
@@ -1345,8 +1359,8 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
       if (grant === undefined) {
         // Or, with none, a call the agent makes with no grant
         // (ungranted-reads.ts): a write through a shared connection, or a
-        // read held because the chat read something only its person may
-        // read (GRA-1928), by the same rule now.
+        // read held because it would visit a web address, by the same rule
+        // now.
         const { capability, scope: call } = await this.#ungrantedHeld(
           held,
           heldCall
@@ -1395,6 +1409,14 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     }
     if (outcome.state === "done" || outcome.state === "failed") {
       await markIfNotEveryones(this.env, scope, request.connectionId);
+      if (outcome.state === "done") {
+        await keepReturnedAddresses(
+          this.env,
+          scope,
+          request.connectionId,
+          outcome.result.output
+        );
+      }
       await recordSources(this.env, scope, [request.connectionId], [read]);
     }
     await recordToolCall(

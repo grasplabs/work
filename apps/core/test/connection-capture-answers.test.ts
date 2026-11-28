@@ -10,7 +10,7 @@ import { answerCaptureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { askAfresh, chatOf, codeStep, says } from "./agent-chat.ts";
+import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -254,9 +254,9 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
       await grant(chat, mail.id, "MAIL", ["mail.search", "mail.read"]);
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
-      await askAfresh(chat, "Find it.");
+      await chat.ask("Find it.");
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
-      await askAfresh(chat, "Read it.");
+      await chat.ask("Read it.");
       // oxlint-disable-next-line no-await-in-loop -- one chat at a time
       await captures(mail.id, 2);
     }
@@ -359,7 +359,7 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
         })
       );
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
-      await askAfresh(chat, "Read it.");
+      await chat.ask("Read it.");
       // oxlint-disable-next-line no-await-in-loop -- its capture first
       await captures(own.id, index + 1);
       // oxlint-disable-next-line no-await-in-loop -- one answer at a time
@@ -445,7 +445,7 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- one answer at a time
       await own.answer("mail.read", answer);
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
-      await askAfresh(chat, "Read it.");
+      await chat.ask("Read it.");
       // oxlint-disable-next-line no-await-in-loop -- its capture first
       await captures(own.id, index + 1);
     }
@@ -517,7 +517,7 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
 
     for (const ask of ["Send it.", "Find it.", "Find ours."]) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
-      await askAfresh(chat, ask);
+      await chat.ask(ask);
     }
     // The company read's capture last: once it is in, the calls before it
     // ended, and the own connection's held write and error kept nothing.
@@ -716,7 +716,7 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
       { timeout: 10_000, interval: 50 }
     );
     // The shared connection is still there and still answers.
-    await askAfresh(chat, "Read it again.");
+    await chat.ask("Read it again.");
     const sharedAfter = await captures(company.id, 2);
     const listedAfter = await person.api.connections.list();
     const sharedKept = await recalled(person.userId, shared);
@@ -768,13 +768,13 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
     };
 
     await answering(`First ${marker}`);
-    await askAfresh(chat, "Page one.");
+    await chat.ask("Page one.");
     await captures(own.id, 1);
     await answering(`Changed ${marker}`);
-    await askAfresh(chat, "Page one again.");
+    await chat.ask("Page one again.");
     await captures(own.id, 2);
     await answering(`Second page ${marker}`);
-    await askAfresh(chat, "Page two.");
+    await chat.ask("Page two.");
     await captures(own.id, 3);
 
     const [first, second] = await Promise.all(
@@ -838,9 +838,9 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
     );
     await grant(chat, own.id, "MAIL", ["mail.read", "mail.search"]);
 
-    await askAfresh(chat, "Read it.");
+    await chat.ask("Read it.");
     await captures(own.id, 1);
-    await askAfresh(chat, "Find it.");
+    await chat.ask("Find it.");
     const events = await captures(own.id, 2);
 
     const kept = await recalled(person.userId, marker);

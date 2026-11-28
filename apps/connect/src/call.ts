@@ -6,6 +6,7 @@ import {
   isNeverTool,
   maxRetryAfterSeconds,
   stampMetaKey,
+  webAddressesIn,
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
@@ -36,6 +37,7 @@ import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
 import {
   allowedToolNow,
+  composioReadsAddresses,
   composioServer,
   usableConnection,
 } from "./connections.ts";
@@ -61,7 +63,7 @@ import {
 } from "./idempotency.ts";
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
 import { requirePointedMailbox } from "./mailboxes.ts";
-import { connectorAction } from "./mcp-connectors.ts";
+import { connectorAction, connectorReadsAddresses } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
   McpServer,
@@ -76,6 +78,7 @@ import {
   composioTool,
   didNothing,
   hasSideEffect,
+  isRemote,
   uncertainFailure,
   withProvenance,
 } from "./policy.ts";
@@ -271,6 +274,8 @@ export interface CallProgress extends Repeat {
    * is checked, its status and size once answered, for the audit log.
    */
   http?: HttpTrace;
+  /** Set for a read that visits web addresses (`visitsOf`): how many. */
+  visits?: number;
 }
 
 type Input = Record<string, Json>;
@@ -420,13 +425,77 @@ const actionFor = async (
 };
 
 /**
+ * The web addresses a read of `tool` on `connection` would visit with
+ * `input` (`webAddressesIn`): those its person didn't type in the chat
+ * (`ConnectCall.addresses`), but for those the connection itself
+ * answered with in it, on a connection whose reads take no web address
+ * (`composioReadsAddresses`, `connectorReadsAddresses`). Such a read is
+ * a side effect (policy.ts `hasSideEffect`), held for its person in every
+ * chat: whoever an address names gets what the call sends, so an address
+ * the agent wrote may carry anything the chat read, and the person
+ * decides on the address itself. One a vendor answered with is the
+ * vendor's own (a Linear issue's link), unless the connection fetches
+ * what it is given, as a scraper does: then the agent could pick among
+ * links an attacker planted. Only a read of a remote server visits: a
+ * native connector's reads reach its own vendor's hosts, an HTTP
+ * connection's its one origin, and a change waits for its person anyway
+ * (R7). Core names typed addresses only for a chat's call, so each one an
+ * App's or a run's call names is a visit.
+ */
+const visitsOf = async (
+  env: Env,
+  connection: Connection,
+  tool: McpTool,
+  input: Input,
+  addresses: ConnectCall["addresses"]
+): Promise<string[]> => {
+  if (!tool.readOnly || !isRemote(connection.serverKind)) {
+    return [];
+  }
+  const typed = new Set(addresses?.typed);
+  const unknown = webAddressesIn(input).filter(
+    (address) => !typed.has(address)
+  );
+  const returned = new Set(addresses?.returned);
+  const unreturned = unknown.filter((address) => !returned.has(address));
+  if (unreturned.length === unknown.length) {
+    return unknown;
+  }
+  const readsAddresses =
+    connection.serverKind === "composio"
+      ? await composioReadsAddresses(env, connection)
+      : await connectorReadsAddresses(env, connection);
+  return readsAddresses ? unknown : unreturned;
+};
+
+/**
+ * Whether a call of `tool` on `connection` is a side effect
+ * (`hasSideEffect`), and the web addresses it would visit (`visitsOf`),
+ * as `progress` then says for the audit log.
+ */
+const effectOf = async (
+  env: Env,
+  connection: Connection,
+  tool: McpTool,
+  { input, addresses }: { input: Input; addresses: ConnectCall["addresses"] },
+  progress: CallProgress
+): Promise<{ sideEffect: boolean; visits: string[] }> => {
+  const visits = await visitsOf(env, connection, tool, input, addresses);
+  const sideEffect = hasSideEffect(tool, visits.length > 0);
+  progress.sideEffect = sideEffect;
+  if (visits.length > 0) {
+    progress.visits = visits.length;
+  }
+  return { sideEffect, visits };
+};
+
+/**
  * Whether a side effect waits for its person. One a person is there for
  * (`interactive`) waits for them to confirm it on a view of the exact
- * input (R7). So does every one of a context that read restricted data
- * (R12), whatever it is: what it sends may carry that data, so the person
- * it acts for decides, warned. Its reads of a native connector go on; on
- * Composio every call of such a context is a side effect (policy.ts). A
- * workflow run's other side effects come
+ * input (R7), a read that visits a web address too (`visitsOf`). So does
+ * every one of a context that read restricted data (R12), whatever it is:
+ * what it sends may carry that data, so the person it acts for decides,
+ * warned. A workflow run's other side effects come
  * from reviewed code or pass a decision, and run. The held action a
  * person just confirmed (`held`) runs. Every side effect of a turn nobody
  * was there for (`unattended`) is held, whoever makes it.
@@ -683,9 +752,8 @@ export const recoverableNow = async (env: Env, row: Row): Promise<boolean> => {
  * Refuses a tool that isn't a read for work that may only read
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
- * because of where it was asked (`restricted`: its input leaves for a
- * third party, policy.ts) is still a read, and waits for its person
- * (GRA-1928). Refuses a side effect of a turn nobody was there for
+ * because it would visit a web address (`visitsOf`) is still a read, and
+ * waits for its person. Refuses a side effect of a turn nobody was there for
  * (`unattended`) that carries no end for what is held.
  */
 const requireAllowedEffect = (
@@ -1090,9 +1158,10 @@ export const requireHeldFiles = async (
 /**
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
- * and person. A side effect a person is there for, or of a restricted
- * context, is held for the person instead (`pending`), unless it is the
- * held action `held` they just confirmed.
+ * and person. A side effect a person is there for (a read that visits a
+ * web address too, `visitsOf`), or of a restricted context, is held for
+ * the person instead (`pending`), unless it is the held action `held`
+ * they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */
@@ -1137,12 +1206,13 @@ export const carryOut = async (
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
     await actionFor(env, connection, claims, call.action, progress);
-  const sideEffect = hasSideEffect(
+  const { sideEffect, visits } = await effectOf(
+    env,
+    connection,
     tool,
-    connection.serverKind,
-    claims.restricted
+    { input, addresses: call.addresses },
+    progress
   );
-  progress.sideEffect = sideEffect;
   requireAllowedEffect(claims, tool, sideEffect);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);
@@ -1180,6 +1250,7 @@ export const carryOut = async (
       inputHash,
       idempotencyKey,
       stamp: call.stamp ?? null,
+      visits,
     });
     return { ...heldAnswer, sideEffect, replayed: false, pending };
   }

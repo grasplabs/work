@@ -22,6 +22,8 @@ export interface AppTool {
   description?: string;
   /** Whether it only reads or changes something. */
   kind: AppToolKind;
+  /** Its input names a web address: a read of it asks first whenever it would visit one. */
+  visits?: true;
   /** What Grasp may do with it now. */
   choice: AppToolChoice;
   /**
