@@ -8,6 +8,7 @@ import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages } from "../src/pages.ts";
 import { rollback } from "../src/publish.ts";
+import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -361,12 +362,50 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     await buildPages(env, files.files, fixture.app);
     await scannedAgo(request.id, cleanScanMaxAgeMs + 60 * 1000);
 
-    const built = await whileSourcesDown(
-      [page, server],
-      async () => await outcome(buildPages(env, files.files, fixture.app))
-    );
+    const built = await whileSourcesDown([page, server], async () => {
+      const build = await outcome(buildPages(env, files.files, fixture.app));
+      const { pages } = await buildOnSave(
+        env,
+        { app: fixture.app, version: 0, files: files.files },
+        { profile: "production" }
+      );
+      return {
+        build,
+        saved: pages.status,
+        said: pages.error?.includes("security check couldn't be completed"),
+      };
+    });
 
-    expect(built).toBe("package.scan_overdue");
+    expect(built).toStrictEqual({
+      build: "package.scan_overdue",
+      saved: "error",
+      said: true,
+    });
+  });
+
+  it("say why an approved package can't run where the App imports it, as its pages and server code compile", async () => {
+    const name = named("nodeish");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          'import { readFileSync } from "fs";\nexport const Bars = () => null;\nexport const double = (n) => n * 2;\nexport const reach = () => readFileSync("x");',
+      },
+    });
+    const files = appFiles(name, name);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name]);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    const code = await buildAppCode(env, files.files, fixture.app);
+    const says = "needs Node.js's fs module";
+
+    expect({
+      pages: saidOf(pages).includes(says),
+      code: saidOf(code).includes(says),
+    }).toStrictEqual({ pages: true, code: true });
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {

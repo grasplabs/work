@@ -185,7 +185,9 @@ const bundle = async (
     // can cause is the sandbox's, to try again.
     if (error.own) {
       throw packageErrors.create("package.refused", {
-        refusals: ["Building them takes more than a build may."],
+        refusals: [
+          "Building these packages took more memory or time than a build has: they are too large to build.",
+        ],
       });
     }
     throw new SandboxUnavailableError(
@@ -321,7 +323,7 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules } = await buildPackages(
+  const { modules, refused } = await buildPackages(
     env,
     { type: "system" },
     subject,
@@ -329,5 +331,7 @@ export const appPackageModules = async (
     target,
     true
   );
-  return JSON.stringify({ graphHash, modules });
+  // Why an entry didn't build for `target` too: the compiler says so
+  // where the App imports it.
+  return JSON.stringify({ graphHash, modules, refused });
 };

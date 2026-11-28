@@ -298,4 +298,4 @@ export const canManage = query({
 
 ## npm packages
 
-Server functions import the npm packages the App's builder approved by name, as Pages do (see [Pages](/guides/pages)). They run in the App's isolate, which has no network: a package that calls `fetch` fails there. Reach other systems through the App's connections.
+Server functions import the npm packages the App's builder approved by name, as Pages do (see [Pages](/guides/pages)). They run in the App's isolate, which has no network: a package that calls `fetch` fails there. Reach other systems through the App's connections. The isolate isn't Node.js either: a package made for Node.js (one that needs its `fs` or `stream`) is refused when the server code compiles, saying so. Packages are bundled as Cloudflare bundles a Worker, so a package's browser build is the one taken where it has one.

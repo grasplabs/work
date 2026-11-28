@@ -8,13 +8,14 @@ import {
   kitModuleName,
   ownEntry,
   packageModuleIn,
+  packageRefusal,
   pageDataModel,
   pageReferences,
   pageRootNames,
   routerSpecifier,
   sdkRoot,
 } from "./kit.ts";
-import type { Kit } from "./kit.ts";
+import type { BundledPackages, Kit } from "./kit.ts";
 import type { Transformed } from "./oxc.ts";
 import { child, children, parsed } from "./syntax.ts";
 import type { Node } from "./syntax.ts";
@@ -371,7 +372,9 @@ export const importError = (
   { specifier, names, typeOnly, ambient }: ImportSite,
   file: string,
   files: ReadonlySet<string>,
-  kit: Kit
+  kit: Kit,
+  /** The App's approved packages, for why one of them didn't build for a page. */
+  bundled?: BundledPackages
 ): string | undefined => {
   if (typeOnly) {
     return pageTypeImportError({ specifier, ambient }, file, files, kit);
@@ -402,10 +405,16 @@ export const importError = (
   ) {
     return `Pages import only { v } from ${sdkRoot}, and its types: the rest is the App's server code.`;
   }
-  return kit.imports.includes(specifier) ||
+  if (
+    kit.imports.includes(specifier) ||
     packageModuleIn(files, specifier) !== undefined
-    ? undefined
-    : `"${specifier}" is outside the kit and the App's approved packages. Pages can import the App's own files, ${packagesOf(kit)}, and the npm packages its builder approved: ask for one (again, if it was removed) with env.build.resolveDependencies, and import it once it is approved.`;
+  ) {
+    return undefined;
+  }
+  return (
+    packageRefusal(bundled, specifier, "in a page") ??
+    `"${specifier}" is outside the kit and the App's approved packages. Pages can import the App's own files, ${packagesOf(kit)}, and the npm packages its builder approved: ask for one (again, if it was removed) with env.build.resolveDependencies, and import it once it is approved.`
+  );
 };
 
 /** What one compiled file imports, by flat module name. */

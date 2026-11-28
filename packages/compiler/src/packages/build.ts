@@ -86,6 +86,70 @@ const candidates = (path: string): string[] => [
   ),
 ];
 
+/**
+ * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
+ * their bare names: what a package imports of Node rather than of npm.
+ */
+const nodeModules = new Set([
+  "assert",
+  "async_hooks",
+  "buffer",
+  "child_process",
+  "cluster",
+  "console",
+  "constants",
+  "crypto",
+  "dgram",
+  "diagnostics_channel",
+  "dns",
+  "domain",
+  "events",
+  "fs",
+  "http",
+  "http2",
+  "https",
+  "inspector",
+  "module",
+  "net",
+  "os",
+  "path",
+  "perf_hooks",
+  "process",
+  "punycode",
+  "querystring",
+  "readline",
+  "repl",
+  "stream",
+  "string_decoder",
+  "sys",
+  "timers",
+  "tls",
+  "trace_events",
+  "tty",
+  "url",
+  "util",
+  "v8",
+  "vm",
+  "wasi",
+  "worker_threads",
+  "zlib",
+]);
+
+/** The Node.js module `specifier` names (`node:fs/promises`, `stream`), if it names one. */
+const nodeModuleOf = (specifier: string): string | undefined => {
+  const prefixed = specifier.startsWith("node:");
+  const [name = ""] = (prefixed ? specifier.slice(5) : specifier).split("/");
+  return prefixed || nodeModules.has(name) ? name : undefined;
+};
+
+/** What to try instead of a package made for Node.js. */
+const forNode =
+  "The package is made for Node.js: look for a browser build of it, or another package that does the same.";
+
+/** Why `who` can't be built: it imports `module` of Node.js. */
+const needsNode = (who: string, module: string): string =>
+  `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
+
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
 const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 
@@ -414,8 +478,11 @@ const lockPlugin = (
     const who = from?.key ?? "The code";
     const own = from === undefined ? undefined : packages.get(from.key);
     if (own === undefined || !isOptional(own.manifest, name)) {
+      const node = nodeModuleOf(name);
       return refused(
-        `${who} imports ${name}, which it doesn't depend on in the lock.`
+        node === undefined
+          ? `${who} imports ${name}, which it doesn't depend on in the lock.`
+          : needsNode(who, node)
       );
     }
     return kind === "import-statement"
@@ -454,9 +521,14 @@ const lockPlugin = (
       return located({ key, file });
     }
     // A file a build never reads: unpacking read past it.
-    return path !== undefined && pkg.others.has(path)
-      ? refused(`${key} imports ${path}, which isn't JavaScript or JSON.`)
-      : refused(missing);
+    if (path === undefined || !pkg.others.has(path)) {
+      return refused(missing);
+    }
+    return refused(
+      path.endsWith(".node")
+        ? `${key} loads ${path}, a native add-on, which only Node.js runs. ${forNode}`
+        : `${key} imports ${path}, which isn't JavaScript or JSON: a build loads nothing else of a package.`
+    );
   };
   /**
    * What the `browser` map of `at`'s package puts in place of `specifier`:
@@ -524,6 +596,53 @@ const lockPlugin = (
       `${who} imports ${specifier}, which ${key} doesn't export.`
     );
   };
+  /**
+   * What `path`, a path of `from`'s package or an `imports` target of
+   * it (`#x`), leads to: relative to the importing file, or, for an
+   * `imports` target, to the package's root.
+   */
+  const within = (
+    path: string,
+    from: Located,
+    kind: ImportKind
+  ): OnResolveResult => {
+    const pkg = packages.get(from.key);
+    if (pkg === undefined) {
+      return refused(`${from.key} isn't in the lock.`);
+    }
+    let inside: string | undefined;
+    if (path.startsWith("#")) {
+      let mapped: string | undefined;
+      try {
+        mapped = importsOf(pkg.manifest, path, {
+          conditions,
+          unsafe: true,
+        })?.[0];
+      } catch {
+        mapped = undefined;
+      }
+      if (mapped === undefined) {
+        return refused(`${from.key} imports ${path}, which it doesn't map.`);
+      }
+      if (!mapped.startsWith("./")) {
+        return bare(mapped, from, kind);
+      }
+      inside = withinPackage(mapped);
+    } else if (path.startsWith(".")) {
+      const slash = from.file.lastIndexOf("/");
+      inside = withinPackage(
+        slash === -1 ? path : `${from.file.slice(0, slash)}/${path}`
+      );
+    }
+    return inPackage(
+      from.key,
+      inside,
+      path,
+      kind,
+      false,
+      `${from.key} imports ${path}, which isn't a file of its own.`
+    );
+  };
   return {
     name: "grasp-lock",
     setup: (on) => {
@@ -539,6 +658,10 @@ const lockPlugin = (
         ) {
           return bare(path, from, kind);
         }
+        const node = path.startsWith("node:") ? nodeModuleOf(path) : undefined;
+        if (node !== undefined) {
+          return refused(needsNode(from?.key ?? "The code", node));
+        }
         if (remote.test(path)) {
           return refused(
             `${from?.key ?? "The code"} imports ${path}, which is never fetched.`
@@ -547,48 +670,11 @@ const lockPlugin = (
         if (from === undefined) {
           return refused(`Nothing imports ${path}.`);
         }
-        const pkg = packages.get(from.key);
-        if (pkg === undefined) {
-          return refused(`${from.key} isn't in the lock.`);
-        }
-        // Relative to the importing file, or, for an `imports` target, to
-        // the package's root.
-        let inside: string | undefined;
-        if (path.startsWith("#")) {
-          let mapped: string | undefined;
-          try {
-            mapped = importsOf(pkg.manifest, path, {
-              conditions,
-              unsafe: true,
-            })?.[0];
-          } catch {
-            mapped = undefined;
-          }
-          if (mapped === undefined) {
-            return refused(
-              `${from.key} imports ${path}, which it doesn't map.`
-            );
-          }
-          if (!mapped.startsWith("./")) {
-            return bare(mapped, from, kind);
-          }
-          inside = withinPackage(mapped);
-        } else if (path.startsWith(".")) {
-          const slash = from.file.lastIndexOf("/");
-          inside = withinPackage(
-            slash === -1 ? path : `${from.file.slice(0, slash)}/${path}`
-          );
-        } else if (!path.startsWith("/")) {
-          return bare(path, from, kind);
-        }
-        return inPackage(
-          from.key,
-          inside,
-          path,
-          kind,
-          false,
-          `${from.key} imports ${path}, which isn't a file of its own.`
-        );
+        return path.startsWith("#") ||
+          path.startsWith(".") ||
+          path.startsWith("/")
+          ? within(path, from, kind)
+          : bare(path, from, kind);
       });
       // What a `browser` map leaves out: an empty module, as esbuild's.
       on.onLoad({ filter: anything, namespace: "empty" }, () => ({

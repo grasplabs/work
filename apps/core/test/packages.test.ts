@@ -638,7 +638,15 @@ describe("building approved packages", () => {
 
   it("reaches nothing outside the lock's own packages: no undeclared package, built-in, URL, file outside its own or link", async () => {
     const name = named("escapes");
-    const entries = ["undeclared", "builtin", "remote", "climbs", "linked"];
+    const entries = [
+      "undeclared",
+      "builtin",
+      "node",
+      "addon",
+      "remote",
+      "climbs",
+      "linked",
+    ];
     await publish({
       name,
       version: "1.0.0",
@@ -654,6 +662,12 @@ describe("building approved packages", () => {
           content: 'export * from "left-pad";',
         },
         { path: "package/builtin.js", content: 'export * from "node:fs";' },
+        { path: "package/node.js", content: 'export * from "stream";' },
+        {
+          path: "package/addon.js",
+          content: 'export * from "./build/addon.node";',
+        },
+        { path: "package/build/addon.node", content: "\u007FELF" },
         {
           path: "package/remote.js",
           content: 'export * from "https://example.com/x.js";',
@@ -683,7 +697,15 @@ describe("building approved packages", () => {
           expect.stringContaining("left-pad, which it doesn't depend on"),
         ],
         [entry("builtin")]: [
-          expect.stringContaining("node:fs, which is never fetched"),
+          expect.stringContaining("needs Node.js's fs module"),
+        ],
+        [entry("node")]: [
+          expect.stringMatching(
+            /needs Node\.js's stream module.*look for a browser build/u
+          ),
+        ],
+        [entry("addon")]: [
+          expect.stringContaining("build/addon.node, a native add-on"),
         ],
         [entry("remote")]: [
           expect.stringContaining(

@@ -54,9 +54,11 @@ import {
   appModuleName,
   kitModuleName,
   packageModuleIn,
+  packageRefusal,
   pageFunctions,
   serverRunner,
 } from "./kit.ts";
+import type { BundledPackages } from "./kit.ts";
 
 /**
  * The modules an App's server isolate loads: the SDK's root (values,
@@ -469,7 +471,9 @@ export const platformImportError = (specifier: string): string | undefined =>
 export const appCodeImport = (
   file: string,
   specifier: string | undefined,
-  files: ReadonlySet<string>
+  files: ReadonlySet<string>,
+  /** The App's approved packages, for why one of them didn't build for its server. */
+  bundled?: BundledPackages
 ): { module: string } | { error: string } => {
   const kind = appCodeKind(file);
   if (kind === undefined) {
@@ -506,11 +510,14 @@ export const appCodeImport = (
   // The npm packages the App's builder approved, bundled for its isolate.
   const approved =
     kind === "generated" ? undefined : packageModuleIn(files, specifier);
-  return approved === undefined
-    ? {
-        error: `"${specifier}" can't be imported here. ${described[kind]}, or an npm package the App's builder approved: ask for one (again, if it was removed) with env.build.resolveDependencies.`,
-      }
-    : { module: approved };
+  if (approved !== undefined) {
+    return { module: approved };
+  }
+  return {
+    error:
+      packageRefusal(bundled, specifier, "in the App's server code") ??
+      `"${specifier}" can't be imported here. ${described[kind]}, or an npm package the App's builder approved: ask for one (again, if it was removed) with env.build.resolveDependencies.`,
+  };
 };
 
 /** The data model's types, which a page imports with `import type` alone. */

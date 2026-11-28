@@ -142,7 +142,7 @@ A Page can use any npm package the App's builder approved. Ask for it with `env.
 import { formatDistanceToNow } from "date-fns";
 ```
 
-It is bundled into the App's build and runs on the kit's React. An import of a package that isn't approved is refused when the Page compiles, saying to ask for it. A package reported as malware is refused, and one revoked later stops the App's Pages and server functions until it is removed.
+It is bundled into the App's build and runs on the kit's React. An import of a package that isn't approved is refused when the Page compiles, saying to ask for it. So is one that is approved but can't run in a Page, saying why: a package made for Node.js needs its modules (`fs`, `stream`), which a Page doesn't have, so look for a browser build of it or another package. A package reported as malware is refused, and one revoked later stops the App's Pages and server functions until it is removed.
 
 ## How Pages look
 
