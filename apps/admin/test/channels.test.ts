@@ -304,18 +304,14 @@ const runOn = async (
   clientIds: readonly string[],
   releaseId: string
 ): Promise<void> => {
-  // A client's rows a statement: D1 binds at most 100 values to one.
-  await Promise.all(
-    clientIds.map(
-      async (clientId) =>
-        await db.insert(clientWorkers).values(
-          (["core", "connect"] as const).map((worker) => ({
-            clientId,
-            worker,
-            scriptName: `${clientId}-${worker}`,
-            releaseId,
-          }))
-        )
+  await db.insert(clientWorkers).values(
+    clientIds.flatMap((clientId) =>
+      (["core", "connect"] as const).map((worker) => ({
+        clientId,
+        worker,
+        scriptName: `${clientId}-${worker}`,
+        releaseId,
+      }))
     )
   );
 };

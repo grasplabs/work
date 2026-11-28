@@ -7,8 +7,8 @@
  * (src/rollout/functions.ts). `runRolloutPass` is also the hook an
  * organization's run calls as it ends, to refill the slot it frees at
  * once (src/rollout/org-rollout.ts). The cron is then a safety net: each
- * minute it settles runs that ended without saying so, and on an idle
- * fleet costs one read and nothing else (`onlyWhenBusy`).
+ * minute it settles runs that ended without saying so, and starts what
+ * no trigger tells of, such as shared secrets copied into the store.
  *
  * Each pass, while it holds the `reconciler` lease (src/db/lease.ts):
  * 1. self-heals each channel's rollout row (`healRollouts`): one the
