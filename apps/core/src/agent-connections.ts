@@ -12,6 +12,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   bindingNameSchema,
@@ -189,7 +190,10 @@ const serverWordsMaxChars = 800;
  */
 const serverWordsMaxUnits = serverWordsMaxChars * 4;
 
-const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// On first use: making the first segmenter of a kind loads its break rules.
+const characters = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
+);
 
 /**
  * `text` past {@link serverWordsMaxChars} characters or
@@ -198,7 +202,7 @@ const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
  */
 const cutWords = (text: string): string => {
   let kept = 0;
-  for (const { index, segment } of characters.segment(text)) {
+  for (const { index, segment } of characters().segment(text)) {
     if (
       kept === serverWordsMaxChars ||
       index + segment.length > serverWordsMaxUnits

@@ -910,6 +910,11 @@ jobs:
         with:
           save: ${{ github.event_name == 'push' }}
       - run: vp run release:build --out release-out
+      # Core's startup, timed on the bundle just built, against its budget
+      # (scripts/release/startup-time.ts): every request and socket that
+      # meets a new isolate waits for it, so a change that makes core start
+      # much slower fails here.
+      - run: vp run release:startup release-out
       # The build above regenerates the frontend's route tree, which must be
       # committed (generated, above, checks the other generated files
       # without building; admin-build, below, checks the admin's).

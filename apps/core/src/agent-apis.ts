@@ -259,10 +259,12 @@ export const agentApis: readonly AgentApi[] = [
   workflowBuildApi,
   skillsApi,
   brainAgentApi,
-].map((api) => ({
-  ...api,
-  name: apiNameSchema.parse(api.name),
-}));
+];
+// Each name checked as the module loads, the APIs themselves not copied:
+// what one reads on demand (`declaration`) stays unread until then.
+for (const { name } of agentApis) {
+  apiNameSchema.parse(name);
+}
 
 /**
  * What a chat others share gets of the agent's APIs: its chat, and

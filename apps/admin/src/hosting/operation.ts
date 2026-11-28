@@ -2147,11 +2147,13 @@ const isUploadLive = (
 /**
  * What an upload was observed at: its script's last migration (null for
  * none), and the script as read back after it (`liveDigest`), unless the
- * read lagged behind it.
+ * read lagged behind it; and its startup time as Cloudflare measured it,
+ * null when its answer didn't say (`uploadTargetScript`).
  */
 interface UploadObserved {
   migrationTag: string | null;
   live?: string;
+  startupTimeMs: number | null;
 }
 
 /**
@@ -2222,6 +2224,7 @@ const sendUpload = async (
   // Recorded with the upload counted as run, before it's sent.
   progress.uploads = withoutApps(progress.uploads, [app]);
   progress.live = withoutApps(progress.live, [app]);
+  let startupTimeMs: number | null = null;
   await uploadCountedAsRun(
     db,
     loaded,
@@ -2232,7 +2235,7 @@ const sendUpload = async (
         context,
         loaded,
         async (signal) => {
-          await uploadTargetScript(
+          startupTimeMs = await uploadTargetScript(
             api,
             target,
             { ...upload, ...(assetsJwt === undefined ? {} : { assetsJwt }) },
@@ -2251,6 +2254,12 @@ const sendUpload = async (
       );
     }
   );
+  // Cloudflare's own figure for the release's startup, upload by upload.
+  log.info("deploy.startup_time", {
+    script: target.scriptName,
+    releaseId: loaded.manifest.releaseId,
+    ...(startupTimeMs === null ? {} : { startupTimeMs }),
+  });
   const after = await observedLive();
   if (!after.exists || after.migrationTag !== lastTag) {
     throw new ProvisionOperationError(
@@ -2261,6 +2270,7 @@ const sendUpload = async (
   // Read as modified before it, the read lagging: none recorded, and the
   // next run uploads it again rather than trust a read it can't place.
   return {
+    startupTimeMs,
     migrationTag: after.migrationTag ?? null,
     ...(isUploadLive(after, before, lastTag)
       ? { live: await liveDigest(after, await targetSettings(api, target)) }
@@ -2325,6 +2335,50 @@ const recordDelivered = async (
       closedFrom: loaded.client.closedFrom?.toISOString() ?? null,
     },
   });
+};
+
+/**
+ * Records Worker `app` as what the client runs, as a deploy records it:
+ * only while the runner holds the client, in the same statement. With the
+ * startup time this run's upload of it answered (`uploaded`); a Worker
+ * left be keeps the one recorded with its upload.
+ */
+const recordWorkerLive = async (
+  db: AdminDatabase,
+  loaded: Loaded,
+  app: App,
+  scriptName: string,
+  uploaded: { startupTimeMs: number | null } | undefined
+): Promise<void> => {
+  const { manifest, held } = loaded;
+  const recorded = await actIfChanged(
+    db,
+    "system",
+    db
+      .insert(clientWorkers)
+      .select(
+        sql`SELECT ${held.clientId}, ${app}, ${scriptName}, ${manifest.releaseId}, NULL, ${Date.now()}, ${uploaded?.startupTimeMs ?? null} WHERE ${stillHolds(held)}`
+      )
+      .onConflictDoUpdate({
+        target: [clientWorkers.clientId, clientWorkers.worker],
+        set: {
+          scriptName,
+          releaseId: manifest.releaseId,
+          versionId: null,
+          deployedAt: new Date(),
+          ...uploaded,
+        },
+      }),
+    {
+      action: "provision.worker_live",
+      clientId: held.clientId,
+      target: manifest.releaseId,
+      detail: { operation: loaded.operation.id, worker: app },
+    }
+  );
+  if (!recorded) {
+    await assertHolds(db, held);
+  }
 };
 
 /**
@@ -2451,6 +2505,9 @@ const upload = async (
     );
   }
   await noteRecordedBefore(db, loaded, progress, app);
+  // Cloudflare's startup time for the script this run uploaded; a script
+  // left be keeps the one recorded with its upload.
+  let uploaded: { startupTimeMs: number | null } | undefined;
   if (!done) {
     const migrations = pendingMigrations(
       worker.durableObjectMigrations,
@@ -2472,6 +2529,7 @@ const upload = async (
       fingerprint,
       sameUpload,
     });
+    uploaded = { startupTimeMs: landed.startupTimeMs };
     await recordDropped(db, loaded, progress, { app, target, revoked });
     await recordProgress(db, loaded, {
       ...progress,
@@ -2490,35 +2548,7 @@ const upload = async (
   if (app === "core") {
     await recordDelivered(db, loaded);
   }
-  // What the client runs, as a deploy records it: only while the runner
-  // holds the client, in the same statement.
-  const recorded = await actIfChanged(
-    db,
-    "system",
-    db
-      .insert(clientWorkers)
-      .select(
-        sql`SELECT ${held.clientId}, ${app}, ${target.scriptName}, ${manifest.releaseId}, NULL, ${Date.now()} WHERE ${stillHolds(held)}`
-      )
-      .onConflictDoUpdate({
-        target: [clientWorkers.clientId, clientWorkers.worker],
-        set: {
-          scriptName: target.scriptName,
-          releaseId: manifest.releaseId,
-          versionId: null,
-          deployedAt: new Date(),
-        },
-      }),
-    {
-      action: "provision.worker_live",
-      clientId: held.clientId,
-      target: manifest.releaseId,
-      detail: { operation: loaded.operation.id, worker: app },
-    }
-  );
-  if (!recorded) {
-    await assertHolds(db, held);
-  }
+  await recordWorkerLive(db, loaded, app, target.scriptName, uploaded);
   // The names removed, never a value: what an operator set by hand and
   // lost here can be read back from the step.
   const removed = [...gone, ...revoked];

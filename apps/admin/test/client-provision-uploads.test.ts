@@ -61,6 +61,7 @@ import {
   attempt,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 import { clientScripts } from "./grasp-account.ts";
 import { db, staff } from "./hosting.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -1028,6 +1029,40 @@ describe("provisioning a placed client", () => {
       });
     }
   );
+
+  it("records Cloudflare's startup time for each Worker it uploads, and keeps the one before for a Worker it leaves be", async () => {
+    const { clientId } = await liveClient(await importRelease());
+    const startupTimes = async () => {
+      const rows = await db
+        .select({
+          worker: clientWorkers.worker,
+          startupTimeMs: clientWorkers.startupTimeMs,
+        })
+        .from(clientWorkers)
+        .where(eq(clientWorkers.clientId, clientId));
+      return Object.fromEntries(
+        rows.map(({ worker, startupTimeMs }) => [worker, startupTimeMs])
+      );
+    };
+    const first = await startupTimes();
+    // Told apart from what the next upload answers.
+    const before = 1;
+    await db
+      .update(clientWorkers)
+      .set({ startupTimeMs: before })
+      .where(eq(clientWorkers.clientId, clientId));
+    // Connect's code the same: its upload is too, and isn't sent.
+    const second = await importRelease({ notes: "feat(core): second" });
+    await startClientRelease(db, staff, await attempt(clientId), {
+      releaseId: second.releaseId,
+    });
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({ first, second: await startupTimes() }).toStrictEqual({
+      first: { core: scriptStartupTimeMs, connect: scriptStartupTimeMs },
+      second: { core: scriptStartupTimeMs, connect: before },
+    });
+  });
 
   it("aborts an upload left unanswered past its limit, and keeps it marked sent, as it may still land", async () => {
     const manifest = await importRelease();

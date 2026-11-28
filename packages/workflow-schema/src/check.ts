@@ -12,6 +12,7 @@ import {
   descriptorFromCompact,
   schemaFromDescriptor,
 } from "@grasp-os/runtime/host";
+import { lazy } from "@grasp-os/shared/lazy";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { passedBound, plainDataBounds } from "@grasp-os/shared/value-bounds";
 import { maxCandidateFixtures } from "@grasp-os/shared/workflow-resources";
@@ -188,7 +189,8 @@ export type CheckResult =
 /** Most problems reported: the rest are the same kind of news. */
 const maxProblems = 50;
 
-const validator = new Validator(workflowSchema, "2020-12", false);
+// Made on first use: it walks the whole schema.
+const validator = lazy(() => new Validator(workflowSchema, "2020-12", false));
 
 const join = (pointer: string, ...parts: (string | number)[]): string => {
   let joined = pointer;
@@ -576,7 +578,7 @@ const shapeProblems = (json: unknown): Problem[] => {
       },
     ];
   }
-  const validated = validator.validate(json);
+  const validated = validator().validate(json);
   if (validated.valid) {
     return [];
   }

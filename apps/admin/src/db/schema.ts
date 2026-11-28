@@ -403,6 +403,12 @@ export const clientWorkers = sqliteTable(
     releaseId: text("release_id").references(() => releases.id),
     versionId: text("version_id"),
     deployedAt: timestamp("deployed_at"),
+    /**
+     * How long the script last uploaded took to start, in milliseconds, as
+     * Cloudflare measured it on that upload (`uploadTargetScript`); null
+     * when its answer didn't say.
+     */
+    startupTimeMs: integer("startup_time_ms"),
   },
   (table) => [primaryKey({ columns: [table.clientId, table.worker] })]
 );
