@@ -2,6 +2,7 @@ import { memberName } from "@grasp-os/runtime/host";
 import type { CompactDescriptor } from "@grasp-os/runtime/host";
 import { decidersPattern } from "@grasp-os/shared/decisions";
 import { functionPathMaxSegments } from "@grasp-os/shared/function-limits";
+import { lazy } from "@grasp-os/shared/lazy";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
   maxWorkflowParams,
@@ -629,7 +630,10 @@ export const durationMs = (duration: Duration): number => {
  * with what bounds it from the platform's limits: the steps one run takes
  * in all, every item's counted, and the items one list may hold.
  */
-export const forEachDescription = `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and that ceiling is what bounds a loop: a list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items, but a loop reaches the ceiling well before that when its items take more than one step each. A run that reaches it fails with workflow.too_many_steps: split the work over more runs, a run per page of items, say.`;
+export const forEachDescription = lazy(
+  () =>
+    `Runs \`do\` for each of \`items\`, one item at a time, in order, with \`item\` in scope in its steps and in \`while\`. A run takes at most ${platformLimits.workflowSteps.toLocaleString("en")} steps in all, every step of every item counted, and that ceiling is what bounds a loop: a list may hold ${platformLimits.workflowCollectionItems.toLocaleString("en")} items, but a loop reaches the ceiling well before that when its items take more than one step each. A run that reaches it fails with workflow.too_many_steps: split the work over more runs, a run per page of items, say.`
+);
 
 /**
  * The steps that may keep state: those whose own recorded step is their

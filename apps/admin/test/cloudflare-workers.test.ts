@@ -19,6 +19,7 @@ import type {
   WorkerUpload,
 } from "../src/cloudflare/workers.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 
 const token = "test-deployer-token-0123456789";
 const cloudflare = mockCloudflareApi(token);
@@ -437,6 +438,13 @@ describe("uploads that fail part way", () => {
     // Fifteen small files in one request, sent twice.
     expect(uploads).toHaveLength(2);
     expect(account.assets.size).toBe(15);
+  });
+
+  it("answers the startup time Cloudflare measured for the script it uploaded", async () => {
+    const account = namespaced();
+    await expect(
+      uploadTargetScript(api, core(account.id), release("26.01.1"))
+    ).resolves.toBe(scriptStartupTimeMs);
   });
 
   it("retries a script upload after a server error, unless it migrates Durable Objects", async () => {

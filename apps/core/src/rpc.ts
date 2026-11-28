@@ -450,10 +450,19 @@ export const serveRpc = (
   requestId: string
 ): void => {
   // Cap'n Web also passes the reason a session ended through onSendError.
-  // A closed socket is how sessions normally end, so that isn't logged.
+  // A closed socket is how sessions normally end, so that isn't logged
+  // there: here, once, with how it closed and how long it was open, which
+  // say who closed it. Not its reason, which is the closer's own text.
   let open = true;
-  server.addEventListener("close", () => {
+  const openedAt = Date.now();
+  server.addEventListener("close", ({ code, wasClean }) => {
     open = false;
+    log.info("rpc.closed", {
+      connectionRequestId: requestId,
+      code,
+      wasClean: String(wasClean),
+      ageMs: Date.now() - openedAt,
+    });
   });
   const transport = accountedTransport(
     new WebSocketTransport(server),

@@ -179,7 +179,11 @@ const stepKinds = {
     ["decision", "recipients", "prompt", "input"]
   ),
   forEach: {
-    description: forEachDescription,
+    // Read only once the schema is (check.ts): its text formats numbers,
+    // whose first formatting loads the locale's data.
+    get description() {
+      return forEachDescription();
+    },
     ...stepOf(
       "forEach",
       {

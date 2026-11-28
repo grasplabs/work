@@ -347,6 +347,9 @@ export const lastMigrationOf = async (uuid: string): Promise<string | null> => {
         .first<string>("name");
 };
 
+/** The startup time every script upload answers with, as Cloudflare measures one. */
+export const scriptStartupTimeMs = 230;
+
 /**
  * A script upload into `scripts` (the account's own, or a dispatch
  * namespace's): live at once, running the Durable Object migrations it
@@ -396,7 +399,7 @@ const putScript = async (
   const version = newVersion(script, upload, secretsOf(upload));
   deploy(script, [{ version_id: version.id, percentage: 100 }], {});
   touch(script);
-  return envelope({ id: name });
+  return envelope({ id: name, startup_time_ms: scriptStartupTimeMs });
 };
 
 /**

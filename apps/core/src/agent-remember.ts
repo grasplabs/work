@@ -7,6 +7,7 @@ import type {
   BrainEntityKind,
   ChatSavedMemory,
 } from "@grasp-os/shared/brain-memories";
+import { lazy } from "@grasp-os/shared/lazy";
 import { z } from "zod";
 
 import { rememberName } from "./agent-messages.ts";
@@ -135,11 +136,14 @@ const parameters = obj({
 
 type Proposed = Static<typeof parameters>;
 
-const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+// On first use: making the first segmenter of a kind loads its break rules.
+const wordSegmenter = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "word" })
+);
 
 /** The words of `text`, as Unicode segments them, without case. */
 const wordsOf = (text: string): string[] =>
-  [...wordSegmenter.segment(text.normalize("NFC"))].flatMap(
+  [...wordSegmenter().segment(text.normalize("NFC"))].flatMap(
     ({ segment, isWordLike }) =>
       isWordLike === true ? [segment.toLocaleLowerCase()] : []
   );

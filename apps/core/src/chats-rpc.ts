@@ -42,6 +42,7 @@ import type {
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
+import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
@@ -128,17 +129,21 @@ const ratedSchema = z.strictObject({
  * mentions, named by ID alone. What Build it made is core's to say
  * (`build`), never the page's.
  */
-const askedSchema = questionSchema.omit({ built: true }).extend({
-  subject: subjectSchema.optional(),
-  mentions: chatMentionsSchema.optional(),
-  key: requestKeySchema.optional(),
-  start: chatStartSchema.optional(),
-});
+const askedSchema = lazy(() =>
+  questionSchema.omit({ built: true }).extend({
+    subject: subjectSchema.optional(),
+    mentions: chatMentionsSchema.optional(),
+    key: requestKeySchema.optional(),
+    start: chatStartSchema.optional(),
+  })
+);
 
 /** Build it as the page sends it (`ChatBuild`). */
-const buildSchema = questionSchema
-  .pick({ text: true, model: true, effort: true })
-  .extend({ plan: z.string().min(1).max(256) });
+const buildSchema = lazy(() =>
+  questionSchema
+    .pick({ text: true, model: true, effort: true })
+    .extend({ plan: z.string().min(1).max(256) })
+);
 
 /** Instructions with `added` after them, as a change from the chat adds them. */
 const instructionsWith = (now: string, added: string | undefined): string =>
@@ -738,7 +743,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       withPerson(this.#check, async (person) => {
         // Its strings and effort only: whatever else the page passed goes
         // no further.
-        const parsed = askedSchema.safeParse(question);
+        const parsed = askedSchema().safeParse(question);
         if (!parsed.success) {
           throw agentErrors.create("agent.invalid_question");
         }
@@ -810,7 +815,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         workspaceId: personalWorkspaceId(person.userId),
         chatId: id,
       };
-      const parsed = buildSchema.safeParse(build);
+      const parsed = buildSchema().safeParse(build);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }

@@ -1,4 +1,5 @@
 import { withinTime } from "@grasp-os/shared/deadline";
+import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -878,8 +879,14 @@ interface Piece {
   last: boolean;
 }
 
-/** Sentences, as Unicode's rules cut them (`Intl.Segmenter`), for cutting pieces. */
-const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+/**
+ * Sentences, as Unicode's rules cut them (`Intl.Segmenter`), for cutting
+ * pieces. On first use: making the first segmenter of a kind loads its
+ * break rules.
+ */
+const sentences = lazy(
+  () => new Intl.Segmenter("en", { granularity: "sentence" })
+);
 
 /** `text`'s length as a JSON string holds it, its escapes included, less the quotes. */
 const escapedLength = (text: string): number => JSON.stringify(text).length - 2;
@@ -934,7 +941,7 @@ export const pieceOf = (
   let end = 0;
   let usedTokens = 0;
   let usedChars = 0;
-  for (const { segment, index } of sentences.segment(rest)) {
+  for (const { segment, index } of sentences().segment(rest)) {
     const cost = tokensOf(segment);
     const length = escapedLength(segment);
     if (!fits(usedTokens + cost, usedChars + length)) {

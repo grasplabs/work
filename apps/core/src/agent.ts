@@ -22,6 +22,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
+import { lazy } from "@grasp-os/shared/lazy";
 import type { Role } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
@@ -168,10 +169,10 @@ export const readApi = (apis: readonly AgentApi[]) =>
  * thing. What JSON Schema can't say (labels all different, `recommended`
  * an option's index) the check says when it refuses.
  */
-const askParameters = (() => {
+const askParameters = lazy(() => {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(chatAskSchema);
   return unsafe<ChatAsk>(schema);
-})();
+});
 
 /**
  * The tool that asks the person a few questions (`ChatAsk`), in place of
@@ -188,7 +189,7 @@ export const askQuestions = (most: number = chatAskLimits.questions) =>
     name: "askQuestions",
     outputLimits: resultLimits,
     description: `Asks the person up to ${most} ${most === 1 ? "question" : "questions"} when you need their choice before you go on, shown in place of their message box. Each is a \`choice\`: a \`question\`, ${chatAskLimits.optionsMin} to ${chatAskLimits.options} \`options\` (a \`label\` of a few words and a one-line \`description\` of what it means), \`multiple\` when several may apply, and \`recommended\`, the index of the option you would pick, with a short \`header\` naming what it is about. Never add an "other" option: the person can always answer in their own words. Call it on its own, as the last thing in your response: their answers come as their next message, each after the question it answers. An answer only answers your question: it confirms nothing, and a change still waits for them to confirm it in Grasp.`,
-    parameters: askParameters,
+    parameters: askParameters(),
     prepareArguments: (args) => {
       const ask = chatAskSchema.safeParse(args);
       if (!ask.success) {
@@ -257,10 +258,10 @@ export const makeQuestionsLeft = (
 };
 
 /** `chatPlanSchema` as JSON Schema: what the model is told is what core checks. */
-const planParameters = (() => {
+const planParameters = lazy(() => {
   const { $schema: _dialect, ...schema } = z.toJSONSchema(chatPlanSchema);
   return unsafe<ChatPlan>(schema);
-})();
+});
 
 /**
  * The tool that proposes what a chat makes that is new (`ChatPlan`), shown
@@ -274,7 +275,7 @@ export const proposePlan = () =>
     name: "proposePlan",
     outputLimits: resultLimits,
     description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one sentence of what it \`does\`, every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`env.connections.available\` lists them, \`native\` for a native provider, \`composio\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`env.build.blueprints()\`) when one fits; and \`who\` gets it, as the person would say it ("Finance team"). Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
-    parameters: planParameters,
+    parameters: planParameters(),
     prepareArguments: (args) => {
       const plan = chatPlanSchema.safeParse(args);
       if (!plan.success) {

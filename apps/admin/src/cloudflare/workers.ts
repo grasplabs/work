@@ -754,6 +754,16 @@ export const isUploadReplay = (error: unknown): boolean =>
   error.codes.some((code) => replayCodes.has(code));
 
 /**
+ * What an upload answers that's read: how long Cloudflare measured the
+ * script to start (`startup_time_ms`), which it checks against its 1 s
+ * limit on every upload
+ * (https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time).
+ */
+const uploadedScriptSchema = z.object({
+  startup_time_ms: z.number().nonnegative(),
+});
+
+/**
  * Uploads `upload` as the script `target` names, live at once (a dispatch
  * namespace has no gradual deployments), with its secrets. An upload that runs a Durable
  * Object migration isn't retried after a server error or no answer: if it
@@ -767,6 +777,11 @@ export const isUploadReplay = (error: unknown): boolean =>
  * attempt's upload, applied with its answer lost: `landed` then says
  * whether the script runs it, read back from Cloudflare, and if it does
  * the upload is done. If not, or with no `landed`, the refusal stands.
+ *
+ * Answers the script's startup time as Cloudflare measured it, in
+ * milliseconds (`uploadedScriptSchema`), or null when its answer didn't say
+ * (the upload went through either way): an upload found landed after a
+ * refusal has no answer to read.
  */
 export const uploadTargetScript = async (
   api: CloudflareApi,
@@ -781,12 +796,12 @@ export const uploadTargetScript = async (
     sent?: () => void;
     landed?: () => Promise<boolean>;
   } = {}
-): Promise<void> => {
+): Promise<number | null> => {
   // Whether this attempt's form went out whole, and an earlier one's did.
   let wentOut = false;
   let earlierWentOut = false;
   try {
-    await callWithForm(
+    const answer = await callWithForm(
       api,
       {
         method: "PUT",
@@ -808,6 +823,8 @@ export const uploadTargetScript = async (
         sent?.();
       }
     );
+    const read = uploadedScriptSchema.safeParse(answer);
+    return read.success ? Math.round(read.data.startup_time_ms) : null;
   } catch (error) {
     if (
       earlierWentOut &&
@@ -815,7 +832,7 @@ export const uploadTargetScript = async (
       landed !== undefined &&
       (await landed())
     ) {
-      return;
+      return null;
     }
     throw error;
   }
