@@ -623,7 +623,7 @@ describe("a write to an App held for the person", () => {
     }).toStrictEqual({ host: false, withheld: true });
   });
 
-  it("tells the chat to go on once a confirmation went through, a visit connect held and an App write alike", async () => {
+  it("tells the chat to go on once an App write's confirmation went through, and not for a visit connect held, whose step goes on by itself", async () => {
     const visit: PendingAction = {
       ...mail,
       id: "pending-2",
@@ -637,7 +637,8 @@ describe("a write to an App held for the person", () => {
     await pastThePause();
     await press("Confirm notes.create in Notes");
 
-    expect(carriedOn).toStrictEqual(["chat-1", "chat-1"]);
+    // Once, for the App write: the step that held the visit waits on it.
+    expect(carriedOn).toStrictEqual(["chat-1"]);
   });
 
   it("tells the chat nothing after a rejection, or a confirmation that didn't go through", async () => {

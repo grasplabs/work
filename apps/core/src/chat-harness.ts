@@ -1397,11 +1397,12 @@ export class ChatHarness {
   }
 
   /**
-   * Runs `request`'s turn to its end (`#take`): one turn at a time, a call
-   * for another turn refused (`agent.busy`) while one is unsettled, here
-   * or as a restart left it, before anything is touched; one for the same
-   * turn, as its Workspace makes when a call breaks, waits on the same
-   * end. Claimed before anything is awaited.
+   * Runs `request`'s turn (`#follow`) and answers with its end, or, once
+   * its code step waits on its person's decision, with what it said so
+   * far (`TurnWaiting`): one turn at a time, a call for another turn
+   * refused (`agent.busy`) while one is unsettled, here or as a restart
+   * left it, before anything is touched; one for the same turn, as its
+   * Workspace makes when a call breaks, answers as the first does.
    */
   async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
     const end = this.#follow(request);
