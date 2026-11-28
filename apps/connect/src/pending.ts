@@ -59,6 +59,7 @@ import {
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { recordEvents, recordEventsIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
@@ -93,13 +94,15 @@ import { heldDeletions } from "./held-deletions.ts";
 // (`CapabilityClaims.heldUntil`, midnight of the company's day), and is
 // then declined as expired (`expired`), pressed or not.
 //
-// A restricted context's held actions are marked `restricted`, so the
-// person sees a warning and every event records it. A workflow run's held
-// side effect answers its call with `connect.held`; core then waits before
-// running the step again, under the same key, until the person decided
-// (workflows/host.ts): confirmed, the repeat gets the stored answer;
-// declined or dropped, its key is spent as declined, and the repeat fails
-// with `connect.declined`.
+// A read that would visit web addresses its person didn't type (call.ts
+// `visitsOf`) is a side effect too, held with those addresses, which its
+// card names (`visits`). A restricted context's held actions are marked
+// `restricted`, so the person sees a warning and every event records it.
+// A workflow run's held side effect answers its call with `connect.held`;
+// core then waits before running the step again, under the same key,
+// until the person decided (workflows/host.ts): confirmed, the repeat gets
+// the stored answer; declined or dropped, its key is spent as declined,
+// and the repeat fails with `connect.declined`.
 //
 // A held action is taken once: confirming and declining each delete its
 // row, in one batch with their audit event, only while it is there, so of
@@ -270,6 +273,9 @@ export const descriptionOf = (
   };
 };
 
+/** A held read's web addresses, as `hold` keeps them. */
+const visitsSchema = z.array(z.string().min(1)).min(1);
+
 /**
  * The binding a held action pins, as stored: null when it came through
  * none, `unreadable` when what is stored doesn't read as one, which core
@@ -287,6 +293,24 @@ const bindingOf = (row: Row): HeldBinding | "unreadable" | null => {
   }
   const parsed = heldBindingSchema.safeParse(stored);
   return parsed.success ? parsed.data : "unreadable";
+};
+
+/**
+ * The web addresses the held read `row` would visit, as it was held with
+ * them; none for any other held call, or one whose stored list doesn't
+ * read as one.
+ */
+const visitsOf = (row: Row): string[] => {
+  if (row.visits === null) {
+    return [];
+  }
+  let stored: unknown;
+  try {
+    stored = JSON.parse(row.visits);
+  } catch {
+    return [];
+  }
+  return visitsSchema.safeParse(stored).data ?? [];
 };
 
 /**
@@ -348,6 +372,7 @@ const summaryOf = ({
   const call = callOf(row);
   const description = descriptionOf(call, connection);
   const attachments = heldFilesOf(call, connection);
+  const visits = visitsOf(row);
   return {
     id: row.id,
     subject: subjectOf(row),
@@ -356,6 +381,7 @@ const summaryOf = ({
     context: workContextSchema.parse(JSON.parse(row.context)),
     restricted: row.restricted,
     permissionId: row.permissionId,
+    ...(visits.length === 0 ? {} : { visits }),
     connectionId: row.connectionId,
     connectionName: nameOf(connection),
     resource: row.resource,
@@ -537,16 +563,19 @@ export const hold = async (
     inputHash,
     idempotencyKey,
     stamp,
+    visits,
   }: {
     input: Record<string, Json>;
     inputHash: string;
     idempotencyKey: string | null;
     stamp: string | null;
+    /** The web addresses a read held as a visit would visit (call.ts `visitsOf`). */
+    visits: readonly string[];
   }
 ): Promise<PendingReference> => {
   const { authority, origin } = claims;
-  // Null for a read with no grant, held because of where it was asked
-  // (`restricted`): core decides it by the same rule as the read.
+  // Null for a read with no grant, held because it would visit a web
+  // address: core decides it by the same rule as the read.
   const { permissionId } = origin;
   const db = drizzle(env.DB);
   const { subject } = authority;
@@ -618,6 +647,10 @@ export const hold = async (
           endsAt: value(claims.heldUntil ?? null, "ends_at"),
           unattended: value(claims.unattended ? 1 : 0, "unattended"),
           chatApp: value(claims.chatApp ? 1 : 0, "chat_app"),
+          visits: value(
+            visits.length === 0 ? null : JSON.stringify(visits),
+            "visits"
+          ),
         })
         .from(connections)
         .where(

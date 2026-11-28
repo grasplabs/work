@@ -885,7 +885,7 @@ const ComposioFlow = ({
       <Progress steps={steps} />
       <Step state={steps[0].state} title={steps[0].title}>
         <Text color="muted" size="sm">
-          {t`Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it.`}
+          {t`Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when a chat would visit a web address the person didn't type there. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it.`}
         </Text>
         {listed === undefined ? <LoadingLines /> : null}
         {listed === undefined || listed.state === "ready" ? null : (

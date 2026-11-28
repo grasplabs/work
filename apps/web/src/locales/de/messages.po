@@ -217,6 +217,10 @@ msgid "{connection} ({tool})"
 msgstr "{connection} ({tool})"
 
 #: src/chat/held-writes.tsx
+msgid "{connection} visiting {hosts}"
+msgstr "{connection} besucht {hosts}"
+
+#: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource}"
 msgstr "{connection}, {resource}"
@@ -510,6 +514,10 @@ msgstr "{count, plural, one {Das # Tool} other {Alle # Tools}}"
 #: src/settings/invitations.tsx
 msgid "{count, plural, one {This is not an email address:} other {These are not email addresses:}} {listed}"
 msgstr "{count, plural, one {Das ist keine E-Mail-Adresse:} other {Das sind keine E-Mail-Adressen:}} {listed}"
+
+#: src/chat/held-writes.tsx
+msgid "{count, plural, one {This sends the address and the request below to {hosts}, a website outside Grasp. They can carry what this chat has read.} other {This sends the addresses and the request below to {hosts}, websites outside Grasp. They can carry what this chat has read.}}"
+msgstr "{count, plural, one {Damit gehen die Adresse und die Anfrage unten an {hosts}, eine Website außerhalb von Grasp. Sie können enthalten, was dieser Chat gelesen hat.} other {Damit gehen die Adressen und die Anfrage unten an {hosts}, Websites außerhalb von Grasp. Sie können enthalten, was dieser Chat gelesen hat.}}"
 
 #: src/connections/workflows-using.tsx
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
@@ -6298,6 +6306,14 @@ msgstr "Domain"
 msgid "Don’t allow it while this record links to it"
 msgstr "Nicht erlauben, solange dieser Datensatz darauf verweist"
 
+#: src/chat/held-writes.tsx
+msgid "Don't let {connection} visit {visited}"
+msgstr "{connection} {visited} nicht besuchen lassen"
+
+#: src/chat/held-writes.tsx
+msgid "Don't visit"
+msgstr "Nicht besuchen"
+
 #: src/frame/ui-words.tsx
 msgctxt "a step's state"
 msgid "done"
@@ -9964,6 +9980,14 @@ msgstr "Verlässt diese Liste"
 msgid "Legal hold: {hold}"
 msgstr "Rechtliche Aufbewahrung: {hold}"
 
+#: src/chat/held-writes.tsx
+msgid "Let {connection} visit {visited}"
+msgstr "{connection} {visited} besuchen lassen"
+
+#: src/chat/held-writes.tsx
+msgid "Let {connection} visit {visited}?"
+msgstr "Soll {connection} {visited} besuchen?"
+
 #: src/settings/erasures.tsx
 msgid "Let {name}’s old address in again?"
 msgstr "Die alte Adresse von {name} wieder zulassen?"
@@ -12649,8 +12673,8 @@ msgid "Only {person} can say whether it happened."
 msgstr "Nur {person} kann sagen, ob es passiert ist."
 
 #: src/connections/connect-dialog.tsx
-msgid "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
-msgstr "Nur ein Tool, das laut Composio nur liest, kann Lesen sein, und es beginnt als Lesen, wenn es eingeschaltet wird; jedes andere Tool ist Schreiben. Ein Lesen-Tool läuft, ohne zu fragen. Ein Aufruf eines Schreiben-Tools aus einem Chat oder von einer Person, die eine App nutzt, wartet darauf, dass diese Person ihn bestätigt; ein Lauf eines Workflows führt ihn als einen seiner Schritte aus. Drücke Lesen oder Schreiben eines Lesen-Tools, um es zu ändern."
+msgid "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when a chat would visit a web address the person didn't type there. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
+msgstr "Nur ein Tool, das laut Composio nur liest, kann Lesen sein, und es beginnt als Lesen, wenn es eingeschaltet wird; jedes andere Tool ist Schreiben. Ein Lesen-Tool läuft, ohne zu fragen, außer wenn ein Chat eine Webadresse besuchen würde, die die Person dort nicht eingegeben hat. Ein Aufruf eines Schreiben-Tools aus einem Chat oder von einer Person, die eine App nutzt, wartet darauf, dass diese Person ihn bestätigt; ein Lauf eines Workflows führt ihn als einen seiner Schritte aus. Drücke Lesen oder Schreiben eines Lesen-Tools, um es zu ändern."
 
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
@@ -14216,8 +14240,8 @@ msgid "Reads"
 msgstr "Liest"
 
 #: src/connections/app/words.ts
-msgid "Reads without asking, changes nothing"
-msgstr "Liest ohne zu fragen, ändert nichts"
+msgid "Reads without asking, except when a chat would visit a web address, and changes nothing"
+msgstr "Liest ohne zu fragen, außer wenn ein Chat eine Webadresse besuchen würde, und ändert nichts"
 
 #: src/apps/draft-changes.tsx
 msgid "Reads your organization's people: names, emails and teams."
@@ -15218,8 +15242,8 @@ msgid "Runs when asked"
 msgstr "Läuft auf Anfrage"
 
 #: src/connections/app/words.ts
-msgid "Runs without asking"
-msgstr "Läuft ohne zu fragen"
+msgid "Runs without asking, except when a chat would visit a web address"
+msgstr "Läuft ohne zu fragen, außer wenn ein Chat eine Webadresse besuchen würde"
 
 #: src/agents/setup/words.ts
 msgid "Runs your company's workflows."
@@ -19579,6 +19603,10 @@ msgstr "Vision-Seite"
 #: src/brain/brain.ts
 msgid "Vision page confirmed"
 msgstr "Vision-Seite bestätigt"
+
+#: src/chat/held-writes.tsx
+msgid "Visit"
+msgstr "Besuchen"
 
 #: src/frame/ui-words.tsx
 msgid "Voice conversation"

@@ -27,6 +27,7 @@ import { personOf } from "./connections.ts";
 import { workflowResourceRuns } from "./db/core/schema.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import { callObject, workspace } from "./durable-objects.ts";
+import { mustConfirmForOthers } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
 import { isRestricted } from "./restricted.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -469,14 +470,21 @@ export const declinePendingAction = async (
   }
 };
 
-/** `isRestricted`, or `true` for a context that can no longer be read. */
+/**
+ * `isRestricted`, or a chat that read what only its person may read
+ * (private-reads.ts `mustConfirmForOthers`); `true` for a context that can
+ * no longer be read.
+ */
 const restrictedOrUnknown = async (
   env: Env,
   authority: Authority,
   context: WorkContext
 ): Promise<boolean> => {
   try {
-    return await isRestricted(env, authority, context);
+    return (
+      (await isRestricted(env, authority, context)) ||
+      (context.type === "chat" && (await mustConfirmForOthers(env, context)))
+    );
   } catch {
     return true;
   }
@@ -484,8 +492,9 @@ const restrictedOrUnknown = async (
 
 /**
  * `waiting`, each marked restricted also when its context has read
- * restricted data since it was held: the person is warned before
- * confirming what would now go out from there. A context that can no
+ * restricted data since it was held, or is a chat that read what only its
+ * person may read: the person is warned before confirming what would now
+ * go out from there. A context that can no
  * longer be read is shown as restricted too. Each context (and the App or
  * agent in it) is looked up once, however many actions it holds.
  */
@@ -532,7 +541,8 @@ const withRestricted = async (
 /**
  * `waiting`, each a run made shown only while its run may still read what
  * it read (`callRunsEvidence`, checked together): otherwise `withheld`,
- * with nothing of its input (its description, input, hash or files), as
+ * with nothing of its input (its description, input, hash, files or the
+ * web addresses it would visit), as
  * a decision's ask is withheld (GRA-1999). Its confirmation is refused
  * then too (`requireHeldRunCallAllowed`); declining sends nothing.
  */
@@ -554,6 +564,7 @@ const withInputsChecked = async (
     const {
       description: _description,
       attachments: _attachments,
+      visits: _visits,
       ...shown
     } = held;
     return {

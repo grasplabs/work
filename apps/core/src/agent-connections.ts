@@ -45,6 +45,7 @@ import {
 } from "./bindings.ts";
 import type { ConnectionGrant, UngrantedRead } from "./bindings.ts";
 import { textsOf } from "./channels/stephen-rules.ts";
+import { typedAddressesOf } from "./chat-addresses.ts";
 import {
   askInChat,
   askableConnections,
@@ -1208,7 +1209,21 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
         action,
         input
       );
-      return { grant: named, request: signed, shape: checked };
+      // Which of its web addresses the person typed in this chat: connect
+      // asks before visiting any other. Sent whenever the input names one,
+      // so a connect from before the rule refuses the call rather than
+      // run it unasked.
+      const typedAddresses = await typedAddressesOf(
+        this.env,
+        scope,
+        signed.input
+      );
+      return {
+        grant: named,
+        request:
+          typedAddresses === undefined ? signed : { ...signed, typedAddresses },
+        shape: checked,
+      };
     })().catch(
       async (error: unknown) =>
         await auditRefusal(
@@ -1345,8 +1360,8 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
       if (grant === undefined) {
         // Or, with none, a call the agent makes with no grant
         // (ungranted-reads.ts): a write through a shared connection, or a
-        // read held because the chat read something only its person may
-        // read (GRA-1928), by the same rule now.
+        // read held because it would visit a web address, by the same rule
+        // now.
         const { capability, scope: call } = await this.#ungrantedHeld(
           held,
           heldCall

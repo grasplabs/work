@@ -24,11 +24,11 @@ import { appHost, workspace } from "./durable-objects.ts";
 // (model-rules.ts).
 //
 // Only connect knows which actions write, so connect enforces it: a
-// restricted context may still call a native connector's reads (as its
-// manifest declares them, never a server's own word), and every other
-// call, a Composio toolkit's reads too (their input leaves for a third
-// party), is held there for the person (a workflow run waits for their
-// decision).
+// restricted context may still call any connection's reads (as connect
+// takes them to be, never a server's own word), and every side effect is
+// held there for the person, warned (a workflow run waits for their
+// decision). A chat agent's read that visits a web address is a side
+// effect in every chat, restricted or not (connect's call.ts `visitsOf`).
 //
 // The flag is only as good as the boundaries between contexts: it must
 // follow every way data moves from one to another. State shared across a

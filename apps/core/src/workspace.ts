@@ -53,6 +53,7 @@ import type {
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
+import { hostOf } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
@@ -137,6 +138,7 @@ import {
   turnCheckOf,
 } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
+import { addressKey, typedKeysOf } from "./chat-addresses.ts";
 import { questionText } from "./chat-agent.ts";
 import {
   audienceMaxMembers,
@@ -4870,23 +4872,54 @@ export class Workspace extends DurableObject<Env> {
     const kept = traceSchema.safeParse(
       this.ctx.storage.kv.get(`${traceKeyPrefix}${chatId}`)
     );
-    const said = this.#transcript(chatId)
-      .flatMap((message) => {
-        if (message.role !== "user") {
-          return [];
-        }
-        return typeof message.content === "string"
-          ? [message.content]
-          : message.content.flatMap((part) =>
-              part.type === "text" ? [part.text] : []
-            );
-      })
-      .join("\n");
     return heldWriteRefusal(input, inputs, {
-      said,
+      said: this.#said(chatId),
       read: kept.success ? kept.data : [],
       senders,
     });
+  }
+
+  /**
+   * What the people of chat `chatId` wrote in it: its messages' text, never
+   * the model's. Left out: the message after the agent asked its questions
+   * (`askQuestions`), which the page writes from the model's own questions
+   * and options (asked-questions.tsx `answersText`), or the person typed
+   * while they waited; holding it out only asks more.
+   */
+  #said(chatId: ChatId): string {
+    const said: string[] = [];
+    let asked = false;
+    for (const message of this.#transcript(chatId)) {
+      if (message.role === "assistant") {
+        asked = message.content.some(
+          (part) => part.type === "toolCall" && part.name === "askQuestions"
+        );
+      } else if (message.role === "user") {
+        if (!asked) {
+          said.push(
+            ...(typeof message.content === "string"
+              ? [message.content]
+              : message.content.flatMap((part) =>
+                  part.type === "text" ? [part.text] : []
+                ))
+          );
+        }
+        asked = false;
+      }
+    }
+    return said.join("\n");
+  }
+
+  /**
+   * Of `addresses`, the web addresses of a call of chat `chatId`, those its
+   * person typed in it (`#said`), as connect is told them
+   * (chat-addresses.ts).
+   */
+  typedAddresses(chatId: ChatId, addresses: readonly string[]): string[] {
+    const typed = typedKeysOf(this.#said(chatId));
+    return addresses.filter(
+      (address) => hostOf(address) !== "" && typed.has(addressKey(address))
+    );
   }
 
   /**
@@ -7007,7 +7040,7 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Tells the agent of `personId`'s own chat how a call it had held for
-   * them ended (pending-actions.ts), a write or a read (GRA-1928), which
+   * them ended (pending-actions.ts), a write or a read that visits, which
    * it otherwise never learns: a notice in its context
    * (`ChatSession.note`), which the turn under way reads before its next
    * request, or else the next turn. The person isn't shown it: they

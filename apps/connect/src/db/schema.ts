@@ -562,6 +562,12 @@ export const pendingActions = sqliteTable(
      * of Grasp's own list (`listPendingActions`).
      */
     chatApp: integer("chat_app", { mode: "boolean" }).notNull().default(false),
+    /**
+     * For a read held because it would visit web addresses its person
+     * didn't type (call.ts `visitsOf`): those addresses, as JSON, that its
+     * card names. Null for any other held call.
+     */
+    visits: text(),
   },
   (table) => [
     uniqueIndex("pending_actions_call_idx").on(

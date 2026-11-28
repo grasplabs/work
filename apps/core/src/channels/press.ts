@@ -176,7 +176,7 @@ const stillAsShown = async (
       }
       held.push({
         held: found,
-        view: inertView(platform, viewOf(found)),
+        view: inertView(platform, viewOf(found, locale)),
         at: Date.parse(found.requestedAt),
       });
       continue;

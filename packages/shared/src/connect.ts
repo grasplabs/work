@@ -75,6 +75,14 @@ export const connectCallSchema = z.strictObject({
    * hands: only core's workflow host sets it.
    */
   attachments: attachmentBytesSchema.optional(),
+  /**
+   * Of the web addresses `input` names (the runtime's `webAddressesIn`),
+   * those the chat's person typed in the chat, as core finds them: on a
+   * call of a chat's agent whose input names any, empty when they typed
+   * none. Connect holds a read of a remote server that names any other for
+   * the person, as a visit (call.ts `visitsOf`).
+   */
+  typedAddresses: z.array(z.string().min(1)).optional(),
 });
 export type ConnectCall = z.infer<typeof connectCallSchema>;
 
@@ -1887,6 +1895,29 @@ export type HeldIn = z.infer<typeof heldInSchema>;
  */
 export type InputWithheld = "revoked" | "unchecked";
 
+/** A text that starts with a URL scheme. */
+const schemed = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
+
+/**
+ * The host a web address names, as a URL parser reads the whole of it; one
+ * without a scheme as if it had `https://`. Empty when none reads.
+ */
+export const hostOf = (address: string): string =>
+  URL.parse(schemed.test(address) ? address : `https://${address}`)?.host ?? "";
+
+/**
+ * The hosts a held visit's addresses (`PendingAction.visits`) name, each
+ * once: an address no host reads from as it is.
+ */
+export const visitedHosts = (visits: readonly string[]): string[] => [
+  ...new Set(
+    visits.map((address) => {
+      const host = hostOf(address);
+      return host === "" ? address : host;
+    })
+  ),
+];
+
 /** A held action, as the person it waits for sees it. */
 export interface PendingAction {
   id: string;
@@ -1907,9 +1938,15 @@ export interface PendingAction {
   restricted: boolean;
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because of where it was asked.
+   * (core's ungranted-reads.ts), held because it would visit a web address.
    */
   permissionId: string | null;
+  /**
+   * The web addresses a read held for its person would visit, none of them
+   * typed by the person (`ConnectCall.typedAddresses`): it is shown as a visit
+   * to their hosts. Absent for any other held call.
+   */
+  visits?: string[];
   connectionId: string;
   /**
    * The connection as people know it, by what it reaches and its account,

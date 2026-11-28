@@ -469,6 +469,12 @@ describe("the catalog", () => {
         group: "Other",
         auth: "managed",
       },
+      {
+        entry: "composio:web",
+        description: null,
+        group: "Other",
+        auth: "managed",
+      },
     ]);
   });
 
@@ -800,6 +806,7 @@ describe("offering catalog entries", () => {
         "mail_own:true",
         "crm:true",
         "bulk:true",
+        "web:true",
       ],
       anna: [
         "native:microsoft",
@@ -811,6 +818,7 @@ describe("offering catalog entries", () => {
         "composio:mail_own",
         "composio:crm",
         "composio:bulk",
+        "composio:web",
       ],
     });
     const refused = await auditedDuring(async () => {
@@ -912,6 +920,7 @@ describe("offering catalog entries", () => {
       "composio:mail_own",
       "composio:crm",
       "composio:bulk",
+      "composio:web",
     ]);
     await expect(
       outcome(admin.connections.connectToolkit(toolkitRequest))

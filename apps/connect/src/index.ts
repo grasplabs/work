@@ -287,12 +287,19 @@ const callOutcome = ({
   return failed ? "failed" : "ok";
 };
 
-type StatedCall = Omit<ConnectCall, "capability" | "input" | "attachments">;
+type StatedCall = Omit<
+  ConnectCall,
+  "capability" | "input" | "attachments" | "typedAddresses"
+>;
 
-/** The call as the audit log states it: never its input or its files. */
+/**
+ * The call as the audit log states it: never its input, its files or the
+ * addresses of it its person typed.
+ */
 const statedOf = ({
   input: _input,
   attachments: _attachments,
+  typedAddresses: _typedAddresses,
   ...stated
 }: Omit<ConnectCall, "capability">): StatedCall => stated;
 
