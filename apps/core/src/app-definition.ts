@@ -638,10 +638,13 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
     }),
   ]);
 
+/** Most operations made as one change. */
+export const maxDefinitionOperations = 8;
+
 /** One operation, or a few made as one change (a field renamed and retyped). */
 export const definitionOperationsSchema = z.union([
   definitionOperationSchema,
-  z.array(definitionOperationSchema).min(1).max(8),
+  z.array(definitionOperationSchema).min(1).max(maxDefinitionOperations),
 ]);
 
 /**

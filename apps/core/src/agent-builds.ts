@@ -48,6 +48,7 @@ import {
   changePlan,
   definitionPlan,
   generatedPaths,
+  maxDefinitionOperations,
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
@@ -1698,7 +1699,10 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
 }
 
 /** The types `env.build` returns, as the model reads them. */
-const buildTypes = `/** One build's result: \`none\` when there's nothing of its kind. */
+const buildTypes = `/** One change of an App's definition, as a definition tool makes it: \`op\` is the tool's name, the rest its input but \`app\`. */
+type DefinitionChange = { op: string; [key: string]: unknown };
+
+/** One build's result: \`none\` when there's nothing of its kind. */
 interface Build {
   status: "ok" | "failed" | "none" | "error";
   diagnostics: {
@@ -1961,12 +1965,14 @@ build: {
    * \`renameField\`, \`renameTable\`, \`setAccess\`, \`addIndex\`, \`addPermission\`,
    * \`removeTable\`, \`removeField\`, \`removeIndex\`,
    * \`removePermission\`, \`bindWorkflow\`, \`moveField\`, \`renameFunction\`:
-   * \`operation\` is \`{ op, ...that tool's input but app }\`), and writes
-   * grasp.config.ts and server/schema.ts from it. \`ok: false\` with the
-   * problem saves nothing; otherwise the \`plan\` of what it does to the
-   * App's records, and what its pages compile to now, as \`write\`.
+   * \`operation\` is \`{ op, ...that tool's input but app }\`, or a list of
+   * up to ${maxDefinitionOperations} of them, as \`changeDefinition\` takes
+   * them: each applied in order, and all saved together or none), and
+   * writes grasp.config.ts and server/schema.ts from it. \`ok: false\` with
+   * the problem saves nothing; otherwise the \`plan\` of what it does to
+   * the App's records, and what its pages compile to now, as \`write\`.
    */
-  define(app: string, operation: { op: string; [key: string]: unknown }): Promise<
+  define(app: string, operation: DefinitionChange | DefinitionChange[]): Promise<
     | { ok: false; problem: string }
     | {
         ok: true;
