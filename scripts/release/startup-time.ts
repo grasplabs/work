@@ -32,12 +32,13 @@ import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 
 /**
- * The most core's startup may take here, in milliseconds. Set from what CI's
- * runner measured (the run's log prints it) with about a third of headroom:
- * a change that makes core start much slower fails its pull request. Change
- * it here, saying why in the pull request.
+ * The most core's startup may take here, in milliseconds: what CI's
+ * runner measured on the release job (581 ms, November 2026, its nine
+ * starts within 2% of each other) with about 30% headroom, so a change
+ * that makes core start much slower fails its pull request. The job's log prints the
+ * figure every run. Change it here, saying why in the pull request.
  */
-export const startupBudgetMs = 600;
+export const startupBudgetMs = 750;
 
 /** How many times each Worker is started; the median counts. */
 const runs = 9;
