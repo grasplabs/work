@@ -254,12 +254,13 @@ const pointChannel = async (
       ? db
           .insert(channels)
           .select(
+            // Every column, in the table's order: `stopped_by` none.
             sql`SELECT ${channel}, ${releaseId}, ${now.getTime()}, NULL WHERE ${when}`
           )
           .onConflictDoNothing()
       : db
           .update(channels)
-          .set({ releaseId, updatedAt: now, stoppedBy: null })
+          .set({ releaseId, updatedAt: now })
           .where(and(eq(channels.id, channel), when));
   // Whoever moves Stable, staff or the admin itself, is told.
   const alerted =
@@ -474,7 +475,7 @@ export const toEdge = (
     .values({ id: "edge", releaseId, updatedAt: now })
     .onConflictDoUpdate({
       target: channels.id,
-      set: { releaseId, updatedAt: now, stoppedBy: null },
+      set: { releaseId, updatedAt: now },
       setWhere: sql`${releaseOrderSql(channels.releaseId)} < ${releaseOrderSql(releaseId)}`,
     });
   return [
@@ -534,10 +535,6 @@ export const resumeRollout = async (
         sql`SELECT ${crypto.randomUUID()}, ${now.getTime()}, ${staff.email}, 'rollout.resume', NULL, ${halted.id}, json_object('channel', ${channel}, 'release', ${halted.releaseId}, 'cleared', changes()) WHERE ${still}`
       )
       .returning({ id: auditEvents.id }),
-    db
-      .update(channels)
-      .set({ stoppedBy: null })
-      .where(and(eq(channels.id, channel), still)),
     db
       .update(rollouts)
       .set({ status: "running", resumedAt: now, failed: 0 })
