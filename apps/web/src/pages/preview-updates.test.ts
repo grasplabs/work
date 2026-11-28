@@ -219,10 +219,10 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       { behind: true }
     );
     kitChanged.updates.follow(kitChanged.toFrame);
-    // A release of the kit: the same App code, a kit module of the same
-    // name holding other bytes.
+    // A release of the kit: the same App code, on a kit module of the
+    // same name holding other bytes, so at another address.
     const kitReleased = following(
-      [answered(refreshAt(1, { kit: ["other-bytes:react.js"] }))],
+      [answered(refreshAt(1, { kit: ["react-released.js"] }))],
       undefined,
       { behind: true }
     );

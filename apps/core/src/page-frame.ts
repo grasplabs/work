@@ -500,7 +500,7 @@ const oversizedBuild = (): Error =>
   });
 
 /** A kit module's address: the hash of its name and its code. */
-const kitAddress = async (name: string, code: string): Promise<string> =>
+export const kitAddress = async (name: string, code: string): Promise<string> =>
   await sha256Hex(canonicalJson([name, code]));
 
 /** A module's Subresource Integrity: the sha384 of the bytes served. */
