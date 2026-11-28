@@ -64,8 +64,8 @@ const maxLineChars = 300;
  */
 type ToolStepDetails = CodeStepDetails & { files?: Record<string, string> };
 
-/** Records that the call left the agent knowing `content` at `path`: its hash. */
-type Know = (path: string, content: string) => Promise<string>;
+/** Records that the call left the agent knowing the content at `path` whose SHA-256 is `hash`. */
+type Know = (path: string, hash: string) => void;
 
 /** What a tool runs on: the turn's APIs, whom it acts for, and its runs. */
 export interface ToolDeps {
@@ -115,9 +115,8 @@ const callAs = async (
   let failure: string | undefined;
   let end: CodeRunEnd;
   const files: Record<string, string> = {};
-  const know: Know = async (path, content) => {
-    files[path] = await sha256Hex(content);
-    return files[path];
+  const know: Know = (path, hash) => {
+    files[path] = hash;
   };
   try {
     guard();
@@ -509,26 +508,27 @@ const linesWith = (
 /** The tools, each with the API it calls, before a turn's runs are given. */
 const definitions = (known: Map<string, string>) => {
   /**
-   * Records, after a write of `paths` of the draft of `app` that made
-   * `revision`, what the draft holds at each now, as saved (fixed and
-   * formatted): known only while no other write landed since, else read
-   * again before the next replace.
+   * Records what a write of `paths` of the draft of `app` saved there
+   * (fixed and formatted), by the SHA-256 the write answered for each
+   * (`saved`): the draft at the write's revision, so the next replace or
+   * edit is checked against it without reading the draft again. Someone
+   * else's write since is found then, as the file differs from it
+   * (`requireAsKnown`). A path the write answered no hash for is known no
+   * more, to be read again first.
    */
-  const knowWritten = async (
-    scope: AgentScope,
+  const knowSaved = (
     app: string,
     paths: readonly string[],
-    revision: number,
+    saved: Readonly<Record<string, string>> | undefined,
     know: Know
-  ): Promise<void> => {
-    const after = await draftOf(scope, app);
+  ): void => {
     for (const path of paths) {
-      const content = after.files[path];
-      if (after.revision === revision && content !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one hash at a time
-        known.set(fileKey(app, path), await know(path, content));
-      } else {
+      const hash = saved?.[path];
+      if (hash === undefined) {
         known.delete(fileKey(app, path));
+      } else {
+        known.set(fileKey(app, path), hash);
+        know(path, hash);
       }
     }
   };
@@ -578,7 +578,9 @@ const definitions = (known: Map<string, string>) => {
       }),
       run: async (scope, { app, path, fromLine, toLine }, _guard, know) => {
         const { content } = await fileOf(scope, app, path);
-        known.set(fileKey(app, path), await know(path, content));
+        const hash = await sha256Hex(content);
+        known.set(fileKey(app, path), hash);
+        know(path, hash);
         return fileLines(content, fromLine, toLine);
       },
     }),
@@ -615,10 +617,10 @@ const definitions = (known: Map<string, string>) => {
           );
         }
         await requireAsKnown(app, draft.files, paths);
-        const written = await exports
+        const { saved, ...written } = await exports
           .BuildApi({ props: scope })
           .write(app, files, { revision: draft.revision });
-        await knowWritten(scope, app, paths, written.revision, know);
+        knowSaved(app, paths, saved, know);
         return written;
       },
     }),
@@ -657,14 +659,14 @@ const definitions = (known: Map<string, string>) => {
         // Only over the revision just read: another's write, a discard or a
         // restore since refuses the edit rather than writing the old file
         // over it.
-        const written = await exports
+        const { saved, ...written } = await exports
           .BuildApi({ props: scope })
           .write(
             app,
             { [path]: content.replace(oldText, () => newText) },
             { revision }
           );
-        await knowWritten(scope, app, [path], written.revision, know);
+        knowSaved(app, [path], saved, know);
         return written;
       },
     }),

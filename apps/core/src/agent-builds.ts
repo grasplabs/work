@@ -23,6 +23,7 @@ import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -349,6 +350,12 @@ export interface DraftWrite extends DraftFailures {
   revision: number;
   /** The paths it changed (null content: deleted), sorted. */
   changed: string[];
+  /**
+   * The SHA-256 of each file it wrote, by path, as it saved it (fixed and
+   * formatted): what the draft holds there at `revision`, so whoever
+   * wrote it knows it without reading the draft again.
+   */
+  saved: Record<string, string>;
 }
 
 /**
@@ -1374,6 +1381,16 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       base: draft.base,
       revision,
       changed,
+      saved: Object.fromEntries(
+        await Promise.all(
+          Object.keys(changes).flatMap((path) => {
+            const content = files.get(path);
+            return content === undefined
+              ? []
+              : [(async () => [path, await sha256Hex(content)] as const)()];
+          })
+        )
+      ),
       ...writtenDiagnostics({ pages }),
     };
   }
@@ -1810,6 +1827,8 @@ build: {
     /** The draft's revision this write made: the next write's \`over\`. */
     revision: number;
     changed: string[];
+    /** The SHA-256 of each file it wrote, as saved (fixed and formatted). */
+    saved: Record<string, string>;
     errors: number;
     warnings: number;
     diagnostics: Build["diagnostics"];
@@ -1846,6 +1865,7 @@ build: {
         };
         base: number | null;
         changed: string[];
+        saved: Record<string, string>;
         errors: number;
         warnings: number;
         diagnostics: Build["diagnostics"];
