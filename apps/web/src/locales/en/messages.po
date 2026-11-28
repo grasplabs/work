@@ -12673,8 +12673,8 @@ msgid "Only {person} can say whether it happened."
 msgstr "Only {person} can say whether it happened."
 
 #: src/connections/connect-dialog.tsx
-msgid "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when it would visit a web address the person didn't type. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
-msgstr "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when it would visit a web address the person didn't type. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
+msgid "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when a chat would visit a web address the person didn't type there. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
+msgstr "Only a tool Composio says only reads can be Read, and it starts as Read when switched on; any other tool is Write. A Read tool runs without asking, except when a chat would visit a web address the person didn't type there. A call of a Write tool from chat, or from a person using an App, waits for that person to confirm it; a workflow's run makes it as one of its steps. Press a Read tool's Read or Write to change it."
 
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
@@ -14240,8 +14240,8 @@ msgid "Reads"
 msgstr "Reads"
 
 #: src/connections/app/words.ts
-msgid "Reads without asking, except to visit a web address, and changes nothing"
-msgstr "Reads without asking, except to visit a web address, and changes nothing"
+msgid "Reads without asking, except when a chat would visit a web address, and changes nothing"
+msgstr "Reads without asking, except when a chat would visit a web address, and changes nothing"
 
 #: src/apps/draft-changes.tsx
 msgid "Reads your organization's people: names, emails and teams."
@@ -15242,8 +15242,8 @@ msgid "Runs when asked"
 msgstr "Runs when asked"
 
 #: src/connections/app/words.ts
-msgid "Runs without asking, except when it would visit a web address"
-msgstr "Runs without asking, except when it would visit a web address"
+msgid "Runs without asking, except when a chat would visit a web address"
+msgstr "Runs without asking, except when a chat would visit a web address"
 
 #: src/agents/setup/words.ts
 msgid "Runs your company's workflows."
@@ -19607,11 +19607,6 @@ msgstr "Vision page confirmed"
 #: src/chat/held-writes.tsx
 msgid "Visit"
 msgstr "Visit"
-
-#: src/connections/app/words.ts
-#: src/connections/tool-choice.tsx
-msgid "Visits web addresses: asks first"
-msgstr "Visits web addresses: asks first"
 
 #: src/frame/ui-words.tsx
 msgid "Voice conversation"

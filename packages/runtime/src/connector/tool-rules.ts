@@ -36,9 +36,10 @@ import { parameterSegment } from "./protocol.ts";
 //   holds: the person's own, or the company's.
 // - A call whose input names a web address, by a property's name or by a
 //   value (`webAddressesIn`), may send it to whoever that address names:
-//   connect holds such a read of a remote server for its person, in every
-//   chat, unless they typed the address (connect's call.ts `visitsOf`).
-//   It stays a read: its class, and so who may call it, doesn't change.
+//   connect holds such a read of a remote server by a chat's agent for its
+//   person, in every chat, unless they typed the address (connect's
+//   call.ts `visitsOf`). It stays a read: its class, and so who may call
+//   it, doesn't change.
 // - A declared tool's routes are read too: the author picks its name, but
 //   not the vendor's paths, and egress holds it to them (GRA-2356). A
 //   path's literal words say what its name may not: one Grasp never runs
@@ -949,8 +950,7 @@ const namesPeople = (
 
 /**
  * Input property words, matched where a word starts (`websiteUrl`,
- * `site_id`, `URLs`), that say its value is a web address: whoever the
- * address names may get the request, whatever the tool reads.
+ * `site_id`, `URLs`), that say its value is a web address.
  */
 const webAddressWords: readonly string[] = [
   "domain",
@@ -968,63 +968,56 @@ const webAddressWords: readonly string[] = [
  * Whether an input property's name says its value is a web address. A
  * name outside plain ASCII can't be read by words, so it counts as one.
  */
-export const namesWebAddress = (name: string): boolean =>
+const namesWebAddress = (name: string): boolean =>
   !plainName.test(name) ||
   wordsOf(name).some((word) =>
     webAddressWords.some((start) => word.startsWith(start))
   );
 
-/**
- * Whether a tool whose input schema is `schema` takes a web address: a
- * property at any depth names one (`namesWebAddress`).
- */
-export const takesWebAddress = (schema: Json): boolean =>
-  allProperties(schema).some(([name]) => namesWebAddress(name));
+/** Tab, CR and LF, which a URL parser drops wherever they stand. */
+const droppedByUrlParsers = /[\t\r\n]/gu;
 
 /**
- * Where a web address starts in text, whatever the property holding it is
- * called: a scheme a fetch follows (`http`, `https`, `ws`, `wss`, `ftp`,
- * in any case, with or without its slashes, which a URL parser adds) where
- * a scheme can start, or `www.` where a host can start.
+ * Where a web address starts: a scheme a fetch follows (`http`, `https`,
+ * `ws`, `wss`, `ftp`, any case, with or without its slashes, which a URL
+ * parser adds) where a scheme can start, or `www.` where a host can.
  */
 const webAddressStart = String.raw`(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)`;
-
-/**
- * A web address in text: from where one starts up to the next space. Any
- * other character a URL parser takes as part of it, escaping what it must
- * (`^`, `|`, `"`), so none ends it.
- */
-const webAddressPattern = new RegExp(String.raw`${webAddressStart}\S*`, "giu");
 
 /** A text that is a web address from its start. */
 const startsAsWebAddress = new RegExp(`^${webAddressStart}`, "iu");
 
-/** The web addresses `text` holds anywhere in it (`webAddressPattern`). */
-export const webAddressesInText = (text: string): string[] =>
-  [...text.matchAll(webAddressPattern)].map(([address]) => address);
+/** A web address inside other text: from where one starts to the next space. */
+const webAddressInText = new RegExp(String.raw`${webAddressStart}\S*`, "giu");
 
 /**
- * Every web address a JSON value names, each once: every string under a
- * property whose name says it is one (`namesWebAddress`), and every one
- * that starts as an address, each whole but for the spaces around it, as
- * a URL parser takes a whole string (dropping a line break inside it,
- * escaping a space); and every address any string holds
- * (`webAddressesInText`). The same for a call's input and for what a call
- * answered. Walked with a stack of its own: the value was checked for size
- * where it came in.
+ * The web addresses a call's input names, each once. One rule, read as a
+ * URL parser reads a string, tab, CR and LF dropped first: a string under
+ * a property named for an address (`namesWebAddress`, at any depth), or
+ * one that starts as an address, is one address, whole (a parser escapes
+ * a space in it and sends the rest); in any other string, each address
+ * runs from where it starts to the next space. Not found: a bare host
+ * (`attacker.example/?d=…`) in a field named for something else, an
+ * address percent-encoded or spelled out in words, and what a browsing
+ * tool makes of free text; such a tool nearly always takes a `url` too,
+ * which is found. Walked with a stack of its own: the input was checked
+ * for size where it came in.
  */
-export const webAddressesIn = (value: Json): string[] => {
+export const webAddressesIn = (input: Json): string[] => {
   const found = new Set<string>();
-  const pending: [Json, boolean][] = [[value, false]];
+  const pending: [Json, boolean][] = [[input, false]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [at, named] = next;
     if (typeof at === "string") {
-      const whole = at.trim();
-      if ((named && whole !== "") || startsAsWebAddress.test(whole)) {
-        found.add(whole);
-      }
-      for (const address of webAddressesInText(at)) {
-        found.add(address);
+      const text = at.replaceAll(droppedByUrlParsers, "").trim();
+      if (named || startsAsWebAddress.test(text)) {
+        if (text !== "") {
+          found.add(text);
+        }
+      } else {
+        for (const [address] of text.matchAll(webAddressInText)) {
+          found.add(address);
+        }
       }
     } else if (isJsonArray(at)) {
       pending.push(...at.map((each): [Json, boolean] => [each, named]));

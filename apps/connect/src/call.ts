@@ -37,7 +37,6 @@ import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
 import {
   allowedToolNow,
-  composioReadsAddresses,
   composioServer,
   usableConnection,
 } from "./connections.ts";
@@ -63,7 +62,7 @@ import {
 } from "./idempotency.ts";
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
 import { requirePointedMailbox } from "./mailboxes.ts";
-import { connectorAction, connectorReadsAddresses } from "./mcp-connectors.ts";
+import { connectorAction } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
   McpServer,
@@ -274,8 +273,6 @@ export interface CallProgress extends Repeat {
    * is checked, its status and size once answered, for the audit log.
    */
   http?: HttpTrace;
-  /** Set for a read that visits web addresses (`visitsOf`): how many. */
-  visits?: number;
 }
 
 type Input = Record<string, Json>;
@@ -426,67 +423,33 @@ const actionFor = async (
 
 /**
  * The web addresses a read of `tool` on `connection` would visit with
- * `input` (`webAddressesIn`): those its person didn't type in the chat
- * (`ConnectCall.addresses`), but for those the connection itself
- * answered with in it, on a connection whose reads take no web address
- * (`composioReadsAddresses`, `connectorReadsAddresses`). Such a read is
- * a side effect (policy.ts `hasSideEffect`), held for its person in every
+ * `input` (`webAddressesIn`), made by a chat's agent: those its person
+ * didn't type in the chat (`ConnectCall.typedAddresses`). Such a read is a
+ * side effect (policy.ts `hasSideEffect`), held for its person in every
  * chat: whoever an address names gets what the call sends, so an address
  * the agent wrote may carry anything the chat read, and the person
- * decides on the address itself. One a vendor answered with is the
- * vendor's own (a Linear issue's link), unless the connection fetches
- * what it is given, as a scraper does: then the agent could pick among
- * links an attacker planted. Only a read of a remote server visits: a
+ * decides on the address itself. Only a read of a remote server visits: a
  * native connector's reads reach its own vendor's hosts, an HTTP
  * connection's its one origin, and a change waits for its person anyway
- * (R7). Core names typed addresses only for a chat's call, so each one an
- * App's or a run's call names is a visit.
+ * (R7). An App's or a workflow run's own calls aren't held for it: their
+ * code is their builders', reviewed as such (an App's call made with a
+ * chat's arguments is GRA-2220).
  */
-const visitsOf = async (
-  env: Env,
+const visitsOf = (
+  claims: CapabilityClaims,
   connection: Connection,
   tool: McpTool,
   input: Input,
-  addresses: ConnectCall["addresses"]
-): Promise<string[]> => {
-  if (!tool.readOnly || !isRemote(connection.serverKind)) {
+  typedAddresses: readonly string[] = []
+): string[] => {
+  const byChatAgent =
+    claims.authority.subject.type === "agent" &&
+    claims.origin.context.type === "chat";
+  if (!byChatAgent || !tool.readOnly || !isRemote(connection.serverKind)) {
     return [];
   }
-  const typed = new Set(addresses?.typed);
-  const unknown = webAddressesIn(input).filter(
-    (address) => !typed.has(address)
-  );
-  const returned = new Set(addresses?.returned);
-  const unreturned = unknown.filter((address) => !returned.has(address));
-  if (unreturned.length === unknown.length) {
-    return unknown;
-  }
-  const readsAddresses =
-    connection.serverKind === "composio"
-      ? await composioReadsAddresses(env, connection)
-      : await connectorReadsAddresses(env, connection);
-  return readsAddresses ? unknown : unreturned;
-};
-
-/**
- * Whether a call of `tool` on `connection` is a side effect
- * (`hasSideEffect`), and the web addresses it would visit (`visitsOf`),
- * as `progress` then says for the audit log.
- */
-const effectOf = async (
-  env: Env,
-  connection: Connection,
-  tool: McpTool,
-  { input, addresses }: { input: Input; addresses: ConnectCall["addresses"] },
-  progress: CallProgress
-): Promise<{ sideEffect: boolean; visits: string[] }> => {
-  const visits = await visitsOf(env, connection, tool, input, addresses);
-  const sideEffect = hasSideEffect(tool, visits.length > 0);
-  progress.sideEffect = sideEffect;
-  if (visits.length > 0) {
-    progress.visits = visits.length;
-  }
-  return { sideEffect, visits };
+  const typed = new Set(typedAddresses);
+  return webAddressesIn(input).filter((address) => !typed.has(address));
 };
 
 /**
@@ -1206,13 +1169,9 @@ export const carryOut = async (
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
     await actionFor(env, connection, claims, call.action, progress);
-  const { sideEffect, visits } = await effectOf(
-    env,
-    connection,
-    tool,
-    { input, addresses: call.addresses },
-    progress
-  );
+  const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
+  const sideEffect = hasSideEffect(tool, visits.length > 0);
+  progress.sideEffect = sideEffect;
   requireAllowedEffect(claims, tool, sideEffect);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);

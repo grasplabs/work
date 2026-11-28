@@ -77,18 +77,12 @@ export const connectCallSchema = z.strictObject({
   attachments: attachmentBytesSchema.optional(),
   /**
    * Of the web addresses `input` names (the runtime's `webAddressesIn`),
-   * those the chat's person typed in the chat (`typed`), and those this
-   * connection answered with in it (`returned`), as core finds them: only
-   * on a call of a chat's agent, and only when there are any. Connect holds
-   * a read of a remote server that names any other for the person, as a
-   * visit (call.ts `visitsOf`).
+   * those the chat's person typed in the chat, as core finds them: on a
+   * call of a chat's agent whose input names any, empty when they typed
+   * none. Connect holds a read of a remote server that names any other for
+   * the person, as a visit (call.ts `visitsOf`).
    */
-  addresses: z
-    .strictObject({
-      typed: z.array(z.string().min(1)),
-      returned: z.array(z.string().min(1)),
-    })
-    .optional(),
+  typedAddresses: z.array(z.string().min(1)).optional(),
 });
 export type ConnectCall = z.infer<typeof connectCallSchema>;
 
@@ -1499,12 +1493,6 @@ export interface CatalogTool {
    * changes things.
    */
   readOnly: boolean;
-  /**
-   * Present on a Composio tool whose input names a web address (the
-   * runtime's `namesWebAddress`): run as a read, it still asks its person
-   * first whenever the address isn't one they typed.
-   */
-  visits?: true;
 }
 
 /**
@@ -1907,6 +1895,25 @@ export type HeldIn = z.infer<typeof heldInSchema>;
  */
 export type InputWithheld = "revoked" | "unchecked";
 
+/**
+ * The host a web address names, as a URL parser reads it; one without a
+ * scheme as if it had `https://`, and the address whole when none reads.
+ */
+const hostOf = (address: string): string => {
+  for (const url of [address, `https://${address}`]) {
+    const host = URL.parse(url)?.host ?? "";
+    if (host !== "") {
+      return host;
+    }
+  }
+  return address;
+};
+
+/** The hosts a held visit's addresses (`PendingAction.visits`) name, each once. */
+export const visitedHosts = (visits: readonly string[]): string[] => [
+  ...new Set(visits.map(hostOf)),
+];
+
 /** A held action, as the person it waits for sees it. */
 export interface PendingAction {
   id: string;
@@ -1932,7 +1939,7 @@ export interface PendingAction {
   permissionId: string | null;
   /**
    * The web addresses a read held for its person would visit, none of them
-   * typed by the person (`ConnectCall.addresses`): it is shown as a visit
+   * typed by the person (`ConnectCall.typedAddresses`): it is shown as a visit
    * to their hosts. Absent for any other held call.
    */
   visits?: string[];

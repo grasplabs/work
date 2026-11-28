@@ -45,7 +45,7 @@ import {
 } from "./bindings.ts";
 import type { ConnectionGrant, UngrantedRead } from "./bindings.ts";
 import { textsOf } from "./channels/stephen-rules.ts";
-import { chatAddressesOf, keepReturnedAddresses } from "./chat-addresses.ts";
+import { typedAddressesOf } from "./chat-addresses.ts";
 import {
   askInChat,
   askableConnections,
@@ -1209,17 +1209,19 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
         action,
         input
       );
-      // Which of its web addresses the person typed, or the connection
-      // gave back, in this chat: connect asks before visiting any other.
-      const addresses = await chatAddressesOf(
+      // Which of its web addresses the person typed in this chat: connect
+      // asks before visiting any other. Sent whenever the input names one,
+      // so a connect from before the rule refuses the call rather than
+      // run it unasked.
+      const typedAddresses = await typedAddressesOf(
         this.env,
         scope,
-        named.connection.connectionId,
         signed.input
       );
       return {
         grant: named,
-        request: addresses === undefined ? signed : { ...signed, addresses },
+        request:
+          typedAddresses === undefined ? signed : { ...signed, typedAddresses },
         shape: checked,
       };
     })().catch(
@@ -1303,7 +1305,6 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     if (shape !== undefined) {
       await keptForChatApp(this.env, scope, shape, output);
     }
-    await keepReturnedAddresses(this.env, scope, connectionId, result.output);
     await recordSources(this.env, scope, [connectionId], [read]);
     // Recorded with the chat first: a run that ended since keeps nothing.
     // Kept in the Brain once the agent has its answer, never in its way.
@@ -1409,14 +1410,6 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     }
     if (outcome.state === "done" || outcome.state === "failed") {
       await markIfNotEveryones(this.env, scope, request.connectionId);
-      if (outcome.state === "done") {
-        await keepReturnedAddresses(
-          this.env,
-          scope,
-          request.connectionId,
-          outcome.result.output
-        );
-      }
       await recordSources(this.env, scope, [request.connectionId], [read]);
     }
     await recordToolCall(

@@ -249,6 +249,17 @@ const lines = {
     fr: "{function} dans {app}",
     es: "{function} en {app}",
   },
+  /**
+   * A read held because it would send its request to a website outside
+   * Grasp (connect's call.ts `visitsOf`), by the hosts it would visit.
+   */
+  heldVisit: {
+    en: "Let {connection} visit {hosts}?",
+    nl: "{connection} {hosts} laten bezoeken?",
+    de: "{connection} {hosts} besuchen lassen?",
+    fr: "Laisser {connection} visiter {hosts} ?",
+    es: "¿Dejar que {connection} visite {hosts}?",
+  },
   /** Why a write to an App waits for them, under its title. */
   heldPrivate: {
     en: "This uses something only you can read.",

@@ -273,14 +273,14 @@ export const descriptionOf = (
   };
 };
 
+/** A held read's web addresses, as `hold` keeps them. */
+const visitsSchema = z.array(z.string().min(1)).min(1);
+
 /**
  * The binding a held action pins, as stored: null when it came through
  * none, `unreadable` when what is stored doesn't read as one, which core
  * refuses to confirm.
  */
-/** A held read's web addresses, as `hold` keeps them. */
-const visitsSchema = z.array(z.string().min(1)).min(1);
-
 const bindingOf = (row: Row): HeldBinding | "unreadable" | null => {
   if (row.binding === null) {
     return null;

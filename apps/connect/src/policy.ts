@@ -41,14 +41,11 @@ export const composioTool = (
 /**
  * Whether a call of `tool`, as connect takes it to be (above), is handled
  * as a side effect: anything not declared read-only may change something.
- * So is a read that visits a web address the person didn't type
- * (`visits`, call.ts `visitsOf`): whoever the address names gets what it
- * sends, so the person it acts for decides, whatever the chat read.
- * Like any side effect of a workflow run it then needs an idempotency key:
- * without one it is refused, not held (for a call a person is there for,
- * connect makes the key as it holds it; call.ts). Its answer is then kept
- * like any side effect's, so a run's step that waited for the person's
- * decision gets it rather than being held again.
+ * So is a chat agent's read that visits a web address the person didn't
+ * type (`visits`, call.ts `visitsOf`): whoever the address names gets what
+ * it sends, so the person it acts for decides, whatever the chat read.
+ * Connect makes its key as it holds it, and keeps its answer like any
+ * side effect's (call.ts).
  */
 export const hasSideEffect = (tool: McpTool, visits: boolean): boolean =>
   !tool.readOnly || visits;

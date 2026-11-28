@@ -22,8 +22,6 @@ export interface FakeComposioTool {
   description?: string;
   /** The properties its input takes. */
   inputs?: string[];
-  /** Its input's schema whole, in place of one made of `inputs`. */
-  inputSchema?: unknown;
   /**
    * Its behaviour tags, such as `readOnlyHint`; by default the item has no
    * `tags` at all. Anything but strings stands for an answer of Composio's
@@ -375,19 +373,12 @@ const catalogAnswer = (
   );
   return page(
     (toolkit?.tools ?? []).map(
-      ({
-        slug,
-        description,
-        inputs = [],
-        inputSchema,
-        tags,
-        isDeprecated = false,
-      }) => ({
+      ({ slug, description, inputs = [], tags, isDeprecated = false }) => ({
         slug,
         name: slug,
         description,
         toolkit: { slug: toolkit?.slug, name: toolkit?.name },
-        input_parameters: inputSchema ?? {
+        input_parameters: {
           type: "object",
           properties: Object.fromEntries(
             inputs.map((input) => [input, { type: "string" }])

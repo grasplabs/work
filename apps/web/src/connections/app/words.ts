@@ -68,8 +68,6 @@ export interface AppIntegrationWords {
   /** What each means for one tool. */
   toolReadNote: string;
   toolWriteNote: string;
-  /** What Read means for a tool whose input names a web address (`AppTool.visits`). */
-  toolVisitsNote: string;
   /** A group's or a tool's control, named. */
   choiceOf: (name: string) => string;
   other: string;
@@ -208,12 +206,11 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     write: t({ message: "Write", context: "what a tool may do" }),
     mixed: t({ message: "Mixed", context: "what a tool may do" }),
     neverNote: t`Grasp doesn't use these`,
-    readNote: t`Reads without asking, except to visit a web address, and changes nothing`,
+    readNote: t`Reads without asking, except when a chat would visit a web address, and changes nothing`,
     writeNote: t`Reads, and asks before each change`,
     mixedNote: t`Set tool by tool`,
-    toolReadNote: t`Runs without asking, except when it would visit a web address`,
+    toolReadNote: t`Runs without asking, except when a chat would visit a web address`,
     toolWriteNote: t`Asks before each run`,
-    toolVisitsNote: t`Visits web addresses: asks first`,
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),

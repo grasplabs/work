@@ -76,7 +76,7 @@ describe("a held write on the card", () => {
         complete: true,
       },
     });
-    expect(viewOf(write)).toStrictEqual({
+    expect(viewOf(write, "en")).toStrictEqual({
       id: write.id,
       inputHash: write.inputHash,
       title: "Put an event in your calendar",
@@ -97,7 +97,10 @@ describe("a held write on the card", () => {
       },
     });
     const undescribed = held({ action: "mail.send" });
-    expect([viewOf(partial).values, viewOf(undescribed)]).toStrictEqual([
+    expect([
+      viewOf(partial, "en").values,
+      viewOf(undescribed, "en"),
+    ]).toStrictEqual([
       [
         { label: "subject", value: "Focus" },
         { label: "attendees", value: "ben@acme.test" },
@@ -110,6 +113,19 @@ describe("a held write on the card", () => {
         ],
       }),
     ]);
+  });
+
+  it("says a held visit is one, by the hosts it would send to, above its exact input", () => {
+    const visit = held({
+      connectionName: "Firecrawl",
+      action: "FIRECRAWL_SCRAPE",
+      input: JSON.stringify({ url: "https://attacker.example/?d=1" }),
+      visits: ["https://attacker.example/?d=1", "www.other.example/x"],
+    });
+    expect(viewOf(visit, "en")).toMatchObject({
+      title: "Let Firecrawl visit attacker.example, www.other.example?",
+      values: [{ label: "url", value: "https://attacker.example/?d=1" }],
+    });
   });
 });
 

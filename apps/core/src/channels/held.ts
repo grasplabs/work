@@ -1,6 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
+import { visitedHosts } from "@grasp-os/shared/connect";
 import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
 import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -76,12 +77,16 @@ const shownValue = (value: unknown): string => {
 };
 
 /**
- * A held write as the card shows it: in its tool's own words, its values
- * as the tool describes them. One whose tool describes none, or describes
- * only part of its input, shows every property of its exact input
- * instead, so nothing that runs is left off the card.
+ * A held write as the card shows it, in `locale`: in its tool's own words,
+ * its values as the tool describes them. One whose tool describes none, or
+ * describes only part of its input, shows every property of its exact
+ * input instead, so nothing that runs is left off the card. A held visit
+ * says so, by the hosts it would send to, above its exact input.
  */
-export const viewOf = (held: PendingAction): HeldWriteView => {
+export const viewOf = (
+  held: PendingAction,
+  locale: ChannelLocale
+): HeldWriteView => {
   const { description, input: exact } = held;
   if (description?.complete === true) {
     return {
@@ -111,7 +116,13 @@ export const viewOf = (held: PendingAction): HeldWriteView => {
   return {
     id: held.id,
     inputHash: held.inputHash,
-    title: description?.title ?? held.action,
+    title:
+      held.visits === undefined
+        ? (description?.title ?? held.action)
+        : say("heldVisit", locale, {
+            connection: held.connectionName ?? held.connectionId,
+            hosts: visitedHosts(held.visits).join(", "),
+          }),
     values,
     state: "held",
   };
@@ -214,7 +225,10 @@ export const turnHeldWrites = async (
         sameChat(context, chat) &&
         Date.parse(requestedAt) >= since
     )
-    .map((held) => ({ at: Date.parse(held.requestedAt), view: viewOf(held) }));
+    .map((held) => ({
+      at: Date.parse(held.requestedAt),
+      view: viewOf(held, locale),
+    }));
   let calls: HeldAppCall[] = [];
   try {
     calls = await heldAppCallsIn(env, userId, chat.chatId, platform);

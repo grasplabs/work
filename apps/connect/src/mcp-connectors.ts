@@ -2,7 +2,6 @@ import {
   classByRules,
   isJsonArray,
   readsMailByRules,
-  takesWebAddress,
   topNames,
 } from "@grasp-os/runtime/connector";
 import type { ToolHints } from "@grasp-os/runtime/connector";
@@ -830,27 +829,6 @@ const reads = (toolClass: ToolClass): boolean =>
   toolClass === "read-own" ||
   toolClass === "read-company" ||
   toolClass === "read-others";
-
-/**
- * Whether a read `connection` offers takes a web address
- * (`takesWebAddress`): then it may visit one, so a link it answered with
- * is no more the person's than any other (call.ts `visitsOf`).
- */
-export const connectorReadsAddresses = async (
-  env: Env,
-  connection: Connection
-): Promise<boolean> => {
-  const tools = await offeredTools(env, connection);
-  const classes = classesOf(tools, connection.scope);
-  return tools.some(({ name, inputSchema }) => {
-    const toolClass = Object.hasOwn(classes, name) ? classes[name] : undefined;
-    return (
-      toolClass !== undefined &&
-      reads(toolClass) &&
-      takesWebAddress(inputSchema)
-    );
-  });
-};
 
 /** The input properties a tool's schema names at its top. */
 const topProperties = (inputSchema: Json): string[] => [

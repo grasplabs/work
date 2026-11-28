@@ -182,13 +182,10 @@ export {
   isJsonArray,
   isNeverPath,
   isNeverTool,
-  namesWebAddress,
   readsMailByRules,
   ruledDeclaration,
-  takesWebAddress,
   topNames,
   webAddressesIn,
-  webAddressesInText,
 } from "./tool-rules.ts";
 export type { RuledTool, ToolHints } from "./tool-rules.ts";
 export type { Provider, ProviderDefinition } from "./provider.ts";

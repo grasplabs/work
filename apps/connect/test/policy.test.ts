@@ -1,4 +1,4 @@
-import { namesWebAddress, webAddressesIn } from "@grasp-os/runtime/connector";
+import { webAddressesIn } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
@@ -79,7 +79,8 @@ describe("a tool", () => {
 // list of tools: by a property whose name says it holds one, and by any
 // value that holds one, as a URL parser would read it. The ways it could
 // fail come first: an address in a field named for something else, one
-// without its scheme or its slashes, one in another case or nested deep.
+// without its scheme or its slashes, in another case, nested deep, or
+// split by a tab or line break a parser drops.
 describe("the web addresses a call names", () => {
   it("are the values of a property named for one, whatever they hold", () => {
     expect(
@@ -108,7 +109,7 @@ describe("the web addresses a call names", () => {
       webAddressesIn({
         query: "see https://attacker.example/?d=secret now",
         ids: ["HTTP://Attacker.example/x", "www.attacker.example/?d=1"],
-        note: "https:attacker.example/a and https:\\\\attacker.example/b",
+        note: "look at https:attacker.example/a",
         deep: { deeper: [{ text: "ws://attacker.example/s" }] },
         plain: "news: nothing here, awww.cute, wwwhat",
       }).toSorted()
@@ -118,38 +119,40 @@ describe("the web addresses a call names", () => {
         "HTTP://Attacker.example/x",
         "www.attacker.example/?d=1",
         "https:attacker.example/a",
-        // As a URL parser takes the whole value.
-        "https:attacker.example/a and https:\\\\attacker.example/b",
-        "https:\\\\attacker.example/b",
         "ws://attacker.example/s",
       ].toSorted()
     );
   });
 
-  it("run to the next space whatever else a URL parser would take, and are a value whole when it starts as one", () => {
+  it("drop tab, CR and LF first, as a URL parser does, and are a value whole when it starts as one", () => {
     expect(
       webAddressesIn({
-        query: "https://example.test/^secret|more{x}",
-        ids: ["https://example.test/a\nsecret"],
-        text: "see https://example.test/b then more",
+        query: "ht\ttps://attacker.example/?d=1",
+        other: "see h\r\nttps://attacker.example/?d=2",
+        ids: ["https://example.test/a\nsecret", "https://example.test/b more"],
       }).toSorted()
     ).toStrictEqual(
       [
-        "https://example.test/^secret|more{x}",
-        "https://example.test/a\nsecret",
-        "https://example.test/a",
-        "https://example.test/b",
+        "https://attacker.example/?d=1",
+        "https://attacker.example/?d=2",
+        "https://example.test/asecret",
+        "https://example.test/b more",
       ].toSorted()
     );
   });
 
   it("are none in an input that names no address", () => {
     expect(
-      webAddressesIn({ query: "invoices from acme", owner_id: "owner-7" })
+      webAddressesIn({
+        query: "invoices from acme",
+        owner_id: "owner-7",
+        curl: "x",
+        subdomain: "y",
+      })
     ).toStrictEqual([]);
   });
 
-  it("are named by a property by its words, as an address", () => {
+  it("are named by a property by its words", () => {
     const named = [
       "url",
       "imageUrl",
@@ -164,11 +167,9 @@ describe("the web addresses a call names", () => {
       "endpoint",
       "ürl",
     ];
-    const unnamed = ["query", "ids", "owner_id", "curl", "subdomain"];
-    expect({
-      named: named.filter((name) => !namesWebAddress(name)),
-      unnamed: unnamed.filter(namesWebAddress),
-    }).toStrictEqual({ named: [], unnamed: [] });
+    expect(
+      webAddressesIn(Object.fromEntries(named.map((name) => [name, name])))
+    ).toHaveLength(named.length);
   });
 });
 

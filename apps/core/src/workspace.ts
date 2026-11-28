@@ -137,7 +137,7 @@ import {
   turnCheckOf,
 } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
-import { addressKey, typedKeysOf, withReturned } from "./chat-addresses.ts";
+import { addressKey, typedKeysOf } from "./chat-addresses.ts";
 import { questionText } from "./chat-agent.ts";
 import {
   audienceMaxMembers,
@@ -854,18 +854,6 @@ export const stopReason = (chatId: ChatId, error: unknown): string => {
  * dropped whole once a source the chat read is erased (`#dropErasedCopies`).
  */
 const traceKeyPrefix = "trace:";
-
-/**
- * The web addresses a chat's connections answered with, as
- * `returned:<chat>`: by connection, each by its key, newest first, up to
- * chat-addresses.ts `returnedCharsMax` each, that a later read of the
- * same connection may visit unasked (`knownAddresses`). Dropped whole
- * once a source the chat read is erased (`#dropErasedCopies`), and with
- * the chat.
- */
-const returnedKeyPrefix = "returned:";
-
-const returnedSchema = z.record(z.string(), z.array(z.string()));
 
 /**
  * The sources a chat read found erased, as `erased:<chat>`, once what else
@@ -4890,81 +4878,45 @@ export class Workspace extends DurableObject<Env> {
     });
   }
 
-  /** What the people of chat `chatId` said in it: its messages' text, never the model's. */
+  /**
+   * What the people of chat `chatId` wrote in it: its messages' text, never
+   * the model's. Left out: the message after the agent asked its questions
+   * (`askQuestions`), which the page writes from the model's own questions
+   * and options (asked-questions.tsx `answersText`), or the person typed
+   * while they waited; holding it out only asks more.
+   */
   #said(chatId: ChatId): string {
-    return this.#transcript(chatId)
-      .flatMap((message) => {
-        if (message.role !== "user") {
-          return [];
+    const said: string[] = [];
+    let asked = false;
+    for (const message of this.#transcript(chatId)) {
+      if (message.role === "assistant") {
+        asked = message.content.some(
+          (part) => part.type === "toolCall" && part.name === "askQuestions"
+        );
+      } else if (message.role === "user") {
+        if (!asked) {
+          said.push(
+            ...(typeof message.content === "string"
+              ? [message.content]
+              : message.content.flatMap((part) =>
+                  part.type === "text" ? [part.text] : []
+                ))
+          );
         }
-        return typeof message.content === "string"
-          ? [message.content]
-          : message.content.flatMap((part) =>
-              part.type === "text" ? [part.text] : []
-            );
-      })
-      .join("\n");
+        asked = false;
+      }
+    }
+    return said.join("\n");
   }
 
   /**
-   * Of `addresses`, the web addresses of a call of chat `chatId` through
-   * connection `connectionId`, those its person typed in it (`typed`), and
-   * those the connection answered with in it (`returned`,
-   * `keepReturnedAddresses`), as connect is told them
+   * Of `addresses`, the web addresses of a call of chat `chatId`, those its
+   * person typed in it (`#said`), as connect is told them
    * (chat-addresses.ts).
    */
-  knownAddresses(
-    chatId: ChatId,
-    connectionId: string,
-    addresses: readonly string[]
-  ): { typed: string[]; returned: string[] } {
+  typedAddresses(chatId: ChatId, addresses: readonly string[]): string[] {
     const typed = typedKeysOf(this.#said(chatId));
-    const returned = new Set(this.#returnedKept(chatId)[connectionId]);
-    return {
-      typed: addresses.filter((address) => typed.has(addressKey(address))),
-      returned: addresses.filter((address) =>
-        returned.has(addressKey(address))
-      ),
-    };
-  }
-
-  /**
-   * Keeps with chat `chatId` the keys of the addresses connection
-   * `connectionId` answered with in it (`keys`, chat-addresses.ts
-   * `returnedKeysOf`), newest first; nothing for a chat it doesn't hold.
-   */
-  keepReturnedAddresses(
-    chatId: ChatId,
-    connectionId: string,
-    keys: readonly string[]
-  ): void {
-    if (this.#isDeleting(chatId)) {
-      return;
-    }
-    this.ctx.storage.transactionSync(() => {
-      const held = this.#db
-        .select({ id: chats.id })
-        .from(chats)
-        .where(eq(chats.id, chatId))
-        .get();
-      if (held === undefined) {
-        return;
-      }
-      const kept = this.#returnedKept(chatId);
-      this.ctx.storage.kv.put(`${returnedKeyPrefix}${chatId}`, {
-        ...kept,
-        [connectionId]: withReturned(kept[connectionId] ?? [], keys),
-      });
-    });
-  }
-
-  /** What chat `chatId` keeps of the addresses its connections answered with, by connection. */
-  #returnedKept(chatId: ChatId): Record<string, string[]> {
-    return (
-      returnedSchema.safeParse(
-        this.ctx.storage.kv.get(`${returnedKeyPrefix}${chatId}`)
-      ).data ?? {}
-    );
+    return addresses.filter((address) => typed.has(addressKey(address)));
   }
 
   /**
@@ -5421,8 +5373,6 @@ export class Workspace extends DurableObject<Env> {
    * - what its connection reads returned that its writes are traced to
    *   (`keepRead`): holding less only refuses more of its writes
    *   (channels/stephen-rules.ts) until it reads again;
-   * - the addresses its connections answered with (`knownAddresses`):
-   *   holding less only asks more before a visit until it reads again;
    * - every App write still held for its person, withdrawn unrun, its
    *   request and function's name emptied and its end recorded (`chat.app_call.withdrawn`) in
    *   the same write, then its agent told to ask afresh: no rule finds what
@@ -5445,7 +5395,6 @@ export class Workspace extends DurableObject<Env> {
       }
       this.ctx.storage.kv.put(key, [...counted, ...fresh]);
       this.ctx.storage.kv.delete(`${traceKeyPrefix}${chatId}`);
-      this.ctx.storage.kv.delete(`${returnedKeyPrefix}${chatId}`);
       const rows = this.#db
         .update(heldAppCalls)
         // Its function's name too: the agent's own words, which may quote it.
@@ -6709,7 +6658,6 @@ export class Workspace extends DurableObject<Env> {
       // Its ID stays taken here for good (`createChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       this.ctx.storage.kv.delete(`${traceKeyPrefix}${id}`);
-      this.ctx.storage.kv.delete(`${returnedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${erasedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${builtKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);

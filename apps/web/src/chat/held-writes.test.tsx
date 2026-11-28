@@ -592,6 +592,16 @@ describe("a write to an App held for the person", () => {
     });
   });
 
+  it("warns on a write held in a chat that read what only its person may read that it may send it out", async () => {
+    await shown({ calls: {}, actions: [{ ...mail, restricted: true }] });
+
+    expect(
+      pageText().includes(
+        "This chat read private or restricted data: this may send it out"
+      )
+    ).toBeTruthy();
+  });
+
   it("shows nothing of a withheld visit's addresses, as of any withheld input", async () => {
     const visit: PendingAction = {
       ...mail,

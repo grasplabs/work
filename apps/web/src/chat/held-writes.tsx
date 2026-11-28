@@ -1,5 +1,6 @@
 import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
 import type { HeldAppCall } from "@grasp-os/shared/chat";
+import { visitedHosts } from "@grasp-os/shared/connect";
 import type {
   ActionDescription,
   PendingAction,
@@ -455,24 +456,11 @@ export const useShown = ({
   };
 };
 
-/**
- * The host a web address names, as a URL parser reads it, one without a
- * scheme as if it had `https://`; the address whole when none reads.
- */
-const hostOf = (address: string): string => {
-  const direct = URL.parse(address)?.host ?? "";
-  if (direct !== "") {
-    return direct;
-  }
-  const host = URL.parse(`https://${address}`)?.host ?? "";
-  return host === "" ? address : host;
-};
-
-/** The hosts a held visit's addresses name, each once (`hostOf`), joined as the page's language joins a list. */
+/** The hosts a held visit's addresses name, joined as the page's language joins a list. */
 const hostsOf = (
   visits: readonly string[]
 ): { hosts: string; count: number } => {
-  const hosts = [...new Set(visits.map(hostOf))];
+  const hosts = visitedHosts(visits);
   return { hosts: formatList(hosts.map(shownVisibly)), count: hosts.length };
 };
 
