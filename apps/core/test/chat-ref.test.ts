@@ -37,10 +37,9 @@ type Person = Awaited<ReturnType<typeof person>>;
 
 /**
  * Tables that hold a `chat_id` that isn't a person's chat: a guest chat's
- * (`guest_chats`, its own table's ID), and the undo points no release
- * writes or reads any more (`app_draft_points`, now `draft_checkpoints`).
+ * (`guest_chats`, its own table's ID).
  */
-const notAPersonsChat = new Set(["guest_messages", "app_draft_points"]);
+const notAPersonsChat = new Set(["guest_messages"]);
 
 /** The columns `create`, a table's or an index's SQL, lists, in order. */
 const columnsIn = (create: string): string[] =>

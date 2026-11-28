@@ -169,11 +169,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // They go with the App (its preview's discard, app-removal.ts) and 30
   // days after they were last read (the build cache's sweep); an
   // organisation's deletion deletes its bucket.
-  "core.app_drafts": { company: "drafts of Apps they wrote" },
-  "core.app_draft_files": { company: "drafts of Apps they wrote" },
-  "core.app_draft_points": { company: "drafts of Apps they wrote" },
-  "core.app_draft_point_files": { company: "drafts of Apps they wrote" },
-  "core.app_draft_contents": { company: "drafts of Apps they wrote" },
   "core.drafts": { company: "drafts of Apps and workflows they wrote" },
   "core.draft_files": { company: "drafts of Apps and workflows they wrote" },
   "core.draft_checkpoints": {
@@ -183,7 +178,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "drafts of Apps and workflows they wrote",
   },
   "core.draft_blobs": { company: "drafts of Apps and workflows they wrote" },
-  "core.app_candidates": { company: "candidates they made" },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },
@@ -389,7 +383,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_catalog_contracts": { company: "contracts they published" },
   "core.workflow_binding_approvals": { company: "bindings they approved" },
   "core.workflow_resource_params": { company: "parameters they set" },
-  "core.workflow_resource_drafts": { company: "drafts of workflows" },
   "core.app_workflow_bindings": { company: "bindings they made" },
   "core.workflow_candidate_runs": { company: "candidate runs (D3)" },
   "core.brain_gap_states": { company: "who answered a gap, by ID" },
@@ -436,12 +429,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "an App's aggregates, by its dimensions",
   },
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
-  "core.workflow_resource_draft_modules": { company: "drafts of workflows" },
-  "core.workflow_resource_draft_inspections": {
-    company: "drafts of workflows",
-  },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
-  "core.app_candidate_reports": noPerson,
   "core.app_default_stores": noPerson,
   "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
@@ -552,9 +540,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "workspace.chat_tool_events": { erased: "workspace" },
   "workspace.held_app_calls": { erased: "workspace" },
   "workspace.memory_uses": { erased: "workspace" },
-  "workspace.preview_release_artifacts": { erased: "workspace" },
-  "workspace.preview_releases": { erased: "workspace" },
-  "workspace.preview_stores": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -858,9 +843,6 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
-  "core.app_candidates": ["created_by"],
-  "core.app_draft_points": ["person_id"],
-  "core.app_drafts": ["updated_by"],
   "core.app_integrations": ["added_by"],
   "core.app_members": ["added_by", "member_id", "member_type"],
   "core.app_pointers": ["changed_by"],
@@ -986,7 +968,6 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_item_tests": ["principal_id"],
   "core.workflow_model_waits": ["owner"],
   "core.model_usage": ["person_id"],
-  "core.workflow_resource_drafts": ["edited_by"],
   "core.workflow_resource_lifecycles": [
     "go_live_requested_by",
     "live_approved_by",

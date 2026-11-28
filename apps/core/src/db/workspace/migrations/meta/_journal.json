@@ -337,6 +337,13 @@
       "when": 1795806078632,
       "tag": "0047_chat_deletes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1795908616092,
+      "tag": "0048_dead_draft_tables",
+      "breakpoints": true
     }
   ]
 }
