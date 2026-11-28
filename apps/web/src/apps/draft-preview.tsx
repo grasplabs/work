@@ -1,4 +1,3 @@
-import type { Draft } from "@grasp-os/shared/drafts";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -64,7 +63,7 @@ export const DraftPreview = ({
   app,
   at,
   width,
-  draft,
+  revision,
   name,
   shown,
   onEnded,
@@ -78,8 +77,8 @@ export const DraftPreview = ({
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
-  /** The App's draft; none until it is read. */
-  draft: Draft | undefined;
+  /** The draft's newest revision. */
+  revision: number;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
@@ -109,7 +108,7 @@ export const DraftPreview = ({
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}
-        {...(draft === undefined ? {} : { revision: draft.revision })}
+        revision={revision}
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}

@@ -1,0 +1,285 @@
+// @vitest-environment happy-dom
+import type { Draft } from "@grasp-os/shared/drafts";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { Subject } from "@grasp-os/shared/subject";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { useDraft } from "./use-draft.ts";
+
+// An App's draft as a page follows it (`useDraft`), against core's drafts
+// API as the page reaches it over RPC, faked: core keeps the draft, tells
+// the page's watch the revision of each write, and answers each read with
+// the draft as it is then, or holds a read until the test lets it go.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const subject: Subject = { kind: "app", id: appIdSchema.parse("app-1") };
+
+const draftAt = (revision: number): Draft => ({
+  subject,
+  base: 1,
+  changed: ["src/routes/index.tsx"],
+  deleted: [],
+  definitionChanged: false,
+  revision,
+  updatedAt: "2026-11-20T08:00:00.000Z",
+  updatedBy: "user-1",
+});
+
+/**
+ * Core's drafts, at `revision`: `asked` lists the revision each read
+ * found, `hold` keeps the answers to the next ones until `letGo`, `refuse`
+ * makes the next ones fail until `answer`, and `write` makes a new
+ * revision and tells the watch, as core's draft-watch.ts does.
+ */
+const fakeDrafts = (revision: number) => {
+  let now = revision;
+  let held: PromiseWithResolvers<boolean> | undefined;
+  let refusing = false;
+  let tell: ((revision: number) => void) | undefined;
+  const asked: number[] = [];
+  const session = {
+    drafts: {
+      get: async (): Promise<Draft> => {
+        const found = now;
+        asked.push(found);
+        await held?.promise;
+        if (refusing) {
+          throw new Error("Refused.");
+        }
+        return draftAt(found);
+      },
+      watch: async (_subject: Subject, onRevision: (told: number) => void) => {
+        tell = onRevision;
+        await Promise.resolve();
+        return {
+          release: async () => {
+            await Promise.resolve();
+          },
+          [Symbol.dispose]: () => {},
+        };
+      },
+    },
+  };
+  return {
+    core: {
+      withSession: async <T,>(
+        run: (reached: typeof session) => Promise<T>
+      ): Promise<T> => await run(session),
+    },
+    asked,
+    hold: () => {
+      held = Promise.withResolvers<boolean>();
+    },
+    letGo: () => {
+      held?.resolve(true);
+      held = undefined;
+    },
+    refuse: () => {
+      refusing = true;
+    },
+    answer: () => {
+      refusing = false;
+    },
+    /** Tells the watch of revision `revision` as it stands, written or not. */
+    tell: (told: number) => {
+      tell?.(told);
+    },
+    write: () => {
+      now += 1;
+      tell?.(now);
+    },
+  };
+};
+
+let root: Root | undefined;
+
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 10);
+    await promise;
+  });
+};
+
+/** A number the page wrote into an attribute; none where it wrote none. */
+const number = (value: string | undefined): number | undefined =>
+  value === undefined ? undefined : Number(value);
+
+/**
+ * What the page knows of the draft, as `useDraft` says it: the revision it
+ * hands on, the revision of the draft it read, and a way to say the chat's
+ * agent wrote.
+ */
+const followed = async (fake: ReturnType<typeof fakeDrafts>) => {
+  const Page = () => {
+    const [worked, setWorked] = useState(0);
+    const { draft, revision } = useDraft(subject, worked);
+    return (
+      <>
+        <output data-read={draft?.revision} data-revision={revision} />
+        <button
+          onClick={() => {
+            setWorked((before) => before + 1);
+          }}
+          type="button"
+        >
+          Worked
+        </button>
+      </>
+    );
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Page }),
+    history: createMemoryHistory(),
+    context: { core: fake.core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(<RouterProvider router={router} />);
+    await router.load();
+  });
+  await settled();
+  return {
+    seen: () => {
+      const said = document.querySelector("output");
+      return {
+        revision: number(said?.dataset.revision),
+        read: number(said?.dataset.read),
+      };
+    },
+    worked: async () => {
+      await act(async () => {
+        document.querySelector("button")?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
+  };
+};
+
+describe(useDraft, () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("hands a write's revision on as the watch tells it, before the draft is read again", async () => {
+    const fake = fakeDrafts(3);
+    const { seen } = await followed(fake);
+    const before = seen();
+
+    fake.hold();
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+    const whileRead = seen();
+    fake.letGo();
+    await settled();
+
+    expect({
+      before,
+      whileRead,
+      after: seen(),
+      asked: fake.asked,
+    }).toStrictEqual({
+      before: { revision: 3, read: 3 },
+      // The new revision at once; the draft as read before until its read lands.
+      whileRead: { revision: 4, read: 3 },
+      after: { revision: 4, read: 4 },
+      asked: [3, 4],
+    });
+  });
+
+  it("reads nothing more for a revision it read already, as the watch tells it once followed", async () => {
+    const fake = fakeDrafts(3);
+    const { seen } = await followed(fake);
+
+    await act(async () => {
+      fake.tell(3);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ seen: seen(), asked: fake.asked }).toStrictEqual({
+      seen: { revision: 3, read: 3 },
+      asked: [3],
+    });
+  });
+
+  it("follows the writes told while a read is on its way with one read of the newest", async () => {
+    const fake = fakeDrafts(3);
+    const { seen } = await followed(fake);
+
+    fake.hold();
+    await act(async () => {
+      fake.write();
+      fake.write();
+      fake.write();
+      await Promise.resolve();
+    });
+    fake.letGo();
+    await settled();
+
+    expect({ seen: seen(), asked: fake.asked }).toStrictEqual({
+      seen: { revision: 6, read: 6 },
+      asked: [3, 4, 6],
+    });
+  });
+
+  it("waits for the next write after a read that failed, however far the watch told it is behind", async () => {
+    const fake = fakeDrafts(3);
+    const { seen } = await followed(fake);
+
+    fake.refuse();
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+    const refused = { seen: seen(), asked: [...fake.asked] };
+    fake.answer();
+    await act(async () => {
+      fake.write();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ refused, seen: seen(), asked: fake.asked }).toStrictEqual({
+      // The draft as read before, the told revision handed on all the same.
+      refused: { seen: { revision: 4, read: 3 }, asked: [3, 4] },
+      seen: { revision: 5, read: 5 },
+      asked: [3, 4, 5],
+    });
+  });
+
+  it("reads again when the chat says its agent wrote, whatever the watch told", async () => {
+    const fake = fakeDrafts(3);
+    const { seen, worked } = await followed(fake);
+
+    await worked();
+
+    expect({ seen: seen(), asked: fake.asked }).toStrictEqual({
+      seen: { revision: 3, read: 3 },
+      asked: [3, 3],
+    });
+  });
+});
