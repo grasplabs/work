@@ -268,7 +268,7 @@ export class AppPreview extends DurableObject<Env> {
    */
   async prepare({ packages }: { packages?: true } = {}): Promise<void> {
     if (packages === true) {
-      this.#results.stale();
+      this.#results.drop();
     }
     await this.#results.prepare(async () => {
       try {
@@ -292,10 +292,10 @@ export class AppPreview extends DurableObject<Env> {
     const { revision } = draft;
     const kept = this.#results.kept(this.env);
     if (
-      !this.#results.takeStale() &&
-      ((kept?.revision === revision &&
+      (kept?.revision === revision &&
+        (await this.#builtFor(kept, revision)) &&
         (await frameStaged(this.env, kept.artifact))) ||
-        this.#results.failure(revision)?.own === true)
+      this.#results.failure(revision)?.own === true
     ) {
       return;
     }
@@ -323,8 +323,13 @@ export class AppPreview extends DurableObject<Env> {
         },
         timed
       );
-      const { staged, ...result } = built;
+      const { staged, failed, ...result } = built;
       this.#results.keep(this.env, result);
+      // The App's version in place of pages that don't build: an open
+      // frame on the draft's changes keeps what it shows and hears why.
+      if (failed !== undefined) {
+        this.#results.fail(revision, failed, true);
+      }
       Object.assign(line, {
         outcome: "built",
         shows: built.fallback === true ? "fallback" : "draft",
@@ -359,6 +364,20 @@ export class AppPreview extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Whether `kept` is the build of the draft at `revision` as it is now:
+   * of that revision or later, and, when it shows the App's version, of
+   * the version live now, which a roll back may change without a write.
+   */
+  async #builtFor(kept: PreviewResult, revision: number): Promise<boolean> {
+    const shows = kept.refresh.appVersion;
+    return (
+      kept.revision >= revision &&
+      (shows === undefined ||
+        shows === (await appKind.liveBase(this.env, this.#app)))
+    );
+  }
+
   /** The build kept for the frames, if its frame is still staged (`frameStaged`). */
   async #staged(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept(this.env);
@@ -389,7 +408,8 @@ export class AppPreview extends DurableObject<Env> {
       const kept = await this.#staged();
       const failed = this.#results.failure(revision);
       // At the revision read, or past it: a change landed since, built.
-      if (kept !== undefined && kept.revision >= revision) {
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      if (kept !== undefined && (await this.#builtFor(kept, revision))) {
         return { result: kept, state: "current", waited };
       }
       if (kept !== undefined) {
@@ -434,7 +454,11 @@ export class AppPreview extends DurableObject<Env> {
       }
       // oxlint-disable-next-line no-await-in-loop -- see above
       const kept = await this.#staged();
-      if (kept?.revision === revision) {
+      if (
+        kept?.revision === revision &&
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        (await this.#builtFor(kept, revision))
+      ) {
         return kept;
       }
       if (waited) {

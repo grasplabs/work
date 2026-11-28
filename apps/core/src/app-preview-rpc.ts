@@ -113,7 +113,7 @@ const builtHereWhileObjectsUpdate = async (
   env: Env,
   id: AppId,
   error: unknown
-): Promise<PreviewResult> => {
+): Promise<PreviewResult & { failed?: unknown }> => {
   log.warn("preview.built_here", { appId: id, ...errorFields(error) });
   const preview = appPreview(env, id);
   const { staged: _staged, ...built } = await draftPreview(
@@ -290,9 +290,14 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       if (!lacks(error, "opened")) {
         throw error;
       }
+      const { failed, ...result } = await builtHereWhileObjectsUpdate(
+        this.#env,
+        id,
+        error
+      );
       return {
-        result: await builtHereWhileObjectsUpdate(this.#env, id, error),
-        state: "current",
+        result,
+        state: failed === undefined ? "current" : "fixing",
         waited: true,
       };
     }
@@ -306,9 +311,19 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       if (!lacks(error, "prepared")) {
         throw error;
       }
-      const built = await builtHereWhileObjectsUpdate(this.#env, id, error);
+      const { failed, ...built } = await builtHereWhileObjectsUpdate(
+        this.#env,
+        id,
+        error
+      );
       if (built.revision !== revision) {
         throw appErrors.create("app.preview_outdated");
+      }
+      // Its pages don't build: the frame keeps what it shows, and hears why.
+      if (failed !== undefined) {
+        throw failed instanceof Error
+          ? failed
+          : new Error("The draft's pages don't build.");
       }
       return built;
     }

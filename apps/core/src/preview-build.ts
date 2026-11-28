@@ -217,6 +217,8 @@ export interface DraftPreviewBuilt {
   fallback?: true;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;
+  /** Why the draft's own pages didn't build, when the version stands in for them. */
+  failed?: unknown;
 }
 
 /** What App `id`'s preview builds of `draft`, its references read over `from`. */
@@ -281,6 +283,7 @@ export const draftPreview = async (
   const now = await previewed(false);
   let shown = now;
   let built: PreviewPage;
+  let failed: unknown;
   try {
     built = await build(now);
   } catch (error) {
@@ -300,6 +303,7 @@ export const draftPreview = async (
       // No version of the App that builds: the draft's own failure.
       throw error;
     }
+    failed = left ? undefined : error;
   }
   const { artifact, staged } = await timed(
     "stageMs",
@@ -311,5 +315,6 @@ export const draftPreview = async (
     refresh: refreshOf(now.revision, built, shown.shows),
     ...(shown === now ? {} : { fallback: true }),
     staged,
+    ...(failed === undefined ? {} : { failed }),
   };
 };

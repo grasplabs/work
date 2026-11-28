@@ -542,6 +542,8 @@ const approved = async ({ owner, app }: Fixture, packages: string[]) => {
     approved: true,
     graphHash: request.graphHash,
   });
+  // The build of the preview the approval starts, waited for.
+  await previewOf(app).prepare();
   return request;
 };
 

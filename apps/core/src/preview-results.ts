@@ -68,8 +68,6 @@ export class PreviewResults {
   #running: Promise<void> | undefined;
   #again = false;
   #failed: Failed | undefined;
-  /** Whether what decides a build changed at the same revision: the next build builds. */
-  #stale = false;
   #discarded = false;
 
   constructor(storage: SyncKvStorage) {
@@ -105,19 +103,14 @@ export class PreviewResults {
 
   /**
    * What decides a build changed while the draft's revision didn't (its
-   * approved packages): the next build of the draft builds it, rather than
-   * keep what was built, or failed, at that revision.
+   * approved packages, one revoked as malware among them): nothing built
+   * or failed before stands for it any more, so no frame is handed a
+   * build that bundles what is no longer approved, and the next build
+   * builds the draft again.
    */
-  stale(): void {
-    this.#stale = true;
+  drop(): void {
+    this.#storage.delete(resultKey);
     this.#failed = undefined;
-  }
-
-  /** Whether the build to run now must build (`stale`), once. */
-  takeStale(): boolean {
-    const stale = this.#stale;
-    this.#stale = false;
-    return stale;
   }
 
   /** Why the draft at `revision` didn't build, if it was tried and didn't. */

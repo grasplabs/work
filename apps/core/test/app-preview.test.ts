@@ -504,6 +504,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     // Back to the first: the draft, changing nothing, is over it then.
     await builder.api.versions.rollback({ kind: "app", id: app }, version);
     const after = await builder.api.drafts.get({ kind: "app", id: app });
+    // The build of the preview it starts, waited for.
+    await previewOf(app).prepare();
 
     await vi.waitFor(() => {
       expect({
@@ -707,6 +709,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
 
     await drafts.discard({ kind: "app", id: app }, written);
+    // The build of the preview it starts, waited for.
+    await previewOf(app).prepare();
     const discarded = await drafts.get({ kind: "app", id: app });
     const after = await apps.preview.open(app);
 
@@ -753,6 +757,8 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
       published = await followed.next();
     }
     await followed.release();
+    // The build of the preview the publish started, waited for.
+    await previewOf(app).prepare();
     const afterPublish = await apps.preview.open(app);
 
     expect({
@@ -807,6 +813,8 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
     });
 
     await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    // The build of the preview it starts, waited for.
+    await previewOf(app).prepare();
     const rolledBack = await apps.preview.open(app);
     const rolledBackTitles = await titlesOf(builder, app);
     await writeDraft(builder, app, {
@@ -940,6 +948,36 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       updated: { revision: newest, says: true },
       reopened: { revision: newest, waited: undefined },
     });
+  });
+
+  it("shows the version live now for a draft that changes nothing when a roll back moved it with no write of the draft", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const before = await apps.preview.open(app);
+    const { version } = await commitApp(builder.api, app, {
+      "server/notes.ts": titlesSaying("from version 2"),
+    });
+    // Version 2 goes live with the draft as it was, as a roll back to the
+    // version an empty draft is over leaves it, told as it tells it
+    // (publish.ts `draftRevised`): the draft's revision stays.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
+      ).bind(app, version),
+      env.DB.prepare("UPDATE apps SET current_version = ? WHERE id = ?").bind(
+        version,
+        app
+      ),
+    ]);
+    await previewOf(app).prepare();
+    const after = await apps.preview.open(app);
+
+    expect({
+      before: before.refresh?.appVersion,
+      after: after.refresh?.appVersion,
+      sameRevision: after.revision === before.revision,
+    }).toStrictEqual({ before: 1, after: version, sameRevision: true });
   });
 
   it("keeps the last build that built running while the newest doesn't build, says why to a frame that asks for it, and takes the next that builds", async () => {

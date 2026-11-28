@@ -4,6 +4,7 @@ import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { packageKey } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
+import { waitUntil } from "cloudflare:workers";
 import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -13,6 +14,7 @@ import {
   storedEvent,
 } from "../audit-outbox.ts";
 import { dependencyRequests } from "../db/core/schema.ts";
+import { preparePreview } from "../drafts.ts";
 import { packageNoticed } from "../notifications.ts";
 import {
   inForce,
@@ -131,6 +133,11 @@ const revokeGraph = async (
   const [first, ...rest] = statements.flat();
   if (first !== undefined) {
     await auditedBatch(env, db, [first, ...rest]);
+  }
+  // Each App's preview built with the graph is built anew, so none of its
+  // frames is handed a build that bundles it (app-preview.ts `prepare`).
+  for (const app of new Set(sharing.map(({ subjectId }) => subjectId))) {
+    waitUntil(preparePreview(env, app, { packages: true }));
   }
 };
 
