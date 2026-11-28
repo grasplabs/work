@@ -506,6 +506,37 @@ CREATE TABLE t (id TEXT);`,
     });
   });
 
+  it("tells an organization's urgent failure after another told, once each, and the same one again never", async () => {
+    const mail = mailbox();
+    await switchChannel("mail", true);
+    const clientId = await client();
+    const organization = `${clientId} (${clientId})`;
+    const refused = {
+      kind: "restore_refused",
+      clientId,
+      releaseId: "26.11.7",
+      code: "probe_release_mismatch",
+    } as const;
+    await alert(db, refused);
+    await deliver(mail.env);
+    // The same again, as each pass or retry may report it.
+    await alert(db, refused);
+    await deliver(mail.env);
+    // A fix released to it fails too, and so does its restore.
+    await alert(db, {
+      kind: "restore_failed",
+      clientId,
+      releaseId: "26.11.8",
+      code: "probe_unanswered",
+    });
+    await deliver(mail.env);
+
+    expect(mail.sent.map(({ subject }) => subject)).toStrictEqual([
+      `Urgent: ${organization} stays on 26.11.7, which failed`,
+      `Urgent: ${organization} failed 26.11.8 and the release before`,
+    ]);
+  });
+
   it("keeps no row once a failure recovers while both channels are off", async () => {
     await alert(db, {
       kind: "deploy_failed",

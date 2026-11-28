@@ -22,7 +22,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
-import { and, eq, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
@@ -132,7 +132,8 @@ export const MAX_ATTEMPTS = 5;
 
 /**
  * Failures a person must look at now: a restore refused or failed. One
- * replaces an organization's failure told already, so it's told too.
+ * replaces an organization's failure told already, so it's told too, an
+ * urgent one too unless it's the same: its kind on the same release.
  */
 const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
   "restore_refused",
@@ -168,7 +169,7 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
 /**
  * Records `event` at `now` when it changes the state of what it's about,
  * to be told by the next cron run: a first failure, or an urgent one
- * after one that isn't, to the channels switched on now; a recovery
+ * after any other, to the channels switched on now; a recovery
  * after one, to exactly the channels that took
  * the failure (one still waiting to take it gets neither), and dropped
  * with the failure, at once, when none took it: nobody was told it
@@ -206,9 +207,7 @@ export const alert = async (
           setWhere: urgentKinds.has(event.kind)
             ? or(
                 eq(alerts.failing, false),
-                notInArray(sql`json_extract(${alerts.event}, '$.kind')`, [
-                  ...urgentKinds,
-                ])
+                sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
               )
             : eq(alerts.failing, false),
         });
