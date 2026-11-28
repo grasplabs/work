@@ -166,6 +166,29 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     });
   });
 
+  it("is kept across a deploy that changes nothing of the toolchain: nothing is sealed again", async () => {
+    const { app } = await setUp();
+    const draft = await previewOf(app).draft();
+    await draftRelease(env, app, draft);
+    const { CF_VERSION_METADATA: version } = env;
+    env.CF_VERSION_METADATA = {
+      id: crypto.randomUUID(),
+      tag: "",
+      timestamp: "",
+    };
+    let inspections: number;
+    try {
+      inspections = await withSandbox({}, async (sandbox) => {
+        await draftRelease(env, app, draft);
+        return sandbox.inspections();
+      });
+    } finally {
+      env.CF_VERSION_METADATA = version;
+    }
+
+    expect(inspections).toBe(0);
+  });
+
   it("goes on when the call that asked for it is cancelled, for the next to read", async () => {
     const { builder, app, revision, write } = await setUp();
     const lease = await previewLease(builder, app);

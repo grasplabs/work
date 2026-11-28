@@ -39,12 +39,15 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   work belongs to the object, so a caller that goes, cancelled or past
 //   its deadline, leaves it running for the next to read.
 //
-// What decides a seal, its key: the entry's format, the toolchain
-// (`compilerVersion`: the compiler, the kit and the SDKs), the platform's
-// release (`CF_VERSION_METADATA`: core's own sealing, the modules it
-// generates and the release it packages), the App, the version it would
-// become, its code and tests, its definition, and the App's approved
-// packages (`latestApproval`), which its builds bundle. Pages are left
+// What decides a seal, its key: the entry's format, which also stands for
+// core's own part of a seal (`draftSealFormat`), the toolchain
+// (`compilerVersion`: the compiler, the kit and the SDKs), the App, the
+// version it would become, its code and tests, its definition, and the
+// App's approved packages (`latestApproval`), which its builds bundle. Not
+// the deploy: core deploys many times a day, and a deploy that changes
+// none of these seals the same bytes. An entry a release can't load all
+// the same (`loadDraftRelease` refuses it) is a miss, and sealed again.
+// Pages are left
 // out: a seal reads none, so a write of a page seals nothing again. A
 // package approval revoked as malware since stops a sealed draft that
 // bundles it from loading (`requireApprovedPackages`), as it stops a
@@ -69,8 +72,14 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   deletes any seal 30 days after it was made (pages.ts `sweepBuilds`),
 //   and the next ask seals it again.
 
-/** What a sealed draft's key and entry are made of; another is a miss. */
-const draftSealFormat = 1;
+/**
+ * What a sealed draft's key and entry are made of; another is a miss.
+ * Raised with any change to what core puts in a seal beside the
+ * toolchain's output: the modules the host generates, the release it
+ * packages, the check evidence. `2` keys a seal on it in place of the
+ * deploy.
+ */
+export const draftSealFormat = 2;
 
 /** Where an App's sealed drafts are kept, under the build cache's prefix. */
 const sealsPrefix = (app: AppId): string =>
@@ -135,14 +144,12 @@ const approvalOf = async (
 
 /** `draftSealKey`, with the App's approved packages as given. */
 const keyOf = async (
-  env: Pick<Env, "CF_VERSION_METADATA">,
   seal: DraftSeal,
   packages: string | null
 ): Promise<string> => {
   const parts = [
     draftSealFormat,
     compilerVersion,
-    env.CF_VERSION_METADATA?.id ?? null,
     seal.app,
     seal.version,
     inOrder(seal.files),
@@ -157,9 +164,9 @@ const keyOf = async (
  * header), so any change to one of them is another key.
  */
 export const draftSealKey = async (
-  env: Pick<Env, "DB" | "CF_VERSION_METADATA">,
+  env: Pick<Env, "DB">,
   seal: DraftSeal
-): Promise<string> => await keyOf(env, seal, await approvalOf(env, seal.app));
+): Promise<string> => await keyOf(seal, await approvalOf(env, seal.app));
 
 /** A sealed draft as its entry holds it: the manifest, and each artifact's text by hash. */
 const entrySchema = z.strictObject({
@@ -320,7 +327,7 @@ export class DraftSeals {
   /** The entry of `seal`, kept or made now (see above). */
   async seal(env: Env, seal: DraftSeal): Promise<string> {
     const packages = await approvalOf(env, seal.app);
-    const key = await keyOf(env, seal, packages);
+    const key = await keyOf(seal, packages);
     const now = Date.now();
     for (const [failedKey, { until }] of this.#failed) {
       if (until <= now) {

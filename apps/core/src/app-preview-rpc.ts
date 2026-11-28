@@ -129,7 +129,7 @@ const builtHereWhileObjectsUpdate = async (
     },
     stageClock().timed
   );
-  return { ...built, release: "" };
+  return { ...built, format: 1, toolchain: "" };
 };
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {

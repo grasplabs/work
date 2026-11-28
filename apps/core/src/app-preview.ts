@@ -24,7 +24,7 @@ import { PreviewBuilds } from "./preview-builds.ts";
 import type { PreviewBuilt } from "./preview-builds.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
-import { PreviewResults } from "./preview-results.ts";
+import { PreviewResults, toolchainNow } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
@@ -290,7 +290,7 @@ export class AppPreview extends DurableObject<Env> {
     }
     const draft = await readDraft(this.env, { kind: "app", id: this.#app });
     const { revision } = draft;
-    const kept = this.#results.kept(this.env);
+    const kept = this.#results.kept();
     if (
       (kept?.revision === revision &&
         (await this.#builtFor(kept, revision)) &&
@@ -324,7 +324,7 @@ export class AppPreview extends DurableObject<Env> {
         timed
       );
       const { staged, failed, ...result } = built;
-      this.#results.keep(this.env, result);
+      this.#results.keep(result);
       // The App's version in place of pages that don't build: an open
       // frame on the draft's changes keeps what it shows and hears why.
       if (failed !== undefined) {
@@ -366,13 +366,15 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Whether `kept` is the build of the draft at `revision` as it is now:
-   * of that revision or later, and, when it shows the App's version, of
-   * the version live now, which a roll back may change without a write.
+   * of that revision or later, by the toolchain now (`toolchainNow`), and,
+   * when it shows the App's version, of the version live now, which a roll
+   * back may change without a write.
    */
   async #builtFor(kept: PreviewResult, revision: number): Promise<boolean> {
     const shows = kept.refresh.appVersion;
     return (
       kept.revision >= revision &&
+      kept.toolchain === toolchainNow &&
       (shows === undefined ||
         shows === (await appKind.liveBase(this.env, this.#app)))
     );
@@ -380,7 +382,7 @@ export class AppPreview extends DurableObject<Env> {
 
   /** The build kept for the frames, if its frame is still staged (`frameStaged`). */
   async #staged(): Promise<PreviewResult | undefined> {
-    const kept = this.#results.kept(this.env);
+    const kept = this.#results.kept();
     return kept !== undefined && (await frameStaged(this.env, kept.artifact))
       ? kept
       : undefined;
@@ -391,11 +393,13 @@ export class AppPreview extends DurableObject<Env> {
    * of the draft as it is now, kept since it changed; while a newer change
    * still builds, or doesn't build, the last build that did, at once, the
    * newer one reaching the frame as an update once built (`prepared`).
-   * Only with no build kept at all (none made yet, another release's, or
-   * one the sweep took) does the open wait, for the same `prepare` a
-   * change runs: then it answers that build or why it failed. Nothing is
-   * built here otherwise; a newer change nobody is building (the object
-   * restarted under it) is built meanwhile.
+   * A build of another toolchain (a release that changed the compiler or
+   * the kit) is answered the same way, the draft built again meanwhile.
+   * Only with no build kept at all (none made yet, or one the sweep took)
+   * does the open wait, for the same `prepare` a change runs: then it
+   * answers that build or why it failed. Nothing is built here otherwise;
+   * a newer change nobody is building (the object restarted under it) is
+   * built meanwhile.
    */
   async opened(): Promise<PreviewOpened> {
     this.#reports.opened();

@@ -528,6 +528,40 @@ describe(
       }
     });
 
+    it("refuses a frame one of whose kit modules is gone, and stages it again at the next open", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const opened = await builder.api.apps.preview.open(app);
+      const frame = await framed(opened);
+      const kitAddress =
+        Object.values(frame.addresses).find((address) =>
+          modulePartsOf(address).scope.startsWith("kit-")
+        ) ?? "";
+      await env.FILES.delete(moduleKeyOf(kitAddress));
+      const refused = await loadFrame(opened);
+      const again = await builder.api.apps.preview.open(app);
+      const healed = await loadFrame(again);
+      expect({
+        refused: refused === null,
+        waited: again.cold,
+        healed: healed?.status,
+        kitModule: await asked(
+          modulePartsOf(
+            healed?.addresses[
+              Object.keys(frame.addresses).find(
+                (name) => frame.addresses[name] === kitAddress
+              ) ?? ""
+            ] ?? ""
+          )
+        ),
+      }).toStrictEqual({
+        refused: true,
+        waited: true,
+        healed: 200,
+        kitModule: 200,
+      });
+    });
+
     it("deletes the code staged for an App's preview once the App is removed", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);

@@ -1,14 +1,19 @@
 import { compilerVersion } from "@grasp-os/compiler";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 
+import { draftSealFormat } from "./draft-seals.ts";
+
 // What the App's preview object built of the draft (app-preview.ts), for
 // every open and update of it: built and staged once per change of the
 // draft (`prepare`), by the object, for every builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame token and lease (app-preview-rpc.ts). Only a
-// build nobody kept (the first open of a release, a build the sweep took)
-// is built as the open asks, by the same `prepare`.
+// the viewer's own frame token and lease (app-preview-rpc.ts). A build of
+// another toolchain (a release that changed the compiler or the kit)
+// still opens at once, while the draft is built again for this one; only
+// a build nobody kept (none yet, or one the sweep took) is built as the
+// open asks, by the same `prepare`. A deploy that changes neither builds
+// nothing again: core deploys many times a day.
 //
 // Kept in the object's own storage, which only it writes and which goes
 // with the App (`discard`): a small record naming the staged frame. The
@@ -17,28 +22,25 @@ import type { PreviewRefresh } from "@grasp-os/shared/chat";
 // bundles still approved). One record is kept, the last build that built:
 // it stands in while a newer change builds, or doesn't build.
 
-/**
- * Raised with each change of what a kept build holds. A build of another
- * format, or another release of core or of the toolchain, is none: the
- * draft is built again for this one.
- */
+/** Raised with each change of what a kept build holds: one of another format is none. */
 const previewResultFormat = 1;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
 
-/** What builds the preview, as a kept build names it (`previewResultFormat`). */
-const releaseOf = (env: Pick<Env, "CF_VERSION_METADATA">): string =>
-  JSON.stringify([
-    previewResultFormat,
-    compilerVersion,
-    env.CF_VERSION_METADATA?.id ?? null,
-  ]);
+/**
+ * What builds the preview now: the toolchain (`compilerVersion`: the
+ * compiler, the kit and the SDKs) and what core puts in a seal
+ * (`draftSealFormat`). A build of another is the draft's last, not its
+ * build now.
+ */
+export const toolchainNow = JSON.stringify([compilerVersion, draftSealFormat]);
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
-  /** What built it (`releaseOf`). */
-  readonly release: string;
+  readonly format: typeof previewResultFormat;
+  /** What built it (`toolchainNow` then). */
+  readonly toolchain: string;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
@@ -74,21 +76,22 @@ export class PreviewResults {
     this.#storage = storage;
   }
 
-  /** The last build that built, if one of this release is kept. */
-  kept(env: Pick<Env, "CF_VERSION_METADATA">): PreviewResult | undefined {
+  /** The last build that built, if one is kept, of any toolchain. */
+  kept(): PreviewResult | undefined {
     const kept = this.#storage.get<PreviewResult>(resultKey);
-    return kept?.release === releaseOf(env) ? kept : undefined;
+    return kept?.format === previewResultFormat ? kept : undefined;
   }
 
   /** Keeps `result` as the last build that built, unless the App was removed. */
-  keep(
-    env: Pick<Env, "CF_VERSION_METADATA">,
-    result: Omit<PreviewResult, "release">
-  ): void {
+  keep(result: Omit<PreviewResult, "format" | "toolchain">): void {
     if (this.#discarded) {
       return;
     }
-    this.#storage.put(resultKey, { ...result, release: releaseOf(env) });
+    this.#storage.put(resultKey, {
+      ...result,
+      format: previewResultFormat,
+      toolchain: toolchainNow,
+    });
     this.#failed = undefined;
   }
 

@@ -698,18 +698,31 @@ export const appModules = (
     bytes: encoder.encode(code),
   }));
 
-/** Whether every kit module of `manifest` is stored (`servedIntegrity` reads the App's). */
+/**
+ * Whether every kit module of `manifest` is stored (`servedIntegrity` reads
+ * the App's): one listing of its kit's directory, which holds that set of
+ * modules alone (`kitScopeOf`), rather than one `head` a module. What each
+ * module's bytes are is checked as it is served (`pageModuleResponse`).
+ */
 const allStaged = async (
   env: Env,
   { kit }: Pick<FrameManifest, "kit">
 ): Promise<boolean> => {
   const scope = await kitScopeOf(kit);
-  const found = await Promise.all(
-    Object.values(kit).map(
-      async (hash) => await env.FILES.head(moduleKey(scope, hash))
-    )
-  );
-  return found.every((head) => head !== null);
+  const stored = new Set<string>();
+  let cursor: string | undefined = undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- one page after the other
+    const listed: R2Objects = await env.FILES.list({
+      prefix: `${modulesPrefix}${scope}/`,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const { key } of listed.objects) {
+      stored.add(key);
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor !== undefined);
+  return Object.values(kit).every((hash) => stored.has(moduleKey(scope, hash)));
 };
 
 /**

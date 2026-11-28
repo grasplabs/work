@@ -347,6 +347,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       1,
       before.revision
     );
+    // The build of the preview the restore starts, waited for.
+    await appPreview(env, app).prepare();
     const restoredPreview = await apps.preview.open(app);
     await agentWrites(builder, chat, "turn-4", "Six");
     const points = await drafts.checkpoints({ kind: "app", id: app });

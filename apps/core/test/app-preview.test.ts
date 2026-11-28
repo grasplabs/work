@@ -1022,7 +1022,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("builds as it opens only a build nobody keeps: one the sweep took, or of the release before, once each", async () => {
+  it("builds as it opens only a build nobody keeps, one the sweep took, once; opens at once after a deploy, and on a build of another toolchain while it builds again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1032,35 +1032,44 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await env.FILES.delete(frameKey(first.artifact));
     const swept = await apps.preview.open(app);
     const after = await apps.preview.open(app);
-    // The platform released since: what the release before kept is none.
+    // A deploy that changes nothing of the toolchain.
     const { CF_VERSION_METADATA: version } = env;
     env.CF_VERSION_METADATA = {
       id: crypto.randomUUID(),
       tag: "",
       timestamp: "",
     };
-    let released: PreviewBundle;
-    let releasedAgain: PreviewBundle;
+    let deployed: PreviewBundle;
     try {
-      released = await apps.preview.open(app);
-      releasedAgain = await apps.preview.open(app);
+      deployed = await apps.preview.open(app);
     } finally {
       env.CF_VERSION_METADATA = version;
     }
+    // A release of another compiler or kit kept the last build: it stands
+    // in for this one's, which is built meanwhile.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, toolchain: "another" });
+    });
+    const released = await apps.preview.open(app);
+    await previewOf(app).prepare();
     const frame = await loadFrame(released);
 
     expect({
       first: first.cold,
       swept: { waited: swept.cold, frame: swept.artifact === first.artifact },
       after: after.cold,
+      deployed: {
+        waited: deployed.cold,
+        frame: deployed.artifact === first.artifact,
+      },
       released: { waited: released.cold, loaded: frame?.status },
-      releasedAgain: releasedAgain.cold,
     }).toStrictEqual({
       first: undefined,
       swept: { waited: true, frame: true },
       after: undefined,
-      released: { waited: true, loaded: 200 },
-      releasedAgain: undefined,
+      deployed: { waited: undefined, frame: true },
+      released: { waited: undefined, loaded: 200 },
     });
   });
 
