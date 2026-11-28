@@ -4692,7 +4692,8 @@ export class Workspace extends DurableObject<Env> {
       return;
     }
     this.ctx.storage.kv.delete(key);
-    const { threadId, locale, after, remembered } = kept.data;
+    const { threadId, locale, after, remembered, since, requestId, check } =
+      kept.data;
     const text = this.#saidSince(chatId, after);
     const { via: platform, personId } = this.#chat(chatId);
     const posting = (async () => {
@@ -4704,6 +4705,10 @@ export class Workspace extends DurableObject<Env> {
         text,
         userId: personId,
         remembered,
+        since,
+        chat: this.#refOf(chatId),
+        requestId,
+        check,
       });
     })();
     this.#sent.add(posting);

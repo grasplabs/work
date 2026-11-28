@@ -723,7 +723,9 @@ export const postParked = async (
  * Posts what a chat app's turn ended in, once its code step had waited on
  * the person's decision on the writes it held (workspace.ts `#postReply`):
  * `text`, its last answer since, whole and inert on as many cards as it
- * takes, or Stephen's line that something went wrong when it gave none.
+ * takes, or Stephen's line that something went wrong when it gave none;
+ * then the card of the writes it held since `since` and still waiting, as
+ * an App write, which no step waits on, is; then the memories' notices.
  * In `threadId`, the conversation the person asked in. Never throws: what
  * couldn't be posted is logged and counted (`postIn`).
  */
@@ -736,6 +738,8 @@ export const postReply = async (
     text,
     userId,
     remembered,
+    since,
+    ...held
   }: {
     platform: string;
     threadId: string;
@@ -744,6 +748,10 @@ export const postReply = async (
     userId: string;
     /** The memories the turn saved since it waited: their notices last. */
     remembered: readonly ChatSavedMemory[];
+    since: number;
+    chat: ChatRef;
+    requestId: string | null;
+    check: TurnCheck | null;
   }
 ): Promise<void> => {
   const locale = localeOf(asked);
@@ -777,6 +785,11 @@ export const postReply = async (
       // oxlint-disable-next-line no-await-in-loop -- in order
       await postIn(env, platform, to, part);
     }
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
+  try {
+    await postHeld(env, { ...held, userId, platform, locale }, to, since);
   } catch (error) {
     log.warn("channel.reply_failed", { platform, ...errorFields(error) });
   }

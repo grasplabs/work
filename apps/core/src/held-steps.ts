@@ -430,15 +430,27 @@ const carryOut = async (
     person: decider.person,
     id,
   });
-  // Ended with its day as connect was asked to run it elsewhere (a Teams
-  // card, a page of the release before): connect keeps it as declined.
+  // Ended with its day: the step's wait ran out, or connect ended it as
+  // it was asked to run it elsewhere (a Teams card, a page of the release
+  // before). Connect keeps such a call as declined, which is never said
+  // as the person's choice; one a press took meanwhile is as it ended.
   if (
     decided !== "revoked" &&
-    decided.kind === "value" &&
-    decided.value.decision === "expired"
+    (decided.kind === "expired" ||
+      (decided.kind === "value" && decided.value.decision === "expired"))
   ) {
-    const ended = held ?? (await storedAnswer(env, scope, id, waitUntil));
-    return { answer: expired(id, ended.action) };
+    if (held !== null) {
+      return await declined(
+        env,
+        scope,
+        decider.person,
+        held,
+        expired(id, held.action),
+        waitUntil
+      );
+    }
+    const ended = await storedAnswer(env, scope, id, waitUntil);
+    return { answer: "notRun" in ended ? expired(id, ended.action) : ended };
   }
   // Decided in connect already, here or anywhere: as it ended there.
   if (held === null) {
@@ -481,13 +493,11 @@ const carryOut = async (
     scope,
     decider.person,
     held,
-    decided === "revoked"
-      ? {
-          id,
-          action: held.action,
-          notRun: "the step's run was closed by a revocation",
-        }
-      : expired(id, held.action),
+    {
+      id,
+      action: held.action,
+      notRun: "the step's run was closed by a revocation",
+    },
     waitUntil
   );
 };
