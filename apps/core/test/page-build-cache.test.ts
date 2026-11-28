@@ -184,7 +184,9 @@ describe("the build cache", { timeout: 120_000 }, () => {
       afterForgery: built,
       unsigned: built,
       afterMove: built,
-      started: { compiler: 3, typeChecker: 3 },
+      // Compiled again each time; its type check is an entry of its own,
+      // kept, of the same files.
+      started: { compiler: 3, typeChecker: 0 },
       served: built,
     });
   });
@@ -212,7 +214,8 @@ describe("the build cache", { timeout: 120_000 }, () => {
 
     expect({ rebuilt, started: { ...started } }).toStrictEqual({
       rebuilt: built,
-      started: { compiler: 1, typeChecker: 1 },
+      // Its type check, kept apart, is read as it was.
+      started: { compiler: 1, typeChecker: 0 },
     });
   });
 
@@ -271,6 +274,49 @@ describe("the build cache", { timeout: 120_000 }, () => {
     });
   });
 
+  it("type-checks the same files once, whichever build asks, and again once any of them changed", async () => {
+    const files = page();
+    const { started, loader } = counting();
+    const counted = { ...env, LOADER: loader };
+    const before = await cacheKeys();
+    const first = await buildPages(counted, files, "app-test");
+    // The build and its check kept, in the background.
+    const kept = await vi.waitFor(async () => {
+      const keys = [...(await cacheKeys())].filter((key) => !before.has(key));
+      expect({
+        builds: keys.filter((key) => key.includes("/page-build/")).length,
+        checks: keys.filter((key) => key.includes("/type-check/")).length,
+      }).toStrictEqual({ builds: 1, checks: 1 });
+      return keys;
+    }, landing);
+    // The whole build gone, as a build of another kind would miss it: only
+    // the check is there to reuse.
+    await env.FILES.delete(kept.filter((key) => key.includes("/page-build/")));
+    const again = await buildPages(counted, files, "app-test");
+    const reused = started.typeChecker;
+    // Any change of what it checks is a check of its own: a comment too.
+    const changed = await buildPages(
+      counted,
+      {
+        "src/routes/index.tsx": `${files["src/routes/index.tsx"] ?? ""}// changed\n`,
+      },
+      "app-test"
+    );
+
+    expect({
+      again,
+      reused,
+      changed: changed.ok,
+      checked: started.typeChecker,
+    }).toStrictEqual({
+      // Built again, on the check kept: the types checked once.
+      again: first,
+      reused: 1,
+      changed: true,
+      checked: 2,
+    });
+  });
+
   it("compiles once for many views of one App's page at once", async () => {
     const files = page();
     const { started, loader } = counting();
@@ -325,7 +371,8 @@ describe("the build cache", { timeout: 120_000 }, () => {
       sameArtifact:
         artifacts.production.artifact === artifacts.preview.artifact,
     }).toStrictEqual({
-      compiled: { compiler: 2, typeChecker: 2 },
+      // One check of the types: the same request for both.
+      compiled: { compiler: 2, typeChecker: 1 },
       production,
       preview,
       // A preview's page is built for React Fast Refresh on the preview

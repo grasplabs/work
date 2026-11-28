@@ -30,6 +30,7 @@ import type {
   TypedExpression,
   PageBuild,
   SurfaceManifest,
+  TypeCheckRequest,
   Unchecked,
 } from "@grasp-os/compiler";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
@@ -199,15 +200,111 @@ const isBuildShaped = (value: unknown): boolean =>
       "diagnostics" in value &&
       Array.isArray(value.diagnostics)));
 
+/** What a build through the cache answered, as the requests sharing it get it. */
+type CachedAnswer = Awaited<ReturnType<typeof throughCache>>;
+
+/**
+ * The builds running now in this isolate, by whose build and its cache
+ * key: a build asked for while the same one runs waits for it rather
+ * than start the compiler again, so views of one App's page take one
+ * place in the sandbox, not one each. A build whose request was cancelled
+ * never settles, so it is waited for only as long as a build may take
+ * (`sharedRun`).
+ */
+const buildsRunning = new Map<string, SharedRun<CachedAnswer>>();
+
+/**
+ * The entry `cacheKey` names through the cache, made by `make`, shared by
+ * every request of this isolate that asks for it while it is made, for
+ * as long as `makeMs` (the calls it makes) may take.
+ */
+const sharedThroughCache = async (
+  env: CacheEnv,
+  /** Whose it is: another App asking for the same entry makes its own. */
+  whose: string,
+  cacheKey: string,
+  makeMs: number,
+  make: () => Promise<{ text: string; cache: boolean }>
+): Promise<CachedAnswer> =>
+  await sharedRun(
+    buildsRunning,
+    `${whose}\n${cacheKey}`,
+    makeMs,
+    async () => await throughCache(env, cacheKey, make)
+  );
+
+/** The diagnostic of `diagnostics` that says the check couldn't finish, if one does. */
+const stopOf = (diagnostics: readonly unknown[]): unknown =>
+  diagnostics.find(
+    (diagnostic: unknown) =>
+      typeof diagnostic === "object" &&
+      diagnostic !== null &&
+      "rule" in diagnostic &&
+      diagnostic.rule === "check"
+  );
+
+/**
+ * What the type checker finds in `request`, through the cache: a check of
+ * the same request with the same release finds the same, so each is run
+ * once, whichever check asks (a write's turn, `env.build.check`, the
+ * publish button's, publishing's production build). Its key is all the
+ * result depends on: the request whole (every file it reads, by path and
+ * text, the compiler options, the modules App files may resolve, and the
+ * files whose diagnostics another check reports), as JSON in its own
+ * order, under the toolchain's version (`compilerVersion`, which hashes
+ * the type checker's code, the TypeScript port's WebAssembly and the
+ * kit's and SDKs' types it reads). The checker reads nothing else: it has
+ * no bindings, no network and no clock (the compiler's checker.ts), so a
+ * kept pass is the pass a check now would give, and like every entry it
+ * is core's own under its MAC (build-cache.ts). A check that couldn't
+ * finish (`rule: "check"`: tsrs stopped, or its answer unread) is no
+ * verdict on the request: answered, never kept; one stopped at a bound
+ * throws (`PlatformBoundError`), kept neither.
+ */
+const typeChecked = async (
+  env: CacheEnv,
+  runner: PlatformRunner,
+  /** Whose check it is: another's of the same request runs its own beside it. */
+  whose: string,
+  request: TypeCheckRequest
+): Promise<Diagnostic[]> => {
+  const { text } = await sharedThroughCache(
+    env,
+    whose,
+    await cacheKeyOf("type-check", [request]),
+    runner.callMs("type-checker"),
+    async () => {
+      const diagnostics: unknown = await runner.run("type-checker", "check", [
+        request,
+      ]);
+      if (!Array.isArray(diagnostics)) {
+        throw new TypeError(
+          "The type checker answered something else than diagnostics."
+        );
+      }
+      return {
+        text: JSON.stringify(diagnostics),
+        cache: stopOf(diagnostics) === undefined,
+      };
+    }
+  );
+  // SAFETY: the checker's answer, an array, as core kept it under its MAC.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return JSON.parse(text) as Diagnostic[];
+};
+
 /**
  * The build the compiler answered (`Unchecked`), with its type check put
  * in: run in the type checker's isolate (the compiler's `checker.ts`),
- * once the compiler has answered, never inside its call, and put
- * together with the build as the build would have (`withTypeCheck`). A
- * build that waits on no check (one that failed before it) is as it came.
+ * once the compiler has answered, never inside its call, through the
+ * cache (`typeChecked`), and put together with the build as the build
+ * would have (`withTypeCheck`). A build that waits on no check (one that
+ * failed before it) is as it came.
  */
 const withItsCheck = async (
+  env: CacheEnv,
   runner: PlatformRunner,
+  whose: string,
   answer: unknown
 ): Promise<unknown> => {
   if (
@@ -225,17 +322,10 @@ const withItsCheck = async (
   if (unchecked.typeCheck === undefined) {
     return unchecked.built;
   }
-  const diagnostics = await runner.run("type-checker", "check", [
-    unchecked.typeCheck.request,
-  ]);
-  if (!Array.isArray(diagnostics)) {
-    throw new TypeError(
-      "The type checker answered something else than diagnostics."
-    );
-  }
-  // SAFETY: the checker's answer, core's own code, checked an array.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return withTypeCheck(unchecked, diagnostics as Diagnostic[]);
+  return withTypeCheck(
+    unchecked,
+    await typeChecked(env, runner, whose, unchecked.typeCheck.request)
+  );
 };
 
 /**
@@ -253,7 +343,10 @@ const withItsCheck = async (
  * (`workflow.build_slow`, workflow-builds.ts).
  */
 const compiled = async (
+  env: CacheEnv,
   runner: PlatformRunner,
+  /** Whose build it is (`cachedBuild`). */
+  whose: string,
   kind: BuildKind,
   files: AppFiles,
   profile: BuildProfile,
@@ -262,7 +355,9 @@ const compiled = async (
     const [method, target] = compilerCallOf(kind, profile);
     const answer = await runner.run("compiler", method, [target, files]);
     // Inspection checks no types: its build is as it came.
-    return method === "build" ? await withItsCheck(runner, answer) : answer;
+    return method === "build"
+      ? await withItsCheck(env, runner, whose, answer)
+      : answer;
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
   try {
@@ -333,6 +428,8 @@ const incrementalShaped = (
 const compiledIncrementally = async (
   env: BuildEnv,
   runner: PlatformRunner,
+  /** Whose build it is (`cachedBuild`). */
+  whose: string,
   files: AppFiles,
   { profile, checks }: { profile: BuildProfile; checks: boolean }
 ): Promise<{ built: unknown; cache: boolean }> => {
@@ -343,19 +440,27 @@ const compiledIncrementally = async (
   const reuse = await readModules(env, keys);
   const read = Date.now();
   let answer: unknown;
-  const result = await compiled(runner, "page", files, profile, async () => {
-    answer = await runner.run("compiler", "buildIncrementally", [
-      target,
-      files,
-      reuse,
-    ]);
-    if (!incrementalShaped(answer)) {
-      throw new TypeError(
-        "The compiler answered something else than an incremental build."
-      );
+  const result = await compiled(
+    env,
+    runner,
+    whose,
+    "page",
+    files,
+    profile,
+    async () => {
+      answer = await runner.run("compiler", "buildIncrementally", [
+        target,
+        files,
+        reuse,
+      ]);
+      if (!incrementalShaped(answer)) {
+        throw new TypeError(
+          "The compiler answered something else than an incremental build."
+        );
+      }
+      return await withItsCheck(env, runner, whose, answer.built);
     }
-    return await withItsCheck(runner, answer.built);
-  });
+  );
   const ran = Date.now();
   const kept = incrementalShaped(answer)
     ? await keepModules(env, keys, answer.fresh)
@@ -422,39 +527,6 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
   );
 };
 
-/** What a build through the cache answered, as the requests sharing it get it. */
-type CachedAnswer = Awaited<ReturnType<typeof throughCache>>;
-
-/**
- * The builds running now in this isolate, by whose build and its cache
- * key: a build asked for while the same one runs waits for it rather
- * than start the compiler again, so views of one App's page take one
- * place in the sandbox, not one each. A build whose request was cancelled
- * never settles, so it is waited for only as long as a build may take
- * (`sharedRun`).
- */
-const buildsRunning = new Map<string, SharedRun<CachedAnswer>>();
-
-/**
- * The entry `cacheKey` names through the cache, made by `make`, shared by
- * every request of this isolate that asks for it while it is made, for
- * as long as `makeMs` (the calls it makes) may take.
- */
-const sharedThroughCache = async (
-  env: CacheEnv,
-  /** Whose it is: another App asking for the same entry makes its own. */
-  whose: string,
-  cacheKey: string,
-  makeMs: number,
-  make: () => Promise<{ text: string; cache: boolean }>
-): Promise<CachedAnswer> =>
-  await sharedRun(
-    buildsRunning,
-    `${whose}\n${cacheKey}`,
-    makeMs,
-    async () => await throughCache(env, cacheKey, make)
-  );
-
 /** How long the compiler's and the type checker's calls may take, one after the other. */
 const buildMs = (runner: PlatformRunner): number =>
   runner.callMs("compiler") + runner.callMs("type-checker");
@@ -514,8 +586,11 @@ const cachedBuild = async <Build>(
     async () => {
       const answer =
         kind === "page"
-          ? await compiledIncrementally(env, runner, files, { profile, checks })
-          : await compiled(runner, kind, files, profile);
+          ? await compiledIncrementally(env, runner, whose, files, {
+              profile,
+              checks,
+            })
+          : await compiled(env, runner, whose, kind, files, profile);
       if (!isBuild(answer.built)) {
         throw new TypeError(
           "The compiler answered something else than a build."
@@ -698,43 +773,24 @@ export const checkWorkflowExpressions = async (
   if (request === undefined) {
     return checked([]);
   }
-  const runner = platformRunner(env, whose);
   // The whole request, its compiler options too, which are core's
   // (expression-types.ts lives in core's bundle, not the compiler's).
-  const cacheKey = await cacheKeyOf("expression-check", [request]);
-  const { text } = await sharedThroughCache(
+  const diagnostics = await typeChecked(
     env,
+    platformRunner(env, whose),
     whose,
-    cacheKey,
-    runner.callMs("type-checker"),
-    async () => {
-      const diagnostics = await runner.run("type-checker", "check", [request]);
-      if (!Array.isArray(diagnostics)) {
-        throw new TypeError(
-          "The type checker answered something else than diagnostics."
-        );
-      }
-      // A check that couldn't run (tsrs failed, its answer unread) is no
-      // verdict on the expressions: thrown, never cached, for the
-      // publication to be tried again (workflow-resources.ts).
-      const stop: unknown = diagnostics.find(
-        (diagnostic: unknown) =>
-          typeof diagnostic === "object" &&
-          diagnostic !== null &&
-          "rule" in diagnostic &&
-          diagnostic.rule === "check"
-      );
-      if (stop !== undefined) {
-        throw new Error("The type checker couldn't check the expressions.", {
-          cause: stop,
-        });
-      }
-      return { text: JSON.stringify(diagnostics), cache: true };
-    }
+    request
   );
-  // SAFETY: the checker's answer, as core kept it under its MAC.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return checked(JSON.parse(text) as Diagnostic[]);
+  // A check that couldn't run (tsrs failed, its answer unread) is no
+  // verdict on the expressions: thrown (and never kept), for the
+  // publication to be tried again (workflow-resources.ts).
+  const stop = stopOf(diagnostics);
+  if (stop !== undefined) {
+    throw new Error("The type checker couldn't check the expressions.", {
+      cause: stop,
+    });
+  }
+  return checked(diagnostics);
 };
 
 /** The details of a `*.build_failed` error: the version (null for a draft), and why. */
