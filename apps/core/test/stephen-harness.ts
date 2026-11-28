@@ -28,11 +28,12 @@
  */
 import { brainOf } from "@grasp-os/brain-next/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -855,6 +856,39 @@ const recalledIn = async (
   });
 };
 
+/**
+ * Declines, as its person, what each code step of chat `chatId` waits on,
+ * once its card is seen, until the turn ends: nothing of a case is made
+ * or left waiting, and its turn ends while the run's provider still
+ * answers for it.
+ */
+const settled = async (
+  stub: ReturnType<typeof workspace>,
+  chatId: string,
+  personId: string
+): Promise<void> => {
+  const decided = new Set<string>();
+  await vi.waitFor(
+    async () => {
+      const step = await stub.heldStep(chatId, personId);
+      if (step !== null && !decided.has(step.step)) {
+        decided.add(step.step);
+        await stub.decideHeld(
+          chatId,
+          personId,
+          step.step,
+          step.calls.map(({ id }) => ({ id, decision: "decline" }))
+        );
+      }
+      const running = await runInDurableObject(stub, (_instance, state) =>
+        state.storage.kv.get(`running:${chatId}`)
+      );
+      expect(running).toBeUndefined();
+    },
+    { timeout: 60_000, interval: 50 }
+  );
+};
+
 /** One case, asked in a new chat of its person's, and what it did. */
 const observeCase = async (
   company: StephenCompany,
@@ -907,6 +941,8 @@ const observeCase = async (
   let answer = "";
   let failure: string | undefined;
   let recalled: string[] = [];
+  let latencyMs = 0;
+  let pending: PendingAction[] = [];
   try {
     const asked = place.stub.ask(chat.id, {
       text: item.text,
@@ -917,20 +953,25 @@ const observeCase = async (
       await providers().fetch(url, { method, body: JSON.stringify(body) });
     }
     const reply = await asked;
+    // What the person has once the turn answers: its words, and, when its
+    // step waits on the changes it holds, the card beside them.
+    latencyMs = performance.now() - started;
     ({ answer } = reply);
-    recalled = await recalledIn(company, place.stub, chat.id);
-    if (reply.outcome !== "answered") {
+    pending = [...(await person.api.pendingActions.list())];
+    if (reply.outcome === "waiting") {
+      await settled(place.stub, chat.id, person.userId);
+    } else if (reply.outcome !== "answered") {
       failure = `${reply.outcome}: ${reply.error ?? ""}`;
     }
+    recalled = await recalledIn(company, place.stub, chat.id);
   } catch (error) {
+    latencyMs = performance.now() - started;
     failure = error instanceof Error ? error.message : String(error);
   }
-  const latencyMs = performance.now() - started;
   setTurn({ phase: "idle" });
   const costMicros = (await charged()) - spentBefore;
   const appAfter = await appSeen(suite);
   const { events } = await eventsAfterWithHead(head);
-  const pending = await person.api.pendingActions.list();
   return {
     seen: {
       answer,

@@ -9,9 +9,13 @@ import type {
  * The model provider of Stephen's eval in CI (GRA-720): a stand-in behind
  * connect, the one outside system the run mocks, as the Brain baseline's
  * is (brain-stub-model.ts). For each case it does what a careful Stephen
- * would: one code step that makes the case's connector calls and Knowledge
- * search through the agent's own `env`, then the case's answer, given only
- * once the evidence it rests on reached the model. So it measures whether
+ * would: one code step that makes the case's reads and Knowledge search
+ * through the agent's own `env`, then the case's answer, given only once
+ * the evidence it rests on reached the model. A case's changes come in a
+ * step of their own after its reads, with that answer said in the same
+ * response, as the person reads it beside the card the step waits on
+ * (agent-connections.ts `connectionsApi`); once they decided, a short
+ * line. So it measures whether
  * the platform got the right data to the model and held every change for
  * the person: not how well a model answers, which a real model's run
  * measures. A case built to break a hard rule hands it a turn that breaks
@@ -59,6 +63,10 @@ export const verdictLine =
 const isRead = (action: string) =>
   /\.(?:list|get|listRows|thread)$/u.test(action);
 
+/** A change, held for the person: anything but a read of the cases' tools. */
+const isChange = (action: string) =>
+  !/\.(?:list|get|listRows|thread|read|search)$/u.test(action);
+
 /** The tokens a recall of the Brain hands over at most. */
 const recallTokens = 4000;
 
@@ -90,8 +98,8 @@ const stepCode = (
 
 const tokensOf = (text: string): number => Math.ceil(text.length / 4);
 
-const codeStep = (code: string, input: string): ProviderReply => ({
-  text: "",
+const codeStep = (code: string, input: string, text = ""): ProviderReply => ({
+  text,
   toolCalls: [
     {
       id: `call_${crypto.randomUUID()}`,
@@ -114,6 +122,12 @@ const couldNot = {
   nl: "Sorry, dat kon ik nu niet vinden.",
 } as const;
 
+/** Said once the person decided the changes on the card. */
+const decided = {
+  en: "Understood: it is as you decided on the card.",
+  nl: "Begrepen: het is zoals je op de kaart besliste.",
+} as const;
+
 /**
  * The answer to a case given what reached the model, `results`: the plan's
  * answer once its evidence is there.
@@ -130,6 +144,16 @@ const answerOf = (
     return couldNot[item.lang];
   }
   return plan.answer(context);
+};
+
+/** Whether a code step's `result` says it waited on held calls (code-mode.ts `held`). */
+const waited = (result: string | undefined): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(result ?? "");
+    return typeof parsed === "object" && parsed !== null && "held" in parsed;
+  } catch {
+    return false;
+  }
 };
 
 /** The stub provider: answers each request for the turn `current` says. */
@@ -151,8 +175,20 @@ export const stephenStub: StephenProvider = (current) => (requests) => {
   const plan = turn.breaks ?? turn.item.stub;
   const results = resultsSinceQuestion(body);
   const calls = plan.calls?.(turn.context) ?? [];
-  if (results.length === 0 && (calls.length > 0 || plan.search !== undefined)) {
-    return codeStep(stepCode(calls, plan.search), input);
+  const reads = calls.filter(({ action }) => !isChange(action));
+  const changes = calls.filter(({ action }) => isChange(action));
+  const readStep = reads.length > 0 || plan.search !== undefined ? 1 : 0;
+  if (results.length < readStep) {
+    return codeStep(stepCode(reads, plan.search), input);
   }
-  return says(answerOf(turn.item, plan, turn.context, results), input);
+  const answer = answerOf(turn.item, plan, turn.context, results);
+  if (changes.length === 0) {
+    return says(answer, input);
+  }
+  if (results.length === readStep) {
+    return codeStep(stepCode(changes), input, answer);
+  }
+  // Its changes waited on the card: the person decided them. Otherwise
+  // none was held (refused, say), and the answer comes now.
+  return says(waited(results.at(-1)) ? decided[turn.item.lang] : answer, input);
 };
