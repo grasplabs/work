@@ -61,11 +61,16 @@ import { postOffers } from "./workflow-offers.ts";
 //
 // A turn that had writes held (a meeting to put in the calendar, a row to
 // change, a write to an App from a chat that used something only its
-// person can read) shows them after its answer, in the order they run,
+// person can read) shows them after what it said, in the order they run,
 // each with its exact values, and nothing changes until the person
 // presses Confirm: on one card those that can be confirmed together, and
 // the rest, which only Cancel can decide, on cards after it (cards.tsx
-// `heldWritesCards`, held.ts).
+// `heldWritesCards`, held.ts). A held connection write makes its code
+// step wait in place for that decision (held-steps.ts): the card goes up
+// as the step begins to wait, and the turn goes on once the person
+// decided, with nobody here waiting on it. What it says from then on is
+// posted to the same conversation by its Workspace: a next step's card
+// as that step waits (`postParked`), and what it ends in (`postReply`).
 //
 // Each memory the turn saved of what the person said, in their direct
 // message, is shown after its answer on a card of its own, with Undo
