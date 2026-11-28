@@ -14,7 +14,6 @@ import {
   clientWatch,
   clientWorkers,
   leases,
-  rolloutPassDue,
   rollouts,
 } from "../src/db/schema.ts";
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
@@ -44,7 +43,7 @@ import {
 } from "./placed.ts";
 import { racingDb } from "./racing-db.ts";
 import { onPi } from "./releases.ts";
-import { ended, followAdminRuns, wrapBindingOf } from "./runs.ts";
+import { ended, followAdminRuns } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // Release channels, their rollouts and the rollout pass
@@ -167,54 +166,6 @@ const deploysStarted = async (clientId: string): Promise<number> =>
       eq(auditEvents.action, "deploy.start")
     )
   );
-
-/**
- * Holds every batch each organization's run started from now on writes,
- * before it lands, until `release`: none records its end meanwhile, so
- * none frees a slot while a test reads what a pass started. `settle`
- * waits for each to end.
- */
-const holdRuns = () => {
-  const released = Promise.withResolvers<unknown>();
-  let holding = true;
-  const runs = followAdminRuns(async (stub) => {
-    if (holding) {
-      await wrapBindingOf(stub, "DB", (database) =>
-        // SAFETY: an object whose prototype is `database` is a database:
-        // it has every member, and the ones the run calls are kept.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        Object.assign(Object.create(database) as D1Database, {
-          prepare: (query: string) => database.prepare(query),
-          exec: async (query: string) => await database.exec(query),
-          withSession: (
-            constraint?: Parameters<D1Database["withSession"]>[0]
-          ) => database.withSession(constraint),
-          batch: async <T>(statements: D1PreparedStatement[]) => {
-            await released.promise;
-            return await database.batch<T>(statements);
-          },
-        })
-      );
-    }
-  });
-  return {
-    release: () => {
-      holding = false;
-      released.resolve(true);
-    },
-    settle: async (): Promise<void> => {
-      await Promise.all(
-        runs
-          .of(adminWorkflows.deploy)
-          .map(async (id) => await ended(adminWorkflows.deploy, id))
-      );
-    },
-    [Symbol.asyncDispose]: async () => {
-      released.resolve(true);
-      await runs[Symbol.asyncDispose]();
-    },
-  };
-};
 
 /**
  * The admin's runs as the test starts them, retries and sleeps going at
@@ -367,8 +318,8 @@ const coreUpload = async (
 };
 
 /**
- * Sets aside what earlier tests left: their clients offboarded, no
- * release on any channel, and no pass due.
+ * Sets aside what earlier tests left: their clients offboarded, and no
+ * release on any channel.
  */
 const setAsideEarlierTests = async (): Promise<void> => {
   await db
@@ -376,7 +327,6 @@ const setAsideEarlierTests = async (): Promise<void> => {
     .set({ status: "offboarded" })
     .where(inArray(clients.status, ["active", "provisioning"]));
   await db.delete(channels);
-  await db.delete(rolloutPassDue);
 };
 
 describe("release channels", () => {
@@ -1020,123 +970,6 @@ describe("release channels", () => {
       edge: await startedOf(edge),
       beta: await startedOf(beta),
     }).toStrictEqual({ edge: 2, beta: 2 });
-  });
-
-  it(`refills the fleet's slots the next minute while more than ${rolloutLimits.maxInFlight} organizations' shared secrets are behind, outside any rollout`, async () => {
-    const release = await placedRelease("feat(core): secrets behind");
-    // Each runs Edge's release, and none has the store's shared secrets.
-    const behind = await waitingClients(
-      "edge",
-      "t-behind",
-      rolloutLimits.maxInFlight + 2
-    );
-    await runOn(behind, release);
-    await releaseToEdge(env, [release]);
-    await using held = holdRuns();
-    let hour: number;
-    try {
-      // The hour's pass, in full: Edge's rollout done, every slot taken.
-      await rolloutPass(env);
-      hour = await startedOf(behind);
-    } finally {
-      held.release();
-    }
-    await held.settle();
-
-    // The next minute's: the rest wait, so the fleet isn't idle.
-    await rolloutPass(env, { onlyWhenBusy: true });
-    const rollout = await rolloutOf("edge");
-
-    expect({
-      rollout: rollout?.status,
-      hour,
-      minute: await startedOf(behind),
-    }).toStrictEqual({
-      rollout: "done",
-      hour: rolloutLimits.maxInFlight,
-      minute: rolloutLimits.maxInFlight + 2,
-    });
-  });
-
-  it("starts a pinned organization the minute after the slots it waited for free", async () => {
-    const release = await placedRelease("feat(core): edge's");
-    const pin = await placedRelease("feat(core): pinned to");
-    const [pinned = ""] = await waitingClients("edge", "u-pinned", 1);
-    await runOn([pinned], release);
-    // Every slot taken by runs out, as an older admin started them.
-    const busy = await waitingClients(
-      "stable",
-      "u-busy",
-      rolloutLimits.maxInFlight
-    );
-    const now = new Date();
-    await db.insert(clientDeploys).values(
-      busy.map((clientId) => ({
-        clientId,
-        releaseId: release,
-        runId: `deploy-older-${clientId}`,
-        status: "deploying" as const,
-        startedAt: now,
-      }))
-    );
-    await releaseToEdge(env, [release]);
-    await pinClient(env, staff, { clientId: pinned, releaseId: pin });
-    // Staff's pass: no slot.
-    await rolloutPass(env);
-    const whileFull = await startedOf([pinned]);
-    // The older admin's runs end, as they record it.
-    await db
-      .update(clientDeploys)
-      .set({ status: "done", endedAt: new Date() })
-      .where(inArray(clientDeploys.clientId, busy));
-
-    await rolloutPass(env, { onlyWhenBusy: true });
-    const rollout = await rolloutOf("edge");
-
-    expect({
-      rollout: rollout?.status,
-      whileFull,
-      minute: await startedOf([pinned]),
-    }).toStrictEqual({ rollout: "done", whileFull: 0, minute: 1 });
-  });
-
-  it("tries a pinned organization again the minute after its deploys failed for the platform", async () => {
-    const release = await placedRelease("feat(core): edge's");
-    const pin = await placedRelease("feat(core): pinned to");
-    const [pinned = ""] = await waitingClients("edge", "v-fault", 1);
-    await runOn([pinned], release);
-    await releaseToEdge(env, [release]);
-    await pinClient(env, staff, { clientId: pinned, releaseId: pin });
-    // The engine creates no run: each claim fails as the platform's fault
-    // (`run_not_created`), and the pass tries it once more as it ended.
-    const engineDown = new Proxy(env.ADMIN_RUNS, {
-      get: () => () => {
-        throw new Error("The engine is down");
-      },
-    });
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      await rolloutPass({ ...env, ADMIN_RUNS: engineDown });
-    } finally {
-      errors.mockRestore();
-    }
-    const failed = await deployOf(pinned);
-    const tried = await startedOf([pinned]);
-
-    await rolloutPass(env, { onlyWhenBusy: true });
-    const again = await deployOf(pinned);
-
-    expect({
-      failed,
-      tried,
-      minute: await startedOf([pinned]),
-      deploy: again?.status,
-    }).toStrictEqual({
-      failed: { releaseId: pin, status: "failed", error: "run_not_created" },
-      tried: 2,
-      minute: 3,
-      deploy: "deploying",
-    });
   });
 
   it("loses nothing when a pass is cut off mid-way: once its lease runs out, the next starts what it didn't, and no client twice", async () => {

@@ -145,15 +145,6 @@ export interface PassPlan {
   admit: Admission[];
   /** Organizations set aside now (`isSetAside`), with the fault that did it. */
   setAside: { clientId: string; releaseId: string; code: string }[];
-  /**
-   * Whether a later pass has anything to do: a run out, whose end frees a
-   * slot or is tried again; an organization whose start this pass was
-   * refused (`skip`); or one it may start, admitted now or left for a
-   * slot, the budget or a block. What keeps the minute's pass running
-   * (src/rollout/scheduler.ts `isBusy`): only once none is left does it
-   * read the fleet idle.
-   */
-  pending: boolean;
 }
 
 /** The platform's failure codes (`isPlatformFault`), besides Cloudflare's rate limit. */
@@ -378,6 +369,17 @@ export const planPass = (facts: PassFacts): PassPlan => {
         ]
       : []
   );
+  const blocked =
+    budget.blockedUntil !== null &&
+    budget.blockedUntil.getTime() > now.getTime();
+  if (blocked) {
+    return { counts, halt, done, blocked, admit: [], setAside };
+  }
+  let room = Math.min(
+    rolloutLimits.maxInFlight - facts.inFlight,
+    budgetRoom(budget, facts.inFlight)
+  );
+  const admit: Admission[] = [];
   // The rollout with fewest out first (then Edge, Beta, Stable), so one
   // slot freed at a time goes round them, not always to Edge.
   const turns = running
@@ -391,31 +393,6 @@ export const planPass = (facts: PassFacts): PassPlan => {
       };
     })
     .toSorted((a, b) => a.out - b.out);
-  // Deploys that bring an organization back to its target outside any
-  // rollout, smallest first, with the slots the rollouts leave.
-  const outside = organizations
-    .filter(
-      (organization) =>
-        isWaiting(organization, releases, skip, now) &&
-        isOutsideRollouts(organization, releases, current)
-    )
-    .toSorted(bySize);
-  const pending =
-    facts.inFlight > 0 ||
-    skip.size > 0 ||
-    outside.length > 0 ||
-    turns.some(({ queue }) => queue.length > 0);
-  const blocked =
-    budget.blockedUntil !== null &&
-    budget.blockedUntil.getTime() > now.getTime();
-  if (blocked) {
-    return { counts, halt, done, blocked, admit: [], setAside, pending };
-  }
-  let room = Math.min(
-    rolloutLimits.maxInFlight - facts.inFlight,
-    budgetRoom(budget, facts.inFlight)
-  );
-  const admit: Admission[] = [];
   // One each in turn, while any has room and someone waiting.
   let took = true;
   while (room > 0 && took) {
@@ -434,15 +411,25 @@ export const planPass = (facts: PassFacts): PassPlan => {
       }
     }
   }
-  for (const organization of outside.slice(0, Math.max(0, room))) {
-    const target = targetOf(organization, releases);
-    if (target !== null) {
-      admit.push({
-        clientId: organization.id,
-        releaseId: target,
-        rolloutId: null,
-      });
+  if (room > 0) {
+    const outside = organizations
+      .filter(
+        (organization) =>
+          isWaiting(organization, releases, skip, now) &&
+          isOutsideRollouts(organization, releases, current)
+      )
+      .toSorted(bySize)
+      .slice(0, room);
+    for (const organization of outside) {
+      const target = targetOf(organization, releases);
+      if (target !== null) {
+        admit.push({
+          clientId: organization.id,
+          releaseId: target,
+          rolloutId: null,
+        });
+      }
     }
   }
-  return { counts, halt, done, blocked, admit, setAside, pending };
+  return { counts, halt, done, blocked, admit, setAside };
 };

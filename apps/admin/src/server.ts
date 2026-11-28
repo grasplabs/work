@@ -108,12 +108,7 @@ export default {
     // from running.
     const tick = at.getUTCMinutes() % TICK_MINUTES === 0;
     await importNow(env);
-    // The pass, beside its own triggers (an import, a staff change): each
-    // minute only while the fleet is busy (work left by the last pass, a
-    // live rollout, a run out), refilling the slots runs free, so an idle
-    // one costs one read; in full at each hour's start, for what nothing
-    // tells the admin of: shared secrets copied into the store.
-    await runRolloutPass(env, { onlyWhenBusy: at.getUTCMinutes() !== 0 });
+    await runRolloutPass(env);
     if (tick) {
       // After the import: a client waiting for a newer release takes it.
       await reconcileProvisioning(env, at);

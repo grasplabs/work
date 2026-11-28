@@ -196,18 +196,6 @@ export const apiBudget = sqliteTable("api_budget", {
 });
 
 /**
- * That the rollout pass has more to do, one row each time that was found
- * (src/rollout/scheduler.ts): a pass that left work for later (a run
- * out, a start refused, an organization waiting for a slot, the budget
- * or a block), or a trigger that met another pass's lease. While any is
- * here the minute's cron runs the pass in full; each pass removes those
- * from before it read the fleet, and adds one again while work is left.
- */
-export const rolloutPassDue = sqliteTable("rollout_pass_due", {
-  at: timestamp("at").primaryKey(),
-});
-
-/**
  * A client: one deployment of Grasp OS, placed in a hosting destination
  * (src/hosting/), where its operation provisions and releases it.
  */
@@ -429,45 +417,36 @@ export const clientWorkers = sqliteTable(
  * The lease is the run's own life: a `deploying` row whose run ended
  * without saying so is settled as failed on the next tick.
  */
-export const clientDeploys = sqliteTable(
-  "client_deploys",
-  {
-    clientId: text("client_id")
-      .primaryKey()
-      .references(() => clients.id),
-    /** The release it deploys or deployed: the client's target then. */
-    releaseId: text("release_id")
-      .notNull()
-      .references(() => releases.id),
-    /** The deploy's run (src/rollout/deploy.ts). */
-    runId: text("run_id").notNull(),
-    status: text({ enum: ["deploying", "done", "failed"] }).notNull(),
-    /** Why it failed: a code, never a message or a response body. */
-    error: text(),
-    startedAt: timestamp("started_at").notNull(),
-    /** When it ended; null while it runs. */
-    endedAt: timestamp("ended_at"),
-    /**
-     * The rollout it deploys for; null for a deploy that brings a client
-     * back to its target without a release change (settings, secrets, a
-     * pin), which never counts toward a rollout.
-     */
-    rolloutId: text("rollout_id").references(() => rollouts.id),
-    /**
-     * How many of the client's deploys for this rollout, right before this
-     * one, ended in a platform fault (a 429, a run never created): after a
-     * few in a row the rollout sets the client aside, alerted, and moves on
-     * (src/rollout/plan.ts). 0 outside a rollout.
-     */
-    platformFaults: integer("platform_faults").notNull().default(0),
-  },
-  (table) => [
-    // The deploys out: what the minute's pass asks first (src/rollout/scheduler.ts).
-    index("client_deploys_deploying_idx")
-      .on(table.clientId)
-      .where(sql`${table.status} = 'deploying'`),
-  ]
-);
+export const clientDeploys = sqliteTable("client_deploys", {
+  clientId: text("client_id")
+    .primaryKey()
+    .references(() => clients.id),
+  /** The release it deploys or deployed: the client's target then. */
+  releaseId: text("release_id")
+    .notNull()
+    .references(() => releases.id),
+  /** The deploy's run (src/rollout/deploy.ts). */
+  runId: text("run_id").notNull(),
+  status: text({ enum: ["deploying", "done", "failed"] }).notNull(),
+  /** Why it failed: a code, never a message or a response body. */
+  error: text(),
+  startedAt: timestamp("started_at").notNull(),
+  /** When it ended; null while it runs. */
+  endedAt: timestamp("ended_at"),
+  /**
+   * The rollout it deploys for; null for a deploy that brings a client
+   * back to its target without a release change (settings, secrets, a
+   * pin), which never counts toward a rollout.
+   */
+  rolloutId: text("rollout_id").references(() => rollouts.id),
+  /**
+   * How many of the client's deploys for this rollout, right before this
+   * one, ended in a platform fault (a 429, a run never created): after a
+   * few in a row the rollout sets the client aside, alerted, and moves on
+   * (src/rollout/plan.ts). 0 outside a rollout.
+   */
+  platformFaults: integer("platform_faults").notNull().default(0),
+});
 
 /**
  * A secret of a client's own that can't be derived, such as its Teams
