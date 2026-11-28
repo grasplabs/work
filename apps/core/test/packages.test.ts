@@ -2,6 +2,7 @@ import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import { packageLimits } from "@grasp-os/shared/packages";
 import type { NpmAdvisories } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,6 +32,7 @@ import {
   osvAnswers,
   plain,
   publish,
+  refusalsOf,
   reportToOsv,
   rescannedUntil,
 } from "./npm.ts";
@@ -869,6 +871,84 @@ describe("building approved packages", () => {
           ),
         ],
       },
+    });
+  });
+
+  it("refuses an archive bomb, unpacking it only as far as a graph may", async () => {
+    const name = named("bomb");
+    await publish({
+      name,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(name, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        // Zeros gzip shrinks a thousandfold, in a file no build reads.
+        {
+          path: "package/zeros.bin",
+          zeros: packageLimits.unpackedBytes + 1024 * 1024,
+        },
+      ],
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    await expect(
+      refusalsOf(
+        buildPackages(
+          env,
+          actorOf(builder),
+          { type: "app", id: app },
+          request.graphHash,
+          "worker"
+        )
+      )
+    ).resolves.toStrictEqual([expect.stringContaining("unpack to more than")]);
+  });
+
+  it("builds a package large only for its source maps, TypeScript and docs, and refuses one with more code than a build holds", async () => {
+    const megabyte = 1024 * 1024;
+    const [mapped, coded] = [named("mapped"), named("coded")];
+    await publish({
+      name: mapped,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(mapped, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        { path: "package/index.js.map", zeros: 30 * megabyte },
+        { path: "package/src/index.ts", zeros: 8 * megabyte },
+        { path: "package/README.md", zeros: 4 * megabyte },
+      ],
+    });
+    await publish({
+      name: coded,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(coded, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        {
+          path: "package/dist/everything.js",
+          zeros: packageLimits.codeBytes + megabyte,
+        },
+      ],
+    });
+    const built = async (name: string) => {
+      const { builder, app, request } = await approvedPackage(name);
+      return await buildPackages(
+        env,
+        actorOf(builder),
+        { type: "app", id: app },
+        request.graphHash,
+        "worker"
+      );
+    };
+
+    const { modules } = await built(mapped);
+
+    expect({
+      built: modules[mapped]?.includes("42"),
+      refused: await refusalsOf(built(coded)),
+    }).toStrictEqual({
+      built: true,
+      refused: [expect.stringContaining("of JavaScript and JSON")],
     });
   });
 

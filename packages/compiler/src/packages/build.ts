@@ -20,8 +20,10 @@
  * - Loading code at run time from elsewhere: a URL import (`https:`,
  *   `data:`, `//`) is refused; every module is bundled, so nothing is
  *   fetched when it runs.
- * - An archive bomb: unpacking counts gzip's output and stops past
- *   `packageLimits.extractedBytes` for the whole graph.
+ * - An archive bomb: unpacking counts gzip's output as it streams and
+ *   stops past `packageLimits.unpackedBytes` for the whole graph; only
+ *   the JavaScript and JSON a build reads are held, at most
+ *   `packageLimits.codeBytes`, and the rest is read past.
  *
  * What the code does once it runs is bounded where it runs: a page's
  * sandbox, or an App's server isolate.
@@ -40,6 +42,7 @@ import type {
 } from "esbuild-wasm";
 import { build, initialize } from "esbuild-wasm/esm/browser.js";
 import { unpackTar } from "modern-tar";
+import type { TarHeader } from "modern-tar";
 import {
   exports as exportsOf,
   imports as importsOf,
@@ -68,10 +71,16 @@ const conditionsOf: Record<PackageTarget, string[]> = {
 /** React's own packages: in a page, only ever the kit's. */
 const reactPackages = new Set(["react", "react-dom"]);
 
+/** What a build reads of a package: its JavaScript and JSON, package.json among them. */
+const codeExtensions = [".js", ".mjs", ".cjs", ".json"];
+
+const isCode = (path: string): boolean =>
+  codeExtensions.some((extension) => path.endsWith(extension));
+
 /** The extensions and index files Node tries for a path without one. */
 const candidates = (path: string): string[] => [
   path,
-  ...[".js", ".mjs", ".cjs", ".json"].map((extension) => `${path}${extension}`),
+  ...codeExtensions.map((extension) => `${path}${extension}`),
   ...["index.js", "index.mjs", "index.cjs", "index.json"].map((index) =>
     path === "" ? index : `${path}/${index}`
   ),
@@ -98,9 +107,13 @@ const anything = /.*/;
  */
 type BrowserMap = ReadonlyMap<string, string | false>;
 
-/** One package's files, by path within it, its package.json and its `browser` map. */
+/**
+ * One package's code, by path within it, the paths of its other files
+ * (read past, never held), its package.json and its `browser` map.
+ */
 interface Unpacked {
   files: Map<string, Uint8Array>;
+  others: Set<string>;
   manifest: Record<string, unknown>;
   browser: BrowserMap;
 }
@@ -154,24 +167,37 @@ class RefusedError extends Error {
   override name = "RefusedError";
 }
 
+/** What a graph's unpacking may still spend: every byte gunzip makes, and the code it keeps. */
+interface Budget {
+  unpacked: number;
+  code: number;
+}
+
+/** `bytes` as a size a person reads. */
+const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
+
 /**
- * A gzipped tarball's bytes, decompressed, failing past `budget.left`
- * bytes, which it spends.
+ * A gzipped tarball's bytes, decompressed as they are read, failing past
+ * `budget.unpacked` bytes, which it spends.
  */
 const gunzipped = (
   tarball: Uint8Array,
-  budget: { left: number }
+  budget: Budget
 ): ReadableStream<Uint8Array> =>
-  new Blob([new Uint8Array(tarball)])
-    .stream()
+  new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(tarball);
+      controller.close();
+    },
+  })
     .pipeThrough(new DecompressionStream("gzip"))
     .pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform: (chunk, controller) => {
-          budget.left -= chunk.byteLength;
-          if (budget.left < 0) {
+          budget.unpacked -= chunk.byteLength;
+          if (budget.unpacked < 0) {
             throw new RefusedError(
-              "The packages unpack to more than a build holds."
+              `The packages unpack to more than ${megabytes(packageLimits.unpackedBytes)}, more than a build reads.`
             );
           }
           controller.enqueue(chunk);
@@ -180,19 +206,43 @@ const gunzipped = (
     );
 
 /**
- * One tarball's files, its first directory (npm's `package/`) taken off:
- * plain files only, each inside the package.
+ * One tarball's code, its first directory (npm's `package/`) taken off:
+ * plain files only, each inside the package. Only its JavaScript and
+ * JSON are held, spending `budget.code`; every other file is read past.
  */
 const unpack = async (
   key: string,
   tarball: Uint8Array,
-  budget: { left: number }
+  budget: Budget
 ): Promise<Unpacked> => {
+  const others = new Set<string>();
+  const kept = (header: TarHeader): boolean => {
+    const path = withinPackage(header.name);
+    if (
+      (header.type ?? "file") !== "file" ||
+      path === undefined ||
+      path === ""
+    ) {
+      return false;
+    }
+    if (!isCode(path)) {
+      others.add(path);
+      return false;
+    }
+    budget.code -= header.size;
+    if (budget.code < 0) {
+      throw new RefusedError(
+        `The packages hold more than ${megabytes(packageLimits.codeBytes)} of JavaScript and JSON, more than a build holds.`
+      );
+    }
+    return true;
+  };
   let entries: Awaited<ReturnType<typeof unpackTar>>;
   try {
     entries = await unpackTar(gunzipped(tarball, budget), {
       strict: true,
       strip: 1,
+      filter: kept,
     });
   } catch (error) {
     throw error instanceof RefusedError
@@ -202,11 +252,7 @@ const unpack = async (
   const files = new Map<string, Uint8Array>();
   for (const { header, data } of entries) {
     const path = withinPackage(header.name);
-    if (
-      (header.type ?? "file") === "file" &&
-      path !== undefined &&
-      path !== ""
-    ) {
+    if (path !== undefined) {
       files.set(path, data ?? new Uint8Array());
     }
   }
@@ -225,7 +271,7 @@ const unpack = async (
     throw new RefusedError(`${key}: its package.json can't be read.`);
   }
   const read: Record<string, unknown> = { ...manifest };
-  return { files, manifest: read, browser: browserMapOf(read) };
+  return { files, others, manifest: read, browser: browserMapOf(read) };
 };
 
 /** The first file of `path`'s candidates a package has. */
@@ -399,7 +445,13 @@ const lockPlugin = (
       }
     }
     const file = path === undefined ? undefined : fileOf(pkg, path);
-    return file === undefined ? refused(missing) : located({ key, file });
+    if (file !== undefined) {
+      return located({ key, file });
+    }
+    // A file a build never reads: unpacking read past it.
+    return path !== undefined && pkg.others.has(path)
+      ? refused(`${key} imports ${path}, which isn't JavaScript or JSON.`)
+      : refused(missing);
   };
   /**
    * What the `browser` map of `at`'s package puts in place of `specifier`:
@@ -550,25 +602,19 @@ const lockPlugin = (
             errors: [{ text: "A module was loaded without its package." }],
           };
         }
+        // Only code was kept as it unpacked.
         const bytes = packages.get(pluginData.key)?.files.get(pluginData.file);
-        const extension = pluginData.file.slice(
-          pluginData.file.lastIndexOf(".")
-        );
-        const loader = extension === ".json" ? "json" : "js";
-        if (
-          bytes === undefined ||
-          ![".js", ".mjs", ".cjs", ".json"].includes(extension)
-        ) {
+        if (bytes === undefined) {
           return {
-            errors: [
-              {
-                text: `${pluginData.key} imports ${pluginData.file}, which isn't code.`,
-              },
-            ],
+            errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
         }
         // Its imports are resolved from where it is.
-        return { contents: bytes, loader, pluginData };
+        return {
+          contents: bytes,
+          loader: pluginData.file.endsWith(".json") ? "json" : "js",
+          pluginData,
+        };
       });
     },
   };
@@ -606,7 +652,10 @@ export const buildLock = async (
   started ??= initialize({ wasmModule, worker: false });
   await started;
   const packages = new Map<string, Unpacked>();
-  const budget = { left: packageLimits.extractedBytes };
+  const budget: Budget = {
+    unpacked: packageLimits.unpackedBytes,
+    code: packageLimits.codeBytes,
+  };
   try {
     for (const { key, tarball } of tarballs) {
       // One at a time: each spends the graph's budget as it unpacks.
