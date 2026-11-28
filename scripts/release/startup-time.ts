@@ -37,12 +37,12 @@ import { verifyRelease } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what CI measured on the release job (RATIO_MEASURED, November
- * 2026) with about HEADROOM headroom, so a change that makes core start
- * much slower fails its pull request. The job's log prints both figures
- * every run. Change it here, saying why in the pull request.
+ * Worker's: what CI measured on the release job (4.15, November 2026; 3.7
+ * to 4.1 on an M5 Pro) with about 30% headroom, so a change that makes
+ * core start much slower fails its pull request. The job's log prints both
+ * figures every run. Change it here, saying why in the pull request.
  */
-export const startupBudget = 9;
+export const startupBudget = 5.5;
 
 /**
  * The reference Worker's one module: `referenceEntries` functions, each
@@ -132,14 +132,19 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
   workerd.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
     said += chunk;
   });
+  // The deadline holds the answer and its body too: a workerd that takes
+  // the connection and stalls importing is given up on as well.
+  const deadline = AbortSignal.timeout(startTimeoutMs);
   try {
-    while (performance.now() - startedAt < startTimeoutMs) {
+    while (!deadline.aborted) {
       if (workerd.exitCode !== null) {
         throw new Error(`workerd exited with ${workerd.exitCode}: ${said}`);
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- polled until it answers
-        const response = await fetch(`http://127.0.0.1:${port}/`);
+        const response = await fetch(`http://127.0.0.1:${port}/`, {
+          signal: deadline,
+        });
         // oxlint-disable-next-line no-await-in-loop -- read once it answers
         const body = await response.text();
         if (body !== "started") {
@@ -149,8 +154,11 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
         }
         return performance.now() - startedAt;
       } catch (error) {
-        if (!(error instanceof TypeError)) {
-          throw error;
+        // Not a refused connection: the deadline, or a failed start.
+        if (!(error instanceof TypeError) || deadline.aborted) {
+          throw deadline.aborted
+            ? new Error(`no answer within ${startTimeoutMs} ms: ${said}`)
+            : error;
         }
         // Not listening yet.
         // oxlint-disable-next-line no-await-in-loop -- polled until it answers

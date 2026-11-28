@@ -1030,7 +1030,7 @@ describe("provisioning a placed client", () => {
     }
   );
 
-  it("records Cloudflare's startup time for each Worker it uploads, and keeps the one before for a Worker it leaves be", async () => {
+  it("records Cloudflare's startup time for each Worker it uploads, and for a Worker it leaves be the one of the upload it runs", async () => {
     const { clientId } = await liveClient(await importRelease());
     const startupTimes = async () => {
       const rows = await db
@@ -1045,22 +1045,27 @@ describe("provisioning a placed client", () => {
       );
     };
     const first = await startupTimes();
-    // Told apart from what the next upload answers.
-    const before = 1;
+    // As a run that stopped before recording its Workers would leave them.
     await db
       .update(clientWorkers)
-      .set({ startupTimeMs: before })
+      .set({ startupTimeMs: null })
       .where(eq(clientWorkers.clientId, clientId));
     // Connect's code the same: its upload is too, and isn't sent.
     const second = await importRelease({ notes: "feat(core): second" });
     await startClientRelease(db, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
+    const uploads = cloudflare.calls.filter(isScriptUpload).length;
     await runClientProvision(context, await attempt(clientId));
 
-    expect({ first, second: await startupTimes() }).toStrictEqual({
+    expect({
+      first,
+      second: await startupTimes(),
+      uploaded: cloudflare.calls.filter(isScriptUpload).length - uploads,
+    }).toStrictEqual({
       first: { core: scriptStartupTimeMs, connect: scriptStartupTimeMs },
-      second: { core: scriptStartupTimeMs, connect: before },
+      second: { core: scriptStartupTimeMs, connect: scriptStartupTimeMs },
+      uploaded: 1,
     });
   });
 
