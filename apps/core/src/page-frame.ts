@@ -28,7 +28,7 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
-import { graphApproved } from "./packages/approvals.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
 import { pageFramePolicy } from "./security-headers.ts";
 
 // The document an App's page runs in, and the only code it can run.
@@ -1527,23 +1527,6 @@ const hashSource = async (text: string): Promise<string> => {
 };
 
 /**
- * Whether `manifest`'s build bundles approved packages revoked as malware
- * since: a frame of it runs nothing, and isn't served.
- */
-const bundlesRevoked = async (
-  env: Env,
-  manifest: FrameManifest
-): Promise<boolean> => {
-  for (const graph of graphsOfModules(Object.keys(manifest.app))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a build, at most
-    if (!(await graphApproved(env, graph))) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/**
  * The frame's document for the build its address names, under a policy
  * that runs that build's modules and nothing else; core sets its other
  * headers with everyone else's. Only with a token core made for that
@@ -1610,7 +1593,9 @@ export const pageFrameResponse = async (
     // them too, so only a frame taking the draft's updates is served it.
     return refused(403);
   }
-  if (await bundlesRevoked(env, manifest)) {
+  // A build that bundles approved packages revoked as malware since runs
+  // nothing, and isn't served.
+  if (await bundlesRevoked(env, graphsOfModules(Object.keys(manifest.app)))) {
     return refused(403);
   }
   const origin = signInConfig(env)?.origin ?? url.origin;

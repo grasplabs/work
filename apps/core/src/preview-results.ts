@@ -1,7 +1,6 @@
-import { compilerVersion } from "@grasp-os/compiler";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 
-import { draftSealFormat } from "./draft-seals.ts";
+import { sealedBy } from "./draft-seals.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
 // every open and update of it: built and staged once per change of the
@@ -20,32 +19,32 @@ import { draftSealFormat } from "./draft-seals.ts";
 // frame itself is in R2, checked as it is served every time (page-frame.ts:
 // core's MAC over the manifest and each module, every package graph it
 // bundles still approved). One record is kept, the last build that built:
-// it stands in while a newer change builds, or doesn't build.
+// it stands in while a newer change builds, or doesn't build. It names the
+// package graphs it bundles, which are checked still approved every time
+// it is handed out (app-preview.ts), as its frame's document checks them:
+// a revocation the object never heard of hands out nothing of it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-const previewResultFormat = 1;
+export const previewResultFormat = 2;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
 
-/**
- * What builds the preview now: the toolchain (`compilerVersion`: the
- * compiler, the kit and the SDKs) and what core puts in a seal
- * (`draftSealFormat`). A build of another is the draft's last, not its
- * build now.
- */
-export const toolchainNow = JSON.stringify([compilerVersion, draftSealFormat]);
-
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
   readonly format: typeof previewResultFormat;
-  /** What built it (`toolchainNow` then). */
+  /**
+   * What built it (`sealedBy` then: the toolchain and core's seal code). A
+   * build of another is the draft's last, not its build now.
+   */
   readonly toolchain: string;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
   readonly artifact: string;
   readonly refresh: PreviewRefresh;
+  /** The approved package graphs its modules bundle (`graphsOfModules`). */
+  readonly graphs: readonly string[];
   /** The draft had no page that builds: the App's version built in its place. */
   readonly fallback?: true;
 }
@@ -104,12 +103,18 @@ export class PreviewResults {
     this.#storage.put(resultKey, {
       ...result,
       format: previewResultFormat,
-      toolchain: toolchainNow,
+      toolchain: sealedBy,
     });
     this.#failed = undefined;
   }
 
-  /** Notes why the draft at `revision` didn't build, by a build begun at `generation` (`keep`). */
+  /**
+   * Notes why the draft at `revision` didn't build, by a build begun at
+   * `generation` (`keep`). Its own failure, by the toolchain now, leaves a
+   * build of another toolchain standing for nothing: that one is shown
+   * only while the draft builds again for this one, never in place of a
+   * draft that doesn't, so it goes.
+   */
   fail(
     revision: number,
     error: unknown,
@@ -118,6 +123,9 @@ export class PreviewResults {
   ): void {
     if (generation !== this.#generation) {
       return;
+    }
+    if (own && this.kept()?.toolchain !== sealedBy) {
+      this.#storage.delete(resultKey);
     }
     this.#failed = {
       revision,
@@ -176,12 +184,12 @@ export class PreviewResults {
   }
 
   /**
-   * Builds nothing more, and keeps nothing from now on: once the build
-   * under way stopped, so nothing is staged or kept after the App went.
+   * Builds nothing more, and keeps nothing from now on: the App went. A
+   * build under way is not waited for; it keeps nothing once it ends, and
+   * deletes what it staged (app-preview.ts `#prepareNow`).
    */
-  async discard(): Promise<void> {
+  discard(): void {
     this.#discarded = true;
-    await this.#running;
     this.#storage.delete(resultKey);
   }
 }

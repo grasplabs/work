@@ -134,8 +134,10 @@ const revokeGraph = async (
   if (first !== undefined) {
     await auditedBatch(env, db, [first, ...rest]);
   }
-  // Each App's preview built with the graph is built anew, so none of its
-  // frames is handed a build that bundles it (app-preview.ts `prepare`).
+  // Each App's preview built with the graph is built anew at once
+  // (app-preview.ts `prepare`). Best effort: what hands a preview's build
+  // to a frame checks its graphs itself, so a lost one hands out nothing
+  // that bundles the graph either.
   for (const app of new Set(sharing.map(({ subjectId }) => subjectId))) {
     waitUntil(preparePreview(env, app, { packages: true }));
   }

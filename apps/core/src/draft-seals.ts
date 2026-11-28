@@ -10,6 +10,8 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
+import sealCode from "#seal-code";
+
 import { loadDraftRelease, sealDraftRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind, draftDefinition } from "./apps.ts";
@@ -21,7 +23,7 @@ import {
 } from "./build-cache.ts";
 import { filesOf } from "./drafts.ts";
 import type { DraftState } from "./drafts.ts";
-import { graphApproved, latestApproval } from "./packages/approvals.ts";
+import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import { appCodeAndTestFiles } from "./pages.ts";
 
 // A draft App sealed (app-releases.ts `sealDraftRelease`): its code and
@@ -39,9 +41,10 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   work belongs to the object, so a caller that goes, cancelled or past
 //   its deadline, leaves it running for the next to read.
 //
-// What decides a seal, its key: the entry's format, which also stands for
-// core's own part of a seal (`draftSealFormat`), the toolchain
-// (`compilerVersion`: the compiler, the kit and the SDKs), the App, the
+// What decides a seal, its key: the entry's format (`draftSealFormat`),
+// core's own part of a seal (`sealCode`: a hash of the code that decides
+// it, build-seal-code.ts), the toolchain (`compilerVersion`: the
+// compiler, the kit and the SDKs), the App, the
 // version it would become, its code and tests, its definition, and the
 // App's approved packages (`latestApproval`), which its builds bundle. Not
 // the deploy: core deploys many times a day, and a deploy that changes
@@ -73,14 +76,25 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   and the next ask seals it again.
 
 /**
- * What a sealed draft's key and entry are made of; another is a miss.
- * Raised with any change to what core puts in a seal beside the
- * toolchain's output: the modules the host generates, the release it
- * packages, the check evidence. Its entry crosses releases as the App's
- * preview object answers `seal` while a deploy reaches every object, so
- * raising it is for a change of those, never of the key alone.
+ * The shape of a sealed draft's entry (`entrySchema`); another is a miss.
+ * Raised only with a change of that shape: what core's code puts in a
+ * seal is in the key by its content (`sealCode`), so no change of that
+ * code needs it raised. Its entry crosses releases as the App's preview
+ * object answers `seal` while a deploy reaches every object, so raising
+ * it is for a change of the entry, never of the key alone.
  */
 export const draftSealFormat = 1;
+
+/**
+ * What seals a draft now, beside its source: the entry's format, core's
+ * seal code and the toolchain. A seal, or a preview built on one
+ * (preview-results.ts), made by another is not one of now.
+ */
+export const sealedBy = JSON.stringify([
+  draftSealFormat,
+  sealCode,
+  compilerVersion,
+]);
 
 /** Where an App's sealed drafts are kept, under the build cache's prefix. */
 const sealsPrefix = (app: AppId): string =>
@@ -149,8 +163,7 @@ const keyOf = async (
   packages: string | null
 ): Promise<string> => {
   const parts = [
-    draftSealFormat,
-    compilerVersion,
+    sealedBy,
     seal.app,
     seal.version,
     inOrder(seal.files),
@@ -289,11 +302,10 @@ export const requireApprovedPackages = async (
   env: Env,
   release: Release
 ): Promise<void> => {
-  for (const graph of graphsOfModules(Object.keys(release.modules))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a release, at most
-    if (!(await graphApproved(env, graph))) {
-      throw dependencyErrors.create("dependency.revoked");
-    }
+  if (
+    await bundlesRevoked(env, graphsOfModules(Object.keys(release.modules)))
+  ) {
+    throw dependencyErrors.create("dependency.revoked");
   }
 };
 

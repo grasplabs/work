@@ -90,7 +90,7 @@ import {
   migrationEvidence,
   requireMigrationsTarget,
 } from "./migration-run.ts";
-import { graphApproved } from "./packages/approvals.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
 import type { BuildProfile, BuiltPage, PageBuildResult } from "./pages.ts";
 import {
@@ -636,11 +636,8 @@ export const loadRelease = async (
   // A release whose approved packages were revoked as malware since
   // loads none of them: every call of it is refused until a version
   // without them is published.
-  for (const graph of graphsOfModules(Object.keys(kept.modules))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a release, at most
-    if (!(await graphApproved(env, graph))) {
-      throw dependencyErrors.create("dependency.revoked");
-    }
+  if (await bundlesRevoked(env, graphsOfModules(Object.keys(kept.modules)))) {
+    throw dependencyErrors.create("dependency.revoked");
   }
   return { ...kept, manifestHash: hash };
 };

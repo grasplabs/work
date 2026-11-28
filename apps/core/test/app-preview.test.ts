@@ -1,6 +1,8 @@
+import { graphsOfModules } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
+import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
@@ -10,8 +12,12 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind } from "../src/apps.ts";
+import { memberOf } from "../src/auth/identity.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { appPackageModules } from "../src/packages/build.ts";
+import { decideDependency } from "../src/packages/requests.ts";
+import { resolveDependencies } from "../src/packages/resolve.ts";
 import { frameKey } from "../src/page-frame.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { sourceParts, withFiles } from "./app-definitions.ts";
@@ -19,7 +25,9 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
-import { loadFrame, servedAll } from "./page-frames.ts";
+import { named, publish, reportToOsv, rescannedUntil } from "./npm.ts";
+import { loadFrame, modulePartsOf, servedAll } from "./page-frames.ts";
+import type { LoadedFrame } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
 import { outcome, previewCall, previewOf, refreshed } from "./previews.ts";
 import { withSandbox } from "./sandbox-holds.ts";
@@ -891,6 +899,102 @@ const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
     },
   });
 
+/** A package for a page: a component on the kit's React. */
+const chartPackage = async (): Promise<string> => {
+  const name = named("chart");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js" },
+      peerDependencies: { react: "*" },
+      peerDependenciesMeta: { react: { optional: true } },
+    },
+    files: {
+      "index.js":
+        'import { createElement } from "react";\nexport const Bars = () => createElement("svg", { "aria-label": "bars" });',
+    },
+  });
+  return name;
+};
+
+/** The notes App's desk page, drawing the bars of package `chart`. */
+const deskCharting = (chart: string): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+import { Bars } from ${JSON.stringify(chart)};
+
+export const Route = createFileRoute("/")({ component: () => <Bars /> });
+`;
+
+/**
+ * `packages` asked for App `app` by `builder`, and approved by them: the
+ * build of the preview the approval starts left running.
+ */
+const approvedFor = async (
+  builder: Person,
+  app: AppId,
+  packages: string[]
+): Promise<DependencyRequest> => {
+  const by = await memberOf(env.DB, builder.userId);
+  if (by === undefined) {
+    throw new Error("No such member.");
+  }
+  const request = await resolveDependencies(env, by, {
+    app,
+    purpose: "Chart the notes.",
+    dependencies: packages.map((name) => ({ name, range: "^1.0.0" })),
+  });
+  await decideDependency(env, by, request.id, {
+    approved: true,
+    graphHash: request.graphHash,
+  });
+  return request;
+};
+
+/** The approved package graphs the build `frame` runs bundles, by its modules' names. */
+const graphsOf = (frame: LoadedFrame | null): string[] =>
+  graphsOfModules(Object.keys(frame?.addresses ?? {}));
+
+/** How many objects R2 holds under `prefix`. */
+const left = async (prefix: string): Promise<number> => {
+  const listed = await env.FILES.list({ prefix });
+  return listed.objects.length;
+};
+
+/**
+ * Package `chart`'s approval `request` revoked as malware, two ways the
+ * App's preview never hears of: a rescan whose build of the preview never
+ * reached it, and a rescan of the release before, during a deploy, which
+ * builds no preview at all (it revokes the rows as this one does).
+ */
+const revokedUnheard = [
+  [
+    "a rescan whose build of the preview was lost",
+    async (chart: string, request: DependencyRequest): Promise<void> => {
+      const { APP_PREVIEWS: previews } = env;
+      env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+      try {
+        await reportToOsv(chart, "1.0.0", "MAL-2026-50101");
+        await rescannedUntil(request.id, new Date());
+      } finally {
+        env.APP_PREVIEWS = previews;
+      }
+    },
+  ],
+  [
+    "a rescan of the release before, which builds no preview",
+    async (_chart: string, request: DependencyRequest): Promise<void> => {
+      await env.DB.prepare(
+        "UPDATE dependency_requests SET status = 'revoked' WHERE graph_hash = ?"
+      )
+        .bind(request.graphHash)
+        .run();
+    },
+  ],
+] as const;
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -901,7 +1005,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
 
     const { opened, newest, updated } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         // A change of its server code and page: its build waits on the
         // seal, held at the inspection of its code.
@@ -1128,5 +1232,196 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       update: written,
       before: 1,
     });
+  });
+
+  it.each(revokedUnheard)(
+    "hands an open frame and a new open nothing of a build that bundles a package revoked by %s: the draft is built again",
+    async (_how, revoke) => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      const { apps } = builder.api;
+      const chart = await chartPackage();
+      const request = await approvedFor(builder, app, [chart]);
+      const charted = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskCharting(chart),
+      });
+      const opened = await apps.preview.open(app);
+      const bundled = graphsOf(await loadFrame(opened));
+      await revoke(chart, request);
+      // The open frame asks for the draft's revision it shows once more.
+      const updated = await answer(apps.preview.update(app, charted, {}));
+      const reopened = await apps.preview.open(app);
+
+      expect({
+        opened: { revision: opened.revision, bundled },
+        updated,
+        reopened: {
+          fallback: reopened.fallback,
+          appVersion: reopened.refresh?.appVersion,
+          bundled: graphsOf(await loadFrame(reopened)),
+        },
+      }).toStrictEqual({
+        opened: { revision: charted, bundled: [request.graphHash] },
+        // Its page imports what is no longer approved: it doesn't build.
+        updated: "page.build_failed",
+        // As a draft whose page doesn't build opens: on the App's version.
+        reopened: { fallback: true, appVersion: 1, bundled: [] },
+      });
+    }
+  );
+
+  it("builds the draft again when the App's approved packages change under the same revision: an approval, and a rescan's revocation as malware", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const chart = await chartPackage();
+    const charted = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const unapproved = await apps.preview.open(app);
+    const request = await approvedFor(builder, app, [chart]);
+    // The build the approval started (packages/requests.ts), waited for.
+    await previewOf(app).prepare();
+    const approved = await apps.preview.open(app);
+    await reportToOsv(chart, "1.0.0", "MAL-2026-50102");
+    await rescannedUntil(request.id, new Date());
+    // The build the revocation started (packages/rescan.ts), waited for.
+    await previewOf(app).prepare();
+    const revoked = await apps.preview.open(app);
+
+    expect({
+      unapproved: {
+        fallback: unapproved.fallback,
+        appVersion: unapproved.refresh?.appVersion,
+      },
+      approved: {
+        revision: approved.revision,
+        fallback: approved.fallback,
+        waited: approved.cold,
+      },
+      revoked: {
+        fallback: revoked.fallback,
+        appVersion: revoked.refresh?.appVersion,
+        waited: revoked.cold,
+      },
+    }).toStrictEqual({
+      unapproved: { fallback: true, appVersion: 1 },
+      // Built as the approval came, not as it opened.
+      approved: { revision: charted, fallback: undefined, waited: undefined },
+      revoked: { fallback: true, appVersion: 1, waited: undefined },
+    });
+  });
+
+  it("keeps nothing of a build under way as the App's approved packages change: the build after it builds again, with the packages approved now", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    // Its stub, before the preview objects are wrapped below.
+    const preview = previewOf(app);
+    const { APP_PREVIEWS: previews } = env;
+    // The writes' and approvals' own builds of the preview reach nothing:
+    // the test asks for each as the race needs it.
+    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+    let first: DependencyRequest;
+    let second: DependencyRequest | undefined;
+    try {
+      first = await approvedFor(builder, app, [chart]);
+      await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskCharting(chart),
+      });
+      // Its server code's packages built already: the first package build
+      // of the draft's build is its pages'.
+      await appPackageModules(env, app, "worker");
+      await withSandbox({ hold: "package build" }, async (sandbox) => {
+        // The draft's build, held as it builds the packages its pages
+        // import: it read the App's approval as it was.
+        const building = preview.prepare();
+        await sandbox.reached();
+        second = await approvedFor(builder, app, [chart, more]);
+        // What the approval tells the preview, and a call after it on the
+        // same stub, answered once the object heard it.
+        const told = preview.prepare({ packages: true });
+        await preview.referencesKept();
+        sandbox.release();
+        await building;
+        await told;
+      });
+    } finally {
+      env.APP_PREVIEWS = previews;
+    }
+    const opened = await apps.preview.open(app);
+
+    expect({
+      graphs: first.graphHash === second?.graphHash,
+      bundled: graphsOf(await loadFrame(opened)),
+      waited: opened.cold,
+    }).toStrictEqual({
+      graphs: false,
+      bundled: [second?.graphHash],
+      waited: undefined,
+    });
+  });
+
+  it("shows a build of another toolchain only while the draft builds again: once that build failed, opens as on a draft that doesn't build", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    // A release of another compiler or kit kept the last build.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...kept, toolchain: "another" });
+    });
+    const broken = await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await apps.preview.open(app);
+    const asked = await answer(apps.preview.update(app, broken, {}));
+
+    expect({
+      revision: opened.revision,
+      fallback: opened.fallback,
+      behind: opened.behind,
+      appVersion: opened.refresh?.appVersion,
+      asked,
+    }).toStrictEqual({
+      // The App's version, as for a draft that doesn't build with no build
+      // of it kept: never the other toolchain's.
+      revision: broken,
+      fallback: true,
+      behind: undefined,
+      appVersion: 1,
+      asked: "page.build_failed",
+    });
+  });
+
+  it("is removed with its App without waiting for a build under way, which keeps nothing and leaves none of its code staged", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const frame = await loadFrame(await apps.preview.open(app));
+    const { scope } = modulePartsOf(frame?.page.entry ?? "");
+    await withSandbox({ hold: "inspection" }, async (sandbox) => {
+      // A change whose build waits on its seal, held at the inspection.
+      await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Late"),
+        "server/notes.ts": resealedNotes(),
+      });
+      await sandbox.reached();
+      await apps.archive(app);
+      // Answers while the build is held: it waited for none of it.
+      await apps.remove(app);
+      sandbox.release();
+    });
+    // The build under way, once it ended.
+    await previewOf(app).prepare();
+
+    expect({
+      staged: await left(`page-modules/${scope}/`),
+      sealed: await left(`build-cache/draft-seal/${app}/`),
+    }).toStrictEqual({ staged: 0, sealed: 0 });
   });
 });

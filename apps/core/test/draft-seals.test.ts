@@ -202,7 +202,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     await unsealed(app);
 
     const { cancelled, after, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         // A page's call, through the Worker as a frame sends it, whose
         // caller gives up while the seal it started inspects the code.
@@ -257,7 +257,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { key } = await unsealed(app);
 
     const { held, after } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const during = livePushes();
         await previewWatch(builder, app, titles, during.push, lease);
@@ -334,7 +334,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { app, draft, key } = await notes();
 
     const { release, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const asked = draftRelease(env, app, draft);
         await sandbox.reached();
@@ -358,7 +358,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { owner, app } = await notes();
 
     const { first, next, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const early = await callDraftOn(env, owner, app, titles, {
           deadline: Date.now() + 100,

@@ -43,6 +43,7 @@ import {
   stageClock,
   stagedPreview,
 } from "./preview-build.ts";
+import { previewResultFormat } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -129,7 +130,7 @@ const builtHereWhileObjectsUpdate = async (
     },
     stageClock().timed
   );
-  return { ...built, format: 1, toolchain: "" };
+  return { ...built, format: previewResultFormat, toolchain: "" };
 };
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {

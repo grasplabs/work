@@ -1,0 +1,89 @@
+/**
+ * Writes the version of core's own part of a draft's seal into
+ * dist/seal-code.js, which core imports as `#seal-code`
+ * (src/seal-code.d.ts): a hash of the code that decides what a seal holds
+ * beside the toolchain's output, which `compilerVersion` stands for. A
+ * sealed draft is kept under a key that names it (src/draft-seals.ts), so
+ * a change of that code seals every draft again, and a deploy that
+ * changes none of it seals nothing again: nothing to remember to raise.
+ * Core's build runs it, and its tests' setup.
+ */
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+
+/** The module core imports as `#seal-code`. */
+export const sealCodeModule = path.join(
+  import.meta.dirname,
+  "dist/seal-code.js"
+);
+
+/**
+ * What decides a seal, by path from core's folder: what core inspects,
+ * generates, checks and packages (app-releases.ts `sealDraftRelease`,
+ * and the modules it runs for that), the entry it keeps (draft-seals.ts),
+ * the release manifest it writes, and the whole of the runtime, whose
+ * host generates the App's modules and reads its manifest and definition.
+ * Not the rest of core: about half of it is imported on the way, and a
+ * key of all of it would seal again at nearly every deploy.
+ */
+const sealCode = [
+  "src/app-releases.ts",
+  "src/app-inspection.ts",
+  "src/host-modules.ts",
+  "src/bound-workflows.ts",
+  "src/check-evidence.ts",
+  "src/migration-run.ts",
+  "src/draft-seals.ts",
+  "../../packages/shared/src/app-releases.ts",
+  "../../packages/runtime/src",
+];
+
+/** Every file of `at`, a file or a folder, but tests, by path. */
+const filesOf = (at: string): string[] =>
+  statSync(at).isDirectory()
+    ? readdirSync(at, { recursive: true, encoding: "utf-8" })
+        .map((name) => path.join(at, name))
+        .filter((file) => statSync(file).isFile() && !file.includes(".test."))
+    : [at];
+
+/** The version of the code that decides a seal: the hash of its files, in path order. */
+export const sealCodeVersion = (): string => {
+  const hash = createHash("sha256");
+  const files = sealCode
+    .flatMap((at) => filesOf(path.join(import.meta.dirname, at)))
+    .toSorted();
+  for (const file of files) {
+    hash
+      .update(path.relative(import.meta.dirname, file))
+      .update("\0")
+      .update(readFileSync(file))
+      .update("\0");
+  }
+  return hash.digest("hex").slice(0, 16);
+};
+
+/**
+ * Writes the version into `out`, leaving an unchanged module as it is, so
+ * its time stays the same.
+ */
+export const writeSealCode = (out: string = sealCodeModule): void => {
+  const text = `export default ${JSON.stringify(sealCodeVersion())};\n`;
+  if (existsSync(out) && readFileSync(out, "utf-8") === text) {
+    return;
+  }
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, text);
+};
+
+if (import.meta.main) {
+  writeSealCode();
+  console.info("Wrote the version of core's seal code");
+}

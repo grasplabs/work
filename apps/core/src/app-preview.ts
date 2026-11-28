@@ -13,18 +13,19 @@ import { appKind } from "./apps.ts";
 import { emptyThrowawayStore } from "./data-stores.ts";
 import { isPageModules } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
-import { DraftSeals } from "./draft-seals.ts";
+import { DraftSeals, sealedBy } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { changesAnything, readDraft } from "./drafts.ts";
 import type { DraftState } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
-import { frameStaged } from "./page-frame.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
+import { deletePreviewModules, frameStaged } from "./page-frame.ts";
 import { buildFailed, draftPreview, stageClock } from "./preview-build.ts";
 import { PreviewBuilds } from "./preview-builds.ts";
 import type { PreviewBuilt } from "./preview-builds.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
-import { PreviewResults, toolchainNow } from "./preview-results.ts";
+import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
@@ -232,13 +233,14 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * Discards everything the preview holds, its test data first, and the
-   * App's sealed drafts, once the build under way stopped, so nothing is
-   * staged after (app-removal.ts deletes what was): its App was removed.
+   * App's sealed drafts: its App was removed. A build under way is not
+   * waited for: it keeps nothing once it ends, and deletes what it staged
+   * (`#prepareNow`), as app-removal.ts deletes what was staged before.
    */
   async discard(): Promise<void> {
+    this.#results.discard();
     await this.#emptyStores();
     await this.#seals.forget(this.env, this.#app);
-    await this.#results.discard();
     this.#reports.drop();
     await this.ctx.storage.deleteAll();
   }
@@ -288,13 +290,10 @@ export class AppPreview extends DurableObject<Env> {
     if (this.#results.discarded) {
       return;
     }
-    // What decides the build as it starts: a change of the App's approved
-    // packages while it runs makes it a build of what is no longer so.
-    const { generation } = this.#results;
     const draft = await readDraft(this.env, { kind: "app", id: this.#app });
     const { revision } = draft;
     // The last build that built, still staged: what stands in for the draft.
-    const kept = await this.#staged();
+    const kept = await this.#kept();
     if (
       kept !== undefined &&
       ((kept.revision === revision && (await this.#builtFor(kept, revision))) ||
@@ -306,6 +305,10 @@ export class AppPreview extends DurableObject<Env> {
     // so a slow change can be told from the logs. Nothing of the person's.
     const { took, timed } = stageClock();
     const started = Date.now();
+    // What decides the build as it starts, before it reads the App's
+    // approved packages: a change of them while it runs makes it a build
+    // of what is no longer so.
+    const { generation } = this.#results;
     const line: Record<string, string | number> = {
       appId: this.#app,
       revision,
@@ -317,12 +320,16 @@ export class AppPreview extends DurableObject<Env> {
         {
           shown: async (fallback) => await this.#shownOf(draft, fallback),
           keepReferences: (references) => {
-            this.keepReferences(references);
+            if (!this.#results.discarded) {
+              this.keepReferences(references);
+            }
           },
           referencesKept: () => this.referencesKept(),
           // Its own seals: never a call of this object back into itself.
           sealer: async (env, seal) => await this.#seals.seal(env, seal),
-          keepsLast: kept !== undefined,
+          // Only a build of the toolchain now stands in for pages that
+          // don't build (`PreviewResults.fail`).
+          keepsLast: kept?.toolchain === sealedBy,
         },
         timed
       );
@@ -365,11 +372,16 @@ export class AppPreview extends DurableObject<Env> {
         ms: Date.now() - started,
       });
     }
+    // The App was removed as it built: what it staged goes too, after what
+    // the removal deleted (app-removal.ts).
+    if (this.#results.discarded) {
+      await deletePreviewModules(this.env, this.#app);
+    }
   }
 
   /**
    * Whether `kept` is the build of the draft at `revision` as it is now:
-   * of that revision or later, by the toolchain now (`toolchainNow`), and,
+   * of that revision or later, by the toolchain now (`sealedBy`), and,
    * when it shows the App's version, of the version live now, which a roll
    * back may change without a write.
    */
@@ -377,18 +389,31 @@ export class AppPreview extends DurableObject<Env> {
     const shows = kept.refresh.appVersion;
     return (
       kept.revision >= revision &&
-      kept.toolchain === toolchainNow &&
+      kept.toolchain === sealedBy &&
       (shows === undefined ||
         shows === (await appKind.liveBase(this.env, this.#app)))
     );
   }
 
-  /** The build kept for the frames, if its frame is still staged (`frameStaged`). */
-  async #staged(): Promise<PreviewResult | undefined> {
+  /**
+   * The build kept for the frames, while it may be handed out: its frame
+   * still staged (`frameStaged`), and every package graph it bundles still
+   * approved, as its frame's document checks (`bundlesRevoked`). Every
+   * way a kept build leaves this object reads it here. One that bundles a
+   * graph revoked since, though no revocation reached this object (a
+   * prepare lost, or a rescan of the release before), is dropped, so the
+   * draft is built again, and nothing of it is handed out meanwhile.
+   */
+  async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
-    return kept !== undefined && (await frameStaged(this.env, kept.artifact))
-      ? kept
-      : undefined;
+    if (kept === undefined || !(await frameStaged(this.env, kept.artifact))) {
+      return undefined;
+    }
+    if (await bundlesRevoked(this.env, kept.graphs)) {
+      this.#results.drop();
+      return undefined;
+    }
+    return kept;
   }
 
   /**
@@ -412,7 +437,7 @@ export class AppPreview extends DurableObject<Env> {
     });
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
-      const kept = await this.#staged();
+      const kept = await this.#kept();
       const failed = this.#results.failure(revision);
       // At the revision read, or past it: a change landed since, built.
       // oxlint-disable-next-line no-await-in-loop -- see above
@@ -460,7 +485,7 @@ export class AppPreview extends DurableObject<Env> {
         throw failed.error;
       }
       // oxlint-disable-next-line no-await-in-loop -- see above
-      const kept = await this.#staged();
+      const kept = await this.#kept();
       if (
         kept?.revision === revision &&
         // oxlint-disable-next-line no-await-in-loop -- see above

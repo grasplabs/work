@@ -1,4 +1,4 @@
-import { isAppLayout } from "@grasp-os/compiler";
+import { graphsOfModules, isAppLayout } from "@grasp-os/compiler";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -210,6 +210,8 @@ export interface DraftPreviewBuilt {
   /** Its frame's artifact (`previewFrame`). */
   artifact: string;
   refresh: PreviewRefresh;
+  /** The approved package graphs its modules bundle, as its frame's document reads them. */
+  graphs: string[];
   /**
    * The draft at `revision` has no page that builds: this is the App's
    * version it is over, built in its place.
@@ -313,6 +315,7 @@ export const draftPreview = async (
     revision: now.revision,
     artifact,
     refresh: refreshOf(now.revision, built, shown.shows),
+    graphs: graphsOfModules(Object.keys(built.code.addresses)),
     ...(shown === now ? {} : { fallback: true }),
     staged,
     ...(failed === undefined ? {} : { failed }),

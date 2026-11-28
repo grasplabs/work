@@ -17,6 +17,10 @@
     "#agent-docs": {
       "types": "./src/agent-docs.d.ts",
       "default": "./dist/agent-docs.js"
+    },
+    "#seal-code": {
+      "types": "./src/seal-code.d.ts",
+      "default": "./dist/seal-code.js"
     }
   },
   "scripts": {
