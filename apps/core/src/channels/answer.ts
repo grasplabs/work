@@ -699,12 +699,17 @@ export const postParked = async (
     check: TurnCheck | null;
   }
 ): Promise<void> => {
+  let thread: Conversation | undefined;
   try {
-    const thread = await conversationOf(env, platform, threadId);
-    if (thread === undefined) {
-      return;
-    }
-    const locale = localeOf(asked);
+    thread = await conversationOf(env, platform, threadId);
+  } catch (error) {
+    log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+  }
+  if (thread === undefined) {
+    return;
+  }
+  const locale = localeOf(asked);
+  try {
     const parts =
       text === ""
         ? []
@@ -713,6 +718,12 @@ export const postParked = async (
       // oxlint-disable-next-line no-await-in-loop -- in order
       await postIn(env, platform, thread, part);
     }
+  } catch (error) {
+    log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+  }
+  // The card whatever became of the words: the step waits on it, and
+  // without it the person can't decide there.
+  try {
     await postHeld(env, { ...held, platform, locale }, thread, since);
   } catch (error) {
     log.warn("channel.parked_unposted", { platform, ...errorFields(error) });

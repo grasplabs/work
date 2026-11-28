@@ -470,6 +470,47 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
+  it("still posts a next step's card when Teams refuses what that step said", async () => {
+    const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
+    const cleo = { to: "cleo@acme.test", subject: "Reminder" };
+    const { person, mail } = await mailing((send) => [
+      saying("Ben's mail waits for you.", send(ben)),
+      saying("Now Cleo's, REFUSED-WORDS.", send(cleo)),
+      says("Both are sent."),
+    ]);
+    const { conversation } = person.teams;
+    await failsOnce(conversation, "REFUSED-WORDS");
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+      })
+    );
+    const first = await lastCard(conversation);
+    await post(pressOn(person.teams, await pressFor(person, first)));
+    // The next step's words are refused; its card comes all the same, so
+    // the person can still decide what it waits on.
+    const second = await lastCard(conversation, first);
+    const beforeSecond = await reached(conversation);
+    await post(pressOn(person.teams, await pressFor(person, second)));
+    await carriedOn(conversation, second, "Both are sent.");
+    const secondCard = JSON.stringify(
+      beforeSecond.sent.find(({ id }) => id === second)?.activity ?? {}
+    );
+    expect({
+      words: beforeSecond.activities.some((each) =>
+        JSON.stringify(each).includes("REFUSED-WORDS")
+      ),
+      secondShows: secondCard.includes("cleo@acme.test"),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      words: false,
+      secondShows: true,
+      sent: { calls: 2, sent: [ben, cleo] },
+      waiting: [],
+    });
+  });
+
   it("declines a write that waits when the person writes instead, and posts the answer to what they wrote", async () => {
     const { person, mail } = await mailing((send) => [
       saying(
