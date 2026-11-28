@@ -20,13 +20,13 @@
  */
 import "@tanstack/react-start/server-only";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
-import { and, eq, not } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clientDeploys, clientRuns } from "../db/schema.ts";
+import { clientDeploys, clientProvisions, clientRuns } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
@@ -106,8 +106,10 @@ export interface DeployEnd {
   /**
    * Whether the run gave the client back already, as finishing its
    * operation does: then recorded only while the run holds the client no
-   * more, never over a restore that claimed it back since (staff
-   * terminating the run just after), whose claim it leaves be.
+   * more and its operation is still done on the run's release, never over
+   * a restore that claimed it back since (staff terminating the run just
+   * after), whose claim it leaves be, nor once that restore put the
+   * release before back.
    */
   gaveBack?: boolean;
 }
@@ -150,7 +152,12 @@ export const recordEnd = async (
           eq(clientDeploys.runId, runId),
           eq(clientDeploys.status, "deploying"),
           held === undefined ? undefined : stillHolds(held),
-          gaveBack ? not(stillHolds({ clientId, runId })) : undefined
+          gaveBack
+            ? and(
+                not(stillHolds({ clientId, runId })),
+                sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.clientId} = ${clientId} AND ${clientProvisions.runId} = ${runId} AND ${clientProvisions.releaseId} = ${releaseId} AND ${clientProvisions.status} = 'done')`
+              )
+            : undefined
         )
       ),
     error === null
