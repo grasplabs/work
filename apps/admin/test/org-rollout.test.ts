@@ -1287,6 +1287,104 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("leaves the restore staff asked for be when the record step that finished records its end late, after the restore took the client back", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The record step's write lands (the operation done, the client given
+    // back), and its answer is held until `answered`; each batch the run
+    // writes after it is counted.
+    const answered = Promise.withResolvers<unknown>();
+    let holding = false;
+    let after = 0;
+    await using runs = followAdminRuns(async (stub, workflow) => {
+      if (workflow !== rollouts) {
+        return;
+      }
+      await wrapBindingOf(stub, "DB", (database) =>
+        // SAFETY: an object whose prototype is `database` is a database:
+        // it has every member, and the ones the run calls are kept.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        Object.assign(Object.create(database) as D1Database, {
+          prepare: (query: string) => database.prepare(query),
+          exec: async (query: string) => await database.exec(query),
+          withSession: (
+            constraint?: Parameters<D1Database["withSession"]>[0]
+          ) => database.withSession(constraint),
+          batch: async <T>(statements: D1PreparedStatement[]) => {
+            const results = await database.batch<T>(statements);
+            if (holding) {
+              after += 1;
+            } else if (
+              (await database
+                .prepare(afterEffect.record ?? "")
+                .bind(client.clientId, to)
+                .first()) !== null
+            ) {
+              holding = true;
+              await answered.promise;
+            }
+            return results;
+          },
+        })
+      );
+    });
+    let delivered: Promise<void> = Promise.resolve();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await rollOut(client.clientId, to);
+      const [runId] = runs.of(rollouts);
+      if (runId === undefined) {
+        throw new Error("The rollout's run wasn't started");
+      }
+      await vi.waitFor(() => {
+        if (!holding) {
+          throw new Error("The record step hasn't written yet");
+        }
+      }, patiently);
+      // The restore is held at its connect upload, the client claimed
+      // back for it.
+      const restoring = heldAfter(uploading(connect));
+      const instance = await adminWorkflow(env, rollouts).get(runId);
+      await instance.terminate({ rollback: true });
+      // The restore runs beside the attempt still held, in an activation
+      // of its own, as one after a timeout or a redeploy does.
+      delivered = deliverAlarm(rollouts, runId);
+      await restoring.read();
+      // The record step's answer arrives: it goes on to record the end.
+      const before = after;
+      answered.resolve(true);
+      await vi.waitFor(() => {
+        if (after <= before) {
+          throw new Error("The record step hasn't recorded its end yet");
+        }
+      }, patiently);
+      restoring.release();
+      await reached(rollouts, runId, "terminated");
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        done: await auditedOf(client.clientId, "deploy.done"),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+        ]),
+        deploys: runs.of(adminWorkflows.deploy),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "run_terminated" },
+        runner: null,
+        releases: on(from),
+        done: [],
+        failed: [{ error: "run_terminated", restored: true }],
+        deploys: [],
+      });
+    } finally {
+      answered.resolve(true);
+      await delivered;
+      errors.mockRestore();
+    }
+  });
+
   it("keeps an attempt that timed out and goes on beside the steps after it from acting", async () => {
     const { client, to } = await clientAndRelease();
     // The first try of the preflight is held once it read the client's

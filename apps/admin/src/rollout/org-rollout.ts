@@ -351,7 +351,10 @@ const phaseStep =
       }
     }
     if (phase === "record") {
-      await endRun(env, { ...params, runId }, null);
+      // Finishing the operation gave the client back: a restore that
+      // claimed it back since (staff terminating the run just after) is
+      // left to record the end, even should this answer come late.
+      await endRun(env, { ...params, runId }, null, { gaveBack: true });
     }
   };
 

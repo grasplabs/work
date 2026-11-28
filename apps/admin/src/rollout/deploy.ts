@@ -20,7 +20,7 @@
  */
 import "@tanstack/react-start/server-only";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 import { z } from "zod";
 
 import { alert } from "../alerts/alert.ts";
@@ -103,6 +103,13 @@ export interface DeployEnd {
    * that one's claim back.
    */
   held?: HeldClient;
+  /**
+   * Whether the run gave the client back already, as finishing its
+   * operation does: then recorded only while the run holds the client no
+   * more, never over a restore that claimed it back since (staff
+   * terminating the run just after), whose claim it leaves be.
+   */
+  gaveBack?: boolean;
 }
 
 /** The codes of a restore that didn't put the release before back: each tells staff at once. */
@@ -125,7 +132,7 @@ export const recordEnd = async (
     releaseId,
   }: { clientId: string; runId: string; releaseId: string },
   error: string | null,
-  { restored = false, cause, held }: DeployEnd = {}
+  { restored = false, cause, held, gaveBack = false }: DeployEnd = {}
 ): Promise<void> => {
   const recorded = await actIfChanged(
     db,
@@ -142,7 +149,8 @@ export const recordEnd = async (
           eq(clientDeploys.clientId, clientId),
           eq(clientDeploys.runId, runId),
           eq(clientDeploys.status, "deploying"),
-          held === undefined ? undefined : stillHolds(held)
+          held === undefined ? undefined : stillHolds(held),
+          gaveBack ? not(stillHolds({ clientId, runId })) : undefined
         )
       ),
     error === null
@@ -163,7 +171,9 @@ export const recordEnd = async (
             ...(cause === undefined ? {} : { cause }),
           },
         },
-    [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]
+    gaveBack
+      ? []
+      : [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]
   );
   // A failed deploy alerts staff once, and the next one that works says
   // it recovered (src/alerts/alert.ts).

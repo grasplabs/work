@@ -197,7 +197,12 @@ export const alert = async (
         .values({ key, ...change })
         .onConflictDoUpdate({
           target: alerts.key,
-          set: change,
+          // An urgent failure in place of one told already keeps the
+          // channels that took that one: its recovery goes to them too.
+          set: {
+            ...change,
+            told: sql`CASE WHEN ${alerts.failing} THEN ${alerts.told} ELSE '[]' END`,
+          },
           setWhere: urgentKinds.has(event.kind)
             ? or(
                 eq(alerts.failing, false),
