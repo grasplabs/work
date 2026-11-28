@@ -21434,6 +21434,10 @@ msgstr "De bestanden van je export"
 msgid "Your instructions"
 msgstr "Jouw instructies"
 
+#: src/pages/page-frame.tsx
+msgid "Your latest changes are on their way…"
+msgstr "Je nieuwste wijzigingen zijn onderweg…"
+
 #: src/chat/failure.ts
 msgid "Your organization doesn't allow this model. Pick another one."
 msgstr "Je organisatie staat dit model niet toe. Kies een ander model."

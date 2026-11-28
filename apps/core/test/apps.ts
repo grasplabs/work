@@ -21,6 +21,7 @@ import {
   latestVersion,
 } from "../src/apps.ts";
 import { draftOf, filesOf } from "../src/drafts.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { publish, rollback } from "../src/publish.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { definitionInput, sourceParts } from "./app-definitions.ts";
@@ -260,6 +261,9 @@ export const release = async (
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
   await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  // The build of its preview the roll back starts (drafts.ts
+  // `preparePreview`), waited for: nothing of it runs on past the test.
+  await appPreview(env, appIdSchema.parse(app)).prepare();
   await ordinaryData(app);
   return version;
 };

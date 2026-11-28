@@ -370,9 +370,11 @@ export const shownAt = ({
  */
 export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
   /**
-   * The draft's revision it was opened at; `readOnlyRevision` for an
-   * checkpoint or a version opened read-only. A frame that takes updates
-   * names what its `refresh` shows (`shownAt`) in its reports.
+   * The draft's revision the build it opens on is of, which may be behind
+   * the draft's newest while that one builds (the frame takes it as an
+   * update); `readOnlyRevision` for a checkpoint or a version opened
+   * read-only. A frame that takes updates names what its `refresh` shows
+   * (`shownAt`) in its reports.
    */
   revision: number;
   /**
@@ -391,16 +393,17 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
    */
   refresh?: PreviewRefresh;
   /**
-   * The draft's changes left it no page that builds at
-   * `refresh.revision`: the frame opened on the App's latest version
-   * instead (`refresh.appVersion`), as a draft that changes nothing shows
-   * it, its calls on that version, and takes the draft's next write that
-   * builds.
+   * The draft's newest change has no page that builds: the frame opened on
+   * what stands in for it, the last build of the draft that built (an
+   * earlier revision, `refresh.revision`) or else the App's latest version
+   * (`refresh.appVersion`), its calls on the draft as it is, and takes the
+   * draft's next write that builds. The problem is being fixed meanwhile.
    */
   fallback?: true;
   /**
-   * Core staged the build's frame for this open, as none before had: the
-   * first open of a new build (`PreviewStart.cold`).
+   * The open waited for its build, as core kept none (the first open of
+   * a release, or of a build the sweep took): any other open answers at
+   * once (`PreviewStart.cold`).
    */
   cold?: true;
 }

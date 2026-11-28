@@ -809,6 +809,26 @@ const stageAll = async (
   });
 };
 
+/**
+ * Whether the build of `artifact` is staged, in full, under core's key now,
+ * recently enough (`frameVouchMs`) that nothing of it is near the sweep's
+ * limit: one `head` and one MAC, nothing hashed. What its frame's document
+ * serves is checked as it serves it all the same (`pageFrameResponse`).
+ */
+export const frameStaged = async (
+  env: Env,
+  artifact: string,
+  now = new Date()
+): Promise<boolean> => {
+  const vouch = await stagedMac(env, stagedPurpose, artifact);
+  const kept = await env.FILES.head(frameKey(artifact));
+  return (
+    kept !== null &&
+    kept.customMetadata?.staged === vouch &&
+    now.getTime() - kept.uploaded.getTime() < frameVouchMs
+  );
+};
+
 /** The stagings running now in this isolate, by artifact (`stageFrame`). */
 const stagingsRunning = new Map<string, SharedRun<boolean>>();
 
@@ -842,15 +862,10 @@ export const stageFrame = async (
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
-    const vouch = await stagedMac(env, stagedPurpose, artifact);
-    const kept = await env.FILES.head(frameKey(artifact));
-    if (
-      kept !== null &&
-      kept.customMetadata?.staged === vouch &&
-      now.getTime() - kept.uploaded.getTime() < frameVouchMs
-    ) {
+    if (await frameStaged(env, artifact, now)) {
       return false;
     }
+    const vouch = await stagedMac(env, stagedPurpose, artifact);
     await stageAll(env, artifact, code, { ...options, now, vouch });
     return true;
   });

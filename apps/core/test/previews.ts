@@ -53,7 +53,9 @@ export const previewOf = (app: AppId) => appPreview(env, app);
 /**
  * `person`'s new chat, whose agent writes `changes` into the draft of
  * `app` over version 1, as it writes one; `write` writes more, over the
- * draft's `revision` (refused with `app.conflict` once it moved).
+ * draft's `revision` (refused with `app.conflict` once it moved). Each
+ * write waits for the build of the preview it starts (drafts.ts
+ * `preparePreview`), which the test's next open or update then finds.
  */
 export const chatWithDraft = async (
   person: Person,
@@ -83,6 +85,7 @@ export const chatWithDraft = async (
       },
       await agentWriting(person, chatId)
     );
+    await previewOf(app).prepare();
     return revision + 1;
   };
   const before = await readDraft(env, { kind: "app", id: app });

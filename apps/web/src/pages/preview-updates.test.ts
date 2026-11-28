@@ -1,5 +1,6 @@
 import type { PreviewApplied, PreviewLoad } from "@grasp-os/runtime/page";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { appErrors } from "@grasp-os/shared/apps";
 import type {
   PreviewAt,
   PreviewRefresh,
@@ -163,6 +164,37 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     ]);
   });
 
+  it("says it shows an earlier build while a newer revision is on its way, and no more once that shows, or once there is none to show", async () => {
+    const building = Promise.withResolvers<PreviewUpdate>();
+    const { updates, seen, toFrame } = following([
+      async () => await building.promise,
+      // The draft moved past it meanwhile: nothing to hand.
+      async () =>
+        await Promise.reject(appErrors.create("app.preview_outdated")),
+    ]);
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.askedFor).toStrictEqual([2]);
+    });
+    const whileBuilding = [...seen.health];
+    building.resolve({ app, refresh: refreshAt(2) });
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    const shown = [...seen.health];
+    updates.revise(3);
+    await vi.waitFor(() => {
+      expect(seen.health).toHaveLength(4);
+    });
+
+    expect({ whileBuilding, shown, after: seen.health }).toStrictEqual({
+      whileBuilding: ["behind"],
+      shown: ["behind", "working"],
+      after: ["behind", "working", "behind", "working"],
+    });
+  });
+
   it("asks for the revision the chat named, one at a time, then only the newest it named meanwhile", async () => {
     const slow = Promise.withResolvers<PreviewUpdate>();
     const { updates, seen, toFrame } = following([
@@ -246,7 +278,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     updates.follow(toFrame);
     updates.revise(2);
     await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["fixing"]);
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
     });
     updates.revise(3);
     await vi.waitFor(() => {
@@ -262,14 +294,15 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       handed: seen.handed,
       health: seen.health,
     }).toStrictEqual({
-      whileBroken: { health: ["fixing"], moved: [] },
+      // Behind while its first write was on its way, which didn't build.
+      whileBroken: { health: ["behind", "fixing"], moved: [] },
       handed: [
         { revision: 3, visit: 0, evaluated: ["desk-3"] },
         // The version it opened with, back.
         { revision: 1, visit: 1, evaluated: ["desk-1", "part"] },
         { revision: 4, visit: 1, evaluated: ["desk-4"] },
       ],
-      health: ["fixing", "working"],
+      health: ["behind", "fixing", "working"],
     });
   });
 
@@ -288,7 +321,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     updates.follow(toFrame);
     updates.revise(2);
     await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["fixing"]);
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
     });
     updates.revise(3);
     await vi.waitFor(() => {
@@ -305,9 +338,9 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       handed: revisionsOf(seen.handed),
       health: seen.health,
     }).toStrictEqual({
-      whileUnbuilt: ["fixing"],
+      whileUnbuilt: ["behind", "fixing"],
       handed: [3, 4],
-      health: ["fixing", "working"],
+      health: ["behind", "fixing", "working"],
     });
   });
 
@@ -471,7 +504,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       await vi.waitFor(() => {
         expect(run.seen.moved).toStrictEqual([2]);
       });
-      expect(run.seen.health).toStrictEqual(["fixing"]);
+      expect(run.seen.health).toStrictEqual(["behind", "fixing"]);
     }
   );
 

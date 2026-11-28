@@ -19,7 +19,11 @@ export const afterStart = (
   now: number | undefined,
   startedAt: number | undefined
 ): { startedAt: number | undefined; afresh: boolean } => {
-  if (state.status === "running" || state.status === "fixing") {
+  if (
+    state.status === "running" ||
+    state.status === "fixing" ||
+    state.status === "behind"
+  ) {
     return { startedAt: undefined, afresh: false };
   }
   if (state.status !== "failed" || now === undefined) {

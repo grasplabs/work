@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -126,6 +127,9 @@ const agentWrites = async (
     { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
     await agentWriting(person, chatId, { turnId, callId: `call-${turnId}` })
   );
+  // The build of its preview the write starts (drafts.ts `preparePreview`),
+  // waited for: the test's next open finds it.
+  await appPreview(env, app).prepare();
 };
 
 /** How many rows of `app`'s checkpoints, their files and contents there are. */

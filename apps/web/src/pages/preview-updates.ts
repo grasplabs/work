@@ -37,10 +37,17 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 // the page reports a problem, the frame keeps showing the last version
 // that worked and the page shows that the problem is being fixed: the
 // agent hears of it from the preview's reports (core's
-// preview-reports.ts), never the person as a stack trace.
+// preview-reports.ts), never the person as a stack trace. While a newer
+// revision is on its way (core builds each change as it comes, and
+// answers once it is built), the frame keeps showing the one it has and
+// the page says it is behind.
 
-/** What the preview shows besides the page: whether a problem is being fixed. */
-export type PreviewHealth = "working" | "fixing";
+/**
+ * What the preview shows besides the page: whether a problem is being
+ * fixed, or whether the frame shows an earlier build than the draft's
+ * newest, which is on its way (`behind`).
+ */
+export type PreviewHealth = "working" | "behind" | "fixing";
 
 /** What the page does for a preview's updates. */
 export interface PreviewUpdatesHost {
@@ -249,6 +256,11 @@ export class PreviewUpdates {
         const again = this.#again && this.#wanted <= this.#shown;
         this.#again = false;
         this.#asked = Math.max(this.#wanted, this.#asked);
+        // Behind while a newer revision is on its way, unless a problem
+        // is being fixed: that says more.
+        if (!again && this.#health === "working") {
+          this.#say("behind");
+        }
         // oxlint-disable-next-line no-await-in-loop -- one update at a time
         const update = await this.#ask(again ? this.#shown : this.#asked);
         if (update === undefined) {
@@ -261,6 +273,10 @@ export class PreviewUpdates {
       }
     } finally {
       this.#asking = false;
+      // Nothing more on its way: the frame shows what there is to show.
+      if (this.#health === "behind") {
+        this.#say("working");
+      }
     }
   }
 

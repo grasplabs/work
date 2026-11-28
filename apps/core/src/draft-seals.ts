@@ -289,9 +289,6 @@ export const requireApprovedPackages = async (
   }
 };
 
-/** How many keys a preview object remembers it kept, so a change that seals nothing new reads nothing. */
-const doneMax = 16;
-
 /** How long a draft's own seal failure answers for it before it is sealed again. */
 const failureKeptMs = 60_000;
 
@@ -317,12 +314,6 @@ export class DraftSeals {
   readonly #running = new Map<string, Promise<string>>();
   /** The draft's own failures, by key, and until when each answers. */
   readonly #failed = new Map<string, { error: Error; until: number }>();
-  /** The keys sealed or found kept lately, the latest last: nothing to prepare. */
-  readonly #done = new Set<string>();
-  /** Whether a prepare runs now. */
-  #preparing = false;
-  /** Whether the draft changed while one ran, to be read again after it. */
-  #again = false;
   /** Whether the App was removed: nothing is kept for it any more. */
   #discarded = false;
 
@@ -346,54 +337,6 @@ export class DraftSeals {
   }
 
   /**
-   * Seals what `shown` reads, the draft as it is now, unless it is sealed
-   * already: the draft changed (drafts.ts), so that opening or calling it
-   * finds it sealed. One prepare at a time: a change while one runs has
-   * the draft read again once it settled, so of a burst of writes only
-   * the first and the last are sealed, never each in between. Answers
-   * once none is left; never throws (logged), as the next to need a seal
-   * makes it.
-   */
-  async prepare(
-    env: Env,
-    shown: () => Promise<DraftSeal | null>
-  ): Promise<void> {
-    if (this.#preparing) {
-      this.#again = true;
-      return;
-    }
-    this.#preparing = true;
-    try {
-      do {
-        this.#again = false;
-        // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
-        await this.#prepareNow(env, shown);
-      } while (this.#again);
-    } finally {
-      this.#preparing = false;
-    }
-  }
-
-  /** Seals what `shown` reads unless it is sealed (`prepare`). */
-  async #prepareNow(
-    env: Env,
-    shown: () => Promise<DraftSeal | null>
-  ): Promise<void> {
-    try {
-      const seal = await shown();
-      if (seal !== null && !this.#done.has(await draftSealKey(env, seal))) {
-        await this.seal(env, seal);
-      }
-    } catch (error) {
-      // A draft's own failure is kept by `seal`; anything else is the
-      // next ask's to meet.
-      if (!(isExpectedError(error) && draftSealFailures.has(error.code))) {
-        log.warn("draft.seal_unprepared", errorFields(error));
-      }
-    }
-  }
-
-  /**
    * Deletes every sealed draft of `app`, and keeps none from now on, a
    * seal under way included: its App was removed (app-removal.ts).
    */
@@ -414,18 +357,6 @@ export class DraftSeals {
     } while (cursor !== undefined);
   }
 
-  /** Notes that `key` is kept in R2, as the latest. */
-  #kept(key: string): void {
-    this.#done.delete(key);
-    this.#done.add(key);
-    if (this.#done.size > doneMax) {
-      const [oldest] = this.#done;
-      if (oldest !== undefined) {
-        this.#done.delete(oldest);
-      }
-    }
-  }
-
   /** Starts the seal of `seal` under `key`, sharing it until it settles. */
   async #start(
     env: Env,
@@ -441,7 +372,6 @@ export class DraftSeals {
         // object's restart.
         const kept = await keptRelease(env, key, seal);
         if (kept !== undefined) {
-          this.#kept(key);
           return kept.text;
         }
         let text: string;
@@ -471,7 +401,6 @@ export class DraftSeals {
         }
         if (!this.#discarded) {
           await writeCache(env, key, text);
-          this.#kept(key);
         }
         // How long a seal takes, made: what a caller's deadline is set against.
         log.info("draft.seal", {

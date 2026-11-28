@@ -445,46 +445,47 @@ describe(
       });
     });
 
-    it("stages a draft's build once for every builder who opens it: each object written once, and an open after writes nothing", async () => {
+    it("stages a draft's build once as it changes, for every builder: opening it writes nothing and waits for nothing", async () => {
       const builder = await signedInApi(idp, "builder");
-      const { app } = await deskDraft(builder);
+      const { id } = await builder.api.apps.create({ name: "Desk" });
+      const app = appIdSchema.parse(id);
+      await release(builder, app, deskFiles());
       const other = await anotherBuilder(builder, app);
       const puts = vi.spyOn(env.FILES, "put");
       try {
-        const [mine, theirs] = await Promise.all([
-          builder.api.apps.preview.open(app),
-          other.api.apps.preview.open(app),
-        ]);
+        // The change builds and stages the draft, waited for here.
+        await chatWithDraft(builder, app, {
+          "src/routes/index.tsx":
+            deskFiles("Drafted").files["src/routes/index.tsx"] ?? "",
+        });
         const written = puts.mock.calls
           .map(([key]) => key)
           .filter((key) => isStagedKey(key));
         puts.mockClear();
-        const again = await builder.api.apps.preview.open(app);
-        const writtenAgain = puts.mock.calls.filter(([key]) =>
+        const [mine, theirs] = await Promise.all([
+          builder.api.apps.preview.open(app),
+          other.api.apps.preview.open(app),
+        ]);
+        const writtenOpening = puts.mock.calls.filter(([key]) =>
           isStagedKey(key)
         );
-        const frames = await Promise.all([mine, theirs, again].map(framed));
+        const frames = await Promise.all([mine, theirs].map(framed));
         expect({
-          oneFrame: new Set(
-            [mine, theirs, again].map(({ artifact }) => artifact)
-          ).size,
+          oneFrame: new Set([mine, theirs].map(({ artifact }) => artifact))
+            .size,
           eachOnce: written.length === new Set(written).size,
           manifests: written.filter((key) => key === frameKey(mine.artifact))
             .length,
-          // The first of them staged it, whichever came first; the open
-          // after staged nothing.
-          staged: [mine.cold, theirs.cold].includes(true),
-          stagedAgain: again.cold === true,
-          writtenAgain: writtenAgain.length,
+          waited: [mine.cold, theirs.cold],
+          writtenOpening: writtenOpening.length,
           loaded: frames.map((frame) => pageModuleOf(frame) !== ""),
         }).toStrictEqual({
           oneFrame: 1,
           eachOnce: true,
           manifests: 1,
-          staged: true,
-          stagedAgain: false,
-          writtenAgain: 0,
-          loaded: [true, true, true],
+          waited: [undefined, undefined],
+          writtenOpening: 0,
+          loaded: [true, true],
         });
       } finally {
         puts.mockRestore();

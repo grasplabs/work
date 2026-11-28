@@ -254,7 +254,7 @@ const startMs = z.int().min(0).max(startMsMax).optional();
  * How a preview's frame started, as the page measured it, for core's log
  * line (`apps.preview.started`): how long it took to be opened, to say it
  * listens, and to have rendered, from the start; how many modules it
- * loads; whether core staged its build for this open (`cold`); and how
+ * loads; whether its open waited for a build, as none was kept (`cold`); and how
  * it ended, `running` or why it failed. Numbers and a word, nothing of
  * the person's or the App's.
  */
