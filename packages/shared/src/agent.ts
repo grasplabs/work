@@ -13,6 +13,8 @@ export const agentErrors = defineErrorFamily({
   "agent.chat_not_found": "There's no such chat.",
   "agent.held_call_not_found":
     "Nothing like this waits for you in this chat: it was decided already, or waited past its day.",
+  "agent.held_asked_before_update":
+    "This was asked for before an update, so it can't be carried out: ask again.",
   "agent.held_call_in_chat_app":
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":

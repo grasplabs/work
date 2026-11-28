@@ -36,6 +36,25 @@ describe("a run's result", () => {
     });
   });
 
+  it("hands on each held call's answer as the outside system gave it, a string that reads as JSON still a string", () => {
+    const text = describeRun(
+      { status: "completed", result: "null" },
+      [],
+      [
+        { id: "held-1", action: "mail.send", output: "123" },
+        { id: "held-2", action: "mail.send", output: { sent: true } },
+      ]
+    );
+
+    expect(JSON.parse(text)).toStrictEqual({
+      returned: null,
+      held: [
+        { id: "held-1", action: "mail.send", output: "123" },
+        { id: "held-2", action: "mail.send", output: { sent: true } },
+      ],
+    });
+  });
+
   it("cuts what it logged and returned, never its sources nor how it ended, and stays whole JSON within its budget", () => {
     // Each \u0001 is six bytes as JSON, each 😀 four, and a quote two.
     const text = describeRun(

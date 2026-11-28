@@ -9,12 +9,13 @@ import { z } from "zod";
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import { checkedClassOf } from "../src/tool-classes.ts";
 import {
+  askSettled,
+  chatOf,
   codeResults,
   codeStep,
-  chatOf,
-  says,
-  withoutReadFrom,
   returnedText,
+  says,
+  settledResult,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -164,9 +165,9 @@ const chatCalling = async (
     /** The chat's agent, which no other chat here has. */
     agentId: chat.agent.agentId,
     answered: async () => {
-      await chat.ask("List the mailbox and send Ben the invoice.");
+      await askSettled(chat, "List the mailbox and send Ben the invoice.");
       const [result] = await codeResults(chat.stub, chat.chat.id);
-      return result === undefined ? undefined : withoutReadFrom(result.text);
+      return result === undefined ? undefined : settledResult(result.text);
     },
   };
 };
@@ -272,9 +273,9 @@ const chatSending = async (
     actions: ["mail.send"],
     binding: "MAIL",
   });
-  await chat.ask("Send Ben the invoice.");
+  await askSettled(chat, "Send Ben the invoice.");
   const [result] = await codeResults(chat.stub, chat.chat.id);
-  return result === undefined ? undefined : withoutReadFrom(result.text);
+  return result === undefined ? undefined : settledResult(result.text);
 };
 
 /** The classes on for everyone until an admin changes them. */

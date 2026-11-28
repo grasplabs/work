@@ -3,12 +3,13 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  askSettled,
+  chatOf,
   codeResults,
   codeStep,
-  chatOf,
-  says,
-  withoutReadFrom,
   returnedText,
+  says,
+  settledResult,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -124,9 +125,9 @@ const chatSorting = async (
     binding: "MAIL",
   });
   return async () => {
-    await chat.ask("Sort the shared inbox.");
+    await askSettled(chat, "Sort the shared inbox.");
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    return result === undefined ? undefined : withoutReadFrom(result.text);
+    return result === undefined ? undefined : settledResult(result.text);
   };
 };
 

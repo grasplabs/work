@@ -1,10 +1,22 @@
 import type { ChatUpdate } from "@grasp-os/shared/chat";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { model, says, toolStep } from "./agent-chat.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { workspace } from "../src/durable-objects.ts";
+import {
+  codeStep,
+  model,
+  says,
+  toolStep,
+  transcript,
+  waitingStep,
+} from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -149,6 +161,101 @@ describe("agents mentioned in a question", slow, () => {
         ["assistant", pat.id, "Pat again."],
       ],
       chatAgent: pat.id,
+    });
+  });
+
+  it("answer after the first one's turn settles when its code step waited on the person, through a restart meanwhile", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const ann = await signedInApi(idp, "user");
+    const claire = await agentFor(admin, "Claire", "Speak of invoices.");
+    const pat = await agentFor(admin, "Pat", "Speak of leave.");
+    const mail = await mailConnection([], ["mail.send"], {
+      audience: "everyone",
+    });
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: claire.id },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send"],
+      binding: "MAIL",
+    });
+    // Claire may change the company's things through its apps, each change
+    // held for Ann to decide.
+    await admin.api.connections.setAgentToolClass(claire.id, "change-company", {
+      who: "everyone",
+    });
+    const provider = await fakeProvider(
+      codeStep(
+        `export default async (self, env) => (await env.connections.call("MAIL", "mail.send", { to: "ben@acme.test", subject: "Late invoices" })).pending?.id ?? null;`
+      ),
+      says("Claire: I didn't send it."),
+      says("Pat: nobody is on leave.")
+    );
+    const chat = await startedChat(ann, "Monday");
+    const stub = () => workspace(env, personalWorkspaceId(ann.userId));
+
+    await ann.api.chats.send(chat.id, {
+      text: "@Claire @Pat what should I know this week?",
+      model,
+      mentions: [
+        { kind: "agent", id: claire.id },
+        { kind: "agent", id: pat.id },
+      ],
+    });
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(ann, chat.id, 1);
+    // Pat is kept to answer once Claire's turn settles, through a restart
+    // of the chat's Workspace while it waits.
+    await vi.waitFor(
+      async () => {
+        const kept = await runInDurableObject(stub(), (_instance, state) =>
+          state.storage.kv.get(`follow-up:${chat.id}`)
+        );
+        expect(kept).toBeDefined();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await runInDurableObject(stub(), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    const askedMeanwhile = provider.requests.length;
+    await ann.api.chats.decide(chat.id, step.step, [
+      { id: held?.id ?? "", decision: "decline" },
+    ]);
+    await vi.waitFor(
+      async () => {
+        const messages = await transcript(stub(), chat.id);
+        const last = messages.findLast(({ role }) => role === "assistant");
+        expect(
+          last?.role === "assistant"
+            ? last.content.flatMap((part) =>
+                part.type === "text" ? [part.text] : []
+              )
+            : []
+        ).toStrictEqual(["Pat: nobody is on leave."]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await settled(ann, chat.id);
+
+    const asked = provider.requests.map(({ body }) => JSON.stringify(body));
+    expect({
+      askedMeanwhile,
+      asked: asked.length,
+      asPat: [
+        asked[2]?.includes("You answer here as Pat"),
+        asked[2]?.includes("Claire: I didn't send it."),
+        asked[2]?.includes("The person addressed you too"),
+      ],
+      sent: await mail.did(),
+    }).toStrictEqual({
+      askedMeanwhile: 1,
+      asked: 3,
+      asPat: [true, true, true],
+      sent: { calls: 0, sent: [] },
     });
   });
 

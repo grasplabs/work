@@ -16,6 +16,7 @@ import { newWebSocketRpcSession } from "capnweb";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { bindingsFor } from "../src/bindings.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -26,12 +27,15 @@ import { sessionRecheckMs } from "../src/session-check.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  codeResults,
   codeStep,
   model,
   pausedReply,
+  readResult,
   says,
   returnedText,
   setObjectEnv,
+  waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -48,6 +52,16 @@ import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, outcome, signedInApi } from "./sign-in.ts";
 import { startedChat, startedThrough } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
+
+/** A decision to run the held call `id` with the input shown (`inputHash`). */
+const approve = ({ id, inputHash }: { id: string; inputHash: string }) => ({
+  id,
+  decision: "approve" as const,
+  inputHash,
+});
+
+/** What a held call that ran answered, whatever it was. */
+const anAnswer: unknown = expect.anything();
 
 /** An ISO 8601 time, as a reply keeps when it was said. */
 const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u;
@@ -957,31 +971,39 @@ describe("chats", () => {
       actions: ["mail.send"],
       binding: "HELD_MAIL",
     });
-    const { reply, release } = pausedReply(says("It waits for you."), 2);
     await answering(
       ann,
       codeStep(
         'export default async (self, env) => await env.connections.call("HELD_MAIL", "mail.send", { to: "ben@acme.test", subject: "Invoice" });'
       ),
-      reply
+      says("It wasn't sent.")
     );
     const chat = await startedChat(ann, "Held");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoice.", model });
 
-    // Still answering: the follower already knows a write waits.
+    // Its turn waits at the step that held it: the follower already knows
+    // a write waits.
     await vi.waitFor(
       () => {
         expect(follower.now()).toMatchObject({ running: true, held: 1 });
       },
       { timeout: 10_000 }
     );
-    await expect(ann.api.pendingActions.list()).resolves.toHaveLength(1);
-    release();
+    const { step, held } = await waitingStep(ann, chat.id);
+    await ann.chats.decide(
+      chat.id,
+      step.step,
+      held.map(({ id }) => ({ id, decision: "decline" as const }))
+    );
     await settled(follower);
+    expect(shown(follower).at(-1)).toStrictEqual({
+      role: "assistant",
+      text: "It wasn't sent.",
+    });
   });
 
-  it("tell their agent, on its next turn, how each write it had held ended: confirmed, declined, unknown or failed", async () => {
+  it("hand their agent, in the step that held them, how each write ended: confirmed, declined, unknown or failed", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
     // Five writes, each on a mail connection of its own; the third one's
@@ -1015,18 +1037,17 @@ describe("chats", () => {
         binding,
       });
     }
-    await answering(
+    const gateway = await answering(
       ann,
       codeStep(
         `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connections.call(name, "mail.send", { to: "ben@acme.test", subject: name }); } };`
       ),
-      says("They wait for you.")
+      says("Noted.")
     );
     const chat = await startedChat(ann, "Outcomes");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoices.", model });
-    await settled(follower);
-    const waiting = await ann.api.pendingActions.list();
+    const { step, held: waiting } = await waitingStep(ann, chat.id, 5);
     const heldOn = (connection: { id: string }) => {
       const held = waiting.find(
         ({ connectionId }) => connectionId === connection.id
@@ -1049,77 +1070,86 @@ describe("chats", () => {
       )
       .bind(Date.now(), broken.id)
       .run();
+    const asked = gateway.requests.length;
 
-    const decided = {
-      // Refused, for another input than the one shown: it waits on, and
-      // the agent hears nothing of it.
-      refused: await outcome(
-        ann.api.pendingActions.confirm(sent.id, "0".repeat(64))
-      ),
-      sent: await outcome(
-        ann.api.pendingActions.confirm(sent.id, sent.inputHash)
-      ),
-      declined: await outcome(ann.api.pendingActions.decline(declined.id)),
-      failed: await outcome(
-        ann.api.pendingActions.confirm(failed.id, failed.inputHash)
-      ),
-      broken: await outcome(
-        ann.api.pendingActions.confirm(broken.id, broken.inputHash)
-      ),
-      unknown: await outcome(
-        ann.api.pendingActions.confirm(unknown.id, unknown.inputHash)
-      ),
-    };
-    // No turn started by itself; the next question's request holds each
-    // outcome, which the person isn't shown.
-    const gateway = await answering(ann, says("Noted."));
-    await ann.chats.send(chat.id, { text: "What happened?", model });
-    await vi.waitFor(
-      () => {
-        expect(follower.messages().at(-1)).toMatchObject({ text: "Noted." });
+    await ann.chats.decide(chat.id, step.step, [
+      // Refused, for another input than the one shown: it waits again.
+      approve({ id: sent.id, inputHash: "0".repeat(64) }),
+      { id: declined.id, decision: "decline" },
+      approve(failed),
+      approve(broken),
+      approve(unknown),
+    ]);
+    const again = await vi.waitFor(
+      async () => {
+        const read = await ann.chats.heldStep(chat.id);
+        expect(read?.calls.find(({ id }) => id === sent.id)?.reason).toBe(
+          "connect.pending_changed"
+        );
+        return read;
       },
-      { timeout: 10_000 }
+      { timeout: 20_000, interval: 50 }
     );
-    const asked = JSON.stringify(gateway.requests[0]?.body);
+    await ann.chats.decide(chat.id, again?.step ?? "", [approve(sent)]);
+    await settled(follower);
+    const [result] = await codeResults(objectOf(ann), chat.id);
+    const byId = new Map(
+      (readResult(result?.text).held ?? []).map((answer) => [
+        z.object({ id: z.string() }).parse(answer).id,
+        answer,
+      ])
+    );
 
     expect({
-      decided,
-      requests: gateway.requests.length,
-      told: [
-        `(pending ID ${sent.id}), was decided. The person confirmed it and it was carried out. Don't ask for it again.`,
-        `(pending ID ${declined.id}), was decided. The person declined it: it was not carried out and won't be.`,
-        `(pending ID ${failed.id}), was decided. The person confirmed it and it was sent, but whether it took effect is unknown`,
-        `(pending ID ${broken.id}), was decided. The person confirmed it, but carrying it out failed`,
-        // Never told it failed: it may have been sent.
-        `(pending ID ${unknown.id}), was decided. The person confirmed it and it was sent, but whether it took effect is unknown`,
-      ].map((text) => asked.includes(text)),
-      // Each names the call that reads how it ended (quoted, in JSON).
-      readWith: [sent, declined, failed, broken, unknown].map(({ id }) =>
-        asked.includes(`env.connections.outcome(\\"${id}\\")`)
+      // While the refused one waits again, the rest show as decided.
+      again: again?.calls.map(({ id, state }) => ({ id, state })),
+      // The model was asked once, with every answer.
+      requests: gateway.requests.length - asked,
+      held: [sent, declined, failed, broken, unknown].map(({ id }) =>
+        byId.get(id)
       ),
-      outcomes: asked.split("was decided.").length - 1,
-      shown: shown(follower).filter(({ text }) => text.includes("was decided"))
-        .length,
       mail: [
         await mails.OUTCOME_SENT.did(),
         await mails.OUTCOME_DECLINED.did(),
         await mails.OUTCOME_BROKEN.did(),
         await mails.OUTCOME_UNKNOWN.did(),
       ],
+      waiting: await ann.api.pendingActions.list(),
     }).toStrictEqual({
-      decided: {
-        refused: "connect.pending_changed",
-        sent: "ok",
-        declined: "ok",
-        failed: "connect.outcome_unknown",
-        broken: "connect.action_failed",
-        unknown: "connect.outcome_unknown",
-      },
+      again: [sent, declined, failed, broken, unknown].map(({ id }) => ({
+        id,
+        state: id === sent.id ? "waiting" : "decided",
+      })),
       requests: 1,
-      told: [true, true, true, true, true],
-      readWith: [true, true, true, true, true],
-      outcomes: 5,
-      shown: 0,
+      held: [
+        { id: sent.id, action: "mail.send", output: anAnswer },
+        {
+          id: declined.id,
+          action: "mail.send",
+          notRun: "the person declined it",
+        },
+        {
+          id: failed.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+        // Taken by connect, which then failed: it may have gone out, so
+        // how it ended isn't known, never "not run".
+        {
+          id: broken.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+        // Never told it failed: it may have been sent.
+        {
+          id: unknown.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+      ],
       mail: [
         { calls: 1, sent: [{ to: "ben@acme.test", subject: "OUTCOME_SENT" }] },
         { calls: 0, sent: [] },
@@ -1129,10 +1159,11 @@ describe("chats", () => {
           sent: [{ to: "ben@acme.test", subject: "OUTCOME_UNKNOWN" }],
         },
       ],
+      waiting: [],
     });
   });
 
-  it("tell their agent one outcome of a write when a refused confirmation races the one that runs it", async () => {
+  it("hand their agent one answer of a write when a refused confirmation races the one that runs it", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], ["mail.send"], {
@@ -1149,13 +1180,14 @@ describe("chats", () => {
       codeStep(
         'export default async (self, env) => await env.connections.call("RACED_MAIL", "mail.send", { to: "ben@acme.test", subject: "Raced" });'
       ),
-      says("It waits for you.")
+      says("Sent.")
     );
     const chat = await startedChat(ann, "Raced");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the mail.", model });
-    await settled(follower);
-    const [held] = await ann.api.pendingActions.list();
+    const {
+      held: [held],
+    } = await waitingStep(ann, chat.id);
     if (held === undefined) {
       throw new Error("Expected a held write");
     }
@@ -1197,29 +1229,20 @@ describe("chats", () => {
         "0".repeat(64)
       )
     );
+    await settled(follower);
 
-    const gateway = await answering(ann, says("Noted."));
-    await ann.chats.send(chat.id, { text: "Was it sent?", model });
-    await vi.waitFor(
-      () => {
-        expect(follower.messages().at(-1)).toMatchObject({ text: "Noted." });
-      },
-      { timeout: 10_000 }
-    );
-    const asked = JSON.stringify(gateway.requests[0]?.body);
+    const [result] = await codeResults(objectOf(ann), chat.id);
     expect({
       refused,
       confirmed,
-      outcomes: asked.split("was decided.").length - 1,
-      told: asked.includes(
-        `(pending ID ${held.id}), was decided. The person confirmed it and it was carried out.`
-      ),
+      answer: shown(follower).at(-1),
+      held: readResult(result?.text).held,
       sent: await mail.did(),
     }).toStrictEqual({
       refused: "connect.pending_changed",
       confirmed: "ok",
-      outcomes: 1,
-      told: true,
+      answer: { role: "assistant", text: "Sent." },
+      held: [{ id: held.id, action: "mail.send", output: anAnswer }],
       sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Raced" }] },
     });
   });

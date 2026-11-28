@@ -1461,6 +1461,36 @@ export interface HeldAppCall {
 }
 
 /** The signed-in person's chats with the organization's agent. */
+/** A code step that waits on the person's decision on the calls it held. */
+export interface ChatHeldStep {
+  /** The step's call, which `decide` names. */
+  step: string;
+  calls: {
+    /** The held action's ID, as `pendingActions` lists it. */
+    id: string;
+    state: "waiting" | "decided";
+    /** Why it waits again: its confirmation was refused as it ran. */
+    reason: string | null;
+  }[];
+}
+
+/** The person's decision on one held call of a step (`ChatsApi.decide`). */
+export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({
+    id: z.uuid(),
+    decision: z.literal("approve"),
+    /** The input they were shown, as connect hashed it. */
+    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  }),
+  z.strictObject({ id: z.uuid(), decision: z.literal("decline") }),
+]);
+export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
+
+/** How one decision was taken (`ChatsApi.decide`). */
+export type ChatHeldDecided =
+  | { id: string; outcome: "decided" | "duplicate" }
+  | { id: string; outcome: "refused"; reason: string };
+
 export interface ChatsApi {
   /** The models a question may name, the default first. */
   models: () => Promise<string[]>;
@@ -1592,6 +1622,28 @@ export interface ChatsApi {
    * queued meanwhile at once (`ChatUpdate.queued`); nothing when none is.
    */
   sendNow: (chatId: string) => Promise<void>;
+  /**
+   * The code step of the chat's turn that waits on the person's decision
+   * on the calls it held, with each call, by its held action's ID
+   * (`pendingActions`): `waiting`, or `decided` (and being carried out),
+   * with why it waits again when its confirmation was refused. `null` when
+   * no step waits.
+   */
+  heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+  /**
+   * Decides calls the chat's code step `step` waits on: one press, or
+   * Approve all and Decline all. Each answers at once, before anything is
+   * carried out: `decided`, `duplicate` for one decided already (another
+   * press, another tab: not an error, the decision that stands holds), or
+   * `refused` with core's reason. Once every call of the step is decided,
+   * the step runs those approved, with the input the person was shown
+   * (`inputHash`), and the agent goes on in the same turn.
+   */
+  decide: (
+    chatId: string,
+    step: string,
+    decisions: ChatHeldDecision[]
+  ) => Promise<ChatHeldDecided[]>;
   /**
    * Rates an answer of the person's own chat, by its message's `id`, or
    * takes the rating back (`null`). Kept with the chat, where only its

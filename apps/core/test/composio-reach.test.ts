@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  askSettled,
   chatOf,
   codeResults,
   codeStep,
@@ -83,7 +84,7 @@ const triedIn = async (
     ),
     says("Done.")
   );
-  await chat.ask("Look in the app.");
+  await askSettled(chat, "Look in the app.");
   const [result] = await codeResults(chat.stub, chat.chat.id);
   return returnedOf(result?.text);
 };

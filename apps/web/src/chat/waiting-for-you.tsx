@@ -23,7 +23,7 @@ export const WaitingForYou = ({
   chatId: string;
   /** Changes when core says something waits, or no longer does (`ChatUpdate.held`). */
   version: number;
-  /** Told each time a held write's confirmation went through. */
+  /** Told each time a held App write's confirmation went through. */
   onConfirmed: () => void;
   /** Told once packages are approved. */
   onApproved: () => void;

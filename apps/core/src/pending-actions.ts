@@ -248,11 +248,13 @@ const heldWaitOf = (held: PendingAction) => ({
 });
 
 /**
- * Tells the chat a held action came from how it ended, for its agent's
- * next turn (`Workspace.heldDecided`): only the agent that asked for it, in
- * the chat it asked from, and only that chat's own person's decision. Right
- * after the decision, which connect keeps: the two can't be one write. A
- * failure is logged, and the decision stands.
+ * Tells the chat a held action came from that connect decided it
+ * (`Workspace.heldDecided`), so the step that waits on it reads how it
+ * ended and goes on (held-steps.ts): only that chat's own person's
+ * decision. Right after the decision, which connect keeps: the two can't
+ * be one write. A failure is logged, and the decision stands. Only for a
+ * decision made outside the chat: a Teams card, the Inbox, or a page of
+ * the release before, which confirms through `pendingActions.confirm`.
  */
 const tellChat = async (
   env: Env,
@@ -265,9 +267,11 @@ const tellChat = async (
   }
   const { workspaceId, chatId } = held.context;
   try {
-    // Again should the object reset under the call (`callObject`): the
-    // notice is told once by the held call's ID (`Workspace.heldDecided`).
+    // Again should the object reset under the call (`callObject`): told
+    // twice, the step reads the same decision once (`Workspace.heldDecided`).
     await callObject(async () => {
+      // As the release before told it, whose Workspace may take it for 15
+      // minutes after a deploy: the outcome only it reads.
       await workspace(env, workspaceId).heldDecided(
         chatId,
         userId,
@@ -284,8 +288,15 @@ const tellChat = async (
   }
 };
 
-/** `confirmPendingAction`, for the held action connect found (`held`). */
-const confirmHeld = async (
+/**
+ * Runs the held action connect found (`held`) for `identity`, its person,
+ * with the input they were shown (`request.inputHash`): refused like any
+ * call once the App's or agent's permission is gone, its context is
+ * restricted, or the person has left, and the action keeps waiting
+ * (unless its binding is stale). What `confirmPendingAction` and a step
+ * whose held calls its person decided in the chat (held-steps.ts) run.
+ */
+export const confirmHeld = async (
   env: Env,
   identity: Identity,
   held: PendingAction,
@@ -354,13 +365,23 @@ const confirmHeld = async (
     }
     throw error;
   }
+  return await env.CONNECT.confirmAction({
+    ...request,
+    capability,
+    ...(attachments === undefined ? {} : { attachments }),
+  });
+};
+
+/** `confirmHeld`, its chat told how it ended (`tellChat`). */
+const confirmTelling = async (
+  env: Env,
+  identity: Identity,
+  held: PendingAction,
+  request: Parameters<typeof confirmHeld>[3]
+): Promise<ConnectResult> => {
   let result: ConnectResult;
   try {
-    result = await env.CONNECT.confirmAction({
-      ...request,
-      capability,
-      ...(attachments === undefined ? {} : { attachments }),
-    });
+    result = await confirmHeld(env, identity, held, request);
   } catch (error) {
     // Only when this confirmation took it (`markTaken`): a refused one
     // tells nothing, whatever another decision did meanwhile.
@@ -392,7 +413,7 @@ const confirmHeld = async (
  * have had it. Refused like any call once the App's or agent's permission
  * is gone, its context is restricted, or the person has left; and by
  * connect for anyone the action doesn't wait for, Grasp staff included,
- * which it records. A chat's agent is told how it ended (`tellChat`).
+ * which it records. The chat's step that waits on it is told (`tellChat`).
  */
 export const confirmPendingAction = async (
   env: Env,
@@ -432,7 +453,7 @@ export const confirmPendingAction = async (
   return await wakingHeld(
     env,
     heldWaitOf(held),
-    async () => await confirmHeld(env, identity, held, request),
+    async () => await confirmTelling(env, identity, held, request),
     async () => await stillHeld(env, person, held.id)
   );
 };
@@ -441,7 +462,7 @@ export const confirmPendingAction = async (
  * Drops the held action `id` for the signed-in person it waits for: it
  * never runs. Connect refuses anyone the action doesn't wait for, and
  * records it, on the chat platform the person declined on (`via`) if any.
- * A chat's agent is told (`tellChat`).
+ * The chat's step that waits on it is told (`tellChat`).
  */
 export const declinePendingAction = async (
   env: Env,

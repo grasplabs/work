@@ -1,4 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -7,6 +9,7 @@ import { z } from "zod";
 
 import { chatAgentId, personalWorkspaceId } from "../chats-rpc.ts";
 import { workspace } from "../durable-objects.ts";
+import { retireUnseen } from "../unseen-memories.ts";
 import { answerCards, draftCard, heldWritesCards, lineCard } from "./cards.tsx";
 import {
   offerConnectOwn,
@@ -21,6 +24,7 @@ import { postRemembered } from "./remembered.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
+import { slackAdapter } from "./slack.ts";
 import {
   answerDecides,
   heardFrom,
@@ -30,6 +34,7 @@ import {
   takeRequest,
 } from "./stephen-requests.ts";
 import type { Settled } from "./stephen-requests.ts";
+import type { TurnCheck } from "./stephen-rules.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
@@ -58,11 +63,16 @@ import { postOffers } from "./workflow-offers.ts";
 //
 // A turn that had writes held (a meeting to put in the calendar, a row to
 // change, a write to an App from a chat that used something only its
-// person can read) shows them after its answer, in the order they run,
+// person can read) shows them after what it said, in the order they run,
 // each with its exact values, and nothing changes until the person
 // presses Confirm: on one card those that can be confirmed together, and
 // the rest, which only Cancel can decide, on cards after it (cards.tsx
-// `heldWritesCards`, held.ts).
+// `heldWritesCards`, held.ts). A held connection write makes its code
+// step wait in place for that decision (held-steps.ts): the card goes up
+// as the step begins to wait, and the turn goes on once the person
+// decided, with nobody here waiting on it. What it says from then on is
+// posted to the same conversation by its Workspace: a next step's card
+// as that step waits (`postParked`), and what it ends in (`postReply`).
 //
 // Each memory the turn saved of what the person said, in their direct
 // message, is shown after its answer on a card of its own, with Undo
@@ -365,6 +375,62 @@ const cardIn = (
     : undefined;
 
 /**
+ * Posts in `thread` the writes held in `chat` since `since` (connect
+ * stamps each as it holds it, by the same clock), on one card in the
+ * order they run, nothing changing until the person presses Confirm
+ * (held.ts), each kept with the request `requestId`, so a press on it is
+ * that request's; the card warns of `check`, what the turn read.
+ */
+const postHeld = async (
+  env: Env,
+  {
+    chat,
+    userId,
+    platform,
+    locale,
+    requestId,
+    check: read,
+  }: {
+    chat: ChatRef;
+    userId: string;
+    platform: string;
+    locale: ChannelLocale;
+    requestId: string | null;
+    check: TurnCheck | null;
+  },
+  thread: Pick<Conversation, "post">,
+  since: number
+): Promise<void> => {
+  const writes = await turnHeldWrites(
+    env,
+    { chat, userId, platform, locale },
+    since
+  );
+  if (writes.length === 0) {
+    return;
+  }
+  await keepCardsOf(
+    env,
+    requestId,
+    writes.map(({ id }) => `write:${id}`)
+  );
+  // What the turn's code read that the card warns of: mail, which other
+  // people wrote. Other reads wait for the rules that know a company's
+  // records (GRA-719).
+  const check = read?.read === "mail" ? ({ read: "mail" } as const) : undefined;
+  const heldCards = heldWritesCards({
+    locale,
+    platform,
+    writes: writes.map((write) => inertView(platform, write)),
+    ...(check === undefined ? {} : { check }),
+  });
+  for (const heldCard of heldCards) {
+    // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
+    await thread.post(heldCard);
+  }
+};
+
+/**
  * One question asked in the person's chat for `platform`, and its answer
  * on as many cards as it takes, the thumbs under the last: the first
  * written into as the model writes it in a Teams direct message, the rest
@@ -418,7 +484,9 @@ const answerOne = async (
       platform,
       text,
       card?.onText,
-      place.kind === "direct" ? place : { thread: thread.id, ...place }
+      place.kind === "direct" ? place : { thread: thread.id, ...place },
+      // Should its step wait on the person: what it ends in goes here.
+      { threadId: thread.id, locale, requestId }
     );
   } catch (error) {
     stopTyping();
@@ -453,8 +521,12 @@ const answerOne = async (
     );
   };
   const answered = answer.outcome === "answered";
+  // Its step waits on the person's decision on the writes it held: what
+  // it said so far, if anything, then the card they decide on. The turn
+  // goes on once they do, and what it ends in is posted then (`postReply`).
+  const waiting = answer.outcome === "waiting";
   const final = answer.answer.trim();
-  if (!answered || final === "") {
+  if (!waiting && (!answered || final === "")) {
     log.warn("channel.turn_failed", { platform, outcome: answer.outcome });
     await countSignal(env, platform, "failed");
     await settle({
@@ -477,7 +549,10 @@ const answerOne = async (
     await heardRequest(env, requestId, { calls });
   }
   const recorded = async () => {
-    await settle({ ended: "answered", calls }, final);
+    await settle(
+      { ended: "answered", calls },
+      final === "" ? undefined : final
+    );
   };
   // The starts the turn offered, each on its card, under the answer, each
   // kept with this request so a press on it is this request's.
@@ -508,34 +583,12 @@ const answerOne = async (
   // until the person presses Confirm on it (held.ts). Each is kept with
   // this request, so a press on it is this request's.
   const held = quietly("held", async () => {
-    const writes = await turnHeldWrites(
+    await postHeld(
       env,
-      { chat, userId, platform, locale },
+      { chat, userId, platform, locale, requestId, check: answer.check },
+      thread,
       since
     );
-    if (writes.length === 0) {
-      return;
-    }
-    await keepCardsOf(
-      env,
-      requestId,
-      writes.map(({ id }) => `write:${id}`)
-    );
-    // What the turn's code read that the card warns of: mail, which other
-    // people wrote. Other reads wait for the rules that know a company's
-    // records (GRA-719).
-    const check =
-      answer.check?.read === "mail" ? ({ read: "mail" } as const) : undefined;
-    const heldCards = heldWritesCards({
-      locale,
-      platform,
-      writes: writes.map((write) => inertView(platform, write)),
-      ...(check === undefined ? {} : { check }),
-    });
-    for (const heldCard of heldCards) {
-      // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      await thread.post(heldCard);
-    }
   });
   // Whole and inert, in as many cards as it takes (`answerCards`): the
   // first as the card it was written into, where there is one, the rest
@@ -543,7 +596,15 @@ const answerOne = async (
   // platform refuses ends it with the line that something went wrong,
   // and the held writes still get their card, which no page of Grasp
   // shows, and the turn is still kept, before what posting threw.
-  const [first, ...rest] = answerCards({ locale, text: final, platform, rate });
+  const [first, ...rest] =
+    final === ""
+      ? []
+      : answerCards({
+          locale,
+          text: final,
+          platform,
+          rate: waiting ? undefined : rate,
+        });
   try {
     if (first !== undefined) {
       await deliver(first);
@@ -565,12 +626,193 @@ const answerOne = async (
     }
     throw error;
   }
+  if (waiting) {
+    await notices();
+    await held();
+    await recorded();
+    return;
+  }
   await timed();
   await notices();
   await held();
   await offers();
   await offer();
   await recorded();
+};
+
+/** The adapter that posts to `platform`'s conversations, if Grasp has one. */
+const adapterFor = async (env: Env, platform: string) => {
+  if (platform === "teams") {
+    return await teamsAdapter(env);
+  }
+  return platform === "slack" ? slackAdapter(env) : undefined;
+};
+
+/** `locale` as one of Stephen's languages, English when it is none. */
+const localeOf = (locale: string): ChannelLocale =>
+  channelLocales.find((each) => each === locale) ?? "en";
+
+/** `platform`'s conversation `threadId`, posted to through its adapter. */
+const conversationOf = async (
+  env: Env,
+  platform: string,
+  threadId: string
+): Promise<Conversation | undefined> => {
+  const adapter = await adapterFor(env, platform);
+  return adapter === undefined
+    ? undefined
+    : {
+        id: threadId,
+        post: async (message) => await adapter.postMessage(threadId, message),
+        startTyping: async () => {
+          await adapter.startTyping(threadId);
+        },
+      };
+};
+
+/**
+ * Posts in a chat app's conversation `threadId` what its turn said, and
+ * the card of the writes it held since `since`, as its code step now
+ * waits on the person's decision on them: for a step of a turn that went
+ * on after an earlier one waited, which no `answerOne` waits on
+ * (workspace.ts `turnParked`). Never throws: what couldn't be posted is
+ * logged and counted (`postIn`).
+ */
+export const postParked = async (
+  env: Env,
+  {
+    platform,
+    threadId,
+    locale: asked,
+    text,
+    since,
+    ...held
+  }: {
+    platform: string;
+    threadId: string;
+    locale: string;
+    text: string;
+    since: number;
+    chat: ChatRef;
+    userId: string;
+    requestId: string | null;
+    check: TurnCheck | null;
+  }
+): Promise<void> => {
+  let thread: Conversation | undefined;
+  try {
+    thread = await conversationOf(env, platform, threadId);
+  } catch (error) {
+    log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+  }
+  if (thread === undefined) {
+    return;
+  }
+  const locale = localeOf(asked);
+  try {
+    const parts =
+      text === ""
+        ? []
+        : answerCards({ locale, text, platform, rate: undefined });
+    for (const part of parts) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await postIn(env, platform, thread, part);
+    }
+  } catch (error) {
+    log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+  }
+  // The card whatever became of the words: the step waits on it, and
+  // without it the person can't decide there.
+  try {
+    await postHeld(env, { ...held, platform, locale }, thread, since);
+  } catch (error) {
+    log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+  }
+};
+
+/**
+ * Posts what a chat app's turn ended in, once its code step had waited on
+ * the person's decision on the writes it held (workspace.ts `#postReply`):
+ * `text`, its last answer since, whole and inert on as many cards as it
+ * takes, or Stephen's line that something went wrong when it gave none;
+ * then the card of the writes it held since `since` and still waiting, as
+ * an App write, which no step waits on, is; then the memories' notices.
+ * In `threadId`, the conversation the person asked in. Never throws: what
+ * couldn't be posted is logged and counted (`postIn`).
+ */
+export const postReply = async (
+  env: Env,
+  {
+    platform,
+    threadId,
+    locale: asked,
+    text,
+    userId,
+    remembered,
+    since,
+    ...held
+  }: {
+    platform: string;
+    threadId: string;
+    locale: string;
+    text: string;
+    userId: string;
+    /** The memories the turn saved since it waited: their notices last. */
+    remembered: readonly ChatSavedMemory[];
+    since: number;
+    chat: ChatRef;
+    requestId: string | null;
+    check: TurnCheck | null;
+  }
+): Promise<void> => {
+  const locale = localeOf(asked);
+  let thread: Conversation | undefined;
+  try {
+    thread = await conversationOf(env, platform, threadId);
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
+  if (thread === undefined) {
+    // Nowhere to post their notices: nobody will see them.
+    await retireUnseen(
+      env,
+      userId,
+      "no_asker",
+      remembered.map(({ memory }) => memory)
+    );
+    return;
+  }
+  const to = thread;
+  try {
+    const parts =
+      text === ""
+        ? []
+        : answerCards({ locale, text, platform, rate: undefined });
+    if (parts.length === 0) {
+      await countSignal(env, platform, "failed");
+      await postIn(env, platform, to, say("failed", locale));
+    }
+    for (const part of parts) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await postIn(env, platform, to, part);
+    }
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
+  try {
+    await postHeld(env, { ...held, userId, platform, locale }, to, since);
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
+  // The memories it saved since it waited, each on its notice, under what
+  // it ended in, however that went.
+  await postRemembered(
+    env,
+    { platform, userId, locale, remembered },
+    async (notice) => {
+      await postIn(env, platform, to, notice);
+    }
+  );
 };
 
 /**

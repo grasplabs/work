@@ -1,6 +1,14 @@
+import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
-import type { JsonObject } from "@earendil-works/pi-durable";
+import type {
+  JsonObject,
+  SignalState,
+  ToolExecutionApi,
+  ToolExecutionResult,
+  ToolPark,
+} from "@earendil-works/pi-durable";
 import { arr, obj, str, unsafe } from "@earendil-works/pi-schema";
 import {
   agentChangeDraftSchema,
@@ -30,8 +38,15 @@ import { docsSection } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import { describeRun, resultLimits, runCode, sourceHash } from "./code-mode.ts";
-import type { CodeRun, OutsideRead } from "./code-mode.ts";
+import type { CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { HeldDecision, heldStepIn, heldViewOf, jsonOf } from "./held-steps.ts";
+import type {
+  HeldAnswer,
+  HeldDecisionValue,
+  HeldStep,
+  HeldStepCall,
+} from "./held-steps.ts";
 import type { CodeRunOpening } from "./workspace.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
@@ -954,6 +969,8 @@ const codeInput = (args: unknown): { code: string } => {
 export interface CodeRunEnd {
   status: CodeRunStatus;
   readFrom: OutsideRead[];
+  /** The calls the run had held for its person, as held: its step waits on them. */
+  held: string[];
 }
 
 /**
@@ -985,6 +1002,22 @@ export interface CodeTurn {
   sandbox?: () => Fetcher | undefined;
   /** Each code run's wall-clock limit (`codeTimeoutMs`). */
   codeTimeoutMs: number;
+  /** How a step whose code held calls waits and goes on (held-steps.ts). */
+  held: HeldSteps;
+}
+
+/** What a step that waits on the calls its code held does, with its chat's own. */
+export interface HeldSteps {
+  /** When a wait on the held calls `ids` ends, if it does (`heldEnd`). */
+  until: (ids: readonly string[]) => Promise<number | undefined>;
+  /** Carries out the decided calls, kept with run `runId` (`carryOutDecided`). */
+  carryOut: (
+    runId: string,
+    calls: readonly HeldStepCall[],
+    decisions: ReadonlyMap<string, SignalState<HeldDecisionValue> | "revoked">
+  ) => Promise<HeldStepCall[]>;
+  /** Declines every call without an answer; never throws (`declineWaiting`). */
+  decline: (calls: readonly HeldStepCall[]) => Promise<void>;
 }
 
 /**
@@ -998,13 +1031,21 @@ const runOpen = async (
   toolCallId: string,
   code: string,
   signal: AbortSignal | undefined,
-  onOutput: (runId: string, line: string) => void
-): Promise<{ runId: string; run: CodeRun; readFrom: OutsideRead[] }> => {
+  onOutput: (runId: string, line: string) => void,
+  /** Told the run's ID once it is open, before its code loads. */
+  opened: (runId: string) => Promise<unknown>
+): Promise<{
+  runId: string;
+  run: CodeRun;
+  readFrom: OutsideRead[];
+  held: string[];
+}> => {
   const runId = await runs.open({
     toolCallId,
     sourceHash: await sourceHash(code),
     sourceChars: code.length,
   });
+  await opened(runId);
   const env = Object.fromEntries(
     apis.map((api) => [api.name, api.stub({ ...scope, runId })])
   );
@@ -1033,6 +1074,7 @@ const runOpen = async (
     runId,
     run: { ...run, status: ended.status },
     readFrom: ended.readFrom,
+    held: ended.held,
   };
 };
 
@@ -1045,15 +1087,214 @@ export interface CodeStepDetails extends JsonObject {
   runId: string;
 }
 
-/** The one tool: runs code against the chat's APIs in a locked isolate. */
-export const executeCode = ({
-  apis,
-  scope,
-  runs,
-  loader,
-  sandbox,
-  codeTimeoutMs,
-}: CodeTurn) =>
+/** What a code step that ran says, as the model reads it, with its run. */
+const stepResult = (
+  run: RunEnd,
+  runId: string,
+  readFrom: readonly OutsideRead[],
+  held: readonly HeldAnswer[] = []
+) => {
+  // Only the text the model reads is kept, with how the run ended: it is
+  // bounded, and the run's own output (which the transcript stores)
+  // needn't be. A run that didn't complete is a failed result.
+  const details: CodeStepDetails = { status: run.status, runId };
+  return {
+    output: [{ type: "text" as const, text: describeRun(run, readFrom, held) }],
+    details,
+    isError: run.status !== "completed",
+  };
+};
+
+/**
+ * The step waits for its person's decision on its calls not yet decided:
+ * parked on one signal each (`HeldDecision`), until its wait ends, if it
+ * does; its calls shown in its details, for its chat to find the step by.
+ */
+const parked = async (
+  api: ToolExecutionApi,
+  context: Context,
+  step: HeldStep,
+  decided: ReadonlySet<string>
+): Promise<ToolPark> => {
+  await api.details(
+    jsonOf({
+      status: "running",
+      runId: step.runId,
+      held: heldViewOf(step, decided),
+    }),
+    context
+  );
+  const waiting = step.calls.filter(
+    ({ key, answer }) => answer === null && !decided.has(key)
+  );
+  return {
+    kind: "sleep",
+    signals: waiting.map(({ key }) => HeldDecision.key(key)),
+    ...(step.until === null ? {} : { until: step.until }),
+    checkpoint: jsonOf(step),
+  };
+};
+
+/**
+ * Goes on with a step woken from its wait: parked again while any of its
+ * calls is undecided, its wait not ended; else carries out each decided
+ * call (held-steps.ts), kept with a run that carries on the step's, and
+ * parks again on those whose confirmation was refused, with why; else
+ * returns the step's one result, its code's with each call's answer.
+ */
+const goOn = async (
+  turn: CodeTurn,
+  api: ToolExecutionApi,
+  context: Context,
+  code: string,
+  checkpoint: JsonValue,
+  left: StepHeld
+): Promise<ToolExecutionResult | ToolPark> => {
+  const step = heldStepIn(checkpoint);
+  left.calls = step.calls;
+  const ended = api.wake?.reason === "expired";
+  const decisions = new Map<string, SignalState<HeldDecisionValue>>();
+  for (const { id, key, answer } of step.calls) {
+    if (answer !== null) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- reads of the call's own task
+    const state = await api.readSignal(HeldDecision, key, context);
+    if (state !== undefined) {
+      decisions.set(id, state);
+    } else if (ended) {
+      decisions.set(id, { kind: "expired" });
+    }
+  }
+  const open = step.calls.filter(({ answer }) => answer === null);
+  if (decisions.size < open.length) {
+    const decided = new Set(
+      step.calls.flatMap(({ id, key }) => (decisions.has(id) ? [key] : []))
+    );
+    return await parked(api, context, step, decided);
+  }
+  // The step's code, carried on: its record names the same source.
+  const runId = await turn.runs.open({
+    toolCallId: api.callId,
+    sourceHash: await sourceHash(code),
+    sourceChars: code.length,
+    continues: step.runId,
+  });
+  let calls: HeldStepCall[] = step.calls;
+  let ran: CodeRunEnd;
+  try {
+    calls = await turn.held.carryOut(runId, step.calls, decisions);
+  } finally {
+    ran = await turn.runs.close(runId, "completed");
+  }
+  left.calls = calls;
+  const next: HeldStep = { ...step, runId, calls };
+  if (ran.status === "revoked") {
+    return stepResult({ status: "revoked" }, runId, []);
+  }
+  if (calls.some(({ answer }) => answer === null)) {
+    return await parked(api, context, next, new Set());
+  }
+  return stepResult(
+    {
+      status: step.run.status,
+      logs: step.run.logs,
+      result: step.run.result ?? undefined,
+      error: step.run.error ?? undefined,
+      cut: step.run.cut,
+    },
+    runId,
+    ran.readFrom,
+    calls.flatMap(({ answer }) => (answer === null ? [] : [answer]))
+  );
+};
+
+/** The result of a code step a restart cut off: its code is never run twice. */
+const cutOff = "The code step was cut off by a restart and was not run again.";
+
+/** A step's held calls as it goes: what it leaves undecided as it ends. */
+interface StepHeld {
+  calls: readonly HeldStepCall[];
+}
+
+/** Each of `ids`, a run's held calls, as its step waits on it. */
+const heldCalls = (ids: readonly string[]): HeldStepCall[] =>
+  ids.map((id) => ({ id, key: id, reason: null, answer: null }));
+
+/**
+ * Runs a step's code, once: its result, or, should it have held calls for
+ * its person, the step parked on them (`parked`). A step a restart cut
+ * off while its code ran runs nothing again, and waits on nothing that
+ * run held (`cutOff`).
+ */
+const firstRun = async (
+  turn: CodeTurn,
+  api: ToolExecutionApi,
+  context: Context,
+  code: string,
+  left: StepHeld
+): Promise<ToolExecutionResult | ToolPark> => {
+  const attempt = crypto.randomUUID();
+  if ((await api.memo("code.attempt", attempt, context)) !== attempt) {
+    // The run it was, closed now, says what it had held.
+    const cut = await api.memo<string>("code.run", context);
+    if (cut !== undefined) {
+      const { held } = await turn.runs.close(cut, "interrupted");
+      left.calls = heldCalls(held);
+    }
+    return {
+      output: [{ type: "text" as const, text: cutOff }],
+      isError: true,
+    };
+  }
+  const { callId } = api;
+  const { runId, run, readFrom, held } = await runOpen(
+    turn,
+    callId,
+    code,
+    context.abortSignal,
+    // Each line as the code logs it, to the chat, for the step it runs
+    // for. Not into pi's running output for the call: a call a restart
+    // cuts short would become a result of that output alone, without the
+    // run its details name, which a revocation then couldn't withhold.
+    (from, line) => {
+      turn.runs.output(from, callId, line);
+    },
+    async (opened) => await api.memo("code.run", opened, context)
+  );
+  left.calls = heldCalls(held);
+  // A run a revocation closed hands on nothing, and waits on nothing.
+  if (held.length === 0 || run.status === "revoked") {
+    return stepResult(run, runId, readFrom);
+  }
+  const step: HeldStep = {
+    run: {
+      status: run.status,
+      logs: run.logs,
+      result: run.result ?? null,
+      error: run.error ?? null,
+      cut: run.cut === true,
+    },
+    runId,
+    calls: heldCalls(held),
+    // As connect ends the holds, which it set as it held each call.
+    until: (await turn.held.until(held)) ?? null,
+  };
+  return await parked(api, context, step, new Set());
+};
+
+/**
+ * The one tool: runs code against the chat's APIs in a locked isolate.
+ * A step whose code held calls for its person waits in place for their
+ * decision (`parked`), and returns once they decided, with each call's
+ * answer (`goOn`). Replay-safe: a woken step that a restart cut off
+ * carries out its decided calls again, which connect runs once by their
+ * keys (held-steps.ts); its code alone is never run twice (`cutOff`).
+ * Whatever a step leaves undecided as it ends, however it ends (with a
+ * result, revoked, cut off, or thrown), is declined in connect, where
+ * nothing would answer it any more; a park keeps it waiting.
+ */
+export const executeCode = (turn: CodeTurn) =>
   defineTool({
     name: "executeCode",
     outputLimits: resultLimits,
@@ -1061,29 +1302,28 @@ export const executeCode = ({
       "Runs a JavaScript module in a sandbox with no network, with the chat's APIs as `env`: `self` is null and `ctx` holds nothing you need, and helper functions in the module are fine. Returns what its default export returns, as JSON, with what it logs and anything it throws.",
     parameters: codeParameters,
     prepareArguments: codeInput,
-    execute: async ({ code }, { callId }, { abortSignal }) => {
-      const { runId, run, readFrom } = await runOpen(
-        { apis, scope, runs, loader, sandbox, codeTimeoutMs },
-        callId,
-        code,
-        abortSignal,
-        // Each line as the code logs it, to the chat, for the step it runs
-        // for. Not into pi's running output for the call: a call a restart
-        // cuts short would become a result of that output alone, without the
-        // run its details name, which a revocation then couldn't withhold.
-        (from, line) => {
-          runs.output(from, callId, line);
+    replay: "safe",
+    execute: async ({ code }, api, context) => {
+      const left: StepHeld = { calls: [] };
+      let waits = false;
+      try {
+        const ended =
+          api.checkpoint === undefined
+            ? await firstRun(turn, api, context, code, left)
+            : await goOn(turn, api, context, code, api.checkpoint, left);
+        waits = ended.kind === "sleep";
+        return ended;
+      } finally {
+        if (!waits) {
+          await turn.held.decline(left.calls);
         }
-      );
-      // Only the text the model reads is kept, with how the run ended: it is
-      // bounded, and the run's own output (which the transcript stores)
-      // needn't be. A run that didn't complete is a failed result.
-      const details: CodeStepDetails = { status: run.status, runId };
-      return {
-        output: [{ type: "text" as const, text: describeRun(run, readFrom) }],
-        details,
-        isError: run.status !== "completed",
-      };
+      }
+    },
+    // Stopped while it waits: nothing stays waiting behind it.
+    cancel: async (_args, api) => {
+      if (api.checkpoint !== undefined) {
+        await turn.held.decline(heldStepIn(api.checkpoint).calls);
+      }
     },
   });
 
@@ -1091,7 +1331,12 @@ export const executeCode = ({
 export type TurnOutcome = "answered" | "cancelled" | "failed";
 
 export interface TurnResult {
-  outcome: TurnOutcome;
+  /**
+   * How it ended; or `waiting` while its code step waits on its person's
+   * decision on the calls it held, as it goes on once they decide
+   * (chat-harness.ts `TurnWaiting`).
+   */
+  outcome: TurnOutcome | "waiting";
   /** The model's last words: its answer, or where it stopped. */
   answer: string;
   /** Why it failed, in the gateway's words. */

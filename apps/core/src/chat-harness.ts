@@ -23,6 +23,8 @@ import {
 import type {
   Conversation,
   ConversationView,
+  SignalResult,
+  TaskId,
   Cursor,
   EntryId,
   EntryRecord,
@@ -39,7 +41,13 @@ import type {
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import type { ChatMake, ChatQueued } from "@grasp-os/shared/chat";
+import type {
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
+  ChatMake,
+  ChatQueued,
+} from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
@@ -82,6 +90,15 @@ import type { ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
 import { callObject, workspace } from "./durable-objects.ts";
+import {
+  carryOutDecided,
+  declinedBy,
+  declineWaiting,
+  HeldDecision,
+  heldEnd,
+  heldViewIn,
+} from "./held-steps.ts";
+import type { HeldDecisionValue, HeldStepView } from "./held-steps.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -220,6 +237,18 @@ export interface TurnEnd {
   /** Why it failed, in the gateway's words. */
   error?: string;
   stopped?: TurnStop;
+}
+
+/**
+ * A turn whose code step waits on its person's decision on the calls it
+ * held (held-steps.ts), as its `run` returns then: what it said so far.
+ * It goes on in the chat's object once they decide, and settles there.
+ */
+export interface TurnWaiting {
+  outcome: "waiting";
+  answer: string;
+  /** The step that waits: its call's ID, as `ChatHeldStep.step` names it. */
+  step: string;
 }
 
 /**
@@ -717,6 +746,19 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
  */
 const liveSchema = z.object({
   run: z.object({}).optional(),
+  tools: z
+    .array(
+      z.object({
+        callId: z.string(),
+        name: z.string(),
+        status: z.string(),
+        taskId: z
+          .custom<TaskId>((value) => typeof value === "number")
+          .optional(),
+        details: z.unknown().optional(),
+      })
+    )
+    .optional(),
   generation: z
     .object({
       message: z
@@ -1029,6 +1071,28 @@ const recordOf = (
 };
 
 /** One chat's Harness, opened on its object's storage. */
+/** How a decision on held call `id` was taken, as its signal answered. */
+const decidedOf = (
+  id: string,
+  result: SignalResult | "unheld"
+): ChatHeldDecided => {
+  if (result === "delivered") {
+    return { id, outcome: "decided" };
+  }
+  if (result === "duplicate") {
+    return { id, outcome: "duplicate" };
+  }
+  return {
+    id,
+    outcome: "refused",
+    reason: agentErrors.create(
+      result === "unheld"
+        ? "agent.held_asked_before_update"
+        : "agent.held_call_not_found"
+    ).message,
+  };
+};
+
 export class ChatHarness {
   readonly #host: ChatHost;
   /** Its host's name for it, in what it logs. */
@@ -1068,6 +1132,29 @@ export class ChatHarness {
   #answering: string | undefined;
   /** Whether pi runs the agent now (`pi.live.run`). */
   #running = false;
+  /**
+   * The code step of the turn under way, as `pi.live` shows it: its task,
+   * which a decision on a call it held signals (held-steps.ts), its call,
+   * the calls it waits on once its code has run, and whether it is parked
+   * on them now, which no watchdog stops.
+   */
+  #step:
+    | {
+        taskId: TaskId;
+        callId: string;
+        held: HeldStepView[] | undefined;
+        parked: boolean;
+      }
+    | undefined;
+  /** Each `run` waiting until the turn's code step waits on its person. */
+  readonly #onPark = new Set<() => void>();
+  /**
+   * When the turn under way last began to run here, should that be after
+   * it was claimed: as its step woke from waiting on its person, or as
+   * this object took it up after a restart. What `turnMostMs` counts
+   * from, so a wait of days is no running time (`#watchdog`).
+   */
+  #runningSince: number | undefined;
   /**
    * The turn questions may be queued into now (`queueQuestion`): from once its own
    * question is in pi until it is about to settle.
@@ -1114,6 +1201,8 @@ export class ChatHarness {
     waiting?: ModelWait | null;
     running?: boolean;
     queued?: string;
+    /** The code step it was last told waits on its person (`turnParked`). */
+    parked?: string | null;
   } = { partial: null };
   /** The Workspace brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
@@ -1258,6 +1347,8 @@ export class ChatHarness {
       : null;
     const running = live.success && live.data.run !== undefined;
     this.#running = running;
+    this.#seeStep(live.success ? (live.data.tools ?? []) : []);
+    this.#tellParked();
     this.#partial = partial;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
     if (partial !== null) {
@@ -1298,13 +1389,56 @@ export class ChatHarness {
   }
 
   /**
-   * Runs `request`'s turn to its end (`#take`): one turn at a time, a call
-   * for another turn refused (`agent.busy`) while one is unsettled, here
-   * or as a restart left it, before anything is touched; one for the same
-   * turn, as its Workspace makes when a call breaks, waits on the same
-   * end. Claimed before anything is awaited.
+   * Runs `request`'s turn (`#follow`) and answers with its end, or, once
+   * its code step waits on its person's decision, with what it said so
+   * far (`TurnWaiting`): one turn at a time, a call for another turn
+   * refused (`agent.busy`) while one is unsettled, here or as a restart
+   * left it, before anything is touched; one for the same turn, as its
+   * Workspace makes when a call breaks, answers as the first does.
    */
-  async run(request: TurnRequest): Promise<TurnEnd> {
+  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
+    const end = this.#follow(request);
+    // Or until its code step waits on its person, which may be days: the
+    // caller has that at once, and the turn goes on here once they decide
+    // (`#follow`), holding no call meanwhile.
+    const parked = Promise.withResolvers<"parked">();
+    const told = () => {
+      parked.resolve("parked");
+    };
+    this.#onPark.add(told);
+    this.#tellParked();
+    try {
+      const first = await Promise.race([end, parked.promise]);
+      if (first !== "parked") {
+        return first;
+      }
+    } finally {
+      this.#onPark.delete(told);
+    }
+    // What it said so far is in its Workspace before the caller hears it.
+    try {
+      await this.#synced();
+    } catch {
+      // Logged, and tried again, by the sync itself (`#syncSoon`).
+    }
+    const newest = await this.#newest();
+    const [said] = newest?.kind === "pi.assistant" ? (newest.model ?? []) : [];
+    return {
+      outcome: "waiting",
+      answer: said?.role === "assistant" ? textOf(said) : "",
+      step: this.#step?.callId ?? "",
+    };
+  }
+
+  /**
+   * Takes `request`'s turn (`#take`), or the one under way for it: one
+   * turn at a time, a call for another turn refused (`agent.busy`) while
+   * one is unsettled, here or as a restart left it, before anything is
+   * touched. Claimed before anything is awaited. The object holds it, not
+   * the caller: it goes on, and settles, with nobody waiting on it, and a
+   * restart takes it up again (`resume`).
+   */
+  async #follow(request: TurnRequest): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -1318,19 +1452,78 @@ export class ChatHarness {
     this.#active = request.turnId;
     const opened = Promise.withResolvers<boolean>();
     this.#opening = { turnId: request.turnId, opened };
-    const end = this.#take(request);
+    const end = (async () => {
+      try {
+        return await this.#take(request);
+      } finally {
+        this.#taking = undefined;
+        // However it ended: a question queued meanwhile is asked on its own.
+        opened.resolve(false);
+        this.#opening = undefined;
+        this.#close(request.turnId);
+        // A turn whose run failed after its question is settled as its runs
+        // end, by the sync this asks for.
+        this.#syncSoon();
+      }
+    })();
     this.#taking = { turnId: request.turnId, end };
-    try {
-      return await end;
-    } finally {
-      this.#taking = undefined;
-      // However it ended: a question queued meanwhile is asked on its own.
-      opened.resolve(false);
-      this.#opening = undefined;
-      this.#close(request.turnId);
-      // A turn whose run failed after its question is settled as its runs
-      // end, by the sync this asks for.
-      this.#syncSoon();
+    this.#host.waitUntil(
+      (async () => {
+        try {
+          await end;
+        } catch (error) {
+          // A caller that still waits hears it; one told the turn waits
+          // on its person sees it in the chat.
+          if (!isExpectedError(error)) {
+            log.warn("chat.turn_failed", {
+              chatSession: this.#name,
+              turnId: request.turnId,
+              ...errorFields(error),
+            });
+          }
+        }
+      })()
+    );
+    return await end;
+  }
+
+  /**
+   * Takes in the turn's code step from pi's live tool slots (`#step`), and
+   * when it woke from waiting on its person (`#runningSince`).
+   */
+  #seeStep(tools: NonNullable<z.infer<typeof liveSchema>["tools"]>): void {
+    const waited = this.#step?.parked === true;
+    this.#step = undefined;
+    for (const slot of tools) {
+      if (
+        slot.name === "executeCode" &&
+        slot.taskId !== undefined &&
+        slot.status !== "done" &&
+        slot.status !== "pending"
+      ) {
+        this.#step = {
+          taskId: slot.taskId,
+          callId: slot.callId,
+          held: heldViewIn(slot.details),
+          parked: slot.status === "sleeping",
+        };
+      }
+    }
+    if (waited && this.#step?.parked !== true) {
+      this.#runningSince = Date.now();
+    }
+  }
+
+  /**
+   * Tells each `run` that waits on the turn that its code step now waits
+   * on its person's decision on the calls it held (held-steps.ts).
+   */
+  #tellParked(): void {
+    if (this.#step?.parked !== true || this.#step.held === undefined) {
+      return;
+    }
+    for (const told of this.#onPark) {
+      told();
     }
   }
 
@@ -1820,6 +2013,7 @@ export class ChatHarness {
       turn.startedAt = Date.now();
     }, context);
     this.#pace = paceOf(request.turnId, false);
+    this.#runningSince = undefined;
     this.#answering = undefined;
     // One guard for the turn's setup and its rebase: every request asks
     // it again (`withheld`).
@@ -1953,6 +2147,7 @@ export class ChatHarness {
       return;
     }
     this.#pace = paceOf(request.turnId, true);
+    this.#runningSince = Date.now();
     try {
       const { withheld } = await this.#setUpGuard(request.scope);
       const { messages } = await this.#conversation.context(context);
@@ -2007,15 +2202,32 @@ export class ChatHarness {
     // A turn nobody asked for there and then (a wake) only reads, so never
     // answers in a person's own scope: their question waits for a turn of
     // its own. Decided here, by the turn's record, as its Workspace may
-    // have restarted since the turn began and kept nothing of it.
+    // have restarted since the turn began and kept nothing of it. One
+    // whose step waits on them, which may be until midnight, they now
+    // came to: it stops, which declines what it waits on (`executeCode`'s
+    // cancel), and their question is asked in a turn of its own once it
+    // settled.
     const turn = await this.#harness.snapshot(TurnDoc, context);
     const request = turn === undefined ? undefined : requestOf(turn);
     if (request?.turnId === turnId && request.scope.unattended === true) {
-      throw agentErrors.create("agent.busy");
+      const taking = this.#taking;
+      if (this.#step?.parked !== true || taking?.turnId !== turnId) {
+        throw agentErrors.create("agent.busy");
+      }
+      await this.#halt();
+      try {
+        await taking.end;
+      } catch {
+        // However it ended: it is settled, and the chat takes a turn.
+      }
+      return false;
     }
     if (this.#open !== turnId) {
       return false;
     }
+    // Written instead of deciding: the step's calls still waiting are
+    // declined with it, and the run goes on to answer it.
+    await this.#declineWaiting(question.text);
     const input = questionInput(question);
     const queued = this.#conversation.submit(
       {
@@ -2158,6 +2370,29 @@ export class ChatHarness {
         })()
       );
     }
+    // A turn pi still runs, or whose step waits on its person, that no
+    // `run` takes since a restart: taken up again, so it is checked, and
+    // wrapped up and settled, as when its caller waited (`#follow`).
+    if (active !== undefined && this.#taking === undefined && this.#running) {
+      this.#host.waitUntil(
+        (async () => {
+          try {
+            const turn = await this.#harness.snapshot(TurnDoc, context);
+            const request = turn === undefined ? undefined : requestOf(turn);
+            if (
+              turn?.ended === false &&
+              request?.turnId === active &&
+              this.#active === active
+            ) {
+              await this.#follow(request);
+            }
+          } catch {
+            // pi closed: taken up as it opens again; or the turn failed,
+            // which its chat shows, or a `run` took another meanwhile.
+          }
+        })()
+      );
+    }
     // An alarm armed for a sync that failed (`wake`) tries it again.
     if (this.#behind) {
       this.#syncSoon();
@@ -2169,33 +2404,36 @@ export class ChatHarness {
    * Stops the turn under way once pi has committed nothing for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
-   * end. A turn waiting on a person isn't running: its holds end the turn.
+   * end. A step waiting on its person's decision isn't stopped: a decision,
+   * a stop or a message ends that wait (held-steps.ts).
    */
   async #watchdog(): Promise<void> {
     try {
       const turn = await this.#harness.snapshot(TurnDoc, context);
+      const since =
+        typeof turn?.startedAt === "number"
+          ? Math.max(turn.startedAt, this.#runningSince ?? 0)
+          : undefined;
       // Only while pi runs it: a turn that answered and waits only for its
       // copy to reach the Workspace is never stopped.
       if (
         turn === undefined ||
         turn.ended ||
         !this.#running ||
+        // Waiting on its person, whose decision comes when it comes.
+        this.#step?.parked === true ||
         requestOf(turn)?.turnId !== this.#active ||
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
           // only the idle limit holds for it.
-          (typeof turn.startedAt !== "number" ||
-            Date.now() - turn.startedAt < turnMostMs))
+          (since === undefined || Date.now() - since < turnMostMs))
       ) {
         return;
       }
       log.warn("chat.turn_overdue", {
         chatSession: this.#name,
         turnId: requestOf(turn)?.turnId,
-        ms:
-          typeof turn.startedAt === "number"
-            ? Date.now() - turn.startedAt
-            : undefined,
+        ms: since === undefined ? undefined : Date.now() - since,
         idleMs: Date.now() - this.#progressAt,
       });
       this.#stop("overdue");
@@ -2231,6 +2469,130 @@ export class ChatHarness {
         },
       },
       context
+    );
+  }
+
+  /**
+   * Where a decision on the held call `id` goes: the turn's code step,
+   * under the key its call waits on; or, while that step's code still
+   * runs, under the call's first key, kept until the step waits on it
+   * (pi keeps a value that comes early). None when no step can hold it.
+   */
+  #signalFor(id: string): { taskId: TaskId; key: string } | undefined {
+    const step = this.#step;
+    if (step === undefined) {
+      return undefined;
+    }
+    if (step.held === undefined) {
+      return { taskId: step.taskId, key: id };
+    }
+    const call = step.held.find((held) => held.id === id);
+    return call === undefined
+      ? undefined
+      : { taskId: step.taskId, key: call.key };
+  }
+
+  /**
+   * Delivers `value` on the held call `id` to the step that holds it:
+   * `delivered`, `duplicate` for one decided already (a second press, a
+   * second tab, a decision told twice), or why not.
+   */
+  async #signal(
+    id: string,
+    value: HeldDecisionValue
+  ): Promise<SignalResult | "unheld"> {
+    const target = this.#signalFor(id);
+    if (target === undefined) {
+      return "unheld";
+    }
+    return await this.#harness.signal(
+      target.taskId,
+      HeldDecision,
+      target.key,
+      value,
+      context
+    );
+  }
+
+  /**
+   * Takes `decisions`, the chat's person's, on the held calls of the
+   * turn's code step `step` (held-steps.ts), each as its call's signal:
+   * decided, a duplicate of one decided already (no error), or refused
+   * with why. A call no step waits on was asked before an update, by code
+   * that never waited: declined in connect, for the agent to ask again.
+   * Only from the chat's Workspace, which checked the chat is the
+   * person's.
+   */
+  async decide(
+    personId: string,
+    step: string,
+    decisions: readonly ChatHeldDecision[]
+  ): Promise<ChatHeldDecided[]> {
+    const unheld: string[] = [];
+    const decided = await Promise.all(
+      decisions.map(async (taken) => {
+        const { id } = taken;
+        const result =
+          this.#step?.callId === step || this.#step === undefined
+            ? await this.#signal(
+                id,
+                taken.decision === "approve"
+                  ? { decision: "approve", inputHash: taken.inputHash }
+                  : { decision: "decline" }
+              )
+            : "closed";
+        if (result === "unheld") {
+          unheld.push(id);
+        }
+        return decidedOf(id, result);
+      })
+    );
+    if (unheld.length > 0) {
+      await declineWaiting(
+        this.#env,
+        personId,
+        unheld.map((id) => ({ id, key: id, reason: null, answer: null }))
+      );
+    }
+    return decided;
+  }
+
+  /**
+   * Tells the step that waits on the held call `id` that connect decided
+   * it outside the chat (a Teams card, the Inbox, a page of the release
+   * before): it reads how it ended there. Nothing when no step waits on it.
+   */
+  async heldDecided(id: string, expired = false): Promise<void> {
+    await this.#signal(id, { decision: expired ? "expired" : "settled" });
+  }
+
+  /** The turn's code step that waits on its held calls, if one does. */
+  heldStep(): ChatHeldStep | null {
+    const step = this.#step;
+    return step?.held === undefined
+      ? null
+      : {
+          step: step.callId,
+          calls: step.held.map(({ id, state, reason }) => ({
+            id,
+            state,
+            reason,
+          })),
+        };
+  }
+
+  /**
+   * Declines the calls the turn's step still waits on, as the person wrote
+   * `text` instead of deciding them: the step goes on with that as why.
+   */
+  async #declineWaiting(text: string): Promise<void> {
+    const waiting = this.#step?.held?.filter(
+      ({ state }) => state === "waiting"
+    );
+    await Promise.all(
+      (waiting ?? []).map(
+        async ({ id }) => await this.#signal(id, declinedBy(text))
+      )
     );
   }
 
@@ -2361,7 +2723,11 @@ export class ChatHarness {
           } catch {
             // A line that failed to arrive is lost with its call.
           }
-          return await host().endTurnRun(scope.chatId, runId, status);
+          const ended = await host().endTurnRun(scope.chatId, runId, status);
+          // A Workspace of the release before answers without `held` for
+          // 15 minutes after a deploy. It keeps no held call (`keepHeld`),
+          // so each is declined as it is held. Goes with `heldDecided` (PR 8).
+          return { ...ended, held: ended.held ?? [] };
         },
         output: (runId, callId, line) => {
           const before = logged;
@@ -2379,6 +2745,22 @@ export class ChatHarness {
       loader: quietLoader(env.LOADER),
       sandbox: () => sessionHost(env),
       codeTimeoutMs: codeTimeoutMs(env),
+      held: {
+        until: async (ids) => await heldEnd(env, scope.personId, ids),
+        carryOut: async (runId, calls, decisions) =>
+          await carryOutDecided(
+            env,
+            { ...scope, runId },
+            calls,
+            decisions,
+            (work) => {
+              this.#host.waitUntil(work);
+            }
+          ),
+        decline: async (calls) => {
+          await declineWaiting(env, scope.personId, calls);
+        },
+      },
     };
   }
 
@@ -2781,6 +3163,27 @@ export class ChatHarness {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await this.#deliver(scope, key);
     }
+    // After the copy, so what it said before it waits is kept first; and
+    // last, so a Workspace of the release before, which knows no such
+    // call, holds up nothing else (the sync tries it again, `#syncSoon`).
+    await this.#showParked(scope);
+  }
+
+  /**
+   * Tells the chat's Workspace that the turn's code step now waits on its
+   * person's decision on the calls it held, once a step (`turnParked`).
+   */
+  async #showParked(scope: TurnRequest["scope"]): Promise<void> {
+    const parked =
+      this.#step?.parked === true && this.#step.held !== undefined
+        ? this.#step.callId
+        : null;
+    if (parked !== null && parked !== this.#told.parked) {
+      await callObject(async () => {
+        await this.#workspace(scope).turnParked(scope.chatId, parked);
+      });
+    }
+    this.#told.parked = parked;
   }
 
   /**

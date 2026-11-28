@@ -2,6 +2,11 @@ import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { agentErrors } from "@grasp-os/shared/agent";
+import type {
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
+} from "@grasp-os/shared/chat";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
@@ -12,6 +17,7 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
+  TurnWaiting,
 } from "./chat-harness.ts";
 import { workspace } from "./durable-objects.ts";
 
@@ -377,9 +383,10 @@ export class ChatSession extends DurableObject<Env> {
    * storage fail pi under it, the turn goes on in pi opened again, found
    * by its ID: its caller waits on, rather than see it fail, for as many
    * failures as an open may fail (`opensMost`). Past that, or when pi
-   * can't open, the caller hears it in our words, never pi's.
+   * can't open, the caller hears it in our words, never pi's. Returns
+   * early once the turn's code step waits on its person (`TurnWaiting`).
    */
-  async run(request: TurnRequest): Promise<TurnEnd> {
+  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;
       try {
@@ -431,6 +438,35 @@ export class ChatSession extends DurableObject<Env> {
     await this.#work(async (harness) => {
       await harness.note(text, requestId);
     });
+  }
+
+  /**
+   * Takes the chat's person's `decisions` on the calls the turn's code
+   * step `step` waits on (`ChatHarness.decide`).
+   */
+  async decide(
+    personId: string,
+    step: string,
+    decisions: ChatHeldDecision[]
+  ): Promise<ChatHeldDecided[]> {
+    return await this.#work(
+      async (harness) => await harness.decide(personId, step, decisions)
+    );
+  }
+
+  /**
+   * Tells the step that waits on the held call `id` that connect decided
+   * it (`ChatHarness.heldDecided`).
+   */
+  async heldDecided(id: string, expired = false): Promise<void> {
+    await this.#work(async (harness) => {
+      await harness.heldDecided(id, expired);
+    });
+  }
+
+  /** The turn's code step that waits on its held calls (`ChatHarness.heldStep`). */
+  async heldStep(): Promise<ChatHeldStep | null> {
+    return await this.#work((harness) => harness.heldStep());
   }
 
   /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */

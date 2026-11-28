@@ -184,6 +184,7 @@ const openChat = async (
         await Promise.resolve({
           status: runs.revoked.has(runId) ? "revoked" : status,
           readFrom: [],
+          held: [],
         }),
       output: (_runId, _callId, line) => {
         runs.lines.push(line);
@@ -192,6 +193,14 @@ const openChat = async (
     loader: env.LOADER,
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
+    // A step here holds nothing, so nothing waits till then.
+    held: {
+      until: async () => await Promise.resolve(Date.now() + 60_000),
+      carryOut: async (_runId, calls) => await Promise.resolve([...calls]),
+      decline: async () => {
+        await Promise.resolve();
+      },
+    },
     history: [],
     withheld: async () => await Promise.resolve(revoked),
     asking: () => {
@@ -892,7 +901,7 @@ describe("a restart", () => {
       runs: {
         open: async () => await Promise.resolve("run-1"),
         close: async (_runId, status) =>
-          await Promise.resolve({ status, readFrom: [] }),
+          await Promise.resolve({ status, readFrom: [], held: [] }),
         output: () => {
           logged.resolve(true);
         },
