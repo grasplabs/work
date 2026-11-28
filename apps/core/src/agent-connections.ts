@@ -869,8 +869,7 @@ export const heldReadOf = async (
   const heldCall = { action: held.action, idempotencyKey: held.idempotencyKey };
   // Or, with none, a call the agent makes with no grant
   // (ungranted-reads.ts): a write through a shared connection, or a read
-  // held because the chat read something only its person may read
-  // (GRA-1928), by the same rule now.
+  // held because it would visit a web address, by the same rule now.
   const { capability, scope: call } =
     grant === undefined
       ? await ungrantedHeld(env, scope, held, heldCall)

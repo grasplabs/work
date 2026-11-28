@@ -49,6 +49,17 @@ const sendStep = (sent: readonly { to: string; subject: string }[] = mails) =>
     `export default async (self, env) => { const ids = []; for (const mail of ${JSON.stringify(sent)}) { ids.push((await env.connections.call("MAIL", "mail.send", mail)).pending?.id ?? null); } return ids; };`
   );
 
+/** A web address the model wrote, which the person never typed. */
+const visited = "https://invoices.example/INV-7";
+
+/**
+ * The model searches the mail app for `visited`: a read connect holds as a
+ * visit, as its input names a web address the person didn't type.
+ */
+const visitStep = codeStep(
+  `export default async (self, env) => (await env.connections.call("MAIL", "mail.search", { query: ${JSON.stringify(visited)} })).pending?.id ?? null;`
+);
+
 /**
  * The chat's person, with a shared mail connection granted to its agent,
  * whose server answers its sends as `plan` says.
@@ -321,6 +332,96 @@ describe("a step that held calls", setUpTime, () => {
       sent: { calls: 0, sent: [] },
       waiting: [],
       steered: true,
+    });
+  });
+
+  it("waits in place on a read that would visit a web address the person didn't type, runs it once approved, and goes on with its answer in the same run", async () => {
+    const { person, mail, chat } = await setUp(
+      visitStep,
+      says("The page lists it.")
+    );
+    const asked = chat.ask("Look the invoice up.");
+
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held visit");
+    }
+    const before = {
+      requests: chat.provider.requests.length,
+      searched: await mail.searched(),
+    };
+    const decided = await person.api.chats.decide(chat.chat.id, step.step, [
+      approve(held),
+    ]);
+    const answer = await endOf(chat, asked);
+    const results = await codeResults(chat.stub, chat.chat.id);
+
+    expect({
+      visits: held.visits,
+      before: before.searched,
+      decided: decided.map(({ outcome }) => outcome),
+      asked: chat.provider.requests.length - before.requests,
+      answer,
+      results: results.length,
+      held: await heldAnswers(chat),
+      searched: await mail.searched(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      visits: [visited],
+      before: [],
+      decided: ["decided"],
+      asked: 1,
+      answer: "The page lists it.",
+      results: 1,
+      held: [
+        {
+          id: held.id,
+          action: "mail.search",
+          output: { messages: [`${visited}-1`] },
+        },
+      ],
+      searched: [visited],
+      waiting: [],
+    });
+  });
+
+  it("declines a visit that waits when the person writes instead, and visits nothing", async () => {
+    const { person, mail, chat } = await setUp(
+      visitStep,
+      says("I won't open it.")
+    );
+    const asked = chat.ask("Look the invoice up.");
+
+    const {
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    await person.api.chats.send(chat.chat.id, {
+      text: "Don't open that page.",
+      model,
+    });
+    const answer = await endOf(chat, asked);
+
+    expect({
+      visits: held?.visits,
+      answer,
+      held: await heldAnswers(chat),
+      searched: await mail.searched(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      visits: [visited],
+      answer: "I won't open it.",
+      held: [
+        {
+          id: held?.id,
+          action: "mail.search",
+          notRun: "the person wrote instead: Don't open that page.",
+        },
+      ],
+      searched: [],
+      waiting: [],
     });
   });
 

