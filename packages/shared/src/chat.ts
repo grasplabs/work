@@ -431,9 +431,11 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's modules it imports, by flat name: an update that needs one
-   * the frame didn't load can't come in through Refresh, as the frame's
-   * import map is fixed once it loaded.
+   * The kit's modules it imports, each by the hash of its bytes and its
+   * flat name (`<hash>:<name>`): an update that needs one the frame didn't
+   * load, a name of other bytes (a release of the kit) included, can't
+   * come in through Refresh, as the frame's import map is fixed once it
+   * loaded.
    */
   kit: string[];
   /**

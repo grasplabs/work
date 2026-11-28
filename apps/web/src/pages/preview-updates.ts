@@ -335,10 +335,13 @@ export class PreviewUpdates {
     // Only a revision past the one it shows, or another build of that one
     // while it is on its way (`behind`).
     const { refresh } = answered;
+    // Another build of it: other code, or the same on another kit (a
+    // release of it), which the frame then starts afresh on (`#fits`).
     const rebuilt =
       this.#rebuilt &&
       refresh.revision === this.#shown &&
-      refresh.entry !== this.#applied.entry;
+      (refresh.entry !== this.#applied.entry ||
+        refresh.kit.some((module) => !this.#kit.has(module)));
     this.#rebuilt = false;
     if (refresh.revision <= this.#shown && !rebuilt) {
       return undefined;
@@ -410,7 +413,7 @@ export class PreviewUpdates {
     const { revisions, bytes } = this.#taken;
     return (
       !this.#closed &&
-      version.kit.every((name) => this.#kit.has(name)) &&
+      version.kit.every((module) => this.#kit.has(module)) &&
       revisions + 1 <= platformLimits.previewResetRevisions &&
       bytes + newBytes(version, this.#visitFor(version).seen) <=
         platformLimits.previewResetBytes

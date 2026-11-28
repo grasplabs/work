@@ -195,7 +195,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     });
   });
 
-  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit", async () => {
+  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit, or the same code on a kit of other bytes", async () => {
     const { updates, seen, toFrame } = following(
       [answered(refreshAt(1, { desk: "desk-rebuilt" }))],
       undefined,
@@ -219,8 +219,18 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       { behind: true }
     );
     kitChanged.updates.follow(kitChanged.toFrame);
+    // A release of the kit: the same App code, a kit module of the same
+    // name holding other bytes.
+    const kitReleased = following(
+      [answered(refreshAt(1, { kit: ["other-bytes:react.js"] }))],
+      undefined,
+      { behind: true }
+    );
+    kitReleased.updates.follow(kitReleased.toFrame);
     await vi.waitFor(() => {
-      expect(kitChanged.seen.resets).toBe(1);
+      expect([kitChanged.seen.resets, kitReleased.seen.resets]).toStrictEqual([
+        1, 1,
+      ]);
     });
 
     expect({
@@ -232,12 +242,17 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
         askedFor: kitChanged.seen.askedFor,
         handed: kitChanged.seen.handed,
       },
+      kitReleased: {
+        askedFor: kitReleased.seen.askedFor,
+        handed: kitReleased.seen.handed,
+      },
     }).toStrictEqual({
       opened: "behind",
       askedFor: [1],
       handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
       health: ["working"],
       kitChanged: { askedFor: [1], handed: [] },
+      kitReleased: { askedFor: [1], handed: [] },
     });
   });
 

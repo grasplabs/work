@@ -46,7 +46,9 @@ export const refreshOf = (
     ])
   ),
   css: code.css,
-  kit: Object.keys(code.kit),
+  // Each by its bytes too: a release of the kit changes what a name
+  // holds, and a frame's import map, fixed once it loaded, holds the old.
+  kit: Object.entries(code.kit).map(([name, hash]) => `${hash}:${name}`),
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
