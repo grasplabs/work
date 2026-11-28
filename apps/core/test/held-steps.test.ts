@@ -1,4 +1,3 @@
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -13,6 +12,7 @@ import {
   model,
   readResult,
   says,
+  waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -73,34 +73,6 @@ const setUpWith = async (
 const setUp = async (...replies: Parameters<typeof chatOf>[1][]) =>
   await setUpWith([], ...replies);
 
-type Person = Awaited<ReturnType<typeof setUp>>["person"];
-
-/** The step of `chatId` once it waits on `count` held calls, as its person reads it. */
-const waitingStep = async (
-  person: Person,
-  chatId: string,
-  count: number
-): Promise<ChatHeldStep> =>
-  await vi.waitFor(
-    async () => {
-      const step = await person.api.chats.heldStep(chatId);
-      expect(step?.calls.length).toBe(count);
-      return step ?? { step: "", calls: [] };
-    },
-    { timeout: 20_000, interval: 50 }
-  );
-
-/** The held actions of `step`, as the person's list shows them, in its order. */
-const heldOf = async (
-  person: Person,
-  step: ChatHeldStep
-): Promise<PendingAction[]> => {
-  const listed = await person.api.pendingActions.list();
-  return step.calls.flatMap(
-    ({ id }) => listed.find((held) => held.id === id) ?? []
-  );
-};
-
 /** Two presses at once, as they come back: one decided, one a duplicate. */
 const oneDecided: unknown = expect.arrayContaining(["decided", "duplicate"]);
 
@@ -129,8 +101,10 @@ describe("a step that held calls", setUpTime, () => {
     const { person, mail, chat } = await setUp(sendStep(), says("All sent."));
     const asked = chat.ask("Send Ben the three mails.");
 
-    const step = await waitingStep(person, chat.chat.id, 3);
-    const [one, two, three] = await heldOf(person, step);
+    const {
+      step,
+      held: [one, two, three],
+    } = await waitingStep(person, chat.chat.id, 3);
     const before = chat.provider.requests.length;
     const first = await person.api.chats.decide(chat.chat.id, step.step, [
       approve(one ?? (await Promise.reject(new Error("no first")))),
@@ -173,8 +147,7 @@ describe("a step that held calls", setUpTime, () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Sent."));
     const asked = chat.ask("Send Ben the three mails.");
 
-    const step = await waitingStep(person, chat.chat.id, 3);
-    const held = await heldOf(person, step);
+    const { step, held } = await waitingStep(person, chat.chat.id, 3);
     const decided = await person.api.chats.decide(
       chat.chat.id,
       step.step,
@@ -198,8 +171,10 @@ describe("a step that held calls", setUpTime, () => {
     const { person, mail, chat } = await setUp(sendStep(), says("Two sent."));
     const asked = chat.ask("Send Ben the three mails.");
 
-    const step = await waitingStep(person, chat.chat.id, 3);
-    const [one, two, three] = await heldOf(person, step);
+    const {
+      step,
+      held: [one, two, three],
+    } = await waitingStep(person, chat.chat.id, 3);
     if (one === undefined || two === undefined || three === undefined) {
       throw new Error("Expected three held calls");
     }
@@ -232,8 +207,10 @@ describe("a step that held calls", setUpTime, () => {
     );
     const asked = chat.ask("Send Ben the two mails.");
 
-    const step = await waitingStep(person, chat.chat.id, 2);
-    const [one, two] = await heldOf(person, step);
+    const {
+      step,
+      held: [one, two],
+    } = await waitingStep(person, chat.chat.id, 2);
     if (one === undefined || two === undefined) {
       throw new Error("Expected two held calls");
     }
@@ -331,8 +308,9 @@ describe("a step that held calls", setUpTime, () => {
     );
     const asked = chat.ask("Send Ben the mail.");
 
-    const step = await waitingStep(person, chat.chat.id, 1);
-    const [held] = await heldOf(person, step);
+    const {
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
     await person.api.pendingActions.confirm(
       held?.id ?? "",
       held?.inputHash ?? ""
@@ -354,8 +332,10 @@ describe("a step that held calls", setUpTime, () => {
       says("Sent.")
     );
     const asked = chat.ask("Send Ben the mail.");
-    const step = await waitingStep(person, chat.chat.id, 1);
-    const [held] = await heldOf(person, step);
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
     await person.api.chats.decide(chat.chat.id, step.step, [
       decline(held ?? (await Promise.reject(new Error("none")))),
     ]);
@@ -380,8 +360,10 @@ describe("a step that held calls", setUpTime, () => {
       says("It wasn't sent.")
     );
     const asked = chat.ask("Send Ben the mail.");
-    const step = await waitingStep(person, chat.chat.id, 1);
-    const [held] = await heldOf(person, step);
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
     if (held === undefined) {
       throw new Error("Expected a held call");
     }
@@ -428,8 +410,10 @@ describe("a step that held calls", setUpTime, () => {
       says("Sent.")
     );
     const asked = chat.ask("Send Ben the mail.");
-    const step = await waitingStep(person, chat.chat.id, 1);
-    const [held] = await heldOf(person, step);
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
     if (held === undefined) {
       throw new Error("Expected a held call");
     }
@@ -482,8 +466,10 @@ describe("a step that held calls", setUpTime, () => {
       says("It ended.")
     );
     const asked = chat.ask("Send Ben the mail.");
-    const step = await waitingStep(person, chat.chat.id, 1);
-    const [held] = await heldOf(person, step);
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
     if (held === undefined) {
       throw new Error("Expected a held call");
     }
