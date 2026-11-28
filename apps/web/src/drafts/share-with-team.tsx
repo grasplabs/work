@@ -50,7 +50,7 @@ import { msg, plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AppLinkDialog, linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -155,9 +155,9 @@ type ReviewRead =
  * each time the dialog asks (`again`), while `reading` (someone looks at
  * them, the draft has changes, and Grasp isn't writing it); otherwise the
  * last read stays. A read under way when `reading` ends still lands, so
- * the dialog opened after finds it; one asked for at an older revision
- * never replaces one asked for at a newer. Publish never takes it for a later revision than it
- * was read at.
+ * the dialog opened after finds it; one asked for before another never
+ * replaces it, whichever lands first. Publish never takes it for a later
+ * revision than it was read at.
  */
 const useReview = (
   subject: Subject,
@@ -170,14 +170,17 @@ const useReview = (
   const [reads, setReads] = useState(0);
   const [read, setRead] = useState<{
     key: string;
-    /** The draft's revision as the read was asked for. */
+    /** Which read it was, counted as they are asked for. */
     asked: number;
     read: ReviewRead;
   }>();
+  const asks = useRef(0);
   useEffect(() => {
     if (!reading) {
       return;
     }
+    asks.current += 1;
+    const asked = asks.current;
     const load = async (): Promise<void> => {
       // Not within a page read's few seconds: an App's check builds it.
       const found = await settled(
@@ -188,13 +191,13 @@ const useReview = (
         ? { state: "ready", review: found.value }
         : { state: "failed", text: publishFailureText(found.error) };
       setRead((before) =>
-        before?.key === `${kind}:${id}` && before.asked > revision
+        before?.key === `${kind}:${id}` && before.asked > asked
           ? before
-          : { key: `${kind}:${id}`, asked: revision, read: landed }
+          : { key: `${kind}:${id}`, asked, read: landed }
       );
     };
     void load();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `reads` says when to read again
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` and `reads` say when to read again
   }, [core, kind, id, revision, reads, reading]);
   return {
     read: read?.key === key ? read.read : undefined,

@@ -1814,6 +1814,53 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("keeps the check asked for last when one asked for before it, at the same revision, lands after it", async () => {
+    const before = Promise.withResolvers<Reviewed>();
+    const last = Promise.withResolvers<Reviewed>();
+    const answers = [before, before, last, last];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-reopening",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    // Opened, closed while its check runs, and opened again.
+    await press(publishButton());
+    await press(panelButton("Cancel"));
+    await press(publishButton());
+    await act(async () => {
+      last.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      before.reject(new Error("The first check failed."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+      left: answers.length,
+    }).toStrictEqual({
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      publish: false,
+      left: 0,
+    });
+  });
+
   it("shares the App from Share's dialog with whom the builder adds, publishing nothing, as its Sharing settings do", async () => {
     const fake = fakeApps({ currentVersion: 1 });
     const published: unknown[][] = [];
