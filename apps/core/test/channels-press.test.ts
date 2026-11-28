@@ -26,6 +26,8 @@ import {
   watched,
 } from "./teams-door.ts";
 import {
+  carriedOn,
+  carriedOnWith,
   editsOf,
   heldTurn,
   linesAfterCard,
@@ -110,7 +112,10 @@ const heldMails = async (
   const person = await member(
     idp,
     codeStep(`export default async (self, env) => { ${code} return "held"; };`),
-    says("Both mails wait for you to confirm them.")
+    says(carriedOnWith),
+    // For a turn of the member before, whose provider this one replaced
+    // (`member`), going on once its card is decided.
+    says(carriedOnWith)
   );
   await post(
     messageFrom(person.teams, {
@@ -225,12 +230,20 @@ describe("a press that mustn't run anything", setUpTime, () => {
     // Teams sends the same activity again, then the person presses again.
     await post(press);
     await post(pressOn(turn.person.teams, turn));
+    // Both decided, the turn went on once: its answer after the card.
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
     expect({
       mail: await mailOf(turn.mail),
       lines: await linesAfterCard(turn),
+      carried: carried !== "",
     }).toStrictEqual({
       mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
       lines: [say("alreadyAnswered", "en")],
+      carried: true,
     });
   });
 
@@ -311,6 +324,12 @@ describe("the person's own press", setUpTime, () => {
   it("runs exactly the card's writes, once, in order, ticks the card and records it via Teams", async () => {
     const turn = await heldTurn(idp);
     const status = await post(pressOn(turn.person.teams, turn));
+    // The turn went on once both were decided: its answer after the card.
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
     const edits = await editsOf(turn);
     const events = await allEvents();
     const confirmed = events.filter(
@@ -326,6 +345,7 @@ describe("the person's own press", setUpTime, () => {
       edits: edits.length,
       done: edits.at(-1)?.includes(say("allDone", "en")),
       confirmed: confirmed.map(({ actor }) => actor),
+      carried: carried !== "",
     }).toStrictEqual({
       status: 200,
       mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
@@ -336,6 +356,7 @@ describe("the person's own press", setUpTime, () => {
         { type: "person", userId: turn.person.userId, via: "teams" },
         { type: "person", userId: turn.person.userId, via: "teams" },
       ],
+      carried: true,
     });
   });
 
@@ -368,6 +389,11 @@ describe("the person's own press", setUpTime, () => {
     // The pressed card stays answered; its new card runs.
     await post(pressOnCard(turn.person.teams, turn.card));
     await post(pressOnCard(turn.person.teams, card));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      card.id,
+      carriedOnWith
+    );
     const edits = await editsOf({ ...turn, cardId: card.id });
     const lines = await linesAfterCard(turn);
     expect({
@@ -377,6 +403,7 @@ describe("the person's own press", setUpTime, () => {
         waiting: await waitingOf(turn.person),
         done: edits.at(-1)?.includes(say("allDone", "en")),
         answered: lines.includes(say("alreadyAnswered", "en")),
+        carried: carried !== "",
       },
     }).toStrictEqual({
       whilePaused: {
@@ -395,6 +422,7 @@ describe("the person's own press", setUpTime, () => {
         waiting: [],
         done: true,
         answered: true,
+        carried: true,
       },
     });
   });
@@ -429,6 +457,19 @@ describe("the person's own press", setUpTime, () => {
     await pause(confirmed.other.id, Date.now() - 1000);
     await post(pressOnCard(confirmed.person.teams, card));
     await post(pressOnCard(cancelled.person.teams, cancelCard, cancelAction));
+    // Each turn went on once its writes were all decided.
+    const carried = [
+      await carriedOn(
+        confirmed.person.teams.conversation,
+        card.id,
+        carriedOnWith
+      ),
+      await carriedOn(
+        cancelled.person.teams.conversation,
+        cancelCard.id,
+        carriedOnWith
+      ),
+    ].map((posted) => posted !== "");
     const confirmedEdits = await editsOf({ ...confirmed, cardId: card.id });
     const cancelledEdits = await editsOf({
       ...cancelled,
@@ -446,6 +487,7 @@ describe("the person's own press", setUpTime, () => {
         waiting: await waitingOf(cancelled.person),
         said: cancelledEdits.at(-1)?.includes(say("cancelled", "en")),
       },
+      carried,
     }).toStrictEqual({
       whilePaused: {
         mail: [
@@ -472,6 +514,7 @@ describe("the person's own press", setUpTime, () => {
         waiting: [],
         said: true,
       },
+      carried: [true, true],
     });
   });
 
@@ -480,14 +523,22 @@ describe("the person's own press", setUpTime, () => {
     await pause(turn.mail.id, Date.now() + 90_000);
     await failsOnce(turn.person.teams.conversation, confirmAction);
     await post(pressOnCard(turn.person.teams, turn.card));
+    // Declined, so decided: the turn went on.
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
     const edits = await editsOf(turn);
     expect({
+      carried: carried !== "",
       said: edits.at(-1)?.includes(inJson(say("pausedManyAskAgain", "en"))),
       cards: await cardsAfter(turn),
       mail: await mailOf(turn.mail),
       // No card can confirm them: asked again, they are held once.
       waiting: await waitingOf(turn.person),
     }).toStrictEqual({
+      carried: true,
       said: true,
       cards: [],
       mail: { calls: 0, to: [] },
@@ -517,15 +568,22 @@ describe("the person's own press", setUpTime, () => {
   it("declines the card's writes on Cancel, and runs none", async () => {
     const turn = await heldTurn(idp);
     await post(pressOn(turn.person.teams, turn, cancelAction));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
     const edits = await editsOf(turn);
     expect({
       mail: await mailOf(turn.mail),
       waiting: await waitingOf(turn.person),
       cancelled: edits.at(-1)?.includes(say("cancelled", "en")),
+      carried: carried !== "",
     }).toStrictEqual({
       mail: { calls: 0, to: [] },
       waiting: [],
       cancelled: true,
+      carried: true,
     });
   });
 });
@@ -540,6 +598,8 @@ describe("a card of held writes", setUpTime, () => {
       sent.find(({ id }) => id === turn.cardId)?.activity ?? {}
     );
     await post(pressOn(turn.person.teams, turn, cancelAction));
+    // Settled: the turn went on once its writes were declined.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     const edits = await editsOf(turn);
     const edited = edits.at(-1) ?? "";
     // On Teams a card's facts read `[words](address)` as a link: the

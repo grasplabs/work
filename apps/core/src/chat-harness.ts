@@ -247,6 +247,8 @@ export interface TurnEnd {
 export interface TurnWaiting {
   outcome: "waiting";
   answer: string;
+  /** The step that waits: its call's ID, as `ChatHeldStep.step` names it. */
+  step: string;
 }
 
 /**
@@ -1192,6 +1194,8 @@ export class ChatHarness {
     waiting?: ModelWait | null;
     running?: boolean;
     queued?: string;
+    /** The code step it was last told waits on its person (`turnParked`). */
+    parked?: string | null;
   } = { partial: null };
   /** The Workspace brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
@@ -1429,6 +1433,7 @@ export class ChatHarness {
     return {
       outcome: "waiting",
       answer: said?.role === "assistant" ? textOf(said) : "",
+      step: this.#step?.callId ?? "",
     };
   }
 
@@ -3095,6 +3100,8 @@ export class ChatHarness {
       });
       this.#told.waiting = waiting;
     }
+    // After the copy, so what it said before it waits is kept first.
+    await this.#showParked(scope);
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
@@ -3118,6 +3125,23 @@ export class ChatHarness {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await this.#deliver(scope, key);
     }
+  }
+
+  /**
+   * Tells the chat's Workspace that the turn's code step now waits on its
+   * person's decision on the calls it held, once a step (`turnParked`).
+   */
+  async #showParked(scope: TurnRequest["scope"]): Promise<void> {
+    const parked =
+      this.#step?.parked === true && this.#step.held !== undefined
+        ? this.#step.callId
+        : null;
+    if (parked !== null && parked !== this.#told.parked) {
+      await callObject(async () => {
+        await this.#workspace(scope).turnParked(scope.chatId, parked);
+      });
+    }
+    this.#told.parked = parked;
   }
 
   /**

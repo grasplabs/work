@@ -1007,20 +1007,33 @@ const heldRunSchema = z.object({
 export interface ChannelReply {
   threadId: string;
   locale: string;
+  /**
+   * The request the turn answers (channels/stephen-requests.ts), which a
+   * card it posts is kept with, so a press on it is that request's.
+   */
+  requestId: string | null;
 }
 
 /**
  * Where a chat app's turn whose code step waits on its person posts what
- * it ends in, as `channel-reply:<chat>` (`#keepReply`): its conversation,
- * and the chat's newest message as it began to wait, after which its
- * answer comes.
+ * it says from then on, as `channel-reply:<chat>` (`#keepReply`): its
+ * conversation; the chat's newest message when it last posted there,
+ * after which what it says next comes; the step whose card it posted
+ * last, and since when the writes held are a next card's; and what the
+ * turn read, which that card warns of.
  */
 const replyKeyPrefix = "channel-reply:";
 
 const keptReplySchema = z.object({
   threadId: z.string(),
   locale: z.string(),
+  requestId: z.string().nullable(),
   after: z.number().nullable(),
+  posted: z.string().nullable(),
+  since: z.number(),
+  check: z
+    .object({ read: z.enum(["mail", "record"]), where: z.string() })
+    .nullable(),
 });
 
 type KeptReply = z.infer<typeof keptReplySchema>;
@@ -3063,6 +3076,36 @@ export class Workspace extends DurableObject<Env> {
     }
     const calls: ToolCall[] = [];
     const remembered: ChatSavedMemory[] = [];
+    // Written while its turn's step waits on them, with nobody here waiting
+    // on it: queued into that turn, which declines what still waits with
+    // it and answers it, posting what it says to their conversation.
+    if (
+      replyTo !== undefined &&
+      !this.#turns.has(chat.id) &&
+      this.#isRunning(chat.id) &&
+      (await this.#queueIntoLeft(
+        chat,
+        { id: crypto.randomUUID(), key: undefined },
+        { text, model }
+      ))
+    ) {
+      this.#keepReply(chat.id, replyTo, {});
+      return {
+        chatId: chat.id,
+        answer: {
+          outcome: "waiting",
+          answer: "",
+          provenance: {
+            sources: this.#sources(chat.id),
+            restricted: this.isChatRestricted(chat.id) === true,
+          },
+          check: null,
+          channelText: null,
+        },
+        calls,
+        remembered,
+      };
+    }
     let answer: Answer;
     try {
       answer = await this.#turn(chat, { text, model }, false, {
@@ -3316,8 +3359,11 @@ export class Workspace extends DurableObject<Env> {
         capture: { attended: !unattended },
       });
       const result = turnResultOf(end);
-      if (result.outcome === "waiting" && replyTo !== undefined) {
-        this.#keepReply(chat.id, replyTo);
+      if (end.outcome === "waiting" && replyTo !== undefined) {
+        this.#keepReply(chat.id, replyTo, {
+          step: end.step,
+          check: turnCheckOf(live.reads),
+        });
       }
       return {
         ...result,
@@ -4419,13 +4465,41 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Keeps where chat `chatId`'s turn, whose code step now waits on its
-   * person, posts what it ends in: `reply`, their conversation on the
-   * chat app it came through, and the chat's newest message by then, what
-   * it said before it waited. Kept through restarts, as the turn goes on
-   * in the chat's own object once they decide, with nothing here waiting
-   * on it; posted once it no longer runs (`#postReply`).
+   * person, posts what it says from then on (`KeptReply`): `reply`, their
+   * conversation on the chat app it came through, as of the chat's newest
+   * message now, which they have; with `step`, the step whose card was
+   * posted there, and `check`, what the turn read so far. Kept through
+   * restarts, as the turn goes on in the chat's own object once they
+   * decide, with nothing here waiting on it: a next step that waits gets
+   * its card (`turnParked`), and what it ends in is posted once it no
+   * longer runs (`#postReply`).
    */
-  #keepReply(chatId: ChatId, reply: ChannelReply): void {
+  #keepReply(
+    chatId: ChatId,
+    reply: ChannelReply,
+    { step, check }: { step?: string; check?: TurnCheck | null }
+  ): void {
+    const key = `${replyKeyPrefix}${chatId}`;
+    const was = keptReplySchema.safeParse(this.ctx.storage.kv.get(key)).data;
+    const kept: KeptReply = {
+      ...reply,
+      after: this.#newestMessage(chatId),
+      posted: step ?? was?.posted ?? null,
+      since: Date.now(),
+      check: turnCheckOf([
+        ...(was?.check ? [was.check] : []),
+        ...(check ? [check] : []),
+      ]),
+    };
+    this.ctx.storage.kv.put(key, kept);
+    // Ended meanwhile: posted now.
+    if (this.ctx.storage.kv.get(`${runningKeyPrefix}${chatId}`) === undefined) {
+      this.#postReply(chatId);
+    }
+  }
+
+  /** The ID of chat `chatId`'s newest message, if it has one. */
+  #newestMessage(chatId: ChatId): number | null {
     const [newest] = this.#db
       .select({ id: chatMessages.id })
       .from(chatMessages)
@@ -4433,28 +4507,14 @@ export class Workspace extends DurableObject<Env> {
       .orderBy(desc(chatMessages.id))
       .limit(1)
       .all();
-    const kept: KeptReply = { ...reply, after: newest?.id ?? null };
-    this.ctx.storage.kv.put(`${replyKeyPrefix}${chatId}`, kept);
-    // Ended meanwhile: posted now.
-    if (this.ctx.storage.kv.get(`${runningKeyPrefix}${chatId}`) === undefined) {
-      this.#postReply(chatId);
-    }
+    return newest?.id ?? null;
   }
 
   /**
-   * Posts what chat `chatId`'s turn ended in where its reply is kept
-   * (`#keepReply`), at most once: its last answer since it waited, or
-   * Stephen's line that something went wrong when it gave none. In the
-   * background, kept with the turns the alarm waits for.
+   * The words of chat `chatId`'s agent last kept after its message
+   * `after`, trimmed: empty when it said nothing since.
    */
-  #postReply(chatId: ChatId): void {
-    const key = `${replyKeyPrefix}${chatId}`;
-    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(key));
-    if (!kept.success) {
-      return;
-    }
-    this.ctx.storage.kv.delete(key);
-    const { after, ...reply } = kept.data;
+  #saidSince(chatId: ChatId, after: number | null): string {
     const rows = this.#db
       .select({ message: chatMessages.message })
       .from(chatMessages)
@@ -4466,19 +4526,94 @@ export class Workspace extends DurableObject<Env> {
       )
       .orderBy(asc(chatMessages.id))
       .all();
-    const answer = rows
+    const said = rows
       .map(({ message }) => storedMessageSchema.parse(JSON.parse(message)))
       .findLast(
         (message): message is AssistantMessage =>
           message.role === "assistant" && textOf(message).trim() !== ""
       );
+    return said === undefined ? "" : textOf(said).trim();
+  }
+
+  /**
+   * The chat's `ChatSession` says its turn's code step `step` now waits
+   * on its person's decision on the calls it held. In a chat app's chat
+   * whose turn nobody here waits on (it went on after an earlier step
+   * waited, `#keepReply`), what it said since and the card of the writes
+   * it held go to their conversation, once a step: a step its asker
+   * waits on is theirs to post (channels/answer.ts `answerOne`).
+   */
+  turnParked(chatId: ChatId, step: string): void {
+    if (this.chatState(chatId) === undefined || this.#isDeleting(chatId)) {
+      return;
+    }
+    const key = `${replyKeyPrefix}${chatId}`;
+    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(key));
+    if (!kept.success || kept.data.posted === step || this.#turns.has(chatId)) {
+      return;
+    }
+    const { after, since, posted: _posted, ...reply } = kept.data;
+    const text = this.#saidSince(chatId, after);
+    this.ctx.storage.kv.put(key, {
+      ...kept.data,
+      after: this.#newestMessage(chatId),
+      posted: step,
+      since: Date.now(),
+    } satisfies KeptReply);
+    const { personId, via } = this.#chat(chatId);
+    const posting = (async () => {
+      const { postParked } = await import("./channels/answer.ts");
+      await postParked(this.env, {
+        ...reply,
+        platform: via,
+        userId: personId,
+        chat: this.#refOf(chatId),
+        text,
+        since,
+      });
+    })();
+    this.#sent.add(posting);
+    void this.#forget(posting);
+  }
+
+  /**
+   * Notes `check`, what a code run of chat `chatId` read, for the card a
+   * next step that waits posts in its chat app (`turnParked`).
+   */
+  #keptReplyRead(chatId: ChatId, check: TurnCheck): void {
+    const key = `${replyKeyPrefix}${chatId}`;
+    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(key));
+    if (!kept.success) {
+      return;
+    }
+    this.ctx.storage.kv.put(key, {
+      ...kept.data,
+      check: turnCheckOf([
+        ...(kept.data.check ? [kept.data.check] : []),
+        check,
+      ]),
+    } satisfies KeptReply);
+  }
+
+  /**
+   * Posts what chat `chatId`'s turn ended in where its reply is kept
+   * (`#keepReply`), at most once: its last answer since it last posted
+   * there, or Stephen's line that something went wrong when it gave none.
+   * In the background, kept with the turns the alarm waits for.
+   */
+  #postReply(chatId: ChatId): void {
+    const key = `${replyKeyPrefix}${chatId}`;
+    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(key));
+    if (!kept.success) {
+      return;
+    }
+    this.ctx.storage.kv.delete(key);
+    const { threadId, locale, after } = kept.data;
+    const text = this.#saidSince(chatId, after);
+    const platform = this.#chat(chatId).via;
     const posting = (async () => {
       const { postReply } = await import("./channels/answer.ts");
-      await postReply(this.env, {
-        ...reply,
-        platform: this.#chat(chatId).via,
-        text: answer === undefined ? "" : textOf(answer).trim(),
-      });
+      await postReply(this.env, { platform, threadId, locale, text });
     })();
     this.#sent.add(posting);
     void this.#forget(posting);
@@ -5063,6 +5198,7 @@ export class Workspace extends DurableObject<Env> {
       return "revoked";
     }
     this.#turns.get(chatId)?.reads.push(check);
+    this.#keptReplyRead(chatId, check);
     const key = `${traceKeyPrefix}${chatId}`;
     const kept = traceSchema.safeParse(this.ctx.storage.kv.get(key));
     const trace: string[] = [];

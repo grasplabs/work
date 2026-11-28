@@ -20,6 +20,7 @@ import {
   teamsPerson,
   watched,
 } from "./teams-door.ts";
+import { carriedOn } from "./teams-press.ts";
 import { testBinding } from "./test-env.ts";
 
 // Reach others in a Teams chat (GRA-726): off by default, turned on per
@@ -220,6 +221,8 @@ describe("reaching others from a Teams chat", setUpTime, () => {
     await post(press);
     await post(press);
     await post({ ...press, id: `1729${unique()}` });
+    // Decided, the turn goes on once, to its answer after the card.
+    await carriedOn(turn.teams.conversation, turn.card?.id ?? "", "Done.");
     await expect(sentWith(turn.subject)).resolves.toMatchObject([
       { subject: turn.subject, to: ["ben@acme.test"] },
     ]);
