@@ -6980,6 +6980,17 @@ export class Workspace extends DurableObject<Env> {
     await this.#toSession(id, async (session) => {
       await session.erase();
     });
+    // The memories a chat app's turn saved after its step waited, kept for
+    // notices nobody will post now (`#savedIn`): retired, as unseen.
+    const reply = keptReplySchema.safeParse(
+      this.ctx.storage.kv.get(`${replyKeyPrefix}${id}`)
+    );
+    await retireUnseen(
+      this.env,
+      person.userId,
+      "no_asker",
+      reply.success ? reply.data.remembered.map(({ memory }) => memory) : []
+    );
     // Their rows go with it below.
     const finished = this.ctx.storage.transactionSync(() => {
       // Nothing more once the mark is gone: its person's erasure wiped the
