@@ -28,6 +28,7 @@ import {
   chatMentionsMax,
   chatPlanSchema,
   chatPlatformSchema,
+  chatHeldDecisionSchema,
   chatToolEventsKept,
   heldAppCallsPage,
   seedTitleOf,
@@ -36,6 +37,8 @@ import type {
   ChatChannel,
   ChatFile,
   ChatFileType,
+  ChatHeldDecided,
+  ChatHeldStep,
   ChatHistoryPage,
   ChatMade,
   ChatMake,
@@ -723,6 +726,12 @@ export interface CodeRunOpening {
   toolCallId: string;
   sourceHash: string;
   sourceChars: number;
+  /**
+   * The run whose step this one carries on (the calls a step held, run
+   * once decided): it rests on what that one read, whose sources it
+   * starts with.
+   */
+  continues?: string;
 }
 
 /**
@@ -976,6 +985,19 @@ const chatQueuedSchema = z.array(
  */
 const copiedKeyPrefix = "copied:";
 
+/**
+ * The calls the chat's latest code run had held for its person, as
+ * `held-run:<chat>`, by the run: kept as each is held (`keepHeld`), for the
+ * run's step to wait on once its code ends (`endTurnRun`). A chat runs one
+ * step at a time, so its latest run's alone.
+ */
+const heldRunKeyPrefix = "held-run:";
+
+const heldRunSchema = z.object({
+  runId: z.string(),
+  ids: z.array(z.uuid()),
+});
+
 /** Most messages one page of `exportMessages` hands over. */
 const exportPageMax = 200;
 
@@ -1061,21 +1083,19 @@ const heldSchema = z.strictObject({
 });
 
 /**
- * What the agent is told of each outcome. Nothing of the action's answer:
- * that is an outside system's data, which the agent reads as a call's
- * result (`env.connections.outcome`, which the note names), never as one
- * of its instructions. Each says not to ask for the write again: a repeat
- * would be another write.
+ * What the agent is told of how a held write to an App ended
+ * (`heldAppCallDecided`). Nothing of the App's answer: that is the App's
+ * data, never one of its instructions. Each says not to ask for the write
+ * again: a repeat would be another write.
  */
-const heldOutcomes: Record<HeldOutcome, string> = {
+const heldOutcomes: Record<
+  Exclude<HeldOutcome, "expired" | "unknown">,
+  string
+> = {
   confirmed:
     "The person confirmed it and it was carried out. Don't ask for it again.",
   declined:
     "The person declined it: it was not carried out and won't be. Don't ask for it again unless they say so.",
-  expired:
-    "It waited past the end of the company's day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh, with today's values.",
-  unknown:
-    "The person confirmed it and it was sent, but whether it took effect is unknown: it may have been carried out. It won't be sent again; check the outside system before asking for it again.",
   failed:
     "The person confirmed it, but carrying it out failed, so it may not have been done. It no longer waits for them; don't ask for it again unless they say so.",
 };
@@ -4011,9 +4031,27 @@ export class Workspace extends DurableObject<Env> {
    * it. Called by the chat's turn `turnId` as it starts a run
    * (`runTurn`): the turn's draft writes make one version (`saveDraft`).
    */
-  openCodeRun(chatId: ChatId, turnId: string, opening: CodeRunOpening): string {
+  openCodeRun(
+    chatId: ChatId,
+    turnId: string,
+    { continues, ...opening }: CodeRunOpening
+  ): string {
     const id = crypto.randomUUID();
     this.ctx.storage.transactionSync(() => {
+      // A run that carries on another's step rests on what that one read.
+      const carried =
+        continues === undefined
+          ? undefined
+          : this.#db
+              .select({ outsideText: chatCodeRuns.outsideText })
+              .from(chatCodeRuns)
+              .where(
+                and(
+                  eq(chatCodeRuns.id, continues),
+                  eq(chatCodeRuns.chatId, chatId)
+                )
+              )
+              .get();
       this.#db
         .insert(chatCodeRuns)
         .values({
@@ -4025,8 +4063,32 @@ export class Workspace extends DurableObject<Env> {
           ...codeRuntime(this.env),
           status: "running",
           startedAt: new Date(),
+          ...(carried?.outsideText === undefined
+            ? {}
+            : { outsideText: carried.outsideText }),
         })
         .run();
+      if (continues !== undefined) {
+        const sources = this.#db
+          .select({
+            sourceId: chatRunSources.sourceId,
+            withheldAt: chatRunSources.withheldAt,
+          })
+          .from(chatRunSources)
+          .where(
+            and(
+              eq(chatRunSources.chatId, chatId),
+              eq(chatRunSources.runId, continues)
+            )
+          )
+          .all();
+        if (sources.length > 0) {
+          this.#db
+            .insert(chatRunSources)
+            .values(sources.map((source) => ({ ...source, chatId, runId: id })))
+            .run();
+        }
+      }
       // The chat keeps the records of its latest runs only.
       this.#db
         .delete(chatCodeRuns)
@@ -4176,7 +4238,11 @@ export class Workspace extends DurableObject<Env> {
     // before handing it to the run (`recordSources`). A revoked run hands
     // nothing on.
     if (ended === "revoked") {
-      return { status: ended, readFrom: [] };
+      return {
+        status: ended,
+        readFrom: [],
+        held: this.#heldOfRun(chatId, runId),
+      };
     }
     const readFrom = this.#db
       .select({ sourceId: chatRunSources.sourceId })
@@ -4193,7 +4259,44 @@ export class Workspace extends DurableObject<Env> {
         .from(chatCodeRuns)
         .where(and(eq(chatCodeRuns.id, runId), eq(chatCodeRuns.chatId, chatId)))
         .get()?.outsideText ?? [];
-    return { status: ended, readFrom: [...readFrom, ...told] };
+    return {
+      status: ended,
+      readFrom: [...readFrom, ...told],
+      held: this.#heldOfRun(chatId, runId),
+    };
+  }
+
+  /** The calls code run `runId` of the chat had held, as held (`keepHeld`). */
+  #heldOfRun(chatId: ChatId, runId: string): string[] {
+    const kept = heldRunSchema.safeParse(
+      this.ctx.storage.kv.get(`${heldRunKeyPrefix}${chatId}`)
+    );
+    return kept.success && kept.data.runId === runId ? kept.data.ids : [];
+  }
+
+  /**
+   * Keeps the call `id`, which connect held for the chat's person, with
+   * the chat's code run `runId` that made it, for the run's step to wait
+   * on (`endTurnRun`): only while that run is open, else why not, and the
+   * call must not hand its pending reference on.
+   */
+  keepHeld(
+    chatId: ChatId,
+    runId: string,
+    id: string
+  ): "open" | "ended" | "revoked" {
+    const admission = this.admitFromCodeRun(chatId, runId);
+    if (admission.call !== "open") {
+      return admission.call;
+    }
+    const ids = this.#heldOfRun(chatId, runId);
+    if (!ids.includes(id)) {
+      this.ctx.storage.kv.put(`${heldRunKeyPrefix}${chatId}`, {
+        runId,
+        ids: [...ids, z.uuid().parse(id)],
+      });
+    }
+    return "open";
   }
 
   /**
@@ -6666,6 +6769,7 @@ export class Workspace extends DurableObject<Env> {
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${queuedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${copiedKeyPrefix}${id}`);
+      this.ctx.storage.kv.delete(`${heldRunKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${draftMadeKeyPrefix}${id}`);
       if (audited) {
         this.#outboxed(by, "chat.deleted", id, { declined: total });
@@ -7039,28 +7143,73 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Tells the agent of `personId`'s own chat how a call it had held for
-   * them ended (pending-actions.ts), a write or a read that visits, which
-   * it otherwise never learns: a notice in its context
-   * (`ChatSession.note`), which the turn under way reads before its next
-   * request, or else the next turn. The person isn't shown it: they
-   * decided it. No turn starts here: confirmed in the chat, its page goes
-   * on in a turn the person's own message starts (GRA-2224).
+   * Tells `personId`'s own chat that connect decided a call it had held
+   * for them (pending-actions.ts), so the code step that waits on it reads
+   * how it ended and goes on (`ChatSession.heldDecided`). The outcome is
+   * the release before's to read, whose Workspace took it for a note. Told
+   * twice, the step reads it once. No turn starts here.
    */
   async heldDecided(
     chatId: unknown,
     personId: string,
     held: { id: string; action: string },
-    outcome: HeldOutcome
+    _outcome: HeldOutcome
   ): Promise<void> {
     const chat = this.#ownChat(chatId, personId);
-    const { id, action } = heldSchema.parse(held);
-    // Once by the held call's ID: it is decided once, and its decider sends
-    // this again should this object reset under the call (pending-actions.ts).
-    await this.#note(
-      chat.id,
-      `The call you asked for, "${action}" (pending ID ${id}), was decided. ${heldOutcomes[outcome]} Read how it ended, with what it returned, with \`env.connections.outcome("${id}")\`.`,
-      `held:${id}`
+    const { id } = heldSchema.parse(held);
+    if (this.#isDeleting(chat.id) || this.#erasing) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    await this.#toSession(chat.id, async (session) => {
+      await session.heldDecided(id);
+    });
+  }
+
+  /**
+   * `personId`'s decisions on the calls their own chat's code step `step`
+   * waits on (`ChatSession.decide`): each taken at once, and carried out
+   * by the step once every call is decided.
+   */
+  async decideHeld(
+    chatId: unknown,
+    personId: string,
+    step: unknown,
+    decisions: unknown
+  ): Promise<ChatHeldDecided[]> {
+    const { id } = this.#graspChat(chatId, personId);
+    const parsed = z
+      .object({
+        step: z.string().min(1).max(maxToolCallIdChars),
+        // At most as many as one run's calls can hold.
+        decisions: z
+          .array(chatHeldDecisionSchema)
+          .min(1)
+          .max(codeLimits.subRequests),
+      })
+      .safeParse({ step, decisions });
+    if (!parsed.success) {
+      throw agentErrors.create("agent.invalid_request");
+    }
+    const decided = await this.#toSession(
+      id,
+      async (session) =>
+        await session.decide(personId, parsed.data.step, parsed.data.decisions)
+    );
+    // Every tab of the chat reads its held calls again: a decision made in
+    // one shows in all.
+    this.heldChanged(id);
+    return decided;
+  }
+
+  /** The code step of `personId`'s own chat that waits on its held calls. */
+  async heldStep(
+    chatId: unknown,
+    personId: string
+  ): Promise<ChatHeldStep | null> {
+    const { id } = this.#graspChat(chatId, personId);
+    return await this.#toSession(
+      id,
+      async (session) => await session.heldStep()
     );
   }
 

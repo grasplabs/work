@@ -23,6 +23,8 @@ import {
 import type {
   Conversation,
   ConversationView,
+  SignalResult,
+  TaskId,
   Cursor,
   EntryId,
   EntryRecord,
@@ -39,7 +41,13 @@ import type {
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import type { ChatMake, ChatQueued } from "@grasp-os/shared/chat";
+import type {
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
+  ChatMake,
+  ChatQueued,
+} from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
@@ -49,6 +57,7 @@ import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
 import { turnCheck } from "./agent-builds.ts";
+import { heldWritesEnd } from "./agent-connections.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
@@ -82,6 +91,14 @@ import type { ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
 import { callObject, workspace } from "./durable-objects.ts";
+import {
+  carryOutDecided,
+  declinedBy,
+  declineWaiting,
+  HeldDecision,
+  heldViewIn,
+} from "./held-steps.ts";
+import type { HeldDecisionValue, HeldStepView } from "./held-steps.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -717,6 +734,19 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
  */
 const liveSchema = z.object({
   run: z.object({}).optional(),
+  tools: z
+    .array(
+      z.object({
+        callId: z.string(),
+        name: z.string(),
+        status: z.string(),
+        taskId: z
+          .custom<TaskId>((value) => typeof value === "number")
+          .optional(),
+        details: z.unknown().optional(),
+      })
+    )
+    .optional(),
   generation: z
     .object({
       message: z
@@ -1029,6 +1059,28 @@ const recordOf = (
 };
 
 /** One chat's Harness, opened on its object's storage. */
+/** How a decision on held call `id` was taken, as its signal answered. */
+const decidedOf = (
+  id: string,
+  result: SignalResult | "unheld"
+): ChatHeldDecided => {
+  if (result === "delivered") {
+    return { id, outcome: "decided" };
+  }
+  if (result === "duplicate") {
+    return { id, outcome: "duplicate" };
+  }
+  return {
+    id,
+    outcome: "refused",
+    reason: agentErrors.create(
+      result === "unheld"
+        ? "agent.held_asked_before_update"
+        : "agent.held_call_not_found"
+    ).message,
+  };
+};
+
 export class ChatHarness {
   readonly #host: ChatHost;
   /** Its host's name for it, in what it logs. */
@@ -1068,6 +1120,20 @@ export class ChatHarness {
   #answering: string | undefined;
   /** Whether pi runs the agent now (`pi.live.run`). */
   #running = false;
+  /**
+   * The code step of the turn under way, as `pi.live` shows it: its task,
+   * which a decision on a call it held signals (held-steps.ts), its call,
+   * the calls it waits on once its code has run, and whether it is parked
+   * on them now, which no watchdog stops.
+   */
+  #step:
+    | {
+        taskId: TaskId;
+        callId: string;
+        held: HeldStepView[] | undefined;
+        parked: boolean;
+      }
+    | undefined;
   /**
    * The turn questions may be queued into now (`queueQuestion`): from once its own
    * question is in pi until it is about to settle.
@@ -1258,6 +1324,22 @@ export class ChatHarness {
       : null;
     const running = live.success && live.data.run !== undefined;
     this.#running = running;
+    this.#step = undefined;
+    for (const slot of live.success ? (live.data.tools ?? []) : []) {
+      if (
+        slot.name === "executeCode" &&
+        slot.taskId !== undefined &&
+        slot.status !== "done" &&
+        slot.status !== "pending"
+      ) {
+        this.#step = {
+          taskId: slot.taskId,
+          callId: slot.callId,
+          held: heldViewIn(slot.details),
+          parked: slot.status === "sleeping",
+        };
+      }
+    }
     this.#partial = partial;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
     if (partial !== null) {
@@ -2016,6 +2098,9 @@ export class ChatHarness {
     if (this.#open !== turnId) {
       return false;
     }
+    // Written instead of deciding: the step's calls still waiting are
+    // declined with it, and the run goes on to answer it.
+    await this.#declineWaiting(question.text);
     const input = questionInput(question);
     const queued = this.#conversation.submit(
       {
@@ -2169,7 +2254,8 @@ export class ChatHarness {
    * Stops the turn under way once pi has committed nothing for
    * `turnIdleMs`, or it has run `turnMostMs`: it ends as overdue, as a
    * turn its guard stopped ends, rather than keeping its chat busy without
-   * end. A turn waiting on a person isn't running: its holds end the turn.
+   * end. A step waiting on its person's decision isn't stopped: a decision,
+   * a stop or a message ends that wait (held-steps.ts).
    */
   async #watchdog(): Promise<void> {
     try {
@@ -2180,6 +2266,8 @@ export class ChatHarness {
         turn === undefined ||
         turn.ended ||
         !this.#running ||
+        // Waiting on its person, whose decision comes when it comes.
+        this.#step?.parked === true ||
         requestOf(turn)?.turnId !== this.#active ||
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
@@ -2231,6 +2319,130 @@ export class ChatHarness {
         },
       },
       context
+    );
+  }
+
+  /**
+   * Where a decision on the held call `id` goes: the turn's code step,
+   * under the key its call waits on; or, while that step's code still
+   * runs, under the call's first key, kept until the step waits on it
+   * (pi keeps a value that comes early). None when no step can hold it.
+   */
+  #signalFor(id: string): { taskId: TaskId; key: string } | undefined {
+    const step = this.#step;
+    if (step === undefined) {
+      return undefined;
+    }
+    if (step.held === undefined) {
+      return { taskId: step.taskId, key: id };
+    }
+    const call = step.held.find((held) => held.id === id);
+    return call === undefined
+      ? undefined
+      : { taskId: step.taskId, key: call.key };
+  }
+
+  /**
+   * Delivers `value` on the held call `id` to the step that holds it:
+   * `delivered`, `duplicate` for one decided already (a second press, a
+   * second tab, a decision told twice), or why not.
+   */
+  async #signal(
+    id: string,
+    value: HeldDecisionValue
+  ): Promise<SignalResult | "unheld"> {
+    const target = this.#signalFor(id);
+    if (target === undefined) {
+      return "unheld";
+    }
+    return await this.#harness.signal(
+      target.taskId,
+      HeldDecision,
+      target.key,
+      value,
+      context
+    );
+  }
+
+  /**
+   * Takes `decisions`, the chat's person's, on the held calls of the
+   * turn's code step `step` (held-steps.ts), each as its call's signal:
+   * decided, a duplicate of one decided already (no error), or refused
+   * with why. A call no step waits on was asked before an update, by code
+   * that never waited: declined in connect, for the agent to ask again.
+   * Only from the chat's Workspace, which checked the chat is the
+   * person's.
+   */
+  async decide(
+    personId: string,
+    step: string,
+    decisions: readonly ChatHeldDecision[]
+  ): Promise<ChatHeldDecided[]> {
+    const unheld: string[] = [];
+    const decided = await Promise.all(
+      decisions.map(async (taken) => {
+        const { id } = taken;
+        const result =
+          this.#step?.callId === step || this.#step === undefined
+            ? await this.#signal(
+                id,
+                taken.decision === "approve"
+                  ? { decision: "approve", inputHash: taken.inputHash }
+                  : { decision: "decline" }
+              )
+            : "closed";
+        if (result === "unheld") {
+          unheld.push(id);
+        }
+        return decidedOf(id, result);
+      })
+    );
+    if (unheld.length > 0) {
+      await declineWaiting(
+        this.#env,
+        personId,
+        unheld.map((id) => ({ id, key: id, reason: null, answer: null }))
+      );
+    }
+    return decided;
+  }
+
+  /**
+   * Tells the step that waits on the held call `id` that connect decided
+   * it outside the chat (a Teams card, the Inbox, a page of the release
+   * before): it reads how it ended there. Nothing when no step waits on it.
+   */
+  async heldDecided(id: string): Promise<void> {
+    await this.#signal(id, { decision: "settled" });
+  }
+
+  /** The turn's code step that waits on its held calls, if one does. */
+  heldStep(): ChatHeldStep | null {
+    const step = this.#step;
+    return step?.held === undefined
+      ? null
+      : {
+          step: step.callId,
+          calls: step.held.map(({ id, state, reason }) => ({
+            id,
+            state,
+            reason,
+          })),
+        };
+  }
+
+  /**
+   * Declines the calls the turn's step still waits on, as the person wrote
+   * `text` instead of deciding them: the step goes on with that as why.
+   */
+  async #declineWaiting(text: string): Promise<void> {
+    const waiting = this.#step?.held?.filter(
+      ({ state }) => state === "waiting"
+    );
+    await Promise.all(
+      (waiting ?? []).map(
+        async ({ id }) => await this.#signal(id, declinedBy(text))
+      )
     );
   }
 
@@ -2379,6 +2591,22 @@ export class ChatHarness {
       loader: quietLoader(env.LOADER),
       sandbox: () => sessionHost(env),
       codeTimeoutMs: codeTimeoutMs(env),
+      held: {
+        until: async () => await heldWritesEnd(env, scope),
+        carryOut: async (runId, calls, decisions) =>
+          await carryOutDecided(
+            env,
+            { ...scope, runId },
+            calls,
+            decisions,
+            (work) => {
+              this.#host.waitUntil(work);
+            }
+          ),
+        decline: async (calls) => {
+          await declineWaiting(env, scope.personId, calls);
+        },
+      },
     };
   }
 

@@ -30,6 +30,9 @@ import type {
   ChatSearchHit,
   ChatStart,
   ChatsApi,
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
   ChatStopped,
   ChatAgent,
   ChatSummary,
@@ -1452,6 +1455,31 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     await withPerson(this.#check, async ({ userId }) => {
       await this.#chatsOf(userId).sendNow(await this.#idOf(chatId), userId);
     });
+  }
+
+  async heldStep(chatId: string): Promise<ChatHeldStep | null> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await this.#chatsOf(userId).heldStep(await this.#idOf(chatId), userId)
+    );
+  }
+
+  async decide(
+    chatId: string,
+    step: string,
+    decisions: ChatHeldDecision[]
+  ): Promise<ChatHeldDecided[]> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await this.#chatsOf(userId).decideHeld(
+          await this.#idOf(chatId),
+          userId,
+          step,
+          decisions
+        )
+    );
   }
 
   async cancel(chatId: string): Promise<ChatStopped | false> {

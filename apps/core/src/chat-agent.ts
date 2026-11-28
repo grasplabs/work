@@ -55,7 +55,12 @@ import {
   withheldAssistant,
   withheldResult,
 } from "./agent.ts";
-import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
+import type {
+  CodeRuns,
+  HeldSteps,
+  QuestionAbout,
+  TurnContext,
+} from "./agent.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -103,6 +108,8 @@ export interface ChatAgent {
   sandbox?: () => Fetcher | undefined;
   /** Each code run's wall-clock limit (`codeTimeoutMs`). */
   codeTimeoutMs: number;
+  /** How a step whose code held calls waits and goes on (held-steps.ts). */
+  held: HeldSteps;
   /**
    * The chat's transcript as the turn starts: the files it read or wrote,
    * which `editFile` may change.

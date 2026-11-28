@@ -6,10 +6,13 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Schema, Static } from "@earendil-works/pi-schema";
+import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { AgentScope } from "../src/agent-scope.ts";
@@ -143,6 +146,104 @@ export const personalChatsOf = async (
   return { id, stub, provider, agent, newChat };
 };
 
+/** What reads and decides a chat's held calls: its person's session. */
+interface HeldDecider {
+  api: {
+    chats: {
+      heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+      decide: (
+        chatId: string,
+        step: string,
+        decisions: { id: string; decision: "decline" }[]
+      ) => Promise<unknown>;
+    };
+    pendingActions: { list: () => Promise<PendingAction[]> };
+  };
+}
+
+/**
+ * The code step of chat `chatId` once it waits on `count` held calls, as
+ * its person reads it (`ChatsApi.heldStep`), with those calls' held
+ * actions, in the step's order.
+ */
+export const waitingStep = async (
+  person: HeldDecider,
+  chatId: string,
+  count = 1
+): Promise<{ step: ChatHeldStep; held: PendingAction[] }> => {
+  const step = await vi.waitFor(
+    async () => {
+      const found = await person.api.chats.heldStep(chatId);
+      expect(found?.calls.length).toBe(count);
+      return found ?? { step: "", calls: [] };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  const listed = await person.api.pendingActions.list();
+  return {
+    step,
+    held: step.calls.flatMap(
+      ({ id }) => listed.find((action) => action.id === id) ?? []
+    ),
+  };
+};
+
+/**
+ * Runs `asking`, a question whose turn's code step holds `count` calls
+ * for `person`: once the step waits on them (`waitingStep`), `decide`
+ * decides them, and the turn's end is what this returns.
+ */
+export const askHolding = async <T>(
+  person: HeldDecider,
+  chatId: string,
+  asking: Promise<T>,
+  decide: (waiting: {
+    step: ChatHeldStep;
+    held: PendingAction[];
+  }) => Promise<unknown>,
+  count = 1
+): Promise<T> => {
+  // Settled however the decision goes, so a failure leaves nothing running.
+  const asked = (async (): Promise<{ value: T } | { error: unknown }> => {
+    try {
+      return { value: await asking };
+    } catch (error) {
+      return { error };
+    }
+  })();
+  await decide(await waitingStep(person, chatId, count));
+  const ended = await asked;
+  if ("error" in ended) {
+    throw ended.error;
+  }
+  return ended.value;
+};
+
+/**
+ * Asks `text` in `chat`, whose turn's code step holds `count` calls for
+ * `person`, and declines them all once it waits on them: what a test of
+ * the hold alone needs, so the turn ends with nothing sent.
+ */
+export const askDeclining = async (
+  person: HeldDecider,
+  chat: { chat: { id: string }; ask: (text: string) => Promise<unknown> },
+  text: string,
+  count = 1
+): Promise<void> => {
+  await askHolding(
+    person,
+    chat.chat.id,
+    chat.ask(text),
+    async ({ step, held }) =>
+      await person.api.chats.decide(
+        chat.chat.id,
+        step.step,
+        held.map(({ id }) => ({ id, decision: "decline" as const }))
+      ),
+    count
+  );
+};
+
 /** The chat's transcript, as the object keeps it. */
 export const transcript = async (
   stub: WorkspaceStub,
@@ -232,6 +333,7 @@ const resultSchema = z.strictObject({
   returned: z.unknown().optional(),
   status: z.string().optional(),
   error: z.string().optional(),
+  held: z.array(z.unknown()).optional(),
   cut: z.literal(true).optional(),
 });
 

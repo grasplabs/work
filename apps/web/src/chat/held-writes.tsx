@@ -634,12 +634,16 @@ export const HeldWriteDetails = ({
   );
 };
 
-/** A held write as a confirmation in the chat: what it is, everything it sends, Reject and Confirm. */
+/**
+ * A held write as a confirmation in the chat: what it is, everything it
+ * sends, Reject and Confirm. The agent's step waits on it and goes on in
+ * the same turn once it is decided (core's held-steps.ts): nothing is
+ * asked for it.
+ */
 export const HeldWrite = ({
   action,
   pause,
   onDecided,
-  onConfirmed,
 }: {
   action: PendingAction;
   /** Held a moment after an answer in the chat moved this card into place. */
@@ -650,8 +654,6 @@ export const HeldWrite = ({
    * fails is gone, its card with it, and only the list can say why.
    */
   onDecided: (failed?: DecisionFailed) => void;
-  /** Told once the person's confirmation went through. */
-  onConfirmed: () => void;
 }) => {
   const { busy, run } = useCoreAction();
   const router = useRouter();
@@ -668,19 +670,13 @@ export const HeldWrite = ({
   // Read again however it went: a failed decision may have changed
   // something too (the action gone already, say).
   const decide = async (
-    decision: (session: Session) => Promise<unknown>,
-    confirming: boolean
+    decision: (session: Session) => Promise<unknown>
   ): Promise<void> => {
     let reason: string | undefined;
     await run(decision, (failed) => {
       reason = failed;
     });
     onDecided(reason === undefined ? undefined : { what, reason });
-    if (confirming && reason === undefined) {
-      onConfirmed();
-    }
-    // Core notes the decision in the chat, which moves it up the chat
-    // list: the list is read again so it shows under its new time.
     await router.invalidate();
   };
   return (
@@ -709,7 +705,7 @@ export const HeldWrite = ({
                 : t`Don't let ${connection} visit ${visited}`
             }
             onPress={async () => {
-              await decide(declineHeld(action), false);
+              await decide(declineHeld(action));
             }}
             pausedBy={pausedBy}
             variant="outline"
@@ -729,7 +725,7 @@ export const HeldWrite = ({
                 : t`Let ${connection} visit ${visited}`
             }
             onPress={async () => {
-              await decide(confirmHeld(action), true);
+              await decide(confirmHeld(action));
             }}
             pausedBy={pausedBy}
           >
@@ -1081,7 +1077,6 @@ const ChatHeldWrites = ({
         <HeldWrite
           action={action}
           key={action.id}
-          onConfirmed={onConfirmed}
           onDecided={decided}
           pause={pause}
         />
@@ -1093,8 +1088,10 @@ const ChatHeldWrites = ({
 /**
  * The chat's held writes, each with confirm and reject. Read again when
  * `version` changes (core says the agent had a write held: `ChatUpdate.held`) and after each
- * decision. `onConfirmed` is told each time a confirmation went through:
- * a rejection, or one that failed, tells it nothing.
+ * decision. `onConfirmed` is told each time a held App write's
+ * confirmation went through: a rejection, or one that failed, tells it
+ * nothing. A held connection write tells it nothing: the agent's step
+ * waits on it and goes on by itself (core's held-steps.ts).
  */
 export const HeldWrites = ({
   chatId,

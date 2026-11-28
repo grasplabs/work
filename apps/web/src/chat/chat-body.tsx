@@ -276,9 +276,11 @@ export const ChatConversation = ({
               void ask(t`The packages are approved. Carry on.`);
             }
           }}
-          // Confirmed, the agent reads how it ended and goes on, in a turn
-          // the person's own message starts, as for approved packages:
-          // the decision itself reaches it as a note (GRA-2224).
+          // A held App write confirmed: the agent reads how it ended and
+          // goes on, in a turn the person's own message starts, as for
+          // approved packages: the decision itself reaches it as a note
+          // (GRA-2224). A held connection write needs none: the step that
+          // held it waits for it and goes on in the same turn.
           onConfirmed={() => {
             if (!view.running) {
               void ask(t`Confirmed. Carry on.`);
