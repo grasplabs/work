@@ -742,6 +742,136 @@ describe("building approved packages", () => {
     });
   });
 
+  it("reads a package's browser field for a page and for a server: the main it replaces, and the files and Node modules its code imports", async () => {
+    const name = named("fields");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        main: "node.js",
+        license: "MIT",
+        browser: {
+          "./node.js": "./web.js",
+          "./adapters/http.js": false,
+          fs: false,
+        },
+      },
+      files: {
+        "node.js": 'import "http";\nexport const built = "for Node";',
+        "web.js":
+          'import * as http from "./adapters/http.js";\nimport fs from "fs";\nexport const built = "for the web";\nexport const left = [http, fs];',
+        "adapters/http.js": 'export * from "http";',
+      },
+    });
+    const { builder, app, request } = await approvedPackage(name);
+    const built = async (target: "browser" | "worker") => {
+      const { modules, refused } = await buildPackages(
+        env,
+        actorOf(builder),
+        { type: "app", id: app },
+        request.graphHash,
+        target
+      );
+      return {
+        web: modules[name]?.includes("for the web"),
+        node: modules[name]?.includes("for Node"),
+        refused,
+      };
+    };
+
+    expect({
+      page: await built("browser"),
+      server: await built("worker"),
+    }).toStrictEqual({
+      page: { web: true, node: false, refused: {} },
+      server: { web: true, node: false, refused: {} },
+    });
+  });
+
+  it("resolves a package's import of its own name through its own exports", async () => {
+    const name = named("itself");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js", "./parts": "./parts.js" },
+      },
+      files: {
+        "index.js": `export { part } from ${JSON.stringify(`${name}/parts`)};`,
+        "parts.js": 'export const part = "a part of its own";',
+      },
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser"
+    );
+
+    expect({
+      built: modules[name]?.includes("a part of its own"),
+      refused,
+    }).toStrictEqual({ built: true, refused: {} });
+  });
+
+  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, and refuses one it imports statically", async () => {
+    const [name, optional, peer] = [
+      named("extras"),
+      named("optional"),
+      named("peer"),
+    ];
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { "./later": "./later.js", "./now": "./now.js" },
+        optionalDependencies: { [optional]: "^1.0.0" },
+        peerDependencies: { [peer]: "^1.0.0" },
+        peerDependenciesMeta: { [peer]: { optional: true } },
+      },
+      files: {
+        "later.js": `export const later = async () => await import(${JSON.stringify(optional)});`,
+        "now.js": `export * from ${JSON.stringify(peer)};`,
+      },
+    });
+    const { builder, app, request } = await approvedPackage(name, [
+      `${name}/later`,
+      `${name}/now`,
+    ]);
+
+    const { modules, refused } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser"
+    );
+
+    expect({
+      built: Object.keys(modules),
+      notInstalled: modules[`${name}/later`]?.includes("MODULE_NOT_FOUND"),
+      refused,
+    }).toStrictEqual({
+      built: [`${name}/later`],
+      notInstalled: true,
+      refused: {
+        [`${name}/now`]: [
+          expect.stringContaining(
+            `${peer}, an optional dependency of its, which isn't installed`
+          ),
+        ],
+      },
+    });
+  });
+
   it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
     const name = named("modes");
     await publish({

@@ -9,7 +9,11 @@
  *   through the importing package's own edges in the lock, to that exact
  *   version, never a package it merely shares a graph with. Node's
  *   built-ins (`fs`, `node:crypto`) are no package of the lock, so they
- *   are refused like any other.
+ *   are refused like any other. A package's `browser` map replaces a
+ *   module only with a file of its own, an empty module or one of its
+ *   own dependencies; a package importing its own name stays inside
+ *   itself; and an optional dependency the lock leaves out becomes a
+ *   module that fails as not installed, reaching nothing.
  * - Leaving its own files: a path is resolved inside its package or not
  *   at all (`..` out of it, an absolute path, another `node_modules`).
  *   The tarball's links, devices and other non-files are never read.
@@ -28,7 +32,12 @@ import type {
   PackageBuildAnswer,
   PackageTarball,
 } from "@grasp-os/shared/packages";
-import type { Message, OnResolveResult, Plugin } from "esbuild-wasm";
+import type {
+  ImportKind,
+  Message,
+  OnResolveResult,
+  Plugin,
+} from "esbuild-wasm";
 import { build, initialize } from "esbuild-wasm/esm/browser.js";
 import { unpackTar } from "modern-tar";
 import {
@@ -45,10 +54,15 @@ import { kitPeers } from "../kit.ts";
  */
 export type PackageTarget = "browser" | "worker";
 
-/** The conditions a package's `exports` are read with, by target. */
+/**
+ * The conditions a package's `exports` are read with, by target. A
+ * Worker's are Wrangler's own (`workerd`, `worker`, `browser`: its
+ * `WRANGLER_BUILD_CONDITIONS` default), as Cloudflare bundles a Worker: a
+ * Worker has the web's APIs, not Node's.
+ */
 const conditionsOf: Record<PackageTarget, string[]> = {
   browser: ["browser", "import", "module"],
-  worker: ["workerd", "worker", "import", "module"],
+  worker: ["workerd", "worker", "browser", "import", "module"],
 };
 
 /** React's own packages: in a page, only ever the kit's. */
@@ -73,10 +87,22 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 // oxlint-disable-next-line require-unicode-regexp
 const anything = /.*/;
 
-/** One package's files, by path within it, and its package.json. */
+/**
+ * What a package's `browser` field puts in place of a module its own
+ * code imports, by a path in the package (`./lib/node.js`, normalised) or
+ * a package name (`fs`): a path in the package (`./lib/web.js`), another
+ * package, or `false`, an empty module. The field's specification
+ * (github.com/defunctzombie/package-browser-field-spec), as esbuild reads
+ * it for its `browser` platform (esbuild.github.io/api/#platform), which
+ * Wrangler bundles a Worker for too.
+ */
+type BrowserMap = ReadonlyMap<string, string | false>;
+
+/** One package's files, by path within it, its package.json and its `browser` map. */
 interface Unpacked {
   files: Map<string, Uint8Array>;
   manifest: Record<string, unknown>;
+  browser: BrowserMap;
 }
 
 /** A path within a package, normalised, or undefined if it would leave it. */
@@ -95,6 +121,30 @@ export const withinPackage = (path: string): string | undefined => {
     }
   }
   return segments.includes("node_modules") ? undefined : segments.join("/");
+};
+
+/**
+ * Whether a `browser` key or value is a path (`./x`, `../x`, `/x`, `.`,
+ * `..`), as esbuild tells them apart; anything else names a package.
+ */
+const isPath = (text: string): boolean =>
+  text === "." || text === ".." || /^\.{0,2}\//u.test(text);
+
+/** A package.json's `browser` field in its object form, each path key normalised. */
+const browserMapOf = (manifest: Record<string, unknown>): BrowserMap => {
+  const map = new Map<string, string | false>();
+  const field = manifest.browser;
+  if (typeof field !== "object" || field === null || Array.isArray(field)) {
+    return map;
+  }
+  const entries: [string, unknown][] = Object.entries(field);
+  for (const [key, value] of entries) {
+    const path = isPath(key) ? withinPackage(key) : key;
+    if ((value === false || typeof value === "string") && path !== undefined) {
+      map.set(isPath(key) ? `./${path}` : key, value);
+    }
+  }
+  return map;
 };
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -174,7 +224,8 @@ const unpack = async (
   ) {
     throw new RefusedError(`${key}: its package.json can't be read.`);
   }
-  return { files, manifest: { ...manifest } };
+  const read: Record<string, unknown> = { ...manifest };
+  return { files, manifest: read, browser: browserMapOf(read) };
 };
 
 /** The first file of `path`'s candidates a package has. */
@@ -182,9 +233,11 @@ const fileOf = (pkg: Unpacked, path: string): string | undefined =>
   candidates(path).find((candidate) => pkg.files.has(candidate));
 
 /**
- * Where `subpath` (`.` or `./x`) of a package leads, as Node reads its
- * package.json: `exports` if it has them, else `module` or `main` for the
- * package itself, else the path. Undefined when nothing matches.
+ * Where `subpath` (`.` or `./x`) of a package leads, as a path within it,
+ * as Node reads its package.json: `exports` if it has them, else, for the
+ * package itself, its `browser` field when that names a file (it stands
+ * in for `main`, as esbuild reads it), `module` or `main`, else the path.
+ * Undefined when nothing matches.
  */
 const exported = (
   pkg: Unpacked,
@@ -192,14 +245,17 @@ const exported = (
   conditions: readonly string[]
 ): string | undefined => {
   let target: string | undefined;
-  if (pkg.manifest.exports === undefined) {
-    target =
-      subpath === "."
-        ? (legacy(pkg.manifest, {
-            browser: false,
-            fields: ["module", "main"],
-          }) ?? ".")
-        : subpath;
+  const { browser, exports } = pkg.manifest;
+  if (exports === undefined) {
+    if (subpath !== ".") {
+      target = subpath;
+    } else if (typeof browser === "string") {
+      target = browser;
+    } else {
+      target =
+        legacy(pkg.manifest, { browser: false, fields: ["module", "main"] }) ??
+        ".";
+    }
   } else {
     try {
       target = exportsOf(pkg.manifest, subpath, {
@@ -210,8 +266,28 @@ const exported = (
       target = undefined;
     }
   }
-  const path = target === undefined ? undefined : withinPackage(target);
-  return path === undefined ? undefined : fileOf(pkg, path);
+  return target === undefined ? undefined : withinPackage(target);
+};
+
+/**
+ * Whether `manifest` names `name` an optional dependency or an optional
+ * peer: what the lock leaves out, as npm does with `--omit=optional`,
+ * and which npm's docs leave the package to do without ("it is still
+ * your program's responsibility to handle the lack of the dependency").
+ */
+const isOptional = (manifest: Record<string, unknown>, name: string) => {
+  const { optionalDependencies, peerDependenciesMeta } = manifest;
+  const named = (field: unknown): unknown =>
+    typeof field === "object" && field !== null && Object.hasOwn(field, name)
+      ? Reflect.get(field, name)
+      : undefined;
+  const peer = named(peerDependenciesMeta);
+  return (
+    named(optionalDependencies) !== undefined ||
+    (typeof peer === "object" &&
+      peer !== null &&
+      Reflect.get(peer, "optional") === true)
+  );
 };
 
 /** Where a module is: its package's `name@version` and its file. */
@@ -256,9 +332,114 @@ const lockPlugin = (
         : edges[name];
     return version === undefined ? undefined : `${name}@${version}`;
   };
-  const bare = (specifier: string, from?: Located): OnResolveResult => {
+  /**
+   * The package `name` is to `from`: the one it depends on in the lock,
+   * or itself. A package importing itself by name is resolved through
+   * its own `exports`, before any dependency of that name, as Node does
+   * ("Self-referencing a package using its name"); without them Node
+   * finds it where it is installed, unless a dependency of that name is
+   * nested in it.
+   */
+  const packageOf = (name: string, from?: Located): string | undefined => {
+    const edge = dependency(name, from);
+    if (from === undefined || lock.packages[from.key]?.name !== name) {
+      return edge;
+    }
+    return packages.get(from.key)?.manifest.exports === undefined
+      ? (edge ?? from.key)
+      : from.key;
+  };
+  /**
+   * What `from` gets for a package `name` it doesn't depend on in the
+   * lock: one of its optional dependencies, where its code can do without
+   * it, fails as it would where it isn't installed; a static import never
+   * can. Anything else is refused.
+   */
+  const unlocked = (
+    name: string,
+    from: Located | undefined,
+    kind: ImportKind
+  ): OnResolveResult => {
+    const who = from?.key ?? "The code";
+    const own = from === undefined ? undefined : packages.get(from.key);
+    if (own === undefined || !isOptional(own.manifest, name)) {
+      return refused(
+        `${who} imports ${name}, which it doesn't depend on in the lock.`
+      );
+    }
+    return kind === "import-statement"
+      ? refused(
+          `${who} imports ${name}, an optional dependency of its, which isn't installed.`
+        )
+      : { path: name, namespace: "missing" };
+  };
+  /**
+   * `path` within package `key`, or what its `browser` map puts in its
+   * place, unless `mapped` already; `missing` when it has no such file.
+   */
+  const inPackage = (
+    key: string,
+    path: string | undefined,
+    specifier: string,
+    kind: ImportKind,
+    mapped: boolean,
+    missing: string
+  ): OnResolveResult => {
+    const pkg = packages.get(key);
+    if (pkg === undefined) {
+      return refused(`${key} isn't in the lock.`);
+    }
+    if (!mapped && path !== undefined) {
+      for (const candidate of candidates(path)) {
+        const value = pkg.browser.get(`./${candidate}`);
+        if (value !== undefined) {
+          // oxlint-disable-next-line no-use-before-define -- each resolves through the other
+          return replaced(value, { key, file: candidate }, specifier, kind);
+        }
+      }
+    }
+    const file = path === undefined ? undefined : fileOf(pkg, path);
+    return file === undefined ? refused(missing) : located({ key, file });
+  };
+  /**
+   * What the `browser` map of `at`'s package puts in place of `specifier`:
+   * an empty module, a file of its own, or a package it depends on.
+   */
+  const replaced = (
+    value: string | false,
+    at: Located,
+    specifier: string,
+    kind: ImportKind
+  ): OnResolveResult => {
+    if (value === false) {
+      return { path: specifier, namespace: "empty" };
+    }
+    return isPath(value)
+      ? inPackage(
+          at.key,
+          withinPackage(value),
+          specifier,
+          kind,
+          true,
+          `${at.key} puts ${value} in place of ${specifier}, which isn't a file of its own.`
+        )
+      : // oxlint-disable-next-line no-use-before-define -- each resolves through the other
+        bare(value, at, kind, true);
+  };
+  const bare = (
+    specifier: string,
+    from: Located | undefined,
+    kind: ImportKind,
+    mapped = false
+  ): OnResolveResult => {
     const name = entryPackage(specifier);
     const who = from?.key ?? "The code";
+    const own = from === undefined ? undefined : packages.get(from.key);
+    // What its code imports, its `browser` map replaces first.
+    const value = mapped ? undefined : own?.browser.get(specifier);
+    if (from !== undefined && value !== undefined) {
+      return replaced(value, from, specifier, kind);
+    }
     // A page's React is the kit's, whatever version a package asks for:
     // left for the page build to point at the kit's module, and refused
     // past what the kit has, never bundled as a second copy.
@@ -269,18 +450,22 @@ const lockPlugin = (
             `${who} imports ${specifier}, which the kit's React doesn't have.`
           );
     }
-    const key = dependency(name, from);
+    const key = packageOf(name, from);
     const pkg = key === undefined ? undefined : packages.get(key);
     if (key === undefined || pkg === undefined) {
-      return refused(
-        `${who} imports ${name}, which it doesn't depend on in the lock.`
-      );
+      return unlocked(name, from, kind);
     }
     const subpath = `.${specifier.slice(name.length)}`;
-    const file = exported(pkg, subpath, conditions);
-    return file === undefined
-      ? refused(`${who} imports ${specifier}, which ${key} doesn't export.`)
-      : located({ key, file });
+    // Where its `exports` lead for the conditions is final, as esbuild
+    // reads them; without them, its `browser` map replaces the file too.
+    return inPackage(
+      key,
+      exported(pkg, subpath, conditions),
+      specifier,
+      kind,
+      pkg.manifest.exports !== undefined,
+      `${who} imports ${specifier}, which ${key} doesn't export.`
+    );
   };
   return {
     name: "grasp-lock",
@@ -288,7 +473,14 @@ const lockPlugin = (
       on.onResolve({ filter: anything }, ({ path, pluginData, kind }) => {
         const from = isLocated(pluginData) ? pluginData : undefined;
         if (kind === "entry-point") {
-          return bare(path);
+          return bare(path, undefined, kind);
+        }
+        if (
+          from !== undefined &&
+          !isPath(path) &&
+          packages.get(from.key)?.browser.has(path) === true
+        ) {
+          return bare(path, from, kind);
         }
         if (remote.test(path)) {
           return refused(
@@ -321,7 +513,7 @@ const lockPlugin = (
             );
           }
           if (!mapped.startsWith("./")) {
-            return bare(mapped, from);
+            return bare(mapped, from, kind);
           }
           inside = withinPackage(mapped);
         } else if (path.startsWith(".")) {
@@ -330,15 +522,28 @@ const lockPlugin = (
             slash === -1 ? path : `${from.file.slice(0, slash)}/${path}`
           );
         } else if (!path.startsWith("/")) {
-          return bare(path, from);
+          return bare(path, from, kind);
         }
-        const file = inside === undefined ? undefined : fileOf(pkg, inside);
-        return file === undefined
-          ? refused(
-              `${from.key} imports ${path}, which isn't a file of its own.`
-            )
-          : located({ key: from.key, file });
+        return inPackage(
+          from.key,
+          inside,
+          path,
+          kind,
+          false,
+          `${from.key} imports ${path}, which isn't a file of its own.`
+        );
       });
+      // What a `browser` map leaves out: an empty module, as esbuild's.
+      on.onLoad({ filter: anything, namespace: "empty" }, () => ({
+        contents: "",
+        loader: "js",
+      }));
+      // An optional dependency that isn't installed, where the code can do
+      // without it: loading it fails as Node's does.
+      on.onLoad({ filter: anything, namespace: "missing" }, ({ path }) => ({
+        contents: `throw Object.assign(new Error(${JSON.stringify(`Cannot find module '${path}': it is an optional dependency, which isn't installed.`)}), { code: "MODULE_NOT_FOUND" });`,
+        loader: "js",
+      }));
       on.onLoad({ filter: anything, namespace: "pkg" }, ({ pluginData }) => {
         if (!isLocated(pluginData)) {
           return {
