@@ -1,18 +1,22 @@
 /**
  * Core's startup time, measured on a built release the same way every
- * time, and checked against `startupBudgetMs`: core's modules, exactly as
+ * time, and checked against `startupBudget`: core's modules, exactly as
  * the release ships them, served by plain workerd, timed from workerd's
- * launch to its first answer, against an empty Worker's served the same
- * way. Each serves one request, which imports the Worker's main module
- * and answers once it has run: the parse and compile of core's bundle,
- * and everything its modules do at import, the work Cloudflare counts as
- * startup and checks against its 1 s limit on every upload
+ * launch to its first answer. That one request imports the Worker's main
+ * module and answers once it has run: the parse and compile of core's
+ * bundle, and everything its modules do at import, the work Cloudflare
+ * counts as startup and checks against its 1 s limit on every upload
  * (https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time).
- * The empty Worker's time, workerd's own launch, is taken off.
+ * An empty Worker's time, workerd's own launch, is taken off.
  *
- * Runs alternate between the two, so a machine that slows down slows both,
- * and the median of `runs` stands. A local figure, not Cloudflare's: the
- * admin logs Cloudflare's own for every upload (`deploy.startup_time`,
+ * CI's runners aren't all one machine: one release's startup took 581 ms
+ * on one and 738 ms on another (November 2026). So the budget is a
+ * multiple of a reference Worker's startup on the same machine in the
+ * same run: `referenceSource`, code that never changes, that is compiled
+ * and run as it's imported as core's is. Runs alternate between the
+ * three, so a machine that slows down slows all, and the median of `runs`
+ * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
+ * own for every upload (`deploy.startup_time`,
  * apps/admin/src/hosting/operation.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
@@ -32,13 +36,32 @@ import { nativeWorkerd } from "../workerd-sandbox.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 
 /**
- * The most core's startup may take here, in milliseconds: what CI's
- * runner measured on the release job (581 ms, November 2026, its nine
- * starts within 2% of each other) with about 30% headroom, so a change
- * that makes core start much slower fails its pull request. The job's log prints the
- * figure every run. Change it here, saying why in the pull request.
+ * The most core's startup may take, as a multiple of the reference
+ * Worker's: what CI measured on the release job (RATIO_MEASURED, November
+ * 2026) with about HEADROOM headroom, so a change that makes core start
+ * much slower fails its pull request. The job's log prints both figures
+ * every run. Change it here, saying why in the pull request.
  */
-export const startupBudgetMs = 750;
+export const startupBudget = 9;
+
+/**
+ * The reference Worker's one module: `referenceEntries` functions, each
+ * compiled as the module is, and an entry each in a table built as it's
+ * imported, objects, arrays and strings made as core's modules make
+ * theirs. Never to change: the budget is a multiple of its startup.
+ */
+const referenceEntries = 20_000;
+const referenceSource = (): string => {
+  const lines = ["const table = new Map();"];
+  for (let entry = 0; entry < referenceEntries; entry += 1) {
+    lines.push(
+      `function f${entry}(a, b) { const c = a + b * ${entry}; if (c > ${entry}) { return [c, String(a), { a, b }]; } return null; }`,
+      `table.set("k${entry}", { at: ${entry}, run: f${entry}, words: "k${entry} of the table".split(" ") });`
+    );
+  }
+  lines.push("export default table;");
+  return `${lines.join("\n")}\n`;
+};
 
 /** How many times each Worker is started; the median counts. */
 const runs = 9;
@@ -187,6 +210,8 @@ try {
   write("core/starter.js", starter(core.mainModule));
   write("empty/starter.js", starter("empty.js"));
   write("empty/empty.js", "export default {};\n");
+  write("reference/starter.js", starter("reference.js"));
+  write("reference/reference.js", referenceSource());
 
   const port = await freePort();
   const capnp = (worker: string, modules: readonly string[]): string => {
@@ -208,23 +233,31 @@ try {
   const emptyConfig = capnp("empty", [
     `(name = "empty.js", esModule = embed "empty/empty.js")`,
   ]);
+  const referenceConfig = capnp("reference", [
+    `(name = "reference.js", esModule = embed "reference/reference.js")`,
+  ]);
   const coreConfig = capnp("core", coreModules);
 
   const empty: number[] = [];
+  const reference: number[] = [];
   const started: number[] = [];
   for (let run = 0; run < runs; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one start at a time, or they'd share the CPU
     empty.push(await timeStart(emptyConfig, port));
     // oxlint-disable-next-line no-await-in-loop -- one start at a time, or they'd share the CPU
+    reference.push(await timeStart(referenceConfig, port));
+    // oxlint-disable-next-line no-await-in-loop -- one start at a time, or they'd share the CPU
     started.push(await timeStart(coreConfig, port));
   }
-  const startupMs = Math.round(median(started) - median(empty));
+  const startupMs = median(started) - median(empty);
+  const referenceMs = median(reference) - median(empty);
+  const times = startupMs / referenceMs;
   console.info(
-    `Core's startup: ${startupMs} ms (budget ${startupBudgetMs} ms). First answers in ms, core: ${rounded(started)}; empty Worker: ${rounded(empty)}.`
+    `Core's startup: ${Math.round(startupMs)} ms, ${times.toFixed(2)} times the reference Worker's ${Math.round(referenceMs)} ms (budget ${startupBudget} times). First answers in ms, core: ${rounded(started)}; reference: ${rounded(reference)}; empty Worker: ${rounded(empty)}.`
   );
-  if (startupMs > startupBudgetMs) {
+  if (times > startupBudget) {
     throw new Error(
-      `Core's startup, ${startupMs} ms, is over its budget of ${startupBudgetMs} ms (scripts/release/startup-time.ts)`
+      `Core's startup is ${times.toFixed(2)} times the reference Worker's, over its budget of ${startupBudget} (scripts/release/startup-time.ts)`
     );
   }
 } finally {
