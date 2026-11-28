@@ -3,6 +3,7 @@ import type {
   ChatHeldDecided,
   ChatHeldDecision,
   ChatHeldStep,
+  HeldAppCall,
 } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import {
@@ -118,6 +119,19 @@ const email = action({
   },
 });
 
+/** A write to an App the chat holds for the person, decided one by one. */
+const note: HeldAppCall = {
+  id: "held-1",
+  appId: "app-1",
+  appName: "Notes",
+  function: "notes.create",
+  kind: "mutation",
+  request: JSON.stringify({ args: { title: "Invoice sent" } }),
+  requestHash: "f".repeat(64),
+  heldAt: "2026-11-15T10:00:00.000Z",
+  expiresAt: "2026-11-15T23:59:59.000Z",
+};
+
 /** How the fake core answers a decision. */
 type Answer = (
   decisions: readonly ChatHeldDecision[]
@@ -126,13 +140,20 @@ type Answer = (
 /**
  * The chat's waiting calls against a core holding `actions` as one step,
  * each decided by `answer` (taken, by default: the call is then decided,
- * and the step goes on once all are).
+ * and the step goes on once all are), and `apps`, the App writes it holds.
  */
 const shown = async (
   actions: readonly PendingAction[],
-  { answer, running = true }: { answer?: Answer; running?: boolean } = {}
+  {
+    answer,
+    running = true,
+    apps = [],
+  }: { answer?: Answer; running?: boolean; apps?: HeldAppCall[] } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
+  // The chats told to go on in a turn of their own (`onConfirmed`).
+  const carriedOn: string[] = [];
+  let appsHeld = apps;
   const step: ChatHeldStep = {
     step: "call-1",
     calls: actions.map(({ id }) => ({ id, state: "waiting", reason: null })),
@@ -150,7 +171,11 @@ const shown = async (
   const session = {
     chats: {
       heldStep: async () => await Promise.resolve(step),
-      heldCalls: async () => await Promise.resolve([]),
+      heldCalls: async () => await Promise.resolve(appsHeld),
+      confirmHeldCall: async (_chatId: string, id: string) => {
+        await Promise.resolve();
+        appsHeld = appsHeld.filter((call) => call.id !== id);
+      },
       connectionRequests: async () => await Promise.resolve([]),
       packageRequests: async () => await Promise.resolve([]),
       decide: async (
@@ -180,7 +205,7 @@ const shown = async (
             // No packages here.
           }}
           onConfirmed={() => {
-            // No App writes here.
+            carriedOn.push("chat-1");
           }}
           running={running}
           sourceNames={new Map()}
@@ -203,7 +228,7 @@ const shown = async (
     await router.load();
   });
   await settled();
-  return { decides };
+  return { decides, carriedOn };
 };
 
 const pageText = (): string => document.body.textContent ?? "";
@@ -274,19 +299,36 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a visit by the host it opens, its whole address quietly under it, and the address only once", async () => {
+  it("show a visit by the host it opens, its whole address quietly under it, the address only once, and exactly what it sends in Details", async () => {
     await shown([visit]);
-    await press(/^Details: /u);
+    await press("Details: Open a web page on example.com");
 
     const text = pageText();
     expect({
       sentence: text.includes("Open a web page on example.com"),
       address: text.split("https://example.com/report?week=48").length - 1,
+      exact: exactShown(),
     }).toStrictEqual({
       sentence: true,
       // In the row's line, and in the exact input: not again as a value.
       address: 2,
+      exact: JSON.stringify(JSON.parse(visit.input), null, 2),
     });
+  });
+
+  it("show nothing of a withheld visit's addresses, as of any withheld input", async () => {
+    await shown([{ ...visit, input: "", inputHash: "", withheld: "revoked" }]);
+
+    const text = pageText();
+    expect({
+      host: text.includes("example.com"),
+      withheld: text.includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      approve: [...document.querySelectorAll("button")].some((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+      ),
+    }).toStrictEqual({ host: false, withheld: true, approve: false });
   });
 
   it("show an email as itself, every value it has no place for beside it, and send it for exactly the input shown", async () => {
@@ -435,6 +477,18 @@ describe("a step's held calls", () => {
       reasons: pageText().split("Grasp can't be reached right now.").length - 1,
       all: button("Approve all").textContent,
     }).toStrictEqual({ reasons: 2, all: "Approve all" });
+  });
+
+  it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which goes on by itself", async () => {
+    const { carriedOn } = await shown([visit], { apps: [note] });
+    await press("Approve: Open a web page on example.com");
+    const afterVisit = [...carriedOn];
+    await press("Approve: Make a change in this App");
+
+    expect({ afterVisit, carriedOn }).toStrictEqual({
+      afterVisit: [],
+      carriedOn: ["chat-1"],
+    });
   });
 
   it("keep a declined call as one line that says so", async () => {
