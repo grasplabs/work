@@ -22,7 +22,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
 import { exports } from "cloudflare:workers";
 
-import { functionRoles } from "./app-access.ts";
+import { memberFunctionRoles } from "./app-access.ts";
 import { testDataOf } from "./app-data.ts";
 import { schemaIdsOf } from "./app-definition.ts";
 import {
@@ -39,7 +39,6 @@ import {
 } from "./app-people.ts";
 import type { Release } from "./app-releases.ts";
 import { editableApp } from "./apps.ts";
-import { memberRole } from "./auth/identity.ts";
 import { holdThrowawayStore, throwawayStore } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { pageModulesOf } from "./draft-references.ts";
@@ -365,11 +364,11 @@ export const draftRunOf = async (
  */
 const builderGate =
   (env: Env, userId: string, app: AppId) => async (): Promise<WriterRoles> => {
-    const role = await memberRole(env.DB, userId);
-    if (role === undefined) {
+    // Their membership and their roles in the App, in one round trip.
+    const roles = await memberFunctionRoles(env, userId, app);
+    if (roles === undefined) {
       throw permissionErrors.create("permission.person_inactive");
     }
-    const roles = await functionRoles(env, { userId, role }, app);
     if (!roles.appBuilder) {
       throw roleErrors.create("role.forbidden");
     }

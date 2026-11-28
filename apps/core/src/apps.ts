@@ -49,6 +49,8 @@ import { z } from "zod";
 
 import { versionMadeCurrent } from "./access-revocations.ts";
 import {
+  appRoleRead,
+  appRoleReads,
   appsBuiltBy,
   appsFoundBy,
   appsReadableBy,
@@ -302,8 +304,29 @@ export const appFor = async (
   /** For what manages the App without reading its data (`requireAppRole`). */
   options: { managing?: boolean } = {}
 ): Promise<App> => {
-  const app = await findApp(env, input);
-  await requireAppRole(env, by, app, needed, options);
+  const id = appIdSchema.safeParse(input);
+  if (!id.success) {
+    throw appErrors.create("app.not_found");
+  }
+  // The App, as `findApp` reads it, and what decides `by`'s role in it,
+  // in one round trip.
+  const db = drizzle(env.DB);
+  const [[row], shares, grants] = await db.batch([
+    db
+      .select()
+      .from(apps)
+      .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
+      .limit(1),
+    ...appRoleReads(db, by.userId, id.data),
+  ]);
+  if (row === undefined) {
+    throw appErrors.create("app.not_found");
+  }
+  const app = toApp(row);
+  await requireAppRole(env, by, app, needed, {
+    ...options,
+    read: appRoleRead(shares, grants),
+  });
   return app;
 };
 

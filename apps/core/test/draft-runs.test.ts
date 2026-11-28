@@ -329,6 +329,38 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     });
   });
 
+  it("refuses the commit of a call still under way once its caller no longer builds the App, though its start let them in", async () => {
+    const { builder, app, revision } = await setUp();
+    const other = await signedInApi(idp, "builder");
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+    const at = { app, revision };
+    // Let in as it starts; writes once a wait is over, checked again then.
+    const late = previewCall(other, app, await requestFor(at, "notes.late"));
+    await vi.waitFor(
+      async () => {
+        await expect(previewStores(app)).resolves.toHaveLength(1);
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: other.userId,
+    });
+    const settled = outcome(await late);
+    const titles = outcome(
+      await previewCall(builder, app, await requestFor(at, "notes.titles"))
+    );
+    expect({ settled: typeof settled, titles }).toStrictEqual({
+      // Refused, whatever the code: it wrote nothing anywhere.
+      settled: "string",
+      titles: [],
+    });
+  });
+
   it("is emptied for good when its App is removed", async () => {
     const { builder, app, storeId } = await withNote();
     await builder.api.apps.archive(app);

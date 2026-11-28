@@ -17,6 +17,7 @@ import {
   pageFollower,
   titlesOf,
 } from "./page-client.ts";
+import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
 // page is followed and let go of, and the databases, hosts and clocks
@@ -96,7 +97,8 @@ export const refuse = (): never => {
 
 /**
  * Core's database for a connection of its own that goes away right after
- * the first batch it commits, as D1 can: every statement after it fails.
+ * the first batch it commits (one that writes: a check reads in a batch
+ * too), as D1 can: every statement after it fails.
  */
 export const awayAfterTheChange = (): D1Database => {
   const state = { away: false };
@@ -112,7 +114,7 @@ export const awayAfterTheChange = (): D1Database => {
             refuse();
           }
           const results = await target.batch(statements);
-          state.away = true;
+          state.away ||= writes(statements);
           return results;
         };
       }
@@ -128,8 +130,8 @@ export const awayAfterTheChange = (): D1Database => {
 
 /**
  * Core's database for a connection of its own on which `userId` is made
- * an admin just before its first batch, as a promotion landing between a
- * change's reads and its batch would.
+ * an admin just before its first batch that writes, as a promotion
+ * landing between a change's reads and its batch would.
  */
 export const promotedBeforeTheChange = (userId: string): D1Database => {
   const state = { promoted: false };
@@ -137,7 +139,7 @@ export const promotedBeforeTheChange = (userId: string): D1Database => {
     get: (target, property): unknown => {
       if (property === "batch") {
         return async (statements: D1PreparedStatement[]) => {
-          if (!state.promoted) {
+          if (!state.promoted && writes(statements)) {
             state.promoted = true;
             await target
               .prepare("update members set role = 'admin' where user_id = ?")
