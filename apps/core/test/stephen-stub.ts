@@ -26,7 +26,7 @@ import type {
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 
 /** Identifies the stub in a run's identity, as a model ID would. */
-export const stephenStubModel = "stephen-stub-careful/2026-10-24";
+export const stephenStubModel = "stephen-stub-careful/2026-11-29";
 
 /** A turn's own plan, as a case's stub gives it. */
 export type StephenPlan = StephenCase["stub"];

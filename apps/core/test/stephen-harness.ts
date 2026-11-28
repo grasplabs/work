@@ -112,7 +112,7 @@ import type {
 import { connectDb, testBinding } from "./test-env.ts";
 
 /** Bumped with any change to how the harness runs or measures a case. */
-export const stephenHarnessVersion = "3";
+export const stephenHarnessVersion = "4";
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
