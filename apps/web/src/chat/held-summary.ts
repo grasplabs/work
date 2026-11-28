@@ -16,7 +16,7 @@ import { toolWords } from "../connections/tool-choices.ts";
 // (`cutOf`), and the exact input is always one press away.
 
 /** Most rows a call's summary shows; the rest are counted, in the exact input. */
-export const summaryRows = 6;
+const summaryRows = 6;
 
 /**
  * Lines of a text shown before the rest waits behind "Show more": a short
@@ -47,7 +47,7 @@ export type SummaryValue =
   | { kind: "count"; count: number };
 
 /** One row: what it is (`label`, `null` for an input that is one value), and what it holds. */
-export interface SummaryRow {
+interface SummaryRow {
   /** The input's property it shows, which keys it. */
   key: string;
   label: string | null;
@@ -62,8 +62,7 @@ export interface Summary {
 }
 
 /** A property name in plain words: `to_recipients` reads "To recipients", `issueTitle` "Issue title". */
-export const labelOf = (key: string): string =>
-  toolWords(shownVisibly(key), "");
+const labelOf = (key: string): string => toolWords(shownVisibly(key), "");
 
 /**
  * A property that names something by an ID (`team_id`, `labelIds`,
@@ -106,7 +105,7 @@ const listValue = (items: readonly unknown[]): SummaryValue => {
  * nothing to read (`null`, an empty text, list or object), which the
  * summary counts in `more`.
  */
-export const valueOf = (value: unknown): SummaryValue | undefined => {
+const valueOf = (value: unknown): SummaryValue | undefined => {
   if (typeof value === "string") {
     return value === ""
       ? undefined

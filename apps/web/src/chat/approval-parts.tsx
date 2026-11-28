@@ -194,7 +194,7 @@ export const PrivateLine = () => (
 );
 
 /** A text value: its start, cut visibly when long, with a press that shows it all. */
-export const TextValue = ({ text }: { text: string }) => {
+const TextValue = ({ text }: { text: string }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
   const { start, cut } = cutOf(text);

@@ -28,7 +28,7 @@ import { formatDateTime } from "../format.ts";
 // whenever the item doesn't show all of it; Approve waits until
 // everything that will be sent has been shown in full. The chat shows its
 // held calls on its own card (approval-card.tsx), which shares the exact
-// input's block (`ExactText`) and why nothing is shown while withheld.
+// input's block (`ExactText`).
 
 const styles = stylex.create({
   // A value as the input holds it, its lines and runs of spaces too.
@@ -84,7 +84,7 @@ const Quiet = ({ children, id }: { children: ReactNode; id?: string }) => (
  * The input an action runs with, laid out to read, every character nobody
  * sees shown as an escape (`shownVisibly`).
  */
-export const inputOf = (input: string): string => {
+const inputOf = (input: string): string => {
   try {
     return shownVisibly(JSON.stringify(JSON.parse(input), null, 2));
   } catch {
@@ -366,7 +366,7 @@ export const declineHeld =
  * `withheld`): its run may no longer read what it read, or that can't be
  * checked now. Either way it can only be declined.
  */
-export const WithheldInput = ({
+const WithheldInput = ({
   withheld,
   id,
 }: {
