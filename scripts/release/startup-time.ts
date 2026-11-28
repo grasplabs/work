@@ -127,6 +127,11 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
   const workerd = spawn(nativeWorkerd, ["serve", capnp], {
     stdio: ["ignore", "ignore", "pipe"],
   });
+  // Listened for from the start: a workerd that dies of a signal (V8 out
+  // of memory, a crash) has no exit code, and its exit event fires once.
+  const exited = once(workerd, "exit");
+  const dead = (): boolean =>
+    workerd.exitCode !== null || workerd.signalCode !== null;
   // What workerd says, shown only with a failure: it warns of core's
   // flags on every start.
   let said = "";
@@ -138,8 +143,10 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
   const deadline = AbortSignal.timeout(startTimeoutMs);
   try {
     while (!deadline.aborted) {
-      if (workerd.exitCode !== null) {
-        throw new Error(`workerd exited with ${workerd.exitCode}: ${said}`);
+      if (dead()) {
+        throw new Error(
+          `workerd exited with ${workerd.exitCode ?? workerd.signalCode}: ${said}`
+        );
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- polled until it answers
@@ -168,10 +175,10 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
     }
     throw new Error(`no answer within ${startTimeoutMs} ms: ${said}`);
   } finally {
-    if (workerd.exitCode === null) {
+    if (!dead()) {
       workerd.kill();
-      await once(workerd, "exit");
     }
+    await exited;
   }
 };
 

@@ -2805,6 +2805,7 @@ const probeOrForget = async (
         ...progress,
         uploads: {},
         live: {},
+        startupTimes: {},
       });
     } catch (forgetError) {
       log.error("provision.uploads_unforgotten", {
