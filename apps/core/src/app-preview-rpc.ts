@@ -278,6 +278,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       ...(result.fallback === true || state === "fixing"
         ? { fallback: true }
         : {}),
+      ...(state === "behind" ? { behind: true } : {}),
       ...(waited ? { cold: true } : {}),
     };
   }

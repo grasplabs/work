@@ -1622,10 +1622,6 @@ export const previewPage = (
           return { target };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
-        health =
-          bundle.fallback === true || opened.serverUnbuilt === true
-            ? "fixing"
-            : "working";
         const updates = new PreviewUpdates(
           bundle.app,
           opened,
@@ -1656,8 +1652,12 @@ export const previewPage = (
               moves.to?.(next);
             },
           },
-          bundle.fallback === true
+          {
+            fallback: bundle.fallback === true,
+            behind: bundle.behind === true,
+          }
         );
+        ({ health } = updates);
         // The App's version, as the tab's one subscription of it pushes it
         // (app-versions.ts): a frame showing a version of the App opens
         // afresh on another committed since. Its first push too, which may

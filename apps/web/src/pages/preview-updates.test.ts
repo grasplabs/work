@@ -67,12 +67,12 @@ interface Handed {
  * each version it is handed, after evaluating, as a browser does, the
  * modules of it it hasn't at that address (visit and address). The frame
  * opened at `opened`, the App's latest version in place of the draft's
- * page when `fallback`.
+ * page when `fallback`, and with a newer build on its way when `behind`.
  */
 const following = (
   answers: (() => Promise<PreviewUpdate>)[],
   frameSays: (handed: Handed) => PreviewApplied = () => "applied",
-  { opened = refreshAt(1), fallback = false } = {}
+  { opened = refreshAt(1), fallback = false, behind = false } = {}
 ) => {
   const versions = new Map<string, PreviewRefresh>([[opened.entry, opened]]);
   const moduleMap = new Set(
@@ -121,7 +121,7 @@ const following = (
         seen.moved.push(at);
       },
     },
-    fallback
+    { fallback, behind }
   );
   const toFrame = async ({ entry, visit }: PreviewLoad) => {
     await Promise.resolve();
@@ -192,6 +192,71 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       whileBuilding: ["behind"],
       shown: ["behind", "working"],
       after: ["behind", "working", "behind", "working"],
+    });
+  });
+
+  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(1, { desk: "desk-rebuilt" }))],
+      undefined,
+      { behind: true }
+    );
+    const opened = updates.health;
+    updates.follow(toFrame);
+    await vi.waitFor(() => {
+      expect(seen.handed).toHaveLength(1);
+    });
+    const kitChanged = following(
+      [
+        answered(
+          refreshAt(1, {
+            desk: "desk-rebuilt",
+            kit: ["react.js", "kit~other.js"],
+          })
+        ),
+      ],
+      undefined,
+      { behind: true }
+    );
+    kitChanged.updates.follow(kitChanged.toFrame);
+    await vi.waitFor(() => {
+      expect(kitChanged.seen.resets).toBe(1);
+    });
+
+    expect({
+      opened,
+      askedFor: seen.askedFor,
+      handed: seen.handed,
+      health: seen.health,
+      kitChanged: {
+        askedFor: kitChanged.seen.askedFor,
+        handed: kitChanged.seen.handed,
+      },
+    }).toStrictEqual({
+      opened: "behind",
+      askedFor: [1],
+      handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
+      health: ["working"],
+      kitChanged: { askedFor: [1], handed: [] },
+    });
+  });
+
+  it("opened behind on a build of the App's version it shows, asks for another build of it naming no version shown, so core answers the build", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(1, { desk: "desk-rebuilt", appVersion: 1 }))],
+      undefined,
+      { opened: refreshAt(1, { appVersion: 1 }), behind: true }
+    );
+    updates.follow(toFrame);
+    await vi.waitFor(() => {
+      expect(seen.handed).toHaveLength(1);
+    });
+    expect({
+      showing: seen.showing,
+      callsAt: updates.runningAt(),
+    }).toStrictEqual({
+      showing: [undefined],
+      callsAt: { appVersion: 1 },
     });
   });
 

@@ -70,6 +70,8 @@ export class PreviewResults {
   #running: Promise<void> | undefined;
   #again = false;
   #failed: Failed | undefined;
+  /** How often what decides a build changed under the same revision (`drop`). */
+  #generation = 0;
   #discarded = false;
 
   constructor(storage: SyncKvStorage) {
@@ -82,9 +84,21 @@ export class PreviewResults {
     return kept?.format === previewResultFormat ? kept : undefined;
   }
 
-  /** Keeps `result` as the last build that built, unless the App was removed. */
-  keep(result: Omit<PreviewResult, "format" | "toolchain">): void {
-    if (this.#discarded) {
+  /** Which `drop` a build starting now builds after: what it keeps or fails is said of it. */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  /**
+   * Keeps `result` as the last build that built, unless the App was
+   * removed, or what decides it changed since its build began at
+   * `generation` (`drop`): then it is of what no longer holds.
+   */
+  keep(
+    result: Omit<PreviewResult, "format" | "toolchain">,
+    generation: number
+  ): void {
+    if (this.#discarded || generation !== this.#generation) {
       return;
     }
     this.#storage.put(resultKey, {
@@ -95,8 +109,16 @@ export class PreviewResults {
     this.#failed = undefined;
   }
 
-  /** Notes why the draft at `revision` didn't build. */
-  fail(revision: number, error: unknown, own: boolean): void {
+  /** Notes why the draft at `revision` didn't build, by a build begun at `generation` (`keep`). */
+  fail(
+    revision: number,
+    error: unknown,
+    own: boolean,
+    generation: number
+  ): void {
+    if (generation !== this.#generation) {
+      return;
+    }
     this.#failed = {
       revision,
       error: error instanceof Error ? error : new Error(String(error)),
@@ -112,6 +134,7 @@ export class PreviewResults {
    * builds the draft again.
    */
   drop(): void {
+    this.#generation += 1;
     this.#storage.delete(resultKey);
     this.#failed = undefined;
   }

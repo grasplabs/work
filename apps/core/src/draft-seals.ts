@@ -76,10 +76,11 @@ import { appCodeAndTestFiles } from "./pages.ts";
  * What a sealed draft's key and entry are made of; another is a miss.
  * Raised with any change to what core puts in a seal beside the
  * toolchain's output: the modules the host generates, the release it
- * packages, the check evidence. `2` keys a seal on it in place of the
- * deploy.
+ * packages, the check evidence. Its entry crosses releases as the App's
+ * preview object answers `seal` while a deploy reaches every object, so
+ * raising it is for a change of those, never of the key alone.
  */
-export const draftSealFormat = 2;
+export const draftSealFormat = 1;
 
 /** Where an App's sealed drafts are kept, under the build cache's prefix. */
 const sealsPrefix = (app: AppId): string =>

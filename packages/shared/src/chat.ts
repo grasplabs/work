@@ -401,6 +401,13 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
    */
   fallback?: true;
   /**
+   * The frame opened on the last build that built while a newer one is on
+   * its way: of an earlier revision (`refresh.revision`), or of this one
+   * by the release before's compiler or kit. It asks for the build of the
+   * revision it knows of, and takes it in place, or starts afresh on it.
+   */
+  behind?: true;
+  /**
    * The open waited for its build, as core kept none (the first open of
    * a release, or of a build the sweep took): any other open answers at
    * once (`PreviewStart.cold`).

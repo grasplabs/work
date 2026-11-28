@@ -288,14 +288,17 @@ export class AppPreview extends DurableObject<Env> {
     if (this.#results.discarded) {
       return;
     }
+    // What decides the build as it starts: a change of the App's approved
+    // packages while it runs makes it a build of what is no longer so.
+    const { generation } = this.#results;
     const draft = await readDraft(this.env, { kind: "app", id: this.#app });
     const { revision } = draft;
-    const kept = this.#results.kept();
+    // The last build that built, still staged: what stands in for the draft.
+    const kept = await this.#staged();
     if (
-      (kept?.revision === revision &&
-        (await this.#builtFor(kept, revision)) &&
-        (await frameStaged(this.env, kept.artifact))) ||
-      this.#results.failure(revision)?.own === true
+      kept !== undefined &&
+      ((kept.revision === revision && (await this.#builtFor(kept, revision))) ||
+        this.#results.failure(revision)?.own === true)
     ) {
       return;
     }
@@ -324,11 +327,11 @@ export class AppPreview extends DurableObject<Env> {
         timed
       );
       const { staged, failed, ...result } = built;
-      this.#results.keep(result);
+      this.#results.keep(result, generation);
       // The App's version in place of pages that don't build: an open
       // frame on the draft's changes keeps what it shows and hears why.
       if (failed !== undefined) {
-        this.#results.fail(revision, failed, true);
+        this.#results.fail(revision, failed, true, generation);
       }
       Object.assign(line, {
         outcome: "built",
@@ -339,7 +342,7 @@ export class AppPreview extends DurableObject<Env> {
       // Its code's own failure, the same at every try of that revision:
       // anything else (nothing to show yet, the sandbox away) is tried again.
       const own = buildFailed(error);
-      this.#results.fail(revision, error, own);
+      this.#results.fail(revision, error, own, generation);
       Object.assign(line, {
         outcome: "failed",
         code: isExpectedError(error) ? error.code : "error",

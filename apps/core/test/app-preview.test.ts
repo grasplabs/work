@@ -995,6 +995,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const frame = await loadFrame(opened);
     const shown = await servedAll(frame, opened.refresh ?? { modules: {} });
     const asked = await answer(apps.preview.update(app, broken, {}));
+    // The last good build's frame goes (the sweep, or a module not as core
+    // staged it): the version stands in, built as the next open asks.
+    await env.FILES.delete(frameKey(opened.artifact));
+    const lost = await apps.preview.open(app);
     const fixedAt = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Fixed"),
     });
@@ -1008,6 +1012,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         says: /["`]Good ["`]/u.test(shown.code),
       },
       asked,
+      lost: {
+        waited: lost.cold,
+        fallback: lost.fallback,
+        appVersion: lost.refresh?.appVersion,
+      },
       fixed: fixed.revision,
     }).toStrictEqual({
       // The draft's own last build, not the App's version.
@@ -1018,6 +1027,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         says: true,
       },
       asked: "page.build_failed",
+      lost: { waited: true, fallback: true, appVersion: 1 },
       fixed: fixedAt,
     });
   });
@@ -1052,7 +1062,10 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       state.storage.kv.put("built", { ...kept, toolchain: "another" });
     });
     const released = await apps.preview.open(app);
-    await previewOf(app).prepare();
+    // The frame asks for the build of the revision it shows once more.
+    const rebuilt = refreshed(
+      await apps.preview.update(app, released.revision, {})
+    );
     const frame = await loadFrame(released);
 
     expect({
@@ -1063,13 +1076,18 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         waited: deployed.cold,
         frame: deployed.artifact === first.artifact,
       },
-      released: { waited: released.cold, loaded: frame?.status },
+      released: {
+        waited: released.cold,
+        behind: released.behind,
+        loaded: frame?.status,
+        rebuilt: rebuilt.revision === released.revision,
+      },
     }).toStrictEqual({
       first: undefined,
       swept: { waited: true, frame: true },
       after: undefined,
       deployed: { waited: undefined, frame: true },
-      released: { waited: undefined, loaded: 200 },
+      released: { waited: undefined, behind: true, loaded: 200, rebuilt: true },
     });
   });
 

@@ -114,9 +114,12 @@ const newBytes = (
 
 /**
  * Follows the draft's revisions for one open frame of a preview of
- * `app`, opened at `opened`: `fallback` when that is the App's latest
- * version in place of the draft's page, which didn't build, so the
- * problem is being fixed until a write of the draft shows.
+ * `app`, opened at `opened`: `fallback` when that stands in for the
+ * draft's page, which didn't build, so the problem is being fixed until a
+ * write of the draft shows; `behind` when a newer build is on its way,
+ * which may be of the same revision (built by the release before's
+ * compiler or kit), so the frame asks for the revision it shows once more
+ * and takes another build of it.
  */
 export class PreviewUpdates {
   readonly #app: string;
@@ -138,6 +141,8 @@ export class PreviewUpdates {
   #troubled = false;
   /** Whether the App's version may have changed under the revision shown (`again`). */
   #again = false;
+  /** Whether another build of the revision shown is on its way (`behind`), once. */
+  #rebuilt = false;
   #health: PreviewHealth;
   /** The update the frame shows: the last that rendered. */
   #applied: PreviewRefresh;
@@ -153,11 +158,18 @@ export class PreviewUpdates {
     app: string,
     opened: PreviewRefresh,
     host: PreviewUpdatesHost,
-    fallback = false
+    { fallback = false, behind = false } = {}
   ) {
     this.#app = app;
-    this.#health =
-      fallback || opened.serverUnbuilt === true ? "fixing" : "working";
+    this.#health = "working";
+    if (behind) {
+      this.#health = "behind";
+      this.#again = true;
+      this.#rebuilt = true;
+    }
+    if (fallback || opened.serverUnbuilt === true) {
+      this.#health = "fixing";
+    }
     this.#applied = opened;
     this.#host = host;
     this.#kit = new Set(opened.kit);
@@ -171,6 +183,11 @@ export class PreviewUpdates {
       running: new Set(modules),
     };
     this.#taken.bytes = newBytes(opened);
+  }
+
+  /** What the preview shows besides the page now (`PreviewHealth`). */
+  get health(): PreviewHealth {
+    return this.#health;
   }
 
   /** The frame's receiver, once it handed it over: then whatever the chat named since. */
@@ -289,7 +306,12 @@ export class PreviewUpdates {
   async #ask(revision: number): Promise<PreviewRefresh | undefined> {
     let answered: PreviewUpdate;
     try {
-      answered = await this.#host.fetch(revision, this.#applied.appVersion);
+      // Asked for another build of what it shows, it names no version of
+      // the App it shows, so core answers the build, never `unchanged`.
+      answered = await this.#host.fetch(
+        revision,
+        this.#rebuilt ? undefined : this.#applied.appVersion
+      );
     } catch (error) {
       // Its code doesn't build, its pages' or its server code's: the
       // frame keeps what it shows.
@@ -310,9 +332,15 @@ export class PreviewUpdates {
       this.#reset();
       return undefined;
     }
-    // Only a revision past the one it shows.
+    // Only a revision past the one it shows, or another build of that one
+    // while it is on its way (`behind`).
     const { refresh } = answered;
-    if (refresh.revision <= this.#shown) {
+    const rebuilt =
+      this.#rebuilt &&
+      refresh.revision === this.#shown &&
+      refresh.entry !== this.#applied.entry;
+    this.#rebuilt = false;
+    if (refresh.revision <= this.#shown && !rebuilt) {
       return undefined;
     }
     // What core had when it built: one the chat named since is asked for.
