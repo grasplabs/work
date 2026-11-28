@@ -7,6 +7,7 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
   useRouterState,
@@ -136,8 +137,16 @@ const shown = async (
     ) : null;
   };
   rootRoute.update({ component: Page });
+  // The App a card opens: what its page reads, as core is asked for it.
+  const appRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "apps/$app",
+    loader: ({ params }) => {
+      calls.push(`read ${params.app}`);
+    },
+  });
   const router = createRouter({
-    routeTree: rootRoute,
+    routeTree: rootRoute.addChildren([appRoute]),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -324,6 +333,31 @@ describe(AppsOverview, () => {
         { name: "Old desk", href: `/apps/${old.app.id}`, status: "Archived" },
       ],
       makeLink: "/?make=app",
+    });
+  });
+
+  it("starts reading an App as its card is touched, before it is opened, and stays on the Apps", async () => {
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true);
+    const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", false);
+    const calls = await shown([invoices, holidays]);
+    const link = places()
+      .find((place) => place.querySelector("a")?.textContent === "Invoices")
+      ?.querySelector("a");
+    if (link === undefined || link === null) {
+      throw new Error("No card for Invoices");
+    }
+    const before = [...calls];
+
+    await act(async () => {
+      link.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ before, calls, cards: cards().length }).toStrictEqual({
+      before: [],
+      calls: [`read ${invoices.app.id}`],
+      cards: 2,
     });
   });
 

@@ -99,8 +99,13 @@ export const Route = createFileRoute("/_shell")({
   // their identity in its context.
   beforeLoad: async ({ context: { core }, location }) => {
     // Asked of core once, then known (shellStatus): no round trip before
-    // each page's own reads.
-    const { connected, identity } = await shellStatus(core);
+    // each page's own reads. Whether the onboarding is behind the company
+    // is asked beside it, not after it: one round trip fewer before every
+    // page's reads. Nobody signed in sends nothing for it.
+    const [{ connected, identity }, behind] = await Promise.all([
+      shellStatus(core),
+      onboardingIsBehind(core),
+    ]);
     if (!connected) {
       // Nobody can tell who is signed in: sending them to sign in again
       // would say they were signed out.
@@ -134,7 +139,7 @@ export const Route = createFileRoute("/_shell")({
     const held = heldWhileOnboarding({
       path: location.pathname,
       identity,
-      behind: await onboardingIsBehind(core),
+      behind,
     });
     if (held !== null) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect

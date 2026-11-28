@@ -129,9 +129,11 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   validateSearch,
   loaderDeps: ({ search: { project } }) => ({ project }),
   // Moving between the App's own routes (`pages/`), or the workspace's
-  // views, reads nothing again: the frame routes them. Loading the App
-  // again (`invalidate`) still does.
-  shouldReload: false,
+  // views, reads nothing again: the frame routes them. Coming to it reads
+  // again, but for what was read a moment ago (its card preloads it as it
+  // is pointed at, fresh for the router's half a minute); loading the App
+  // again (`invalidate`) always does.
+  shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
   loader: async ({ context: { core }, params, deps: { project } }) =>
     await loadFromCore(core, async (session) => {
       const [app, contents, inProject] = await Promise.all([

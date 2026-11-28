@@ -58,6 +58,9 @@ const makeOf = (value: unknown): ChatPlanKind | undefined =>
   chatPlanKinds.find((kind) => kind === value);
 
 export const Route = createFileRoute("/_shell/")({
+  // Its loader reads with Make something's ideas (chat/chat-start.tsx), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   // Chat's start is where to ask: no docked chat beside it, and no bar.
   staticData: { chat: chatPresence.hidden },
   validateSearch: (search: Record<string, unknown>): ChatSearch => {

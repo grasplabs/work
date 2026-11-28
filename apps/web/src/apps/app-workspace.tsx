@@ -73,6 +73,7 @@ import { PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix } from "../pages/page-frame.tsx";
 import { useVersionPushes } from "../pages/use-version-pushes.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
+import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
 import { AppLinkDialog } from "./app-own-link.tsx";
@@ -96,9 +97,10 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
-// The Code view, with its renderer and highlighter, loads once it opens.
+// The Code view, with its renderer and highlighter, loads once it opens
+// (app-code-load.ts).
 const AppCode = lazy(async () => {
-  const { AppCode: code } = await import("./app-code.tsx");
+  const { AppCode: code } = await loadAppCode();
   return { default: code };
 });
 
@@ -708,6 +710,7 @@ const PreviewArea = ({
   at,
   width,
   draft,
+  revision,
   shown,
   running,
   setUp,
@@ -720,6 +723,8 @@ const PreviewArea = ({
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
+  /** The draft's newest revision, as its watch told it ahead of a read (`useDraft`). */
+  revision: number;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
@@ -744,7 +749,6 @@ const PreviewArea = ({
   if (draft === undefined) {
     return <DraftPreviewLoading width={width} />;
   }
-  const { revision } = draft;
   const ready = setUp === "ready";
   // No page to preview: the App asks what it should do instead.
   if (ready && shown === undefined && hasNoPage(app, draft)) {
@@ -779,7 +783,7 @@ const PreviewArea = ({
         <DraftPreview
           app={app.id}
           at={at}
-          draft={draft}
+          revision={revision}
           width={width}
           name={name}
           onEnded={(end) => {
@@ -1158,7 +1162,10 @@ const Building = ({
     { kind: "app", id: app.id },
     app.name
   );
-  const { draft, reread } = useDraft({ kind: "app", id: app.id }, worked);
+  const { draft, revision, reread } = useDraft(
+    { kind: "app", id: app.id },
+    worked
+  );
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
@@ -1175,7 +1182,7 @@ const Building = ({
     shown,
     busy,
     built,
-    revision: draft?.revision ?? 0,
+    revision: revision ?? 0,
   });
   const settingUp = setUp !== "ready";
   const theirs = showsTeams({ app, draft, env, shown });
@@ -1244,6 +1251,7 @@ const Building = ({
               app={app}
               at={page}
               draft={previewed}
+              revision={revision ?? 0}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}

@@ -50,7 +50,7 @@ import { msg, plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AppLinkDialog, linkAddress } from "../apps/app-own-link.tsx";
 import { planLines } from "../apps/data-model-changes.tsx";
@@ -152,9 +152,12 @@ type ReviewRead =
 
 /**
  * The draft's changes, read at each write of the draft (`revision`) and
- * each time the dialog asks (`again`), while `reading` (the draft has
- * changes, and Grasp isn't writing it); otherwise the last read stays.
- * Publish never takes it for a later revision than it was read at.
+ * each time the dialog asks (`again`), while `reading` (someone looks at
+ * them, the draft has changes, and Grasp isn't writing it); otherwise the
+ * last read stays. A read under way when `reading` ends still lands, so
+ * the dialog opened after finds it; one asked for before another never
+ * replaces it, whichever lands first. Publish never takes it for a later
+ * revision than it was read at.
  */
 const useReview = (
   subject: Subject,
@@ -165,31 +168,35 @@ const useReview = (
   const { kind, id } = subject;
   const key = `${kind}:${id}`;
   const [reads, setReads] = useState(0);
-  const [read, setRead] = useState<{ key: string; read: ReviewRead }>();
+  const [read, setRead] = useState<{
+    key: string;
+    /** Which read it was, counted as they are asked for. */
+    asked: number;
+    read: ReviewRead;
+  }>();
+  const asks = useRef(0);
   useEffect(() => {
-    let current = true;
+    if (!reading) {
+      return;
+    }
+    asks.current += 1;
+    const asked = asks.current;
     const load = async (): Promise<void> => {
-      if (!reading) {
-        return;
-      }
       // Not within a page read's few seconds: an App's check builds it.
       const found = await settled(
         core,
         async (session) => await readReview(session, { kind, id })
       );
-      if (current) {
-        setRead({
-          key: `${kind}:${id}`,
-          read: found.ok
-            ? { state: "ready", review: found.value }
-            : { state: "failed", text: publishFailureText(found.error) },
-        });
-      }
+      const landed: ReviewRead = found.ok
+        ? { state: "ready", review: found.value }
+        : { state: "failed", text: publishFailureText(found.error) };
+      setRead((before) =>
+        before?.key === `${kind}:${id}` && before.asked > asked
+          ? before
+          : { key: `${kind}:${id}`, asked, read: landed }
+      );
     };
     void load();
-    return () => {
-      current = false;
-    };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` and `reads` say when to read again
   }, [core, kind, id, revision, reads, reading]);
   return {
@@ -641,14 +648,20 @@ const usePublishing = (
 };
 
 /**
- * The changes to publish, read while it has some and Grasp isn't working
- * on it, with whether they may be published now (`ready`) and Fix with
- * Grasp for what stops them.
+ * The changes to publish, read while someone looks at them (`looking`),
+ * it has some and Grasp isn't working on it, with whether they may be
+ * published now (`ready`) and Fix with Grasp for what stops them. Their
+ * check lints, type-checks and builds the draft on the object that runs
+ * its preview, so it is never run for nobody: not as the workspace opens,
+ * nor at each write while the dialog is closed. Publishing waits for it
+ * all the same (`ready`), and core checks and builds the draft again as
+ * it publishes it (publish.ts).
  */
 const usePublishable = (
   subject: Subject,
   draft: Draft | undefined,
-  running: boolean
+  running: boolean,
+  looking: boolean
 ) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
@@ -656,7 +669,7 @@ const usePublishable = (
   const { read, again } = useReview(
     subject,
     draft?.revision ?? 0,
-    changing && !running
+    looking && changing && !running
   );
   const review = read?.state === "ready" ? read.review : undefined;
   const current = review !== undefined && review.revision === draft?.revision;
@@ -1011,7 +1024,19 @@ export const ShareWithTeam = ({
   const told = (): void => {
     onShared?.();
   };
-  const publishable = usePublishable(shared.subject, draft, running);
+  // Read while its dialog is open, the one place in the bar that shows it,
+  // and from the moment Publish is pointed at or focused, at the revision
+  // it was, so the dialog it opens finds the check under way or done.
+  const [heading, setHeading] = useState<number>();
+  const headFor = (): void => {
+    setHeading(draft?.revision);
+  };
+  const publishable = usePublishable(
+    shared.subject,
+    draft,
+    running,
+    publishing || (heading !== undefined && heading === draft?.revision)
+  );
   const { busy, failure, publish, clear } = usePublishing(shared, draft, {
     onPublished: told,
     again: publishable.again,
@@ -1042,6 +1067,8 @@ export const ShareWithTeam = ({
         <Button
           disabled={draft === undefined}
           onClick={openPublish}
+          onFocus={headFor}
+          onPointerEnter={headFor}
           size="sm"
           variant={publishLook}
         >
@@ -1053,6 +1080,8 @@ export const ShareWithTeam = ({
           aria-label={t`Publish`}
           disabled={draft === undefined}
           onClick={openPublish}
+          onFocus={headFor}
+          onPointerEnter={headFor}
           size="icon-sm"
           variant={publishLook}
         >
@@ -1132,7 +1161,8 @@ export const UnpublishedChanges = ({
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
-  const publishable = usePublishable(subject, draft, running);
+  // Read while the line shows, as it says what the check found.
+  const publishable = usePublishable(subject, draft, running, true);
   const [asked, setAsked] = useState<Asked>();
   const undo = useDraftChange(subject, draft.revision, onChanged);
   const { review } = publishable;

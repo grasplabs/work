@@ -132,6 +132,9 @@ const AgentLoading = () => {
 };
 
 export const Route = createFileRoute("/_shell/agents/$agent")({
+  // Its loader reads with the agent's instructions (agents/unsaved-instructions.ts), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   pendingComponent: AgentLoading,
   component: AgentRoutePage,
   validateSearch: (

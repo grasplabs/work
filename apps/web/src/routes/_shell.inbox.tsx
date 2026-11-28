@@ -37,6 +37,9 @@ const Inbox = () => {
 };
 
 export const Route = createFileRoute("/_shell/inbox")({
+  // Its loader reads with what waits (inbox/read-waiting.ts), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   // The open item. A value it doesn't know (an edited address) is left
   // out, as every other page's address does, rather than an error page.
   validateSearch: (search: Record<string, unknown>): { item?: string } =>

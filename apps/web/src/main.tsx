@@ -42,6 +42,25 @@ const router = createRouter({
   defaultNotFoundComponent: () => <NotFound />,
 });
 
+/**
+ * Asks for the code of the pages the address opens, at once. The router
+ * asks for a page's code only once the routes above it are through their
+ * `beforeLoad`, which for every page of the shell waits for core to say
+ * who is signed in; which code an address needs is known without it. A
+ * file that fails here is the router's to ask for again, and to say so.
+ */
+const fetchPagesCode = (): void => {
+  for (const { routeId } of router.matchRoutes(window.location.pathname)) {
+    void (async () => {
+      try {
+        await router.loadRouteChunk(router.routesById[routeId]);
+      } catch {
+        // Asked for again as the page loads.
+      }
+    })();
+  }
+};
+
 // What the page throws and never catches, reported with the route's
 // pattern (such as `/apps/$app`), never its URL.
 reportUncaughtErrors(() => router.state.matches.at(-1)?.fullPath);
@@ -110,6 +129,16 @@ const NoWords = () => (
  * and the build split into hundreds of tiny files.
  */
 const start = async (): Promise<void> => {
+  fetchPagesCode();
+  // The tab's connection opens now, beside the language and the pages'
+  // code: the router would first ask for it once both are in.
+  void (async () => {
+    try {
+      await core.api();
+    } catch {
+      // Whoever asks for core next waits for it, or is told why not.
+    }
+  })();
   let worded = true;
   try {
     await startI18n();
