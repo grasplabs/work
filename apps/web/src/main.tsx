@@ -130,6 +130,15 @@ const NoWords = () => (
  */
 const start = async (): Promise<void> => {
   fetchPagesCode();
+  // The tab's connection opens now, beside the language and the pages'
+  // code: the router would first ask for it once both are in.
+  void (async () => {
+    try {
+      await core.api();
+    } catch {
+      // Whoever asks for core next waits for it, or is told why not.
+    }
+  })();
   let worded = true;
   try {
     await startI18n();
