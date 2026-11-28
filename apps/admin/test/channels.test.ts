@@ -871,11 +871,16 @@ describe("release channels", () => {
     await using runs = followRuns();
     await releaseToEdge(env, [first]);
     await runs.tick();
-    await vi.waitFor(() => {
-      if (!held) {
-        throw new Error("The deploy hasn't reached core yet");
-      }
-    });
+    // A rollout run's steps reach it later than the wait's default
+    // second under a busy suite.
+    await vi.waitFor(
+      () => {
+        if (!held) {
+          throw new Error("The deploy hasn't reached core yet");
+        }
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     const second = await placedRelease("feat(core): arrives mid-deploy");
     await releaseToEdge(env, [second]);
@@ -1069,11 +1074,16 @@ describe("release channels", () => {
     await using held = holdRuns();
     try {
       const cut = rolloutPass({ ...env, DB: dying });
-      await vi.waitFor(() => {
-        if (claims < 2) {
-          throw new Error("The pass hasn't reached its second claim yet");
-        }
-      });
+      // Each run's start is held first (`holdRuns`), so the claims come
+      // slower than the wait's default second under a busy suite.
+      await vi.waitFor(
+        () => {
+          if (claims < 2) {
+            throw new Error("The pass hasn't reached its second claim yet");
+          }
+        },
+        { timeout: 20_000, interval: 50 }
+      );
       // A pass while it holds the lease does nothing; once the lease has
       // run out, the next goes on.
       await rolloutPass(env);

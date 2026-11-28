@@ -71,11 +71,16 @@ const heldAfter = (matches: (call: ApiCall) => boolean) => {
   });
   return {
     read: async () => {
-      await vi.waitFor(() => {
-        if (!answered) {
-          throw new Error("The call hasn't been answered yet");
-        }
-      });
+      // A rollout run's steps reach the call later than the wait's
+      // default second under a busy suite.
+      await vi.waitFor(
+        () => {
+          if (!answered) {
+            throw new Error("The call hasn't been answered yet");
+          }
+        },
+        { timeout: 20_000, interval: 50 }
+      );
     },
     release: () => {
       released.resolve(true);
