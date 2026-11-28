@@ -10,7 +10,7 @@ import { answerCaptureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { chatOf, codeStep, says } from "./agent-chat.ts";
+import { askSettled, chatOf, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -515,7 +515,22 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
     await grant(chat, own.id, "OWN", ["mail.send", "mail.search"]);
     await grant(chat, companys.id, "COMPANY", ["mail.search"]);
 
-    for (const ask of ["Send it.", "Find it.", "Find ours."]) {
+    // The send waits on its person, in a chat of its own: declined, so its
+    // turn goes on to its end before the next is asked.
+    const sending = await chat.stub.createChat(
+      "Questions",
+      chat.personId,
+      chat.agent.agentId
+    );
+    await askSettled(
+      {
+        ...chat,
+        chat: sending,
+        ask: async (text) => await chat.stub.ask(sending.id, { text, model }),
+      },
+      "Send it."
+    );
+    for (const ask of ["Find it.", "Find ours."]) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
       await chat.ask(ask);
     }

@@ -228,6 +228,42 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
 };
 
 /**
+ * Asks `text` in `chat` (`chatOf`) and, should its code step wait on the
+ * calls it held, declines them all as its person and waits for the turn
+ * to go on to its end: what a test of what a step returned needs, as its
+ * result exists only then. How the ask answered.
+ */
+export const askSettled = async (
+  chat: AskedChat & {
+    personId: string;
+    ask: (text: string) => Promise<{ outcome: string }>;
+  },
+  text: string
+): Promise<{ outcome: string }> => {
+  const asked = await chat.ask(text);
+  if (asked.outcome !== "waiting") {
+    return asked;
+  }
+  const stub = workspace(env, chat.id);
+  const step = await vi.waitFor(
+    async () => {
+      const found = await stub.heldStep(chat.chat.id, chat.personId);
+      expect(found).not.toBeNull();
+      return found ?? { step: "", calls: [] };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  await stub.decideHeld(
+    chat.chat.id,
+    chat.personId,
+    step.step,
+    step.calls.map(({ id }) => ({ id, decision: "decline" }))
+  );
+  await turnEnded(chat);
+  return asked;
+};
+
+/**
  * Runs `asking`, a question whose turn's code step holds `count` calls
  * for `person`: it answers as the step waits on them (`waiting`), then
  * `decide` decides them (`waitingStep`), and what the turn ends in once
@@ -393,6 +429,19 @@ export const failedText = (
  */
 export const withoutReadFrom = (text: string): string => {
   const { readFrom: _readFrom, ...rest } = readResult(text);
+  return JSON.stringify(rest);
+};
+
+/**
+ * As `withoutReadFrom`, for a step whose held calls `askSettled` declined:
+ * without their answers either, once each says so.
+ */
+export const settledResult = (text: string): string => {
+  const { readFrom: _readFrom, held = [], ...rest } = readResult(text);
+  const declined: unknown = expect.objectContaining({
+    notRun: "the person declined it",
+  });
+  expect(held).toStrictEqual(held.map(() => declined));
   return JSON.stringify(rest);
 };
 
