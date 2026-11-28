@@ -1152,6 +1152,68 @@ export const turnCheck = async (
   }
 };
 
+/** Most calls one `calls` takes. */
+const maxCalls = 20;
+
+/** Most of a `calls` list's calls under way at once. */
+const callsAtOnce = 4;
+
+/** What `calls` takes: each call's function path and its input. */
+const callsSchema = z
+  .array(
+    z.strictObject({
+      method: z.string().min(1).max(512),
+      args: z.unknown().optional(),
+    })
+  )
+  .min(1)
+  .max(maxCalls);
+
+/**
+ * Where a call of a `calls` list may start its function, by its place in
+ * the list (`turnOf`): a query once every mutation and action before it
+ * has ended, beside other queries; a mutation or action once every call
+ * before it has. So the calls change the store in the order they are
+ * listed, and a query reads what each change before it made. A call that
+ * ends before it starts its function (refused, or a draft that doesn't
+ * seal) changes nothing, and holds up none after it (`ended`). Once a
+ * call it waited for threw, a call starts no function (`function.cancelled`):
+ * nothing listed after a failure changes the store.
+ */
+const callOrder = (count: number) => {
+  const writes = Array.from({ length: count }, () =>
+    Promise.withResolvers<boolean>()
+  );
+  /** Each call's end: whether it threw. */
+  const ends = Array.from({ length: count }, () =>
+    Promise.withResolvers<boolean>()
+  );
+  return {
+    turnOf:
+      (at: number) =>
+      async (kind: "query" | "mutation" | "action"): Promise<void> => {
+        const writing = kind !== "query";
+        writes[at]?.resolve(writing);
+        const threw = await Promise.all(
+          writes
+            .slice(0, at)
+            .map(async (write, each) =>
+              writing || (await write.promise)
+                ? ((await ends[each]?.promise) ?? false)
+                : false
+            )
+        );
+        if (threw.includes(true)) {
+          throw functionErrors.create("function.cancelled");
+        }
+      },
+    ended: (at: number, threw: boolean): void => {
+      writes[at]?.resolve(false);
+      ends[at]?.resolve(threw);
+    },
+  };
+};
+
 /** Building Apps, as a chat's code does it. */
 export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
   /**
@@ -1499,6 +1561,62 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     method: unknown,
     args?: unknown
   ): Promise<DraftCall> {
+    return await this.#call(app, method, args);
+  }
+
+  /**
+   * Makes several calls of the draft of `app` as `call` makes each
+   * (`calls`: each one's `method` and `args`), each its own call, checked,
+   * counted and audited as one, at most {@link callsAtOnce} under way at
+   * once: queries side by side, and each mutation or action alone, after
+   * every call listed before it and before any listed after it
+   * (`callOrder`). Each call's answer, in the order listed; rejected as
+   * the first call in that order that threw, after which no call starts
+   * and none that waited on it runs its function.
+   */
+  async calls(app: unknown, calls: unknown): Promise<DraftCall[]> {
+    const listed = appErrors.parse("app.invalid", callsSchema, calls);
+    const order = callOrder(listed.length);
+    const answers: DraftCall[] = [];
+    const failures: { at: number; error: unknown }[] = [];
+    let next = 0;
+    const work = async (): Promise<void> => {
+      while (failures.length === 0 && next < listed.length) {
+        const at = next;
+        next += 1;
+        const { method, args } = listed[at] ?? {};
+        let threw = true;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- each worker makes one call at a time
+          answers[at] = await this.#call(app, method, args, order.turnOf(at));
+          threw = false;
+        } catch (error) {
+          failures.push({ at, error });
+        } finally {
+          order.ended(at, threw);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(callsAtOnce, listed.length) }, work)
+    );
+    const [first] = failures.toSorted((a, b) => a.at - b.at);
+    if (first !== undefined) {
+      throw first.error;
+    }
+    return answers;
+  }
+
+  /**
+   * `call`, its function started once `turn` lets it, given the function's
+   * kind (`calls`, `callOrder`).
+   */
+  async #call(
+    app: unknown,
+    method: unknown,
+    args: unknown,
+    turn?: (kind: "query" | "mutation" | "action") => Promise<void>
+  ): Promise<DraftCall> {
     return await this.#build(
       "build.call",
       async (by): Promise<DraftCall> => {
@@ -1545,6 +1663,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
           }
           return failed;
         }
+        await turn?.(kind);
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;
@@ -1892,6 +2011,18 @@ build: {
   call(app: string, method: string, args?: unknown): Promise<
     | { ok: true; answer: unknown }
     | { ok: false; code: string; message: string }
+  >;
+  /**
+   * Makes up to ${maxCalls} \`call\`s in one go, each as \`call\` makes it:
+   * queries side by side, at most ${callsAtOnce} under way, and each
+   * mutation or action only after every call listed before it, and before
+   * any listed after it, so the store changes in the order listed and a
+   * query reads what came before it. Each call's answer, in the order
+   * listed; rejected as the first call in that order that threw. Use it to
+   * try several functions, or to add example records, at once.
+   */
+  calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
+    ({ ok: true; answer: unknown } | { ok: false; code: string; message: string })[]
   >;
   /**
    * Checks the draft as publishing it does, and waits for it: its builds

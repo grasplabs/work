@@ -674,7 +674,7 @@ export const builtNoteText = ({
     ...(app === undefined
       ? []
       : [
-          `For the App: its definition with the definition tools, and its pages and functions with writeFile and editFile on app "${app.id}", until its check passes. Once it passes, add three to five example records to its preview's test data by calling its own mutations with env.build.call, so the person can try it at once.`,
+          `For the App: its definition with the definition tools, and its pages and functions with writeFile and editFile on app "${app.id}", until its check passes. Once it passes, add three to five example records to its preview's test data by calling its own mutations, all in one env.build.calls, so the person can try it at once.`,
         ]),
     ...(workflow === undefined
       ? []
