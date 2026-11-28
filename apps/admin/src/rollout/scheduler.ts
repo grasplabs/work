@@ -16,12 +16,15 @@
  * 2. settles deploys whose run ended without recording how (`run_ended`);
  * 3. halts a running rollout or calls it done, its counts kept on its row;
  * 4. starts runs in the plan's order while slots and budget last, each
- *    through `startOrganisationRun`;
+ *    through `startOrganisationRun`; due again (`rollout_pass_due`, which
+ *    the minute's cron runs it for) unless it left nothing for later;
  * 5. runs once more when a deploy ended while it ran, so no refill is lost
  *    to the lease: the cron is the backstop, a minute later.
  *
- * Safe to cut off anywhere: it keeps nothing of its own, and acts only
- * through compare-and-set claims on the client (`claim`), each of which
+ * Safe to cut off anywhere: it keeps nothing of its own but whether it's
+ * due again, due from each pass's start until one finishes with nothing
+ * left, so one cut off is due; and it acts only through compare-and-set
+ * claims on the client (`claim`), each of which
  * also checks that the rollout it's for still runs. A pass that read the
  * client before a run came and went, or a rollout before it halted or was
  * superseded, starts nothing. An older admin's reconciler, during one
@@ -40,6 +43,7 @@ import {
   gt,
   inArray,
   isNull,
+  lte,
   ne,
   sql,
 } from "drizzle-orm";
@@ -59,6 +63,7 @@ import {
   clients,
   clientWatch,
   clientWorkers,
+  rolloutPassDue,
   rollouts,
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
@@ -69,7 +74,7 @@ import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
-import { recordEnd } from "./deploy.ts";
+import { recordEnd, recordRunEnded } from "./deploy.ts";
 import type { DeployParams } from "./deploy.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { ChannelReleases, SharedByWorker } from "./desired.ts";
@@ -255,7 +260,8 @@ const runStatusOf = async (
 
 /**
  * Client `row` once its deploy is settled: one whose run ended without
- * recording how is recorded failed (`run_ended`), and read so; one whose
+ * recording how is recorded failed (`recordRunEnded`: `run_ended`, or
+ * `restore_failed` when it ended mid-restore), and read so; one whose
  * run was never created (a pass cut off between its claim and the run's
  * create) as the platform's fault (`run_not_created`). One whose run
  * can't be read now is logged and read as still deploying: the next pass
@@ -275,16 +281,17 @@ const settled = async (
     if (!hasEnded(status)) {
       return row;
     }
-    code = status === "gone" ? "run_not_created" : "run_ended";
-    await recordEnd(
-      db,
-      {
-        clientId: row.id,
-        runId: row.run.runId,
-        releaseId: row.deploy.releaseId,
-      },
-      code
-    );
+    const ending = {
+      clientId: row.id,
+      runId: row.run.runId,
+      releaseId: row.deploy.releaseId,
+    };
+    if (status === "gone") {
+      code = "run_not_created";
+      await recordEnd(db, ending, code);
+    } else {
+      code = await recordRunEnded(db, ending);
+    }
   } catch (error) {
     log.error("rollout.settle_failed", {
       clientId: row.id,
@@ -746,10 +753,11 @@ const recordBlocked = async (db: AdminDatabase, until: Date): Promise<void> => {
 };
 
 /**
- * Starts what `facts`' plan admits (`first`), then plans again with what
+ * Starts what `facts`' plan (`first`) admits, then plans again with what
  * changed, until it admits no one or the pass lost its lease: a client
  * that didn't start (another runner has it, its claim lost) leaves its
- * slot to the next.
+ * slot to the next. Returns whether the last plan left work for a later
+ * pass (`PassPlan.pending`).
  */
 const admitAll = async (
   env: Env,
@@ -757,13 +765,13 @@ const admitAll = async (
   facts: Omit<PassFacts, "organizations"> & {
     organizations: readonly ClientRow[];
   },
-  first: readonly Admission[],
+  first: PassPlan,
   renew: () => Promise<boolean>
-): Promise<void> => {
+): Promise<boolean> => {
   const rows = new Map(facts.organizations.map((row) => [row.id, row]));
   const skip = new Set<string>();
   let { inFlight } = facts;
-  let admit = first;
+  let { admit, pending } = first;
   // Each round only while the pass still holds its lease, held longer: one
   // that outlived it starts nothing beside the pass that took it over.
   // oxlint-disable-next-line no-await-in-loop -- one round at a time
@@ -805,13 +813,14 @@ const admitAll = async (
         skip.add(admission.clientId);
       }
     }
-    ({ admit } = planPass({
+    ({ admit, pending } = planPass({
       ...facts,
       organizations: [...rows.values()],
       inFlight,
       skip,
     }));
   }
+  return pending;
 };
 
 /**
@@ -838,12 +847,22 @@ const alertSetAside = async (
   }
 };
 
+/** Says the pass is due: the minute's cron runs it in full (`isBusy`). */
+const raiseDue = async (db: AdminDatabase): Promise<void> => {
+  await db
+    .insert(rolloutPassDue)
+    .values({ at: new Date() })
+    .onConflictDoNothing();
+};
+
 /** One pass over every channel: steps 1 to 4 of the file's comment. */
 const passOnce = async (
   env: Env,
   db: AdminDatabase,
   renew: () => Promise<boolean>
 ): Promise<void> => {
+  // Due until a pass finishes with nothing left: one cut off is due.
+  await raiseDue(db);
   const now = new Date();
   await healRollouts(db, now);
   const releases = await channelReleases(db);
@@ -877,7 +896,10 @@ const passOnce = async (
   if (plan.blocked && facts.budget.blockedUntil !== null) {
     await recordBlocked(db, facts.budget.blockedUntil);
   }
-  await admitAll(env, db, facts, plan.admit, renew);
+  if (!(await admitAll(env, db, facts, plan, renew))) {
+    // Nothing left: no longer due, unless raised since this pass read.
+    await db.delete(rolloutPassDue).where(lte(rolloutPassDue.at, now));
+  }
 };
 
 /** Whether a deploy ended after `since`: a slot freed while the pass ran. */
@@ -891,15 +913,19 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
 
 /**
  * Whether the fleet has something the pass keeps going by itself, in one
- * read over indexes: a live rollout (`rollouts_live_channel_idx`), an
- * active client's deploy out (`client_deploys_deploying_idx`), or a
- * channel's release without a rollout row, as an older admin's move
- * leaves it (`rollouts_release_channel_idx`, three channels). An idle
- * fleet has none: every organization on its target, or waiting for staff.
+ * read over indexes: the last pass found more to do (`rollout_pass_due`,
+ * raised from its plan's own `pending`, or by a trigger that met another
+ * pass's lease), a live rollout (`rollouts_live_channel_idx`), an active
+ * client's deploy out (`client_deploys_deploying_idx`: an older admin's
+ * too), or a channel's release without a rollout row, as an older
+ * admin's move leaves it (`rollouts_release_channel_idx`, three
+ * channels). An idle fleet has none: every organization on its target,
+ * or waiting for staff. What the last pass couldn't know of, shared
+ * secrets copied into Secrets Store since, waits for the hour's pass.
  */
 const isBusy = async (db: AdminDatabase): Promise<boolean> => {
   const row = await db.get<{ busy: number }>(
-    sql`SELECT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.status} in ('running', 'halted')) OR EXISTS (SELECT 1 FROM ${clientDeploys} WHERE ${clientDeploys.status} = 'deploying' AND EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${clientDeploys.clientId} AND ${clients.status} = 'active')) OR EXISTS (SELECT 1 FROM ${channels} WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.releaseId} = ${channels.releaseId} AND ${rollouts.channel} = ${channels.id} AND ${rollouts.status} != 'superseded')) AS busy`
+    sql`SELECT EXISTS (SELECT 1 FROM ${rolloutPassDue}) OR EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.status} in ('running', 'halted')) OR EXISTS (SELECT 1 FROM ${clientDeploys} WHERE ${clientDeploys.status} = 'deploying' AND EXISTS (SELECT 1 FROM ${clients} WHERE ${clients.id} = ${clientDeploys.clientId} AND ${clients.status} = 'active')) OR EXISTS (SELECT 1 FROM ${channels} WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.releaseId} = ${channels.releaseId} AND ${rollouts.channel} = ${channels.id} AND ${rollouts.status} != 'superseded')) AS busy`
   );
   return row?.busy === 1;
 };
@@ -916,10 +942,11 @@ export interface PassOptions {
 
 /**
  * The rollout pass, while it holds the lease: once, and once more when a
- * deploy ended as it ran. Nothing while another pass (or an older admin's
- * reconciler) holds it, while the admin has no CLIENT_DOMAIN, so no
- * client can be deployed, or, asked `onlyWhenBusy`, while the fleet is
- * idle.
+ * deploy ended as it ran. Nothing while the admin has no CLIENT_DOMAIN,
+ * so no client can be deployed, or, asked `onlyWhenBusy`, while the
+ * fleet is idle. Nothing while another pass (or an older admin's
+ * reconciler) holds the lease, but the pass is then due (`isBusy`): that
+ * one may have read the fleet before what this trigger was for.
  */
 export const rolloutPass = async (
   env: Env,
@@ -932,13 +959,17 @@ export const rolloutPass = async (
   if (onlyWhenBusy && !(await isBusy(db))) {
     return;
   }
-  await withLease(db, "reconciler", passLeaseMs, async (renew) => {
+  const ran = await withLease(db, "reconciler", passLeaseMs, async (renew) => {
     const since = new Date();
     await passOnce(env, db, renew);
     if (await endedSince(db, since)) {
       await passOnce(env, db, renew);
     }
+    return true;
   });
+  if (ran === undefined) {
+    await raiseDue(db);
+  }
 };
 
 /**

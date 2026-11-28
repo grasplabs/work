@@ -196,6 +196,18 @@ export const apiBudget = sqliteTable("api_budget", {
 });
 
 /**
+ * That the rollout pass has more to do, one row each time that was found
+ * (src/rollout/scheduler.ts): a pass that left work for later (a run
+ * out, a start refused, an organization waiting for a slot, the budget
+ * or a block), or a trigger that met another pass's lease. While any is
+ * here the minute's cron runs the pass in full; each pass removes those
+ * from before it read the fleet, and adds one again while work is left.
+ */
+export const rolloutPassDue = sqliteTable("rollout_pass_due", {
+  at: timestamp("at").primaryKey(),
+});
+
+/**
  * A client: one deployment of Grasp OS, placed in a hosting destination
  * (src/hosting/), where its operation provisions and releases it.
  */
