@@ -1628,10 +1628,13 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("publishes the changes over the revision read from Publish, which says where the App stands, and says it is live", async () => {
+  it("checks the changes once Publish's dialog opens, never before, and publishes them over the revision the check read, saying it is live", async () => {
     const fake = fakeApps({ currentVersion: null });
     let drafted = true;
-    const published: unknown[][] = [];
+    // What core is asked, in order: the check and the review of the
+    // changes (each a read of `changes`), and the publish.
+    const asked: string[] = [];
+    const checked = Promise.withResolvers<Reviewed>();
     await opened(
       fake.apps,
       identityOf(false),
@@ -1643,41 +1646,171 @@ describe(AppWorkspace, () => {
           drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
         ),
       async (app, revision) => {
-        published.push([app, revision]);
+        asked.push(`publish ${app} at ${revision}`);
         await Promise.resolve();
         // Core makes it version 1: its changes are the team's now.
         drafted = false;
         return fake.published(1);
       },
-      async () => await Promise.resolve(changesOf())
+      async () => {
+        asked.push("changes");
+        return await checked.promise;
+      }
     );
     await settled();
-    const before = { status: status(), lime: lime(publishButton()) };
+    const before = {
+      status: status(),
+      lime: lime(publishButton()),
+      asked: [...asked],
+    };
 
     await press(publishButton());
+    const checking = {
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    await act(async () => {
+      checked.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
     const shown = {
       stands: stands(),
       facts: facts(),
+      publish: off(panelButton("Publish")),
     };
     await press(panelButton("Publish"));
 
     expect({
       before,
+      checking,
       shown,
-      published,
+      asked,
       calls: fake.calls,
       after: { panel: panel() !== null, toasts: toasts() },
     }).toStrictEqual({
-      before: { status: "Only you see this", lime: true },
+      // Nobody looks at the check as the workspace opens: core runs none.
+      before: { status: "Only you see this", lime: true, asked: [] },
+      // Publish waits for the check its dialog asked for.
+      checking: {
+        facts: ["None yet", "Only its builders", "Checking it…"],
+        publish: true,
+      },
       shown: {
         stands: "Not live",
         facts: ["None yet", "Only its builders", "Checks pass"],
+        publish: false,
       },
-      published: [["invoice-desk", 1]],
+      asked: ["changes", "changes", "publish invoice-desk at 1"],
       // Publishing shares it with nobody.
       calls: [],
       // A first version has none before it to go back to: no Undo.
       after: { panel: false, toasts: ["Invoices is live"] },
+    });
+  });
+
+  it("starts the check as Publish is pointed at, so the dialog it opens finds it done and reads nothing again", async () => {
+    const asked: string[] = [];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-pointing",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        asked.push("changes");
+        return await Promise.resolve(changesOf());
+      }
+    );
+    await settled();
+    const before = [...asked];
+
+    await act(async () => {
+      publishButton().dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true })
+      );
+      publishButton().dispatchEvent(
+        new PointerEvent("pointerenter", { bubbles: false })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    const pointed = [...asked];
+    await press(publishButton());
+
+    expect({ before, pointed, facts: facts(), asked }).toStrictEqual({
+      before: [],
+      pointed: ["changes", "changes"],
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      asked: ["changes", "changes"],
+    });
+  });
+
+  it("keeps the check of the draft's newest revision when the check of an older one lands after it", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let draft = draftOf("invoice-desk");
+    // Each read of the changes is two calls (the check and the review):
+    // the first read's, then the second's.
+    const older = Promise.withResolvers<Reviewed>();
+    const newer = Promise.withResolvers<Reviewed>();
+    const answers = [older, older, newer, newer];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-checking",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    await press(publishButton());
+
+    // The agent writes again while the first check is under way.
+    draft = { ...draftOf("invoice-desk"), revision: 2 };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        held: 0,
+        worked: 1,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      newer.resolve(changesOf({ revision: 2 }));
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      older.reject(new Error("The check of revision 1 failed."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+      left: answers.length,
+    }).toStrictEqual({
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      publish: false,
+      left: 0,
     });
   });
 
