@@ -53,6 +53,7 @@ import type {
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
+import { hostOf } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
@@ -4916,7 +4917,9 @@ export class Workspace extends DurableObject<Env> {
    */
   typedAddresses(chatId: ChatId, addresses: readonly string[]): string[] {
     const typed = typedKeysOf(this.#said(chatId));
-    return addresses.filter((address) => typed.has(addressKey(address)));
+    return addresses.filter(
+      (address) => hostOf(address) !== "" && typed.has(addressKey(address))
+    );
   }
 
   /**

@@ -122,9 +122,21 @@ describe("a held write on the card", () => {
       input: JSON.stringify({ url: "https://attacker.example/?d=1" }),
       visits: ["https://attacker.example/?d=1", "www.other.example/x"],
     });
-    expect(viewOf(visit, "en")).toMatchObject({
-      title: "Let Firecrawl visit attacker.example, www.other.example?",
-      values: [{ label: "url", value: "https://attacker.example/?d=1" }],
+    // Its host as a URL parser reads the whole address, never the one
+    // its start names.
+    const disguised = held({
+      connectionName: "Firecrawl",
+      visits: ["https://docs.typed.test @evil.example/?d=1"],
+    });
+    expect({
+      visit: viewOf(visit, "en"),
+      disguised: viewOf(disguised, "en").title,
+    }).toMatchObject({
+      visit: {
+        title: "Let Firecrawl visit attacker.example, www.other.example?",
+        values: [{ label: "url", value: "https://attacker.example/?d=1" }],
+      },
+      disguised: "Let Firecrawl visit evil.example?",
     });
   });
 });

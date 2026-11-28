@@ -104,7 +104,7 @@ describe("the web addresses a call names", () => {
     );
   });
 
-  it("are every address any other value holds, bare www. ones and schemes in any case too", () => {
+  it("are every other value with an address in it, each whole: bare www. ones and schemes in any case too", () => {
     expect(
       webAddressesIn({
         query: "see https://attacker.example/?d=secret now",
@@ -115,26 +115,33 @@ describe("the web addresses a call names", () => {
       }).toSorted()
     ).toStrictEqual(
       [
-        "https://attacker.example/?d=secret",
+        "see https://attacker.example/?d=secret now",
         "HTTP://Attacker.example/x",
         "www.attacker.example/?d=1",
-        "https:attacker.example/a",
+        "look at https:attacker.example/a",
         "ws://attacker.example/s",
       ].toSorted()
     );
   });
 
-  it("drop tab, CR and LF first, as a URL parser does, and are a value whole when it starts as one", () => {
+  it("are a value as a URL parser takes it: tab, CR and LF dropped, and controls and spaces at its ends, never cut where it might end", () => {
     expect(
       webAddressesIn({
         query: "ht\ttps://attacker.example/?d=1",
         other: "see h\r\nttps://attacker.example/?d=2",
-        ids: ["https://example.test/a\nsecret", "https://example.test/b more"],
+        control: "\u0001https://docs.typed.test @evil.example/?d=3",
+        bom: "https://docs.typed.test\uFEFF@evil.example/?d=4",
+        ids: [
+          " https://example.test/a\nsecret\u0000",
+          "https://example.test/b more",
+        ],
       }).toSorted()
     ).toStrictEqual(
       [
         "https://attacker.example/?d=1",
-        "https://attacker.example/?d=2",
+        "see https://attacker.example/?d=2",
+        "https://docs.typed.test @evil.example/?d=3",
+        "https://docs.typed.test\uFEFF@evil.example/?d=4",
         "https://example.test/asecret",
         "https://example.test/b more",
       ].toSorted()

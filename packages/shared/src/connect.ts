@@ -1895,23 +1895,27 @@ export type HeldIn = z.infer<typeof heldInSchema>;
  */
 export type InputWithheld = "revoked" | "unchecked";
 
-/**
- * The host a web address names, as a URL parser reads it; one without a
- * scheme as if it had `https://`, and the address whole when none reads.
- */
-const hostOf = (address: string): string => {
-  for (const url of [address, `https://${address}`]) {
-    const host = URL.parse(url)?.host ?? "";
-    if (host !== "") {
-      return host;
-    }
-  }
-  return address;
-};
+/** A text that starts with a URL scheme. */
+const schemed = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
-/** The hosts a held visit's addresses (`PendingAction.visits`) name, each once. */
+/**
+ * The host a web address names, as a URL parser reads the whole of it; one
+ * without a scheme as if it had `https://`. Empty when none reads.
+ */
+export const hostOf = (address: string): string =>
+  URL.parse(schemed.test(address) ? address : `https://${address}`)?.host ?? "";
+
+/**
+ * The hosts a held visit's addresses (`PendingAction.visits`) name, each
+ * once: an address no host reads from as it is.
+ */
 export const visitedHosts = (visits: readonly string[]): string[] => [
-  ...new Set(visits.map(hostOf)),
+  ...new Set(
+    visits.map((address) => {
+      const host = hostOf(address);
+      return host === "" ? address : host;
+    })
+  ),
 ];
 
 /** A held action, as the person it waits for sees it. */

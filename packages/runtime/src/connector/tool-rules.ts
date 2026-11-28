@@ -974,34 +974,33 @@ const namesWebAddress = (name: string): boolean =>
     webAddressWords.some((start) => word.startsWith(start))
   );
 
-/** Tab, CR and LF, which a URL parser drops wherever they stand. */
-const droppedByUrlParsers = /[\t\r\n]/gu;
+/**
+ * What a URL parser drops from a string before it reads it: tab, CR and LF
+ * anywhere, and any C0 control or space at either end.
+ */
+const droppedByUrlParsers =
+  // oxlint-disable-next-line no-control-regex -- the parser's own set
+  /[\t\r\n]|^[\u0000- ]+|[\u0000- ]+$/gu;
 
 /**
  * Where a web address starts: a scheme a fetch follows (`http`, `https`,
  * `ws`, `wss`, `ftp`, any case, with or without its slashes, which a URL
  * parser adds) where a scheme can start, or `www.` where a host can.
  */
-const webAddressStart = String.raw`(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)`;
-
-/** A text that is a web address from its start. */
-const startsAsWebAddress = new RegExp(`^${webAddressStart}`, "iu");
-
-/** A web address inside other text: from where one starts to the next space. */
-const webAddressInText = new RegExp(String.raw`${webAddressStart}\S*`, "giu");
+const webAddressStart = /(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)/iu;
 
 /**
- * The web addresses a call's input names, each once. One rule, read as a
- * URL parser reads a string, tab, CR and LF dropped first: a string under
- * a property named for an address (`namesWebAddress`, at any depth), or
- * one that starts as an address, is one address, whole (a parser escapes
- * a space in it and sends the rest); in any other string, each address
- * runs from where it starts to the next space. Not found: a bare host
- * (`attacker.example/?d=…`) in a field named for something else, an
- * address percent-encoded or spelled out in words, and what a browsing
- * tool makes of free text; such a tool nearly always takes a `url` too,
- * which is found. Walked with a stack of its own: the input was checked
- * for size where it came in.
+ * The web addresses a call's input names, each once. One rule: a string
+ * value under a property named for an address (`namesWebAddress`, at any
+ * depth), or one with an address start anywhere in it, is one address,
+ * the whole value as a URL parser takes it (`droppedByUrlParsers`): only
+ * a value that is exactly an address the person typed is theirs, never
+ * a piece cut from it, as parsers disagree on where an address ends. Not
+ * found: a bare host (`attacker.example/?d=…`) in a field named for
+ * something else, an address percent-encoded or spelled out in words, and
+ * what a browsing tool makes of free text; such a tool nearly always takes
+ * a `url` too, which is found. Walked with a stack of its own: the input
+ * was checked for size where it came in.
  */
 export const webAddressesIn = (input: Json): string[] => {
   const found = new Set<string>();
@@ -1009,15 +1008,9 @@ export const webAddressesIn = (input: Json): string[] => {
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [at, named] = next;
     if (typeof at === "string") {
-      const text = at.replaceAll(droppedByUrlParsers, "").trim();
-      if (named || startsAsWebAddress.test(text)) {
-        if (text !== "") {
-          found.add(text);
-        }
-      } else {
-        for (const [address] of text.matchAll(webAddressInText)) {
-          found.add(address);
-        }
+      const address = at.replaceAll(droppedByUrlParsers, "");
+      if (address !== "" && (named || webAddressStart.test(address))) {
+        found.add(address);
       }
     } else if (isJsonArray(at)) {
       pending.push(...at.map((each): [Json, boolean] => [each, named]));
