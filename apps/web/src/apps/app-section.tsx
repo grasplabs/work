@@ -20,6 +20,7 @@ import { Link, useMatch, useNavigate } from "@tanstack/react-router";
 
 import type { SidebarSection, SidebarSectionViews } from "../frame/sidebar.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
+import { preloadAppCode } from "./app-code-load.ts";
 import { buildsApp } from "./app-role.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
 import { previewWidthOrder, usePreviewWidth } from "./preview-controls.tsx";
@@ -95,6 +96,10 @@ export const useAppSection = (
           view: each === "preview" ? undefined : each,
         }}
         to="/apps/$app"
+        // Code's file comes as its row is pointed at, ahead of the click.
+        {...(each === "code"
+          ? { onFocus: preloadAppCode, onPointerEnter: preloadAppCode }
+          : {})}
       />
     ),
     current: view === each,

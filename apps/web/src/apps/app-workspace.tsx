@@ -73,6 +73,7 @@ import { PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix } from "../pages/page-frame.tsx";
 import { useVersionPushes } from "../pages/use-version-pushes.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
+import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
 import { AppLinkDialog } from "./app-own-link.tsx";
@@ -96,9 +97,10 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
-// The Code view, with its renderer and highlighter, loads once it opens.
+// The Code view, with its renderer and highlighter, loads once it opens
+// (app-code-load.ts).
 const AppCode = lazy(async () => {
-  const { AppCode: code } = await import("./app-code.tsx");
+  const { AppCode: code } = await loadAppCode();
   return { default: code };
 });
 
