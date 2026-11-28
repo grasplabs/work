@@ -57,7 +57,6 @@ import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
 import { turnCheck } from "./agent-builds.ts";
-import { heldWritesEnd } from "./agent-connections.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
@@ -96,6 +95,7 @@ import {
   declinedBy,
   declineWaiting,
   HeldDecision,
+  heldEnd,
   heldViewIn,
 } from "./held-steps.ts";
 import type { HeldDecisionValue, HeldStepView } from "./held-steps.ts";
@@ -2202,11 +2202,25 @@ export class ChatHarness {
     // A turn nobody asked for there and then (a wake) only reads, so never
     // answers in a person's own scope: their question waits for a turn of
     // its own. Decided here, by the turn's record, as its Workspace may
-    // have restarted since the turn began and kept nothing of it.
+    // have restarted since the turn began and kept nothing of it. One
+    // whose step waits on them, which may be until midnight, they now
+    // came to: it stops, which declines what it waits on (`executeCode`'s
+    // cancel), and their question is asked in a turn of its own once it
+    // settled.
     const turn = await this.#harness.snapshot(TurnDoc, context);
     const request = turn === undefined ? undefined : requestOf(turn);
     if (request?.turnId === turnId && request.scope.unattended === true) {
-      throw agentErrors.create("agent.busy");
+      const taking = this.#taking;
+      if (this.#step?.parked !== true || taking?.turnId !== turnId) {
+        throw agentErrors.create("agent.busy");
+      }
+      await this.#halt();
+      try {
+        await taking.end;
+      } catch {
+        // However it ended: it is settled, and the chat takes a turn.
+      }
+      return false;
     }
     if (this.#open !== turnId) {
       return false;
@@ -2709,7 +2723,11 @@ export class ChatHarness {
           } catch {
             // A line that failed to arrive is lost with its call.
           }
-          return await host().endTurnRun(scope.chatId, runId, status);
+          const ended = await host().endTurnRun(scope.chatId, runId, status);
+          // A Workspace of the release before answers without `held` for
+          // 15 minutes after a deploy. It keeps no held call (`keepHeld`),
+          // so each is declined as it is held. Goes with `heldDecided` (PR 8).
+          return { ...ended, held: ended.held ?? [] };
         },
         output: (runId, callId, line) => {
           const before = logged;
@@ -2728,7 +2746,7 @@ export class ChatHarness {
       sandbox: () => sessionHost(env),
       codeTimeoutMs: codeTimeoutMs(env),
       held: {
-        until: async () => await heldWritesEnd(env, scope),
+        until: async (ids) => await heldEnd(env, scope.personId, ids),
         carryOut: async (runId, calls, decisions) =>
           await carryOutDecided(
             env,

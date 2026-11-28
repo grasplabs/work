@@ -8,16 +8,20 @@ import type {
   PendingAction,
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { heldReadOf, keepHeldAnswer } from "./agent-connections.ts";
+import {
+  declineHeld,
+  declineIn,
+  heldReadOf,
+  keepHeldAnswer,
+} from "./agent-connections.ts";
 import { connectionRead } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { memberOf } from "./channels/held.ts";
 import { codeRunStatuses } from "./code-run-statuses.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { memberOf } from "./connections.ts";
 import { confirmHeld } from "./pending-actions.ts";
 import { ungrantedRead } from "./ungranted-reads.ts";
 
@@ -391,21 +395,23 @@ const approved = async (
   }
 };
 
-/** Declines the held action `held` in connect: decided once, whoever asks again. */
-const declineIn = async (
+/**
+ * Declines the held action `held` in connect, then answers `answer`; or,
+ * when connect had it decided meanwhile (a press elsewhere took it, and
+ * it may have run), as it ended there.
+ */
+const declined = async (
   env: Env,
+  scope: AgentScope,
   person: ConnectionPerson,
-  held: PendingAction
-): Promise<void> => {
-  try {
-    await env.CONNECT.declineAction({ person, id: held.id });
-  } catch (error) {
-    // Decided meanwhile, which the step reads as connect ended it.
-    if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
-      throw error;
-    }
-  }
-};
+  held: PendingAction,
+  answer: HeldAnswer,
+  waitUntil: (work: Promise<unknown>) => void
+): Promise<Carried> => ({
+  answer: (await declineIn(env, person, held.id))
+    ? answer
+    : await storedAnswer(env, scope, held.id, waitUntil, held.action),
+});
 
 /**
  * Carries out one held call of a step, as its person decided it
@@ -454,9 +460,12 @@ const carryOut = async (
       // Told decided while connect still holds it: it waits on.
       return { refused: null };
     }
-    await declineIn(env, decider.person, held);
-    return {
-      answer: {
+    return await declined(
+      env,
+      scope,
+      decider.person,
+      held,
+      {
         id,
         action: held.action,
         notRun:
@@ -464,18 +473,23 @@ const carryOut = async (
             ? "the person declined it"
             : `the person wrote instead: ${reason}`,
       },
-    };
+      waitUntil
+    );
   }
-  await declineIn(env, decider.person, held);
-  return decided === "revoked"
-    ? {
-        answer: {
+  return await declined(
+    env,
+    scope,
+    decider.person,
+    held,
+    decided === "revoked"
+      ? {
           id,
           action: held.action,
           notRun: "the step's run was closed by a revocation",
-        },
-      }
-    : { answer: expired(id, held.action) };
+        }
+      : expired(id, held.action),
+    waitUntil
+  );
 };
 
 /**
@@ -533,34 +547,45 @@ export const carryOutDecided = async (
 
 /**
  * Declines in connect every call of `calls` without an answer: the step
- * was stopped while it waited, so nothing waits behind it. Idempotent: a
- * call decided meanwhile stays as it was decided.
+ * no longer waits on them (it was stopped, or ended some other way), so
+ * nothing waits behind it. Idempotent: a call decided meanwhile stays as
+ * it was decided. Never throws (`declineHeld`).
  */
 export const declineWaiting = async (
   env: Env,
   personId: string,
   calls: readonly HeldStepCall[]
 ): Promise<void> => {
+  await declineHeld(
+    env,
+    personId,
+    calls.flatMap(({ id, answer }) => (answer === null ? [id] : []))
+  );
+};
+
+/**
+ * When the first of the held calls `ids` ends unconfirmed in connect, as
+ * it was held (`PendingAction.endsAt`): the end of a step's wait on them,
+ * none when none ends.
+ */
+export const heldEnd = async (
+  env: Env,
+  personId: string,
+  ids: readonly string[]
+): Promise<number | undefined> => {
   const decider = await memberOf(env, personId);
   if (decider === null) {
-    return;
+    return undefined;
   }
-  await Promise.all(
-    calls.map(async ({ id, answer }) => {
-      if (answer !== null) {
-        return;
-      }
-      try {
-        const held = await env.CONNECT.pendingAction({
-          person: decider.person,
-          id,
-        });
-        if (held !== null) {
-          await declineIn(env, decider.person, held);
-        }
-      } catch (error) {
-        log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
-      }
+  const ends = await Promise.all(
+    ids.map(async (id) => {
+      const held = await env.CONNECT.pendingAction({
+        person: decider.person,
+        id,
+      });
+      return held?.endsAt === undefined ? [] : [Date.parse(held.endsAt)];
     })
   );
+  const first = Math.min(...ends.flat());
+  return Number.isFinite(first) ? first : undefined;
 };

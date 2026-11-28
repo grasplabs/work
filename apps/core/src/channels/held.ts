@@ -2,17 +2,11 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
-import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/connect";
 import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
-import { roleSchema } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 
-import { activeMember, organizationId } from "../auth/auth.ts";
-import { personOf } from "../connections.ts";
-import { members, users } from "../db/core/schema.ts";
+import { memberOf } from "../connections.ts";
 import { heldAppCallsOf } from "../held-app-calls.ts";
 import type { HeldWriteView } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
@@ -27,43 +21,6 @@ import type { ChannelLocale } from "./words.ts";
 // once it used something only its person can read (held-app-calls.ts,
 // GRA-1929), with its exact request's hash. The card carries the hashes,
 // so a press confirms exactly these.
-
-/**
- * The member `userId` as core's decisions take them (`identity`, as a
- * session would give it, with only what a decision reads) and as connect
- * names them (`person`), while they are a member; null otherwise.
- */
-export const memberOf = async (
-  env: Env,
-  userId: string
-): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [row] = await drizzle(env.DB)
-    .select({ role: members.role, email: users.email, name: users.name })
-    .from(members)
-    .innerJoin(users, eq(users.id, members.userId))
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, userId),
-        activeMember(members.userId)
-      )
-    )
-    .limit(1);
-  const role = roleSchema.safeParse(row?.role);
-  if (row === undefined || !role.success) {
-    return null;
-  }
-  const identity: Identity = {
-    userId,
-    email: row.email,
-    name: row.name,
-    role: role.data,
-    teams: [],
-    staff: false,
-    expiresAt: new Date().toISOString(),
-  };
-  return { identity, person: await personOf(env, identity) };
-};
 
 /** One value as the card shows it: text as it is, a list joined, else JSON. */
 const shownValue = (value: unknown): string => {

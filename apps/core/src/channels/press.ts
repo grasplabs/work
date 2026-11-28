@@ -6,6 +6,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ActionEvent, StateAdapter } from "chat";
 
+import { memberOf } from "../connections.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "../held-app-calls.ts";
 import {
   confirmPendingAction,
@@ -27,13 +28,7 @@ import type {
   PressOutcome,
   WriteState,
 } from "./cards.tsx";
-import {
-  appViewOf,
-  heldAppCallsIn,
-  inertView,
-  memberOf,
-  viewOf,
-} from "./held.ts";
+import { appViewOf, heldAppCallsIn, inertView, viewOf } from "./held.ts";
 import { pressedChanges } from "./stephen-requests.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";

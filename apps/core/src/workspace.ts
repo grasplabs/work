@@ -1001,6 +1001,24 @@ const heldRunSchema = z.object({
 });
 
 /**
+ * The agents a question `send` was asked still addresses, kept while the
+ * turn of the one before them waits on its person (its code step held
+ * calls), as `follow-up:<chat>` (`#keepFollowUps`): each by its ID and
+ * name, with the question's model and effort. Asked in order once that
+ * turn settles (`turnRunning`), however long it waits and whichever object
+ * restarts meanwhile; none once its person stops it (`cancel`).
+ */
+const followUpKeyPrefix = "follow-up:";
+
+const followUpsSchema = z.object({
+  agents: z.array(z.object({ id: z.string(), name: z.string() })),
+  model: z.string(),
+  effort: z.enum(modelEfforts).optional(),
+});
+
+type FollowUps = z.infer<typeof followUpsSchema>;
+
+/**
  * Where a chat app's conversation is answered: the platform's ID for it
  * (a Teams conversation, a Slack thread), and the language its person
  * wrote in, as `answerOne` (channels/answer.ts) answers there.
@@ -3833,7 +3851,9 @@ export class Workspace extends DurableObject<Env> {
    * takes it again, after the answers before it, which the person doesn't
    * see twice. The chat's agent becomes each in turn as its turn starts,
    * so a next question that addresses none goes to the last that answered.
-   * A next turn starts only after the one before it ended as it should.
+   * A next turn starts only after the one before it answered, or, after
+   * one whose code step waits on its person, once that turn settles
+   * (`#followUps`).
    */
   async #sentTurns(
     chat: Chat,
@@ -3846,33 +3866,92 @@ export class Workspace extends DurableObject<Env> {
       mention.kind === "agent" ? [mention] : []
     );
     const [first, ...rest] = addressed;
-    let answered = await this.#sentTurn(
+    const ended = await this.#sentTurn(
       first === undefined ? chat : { ...chat, agentId: first.id },
       question,
       started,
       false,
       key
     );
-    for (const next of rest) {
-      if (!answered) {
+    await this.#followUps(
+      chat,
+      {
+        agents: rest.map(({ id, name }) => ({ id, name })),
+        model: question.model,
+        ...(question.effort === undefined ? {} : { effort: question.effort }),
+      },
+      ended
+    );
+  }
+
+  /**
+   * Asks each agent of `next`, the next a question addressed, in its own
+   * turn, after the turn before it ended as `ended`: only after one that
+   * answered, as one that failed or stopped says why on the chat. Should
+   * one's code step wait on its person, the agents after it are kept
+   * (`#keepFollowUps`) and asked once its turn settles.
+   */
+  async #followUps(
+    chat: Chat,
+    next: FollowUps,
+    ended: Answer["outcome"]
+  ): Promise<void> {
+    let before = ended;
+    for (const [index, agent] of next.agents.entries()) {
+      if (before === "waiting") {
+        this.#keepFollowUps(chat.id, {
+          ...next,
+          agents: next.agents.slice(index),
+        });
+        return;
+      }
+      if (before !== "answered") {
         return;
       }
       // Nobody waits on a next turn's start: one refused before it
       // starts (an agent paused meanwhile) says why on the chat, as one
       // stopped short does (`#sentTurn`, with no `started`).
       // oxlint-disable-next-line no-await-in-loop -- each agent answers after the one before it
-      answered = await this.#sentTurn(
-        { ...chat, agentId: next.id },
+      before = await this.#sentTurn(
+        { ...chat, agentId: agent.id },
         {
-          text: followUpText(next.name),
-          model: question.model,
-          ...(question.effort === undefined ? {} : { effort: question.effort }),
+          text: followUpText(agent.name),
+          model: next.model,
+          ...(next.effort === undefined ? {} : { effort: next.effort }),
           followUp: true,
         },
         undefined,
         false
       );
     }
+  }
+
+  /**
+   * Keeps `next`, the agents still to answer after chat `chatId`'s turn,
+   * whose code step waits on its person, for when it settles
+   * (`follow-up:<chat>`): asked now if it settled meanwhile.
+   */
+  #keepFollowUps(chatId: ChatId, next: FollowUps): void {
+    this.ctx.storage.kv.put(`${followUpKeyPrefix}${chatId}`, next);
+    if (this.ctx.storage.kv.get(`${runningKeyPrefix}${chatId}`) === undefined) {
+      this.#askFollowUps(chatId);
+    }
+  }
+
+  /**
+   * Asks the agents kept to answer after chat `chatId`'s turn that waited
+   * (`#keepFollowUps`), once, in the background: that turn settled.
+   */
+  #askFollowUps(chatId: ChatId): void {
+    const key = `${followUpKeyPrefix}${chatId}`;
+    const kept = followUpsSchema.safeParse(this.ctx.storage.kv.get(key));
+    if (!kept.success) {
+      return;
+    }
+    this.ctx.storage.kv.delete(key);
+    const asking = this.#followUps(this.#chat(chatId), kept.data, "answered");
+    this.#sent.add(asking);
+    void this.#forget(asking);
   }
 
   /**
@@ -3906,7 +3985,7 @@ export class Workspace extends DurableObject<Env> {
     unattended: boolean,
     /** The page's key for the question (`send`). */
     key?: string
-  ): Promise<boolean> {
+  ): Promise<Answer["outcome"]> {
     let underWay = false;
     try {
       const answer = await this.#turn(chat, question, unattended, {
@@ -3916,15 +3995,15 @@ export class Workspace extends DurableObject<Env> {
         },
         ...(key === undefined ? {} : { key }),
       });
-      return answer.outcome === "answered";
+      return answer.outcome;
     } catch (error) {
       if (!underWay && started !== undefined) {
         started.reject(error);
-        return false;
+        return "failed";
       }
       this.#stopped.set(chat.id, stopReason(chat.id, error));
       this.#changed(chat.id);
-      return false;
+      return "failed";
     }
   }
 
@@ -4461,6 +4540,7 @@ export class Workspace extends DurableObject<Env> {
     } else {
       this.ctx.storage.kv.delete(key);
       this.#postReply(chatId);
+      this.#askFollowUps(chatId);
     }
     this.#changed(chatId);
     this.#listChanged();
@@ -5108,6 +5188,9 @@ export class Workspace extends DurableObject<Env> {
     if (turnId === undefined) {
       return false;
     }
+    // Nor do the agents its question addressed after it answer: dropped
+    // before the stop, which settles the turn that would ask them.
+    this.ctx.storage.kv.delete(`${followUpKeyPrefix}${id}`);
     const dropped = await this.#toSession(
       id,
       async (session) => await session.abort(turnId)
@@ -7059,6 +7142,7 @@ export class Workspace extends DurableObject<Env> {
       this.ctx.storage.kv.delete(`${copiedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${heldRunKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${replyKeyPrefix}${id}`);
+      this.ctx.storage.kv.delete(`${followUpKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${draftMadeKeyPrefix}${id}`);
       if (audited) {
         this.#outboxed(by, "chat.deleted", id, { declined: total });

@@ -18,6 +18,7 @@ import {
   readResult,
   returnedOf,
   says,
+  setObjectEnv,
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
@@ -631,6 +632,88 @@ describe("a chat's connections", setUpTime, () => {
           },
         ],
       },
+    });
+  });
+
+  it("read a held call's outcome only as the call would be allowed now: not once its resource's permission is revoked", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    // Searches held to the query they name, as the admin's rule says.
+    const mail = await mailConnection(
+      [],
+      ["mail.send", { name: "mail.search", read: true, resource: "query" }],
+      { audience: "everyone" }
+    );
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => (await env.connections.call("INVOICES", "mail.search", { query: "invoice" })).output;`
+      ),
+      says("No.")
+    );
+    const permissionFor = async (binding: string, resource: string) =>
+      await requestGranted(idp, admin, {
+        subject: chat.agent,
+        object: { type: "connection", connectionId: mail.id, resource },
+        actions: ["mail.search"],
+        binding,
+      });
+    const invoices = await permissionFor("INVOICES", "invoice");
+    await permissionFor("OTHER", "other");
+    await chat.stub.restrictChat(chat.chat.id);
+
+    const asked = await chat.ask("Find the invoice.");
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    // Confirmed where the step isn't told (its chat's object out of
+    // reach), so it reads how connect ended it only after what follows.
+    const restore = await setObjectEnv(chat.stub, {
+      CHAT_SESSIONS: new Proxy(
+        {},
+        {
+          get: () => () => {
+            throw new Error("The chat's object is away");
+          },
+        }
+      ),
+    });
+    try {
+      await person.api.pendingActions.confirm(
+        held?.id ?? "",
+        held?.inputHash ?? ""
+      );
+    } finally {
+      await restore();
+    }
+    // The permission for that resource goes; one for another stays.
+    await admin.api.permissions.revoke(invoices);
+    await person.api.chats.decide(chat.chat.id, step.step, [
+      {
+        id: held?.id ?? "",
+        decision: "approve",
+        inputHash: held?.inputHash ?? "",
+      },
+    ]);
+    await turnEnded(chat);
+
+    const [result] = await texts(chat.stub, chat.chat.id);
+    expect({
+      asked: asked.outcome,
+      searched: await mail.searched(),
+      held: readResult(result).held,
+    }).toStrictEqual({
+      asked: "waiting",
+      searched: ["invoice"],
+      held: [
+        {
+          id: held?.id,
+          action: "",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+      ],
     });
   });
 

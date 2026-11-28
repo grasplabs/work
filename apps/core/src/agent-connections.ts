@@ -3,6 +3,7 @@ import { companyToolClasses, connectErrors } from "@grasp-os/shared/connect";
 import type {
   ActionShape,
   ConnectionOwner,
+  ConnectionPerson,
   ConnectionTool,
   ConnectResult,
   HeldOutcome,
@@ -55,7 +56,7 @@ import {
 import type { AskableConnection, AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf, memberOf } from "./connections.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -936,6 +937,68 @@ export const keepHeldAnswer = async (
   });
 };
 
+/**
+ * Declines the held action `id` in connect for `person`: whether this
+ * declined it, rather than a decision made meanwhile, which connect keeps.
+ */
+export const declineIn = async (
+  env: Env,
+  person: ConnectionPerson,
+  id: string
+): Promise<boolean> => {
+  try {
+    await env.CONNECT.declineAction({ person, id });
+    return true;
+  } catch (error) {
+    if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
+      throw error;
+    }
+    return false;
+  }
+};
+
+/**
+ * Declines in connect each held call of `ids` still waiting for
+ * `personId`: no step waits on them any more, so nothing stays held behind
+ * it. Idempotent, and never throws: a failure is logged, and that call
+ * waits in connect until its person decides it or its day ends.
+ */
+export const declineHeld = async (
+  env: Env,
+  personId: string,
+  ids: readonly string[]
+): Promise<void> => {
+  if (ids.length === 0) {
+    return;
+  }
+  try {
+    const decider = await memberOf(env, personId);
+    if (decider === null) {
+      return;
+    }
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const held = await env.CONNECT.pendingAction({
+            person: decider.person,
+            id,
+          });
+          if (held !== null) {
+            await declineIn(env, decider.person, id);
+          }
+        } catch (error) {
+          log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
+        }
+      })
+    );
+  } catch (error) {
+    log.warn("chat.held_decline_failed", {
+      ids: ids.join(","),
+      ...errorFields(error),
+    });
+  }
+};
+
 /** Connections, as a chat's code calls them. */
 export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
   /** `ungrantedFor`, in this call's turn. */
@@ -1354,12 +1417,22 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     const readAt = new Date();
     if (result.pending !== undefined) {
       // Kept with the run before its code has it: the step waits on what
-      // it held, and a run that ended since waits on nothing.
-      const kept = await workspace(this.env, scope.workspaceId).keepHeld(
-        scope.chatId,
-        scope.runId,
-        result.pending.id
-      );
+      // it held. A run that ended since waits on nothing, so connect's
+      // hold, which nothing would answer, is declined, as is one that
+      // couldn't be kept.
+      const { id } = result.pending;
+      let kept: "open" | "ended" | "revoked" | undefined;
+      try {
+        kept = await workspace(this.env, scope.workspaceId).keepHeld(
+          scope.chatId,
+          scope.runId,
+          id
+        );
+      } finally {
+        if (kept !== "open") {
+          await declineHeld(this.env, scope.personId, [id]);
+        }
+      }
       if (kept !== "open") {
         throw forSandbox(runRefusal(kept));
       }

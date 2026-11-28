@@ -1007,15 +1007,15 @@ export interface CodeTurn {
 
 /** What a step that waits on the calls its code held does, with its chat's own. */
 export interface HeldSteps {
-  /** When such a wait ends, if it does (agent-connections.ts `heldWritesEnd`). */
-  until: () => Promise<number | undefined>;
+  /** When a wait on the held calls `ids` ends, if it does (`heldEnd`). */
+  until: (ids: readonly string[]) => Promise<number | undefined>;
   /** Carries out the decided calls, kept with run `runId` (`carryOutDecided`). */
   carryOut: (
     runId: string,
     calls: readonly HeldStepCall[],
     decisions: ReadonlyMap<string, SignalState<HeldDecisionValue> | "revoked">
   ) => Promise<HeldStepCall[]>;
-  /** Declines every call without an answer (`declineWaiting`). */
+  /** Declines every call without an answer; never throws (`declineWaiting`). */
   decline: (calls: readonly HeldStepCall[]) => Promise<void>;
 }
 
@@ -1030,7 +1030,9 @@ const runOpen = async (
   toolCallId: string,
   code: string,
   signal: AbortSignal | undefined,
-  onOutput: (runId: string, line: string) => void
+  onOutput: (runId: string, line: string) => void,
+  /** Told the run's ID once it is open, before its code loads. */
+  opened: (runId: string) => Promise<unknown>
 ): Promise<{
   runId: string;
   run: CodeRun;
@@ -1042,6 +1044,7 @@ const runOpen = async (
     sourceHash: await sourceHash(code),
     sourceChars: code.length,
   });
+  await opened(runId);
   const env = Object.fromEntries(
     apis.map((api) => [api.name, api.stub({ ...scope, runId })])
   );
@@ -1143,9 +1146,11 @@ const goOn = async (
   api: ToolExecutionApi,
   context: Context,
   code: string,
-  checkpoint: JsonValue
+  checkpoint: JsonValue,
+  left: StepHeld
 ): Promise<ToolExecutionResult | ToolPark> => {
   const step = heldStepIn(checkpoint);
+  left.calls = step.calls;
   const ended = api.wake?.reason === "expired";
   const decisions = new Map<string, SignalState<HeldDecisionValue>>();
   for (const { id, key, answer } of step.calls) {
@@ -1181,6 +1186,7 @@ const goOn = async (
   } finally {
     ran = await turn.runs.close(runId, "completed");
   }
+  left.calls = calls;
   const next: HeldStep = { ...step, runId, calls };
   if (ran.status === "revoked") {
     return stepResult({ status: "revoked" }, runId, []);
@@ -1205,6 +1211,77 @@ const goOn = async (
 /** The result of a code step a restart cut off: its code is never run twice. */
 const cutOff = "The code step was cut off by a restart and was not run again.";
 
+/** A step's held calls as it goes: what it leaves undecided as it ends. */
+interface StepHeld {
+  calls: readonly HeldStepCall[];
+}
+
+/** Each of `ids`, a run's held calls, as its step waits on it. */
+const heldCalls = (ids: readonly string[]): HeldStepCall[] =>
+  ids.map((id) => ({ id, key: id, reason: null, answer: null }));
+
+/**
+ * Runs a step's code, once: its result, or, should it have held calls for
+ * its person, the step parked on them (`parked`). A step a restart cut
+ * off while its code ran runs nothing again, and waits on nothing that
+ * run held (`cutOff`).
+ */
+const firstRun = async (
+  turn: CodeTurn,
+  api: ToolExecutionApi,
+  context: Context,
+  code: string,
+  left: StepHeld
+): Promise<ToolExecutionResult | ToolPark> => {
+  const attempt = crypto.randomUUID();
+  if ((await api.memo("code.attempt", attempt, context)) !== attempt) {
+    // The run it was, closed now, says what it had held.
+    const cut = await api.memo<string>("code.run", context);
+    if (cut !== undefined) {
+      const { held } = await turn.runs.close(cut, "interrupted");
+      left.calls = heldCalls(held);
+    }
+    return {
+      output: [{ type: "text" as const, text: cutOff }],
+      isError: true,
+    };
+  }
+  const { callId } = api;
+  const { runId, run, readFrom, held } = await runOpen(
+    turn,
+    callId,
+    code,
+    context.abortSignal,
+    // Each line as the code logs it, to the chat, for the step it runs
+    // for. Not into pi's running output for the call: a call a restart
+    // cuts short would become a result of that output alone, without the
+    // run its details name, which a revocation then couldn't withhold.
+    (from, line) => {
+      turn.runs.output(from, callId, line);
+    },
+    async (opened) => await api.memo("code.run", opened, context)
+  );
+  left.calls = heldCalls(held);
+  // A run a revocation closed hands on nothing, and waits on nothing.
+  if (held.length === 0 || run.status === "revoked") {
+    return stepResult(run, runId, readFrom);
+  }
+  const step: HeldStep = {
+    run: {
+      status: run.status,
+      logs: run.logs,
+      result: run.result ?? null,
+      error: run.error ?? null,
+      cut: run.cut === true,
+    },
+    runId,
+    calls: heldCalls(held),
+    // As connect ends the holds, which it set as it held each call.
+    until: (await turn.held.until(held)) ?? null,
+  };
+  return await parked(api, context, step, new Set());
+};
+
 /**
  * The one tool: runs code against the chat's APIs in a locked isolate.
  * A step whose code held calls for its person waits in place for their
@@ -1212,6 +1289,9 @@ const cutOff = "The code step was cut off by a restart and was not run again.";
  * answer (`goOn`). Replay-safe: a woken step that a restart cut off
  * carries out its decided calls again, which connect runs once by their
  * keys (held-steps.ts); its code alone is never run twice (`cutOff`).
+ * Whatever a step leaves undecided as it ends, however it ends (with a
+ * result, revoked, cut off, or thrown), is declined in connect, where
+ * nothing would answer it any more; a park keeps it waiting.
  */
 export const executeCode = (turn: CodeTurn) =>
   defineTool({
@@ -1223,51 +1303,20 @@ export const executeCode = (turn: CodeTurn) =>
     prepareArguments: codeInput,
     replay: "safe",
     execute: async ({ code }, api, context) => {
-      if (api.checkpoint !== undefined) {
-        return await goOn(turn, api, context, code, api.checkpoint);
-      }
-      const attempt = crypto.randomUUID();
-      if ((await api.memo("code.attempt", attempt, context)) !== attempt) {
-        return {
-          output: [{ type: "text" as const, text: cutOff }],
-          isError: true,
-        };
-      }
-      const { callId } = api;
-      const { runId, run, readFrom, held } = await runOpen(
-        turn,
-        callId,
-        code,
-        context.abortSignal,
-        // Each line as the code logs it, to the chat, for the step it runs
-        // for. Not into pi's running output for the call: a call a restart
-        // cuts short would become a result of that output alone, without the
-        // run its details name, which a revocation then couldn't withhold.
-        (from, line) => {
-          turn.runs.output(from, callId, line);
+      const left: StepHeld = { calls: [] };
+      let waits = false;
+      try {
+        const ended =
+          api.checkpoint === undefined
+            ? await firstRun(turn, api, context, code, left)
+            : await goOn(turn, api, context, code, api.checkpoint, left);
+        waits = ended.kind === "sleep";
+        return ended;
+      } finally {
+        if (!waits) {
+          await turn.held.decline(left.calls);
         }
-      );
-      if (held.length === 0) {
-        return stepResult(run, runId, readFrom);
       }
-      const step: HeldStep = {
-        run: {
-          status: run.status,
-          logs: run.logs,
-          result: run.result ?? null,
-          error: run.error ?? null,
-          cut: run.cut === true,
-        },
-        runId,
-        calls: held.map((id) => ({ id, key: id, reason: null, answer: null })),
-        until: (await turn.held.until()) ?? null,
-      };
-      // A run a revocation closed hands on nothing, and waits on nothing.
-      if (run.status === "revoked") {
-        await turn.held.decline(step.calls);
-        return stepResult(run, runId, readFrom);
-      }
-      return await parked(api, context, step, new Set());
     },
     // Stopped while it waits: nothing stays waiting behind it.
     cancel: async (_args, api) => {
