@@ -240,6 +240,16 @@ export interface TurnEnd {
 }
 
 /**
+ * A turn whose code step waits on its person's decision on the calls it
+ * held (held-steps.ts), as its `run` returns then: what it said so far.
+ * It goes on in the chat's object once they decide, and settles there.
+ */
+export interface TurnWaiting {
+  outcome: "waiting";
+  answer: string;
+}
+
+/**
  * A question its person sent while the chat's turn ran, as its Workspace
  * hands it over to be queued into that turn (`ChatHarness.queueQuestion`).
  */
@@ -1134,6 +1144,8 @@ export class ChatHarness {
         parked: boolean;
       }
     | undefined;
+  /** Each `run` waiting until the turn's code step waits on its person. */
+  readonly #onPark = new Set<() => void>();
   /**
    * The turn questions may be queued into now (`queueQuestion`): from once its own
    * question is in pi until it is about to settle.
@@ -1340,6 +1352,7 @@ export class ChatHarness {
         };
       }
     }
+    this.#tellParked();
     this.#partial = partial;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
     if (partial !== null) {
@@ -1386,7 +1399,48 @@ export class ChatHarness {
    * turn, as its Workspace makes when a call breaks, waits on the same
    * end. Claimed before anything is awaited.
    */
-  async run(request: TurnRequest): Promise<TurnEnd> {
+  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
+    const end = this.#follow(request);
+    // Or until its code step waits on its person, which may be days: the
+    // caller has that at once, and the turn goes on here once they decide
+    // (`#follow`), holding no call meanwhile.
+    const parked = Promise.withResolvers<"parked">();
+    const told = () => {
+      parked.resolve("parked");
+    };
+    this.#onPark.add(told);
+    this.#tellParked();
+    try {
+      const first = await Promise.race([end, parked.promise]);
+      if (first !== "parked") {
+        return first;
+      }
+    } finally {
+      this.#onPark.delete(told);
+    }
+    // What it said so far is in its Workspace before the caller hears it.
+    try {
+      await this.#synced();
+    } catch {
+      // Logged, and tried again, by the sync itself (`#syncSoon`).
+    }
+    const newest = await this.#newest();
+    const [said] = newest?.kind === "pi.assistant" ? (newest.model ?? []) : [];
+    return {
+      outcome: "waiting",
+      answer: said?.role === "assistant" ? textOf(said) : "",
+    };
+  }
+
+  /**
+   * Takes `request`'s turn (`#take`), or the one under way for it: one
+   * turn at a time, a call for another turn refused (`agent.busy`) while
+   * one is unsettled, here or as a restart left it, before anything is
+   * touched. Claimed before anything is awaited. The object holds it, not
+   * the caller: it goes on, and settles, with nobody waiting on it, and a
+   * restart takes it up again (`resume`).
+   */
+  async #follow(request: TurnRequest): Promise<TurnEnd> {
     const taking = this.#taking;
     if (taking !== undefined) {
       if (taking.turnId !== request.turnId) {
@@ -1400,19 +1454,51 @@ export class ChatHarness {
     this.#active = request.turnId;
     const opened = Promise.withResolvers<boolean>();
     this.#opening = { turnId: request.turnId, opened };
-    const end = this.#take(request);
+    const end = (async () => {
+      try {
+        return await this.#take(request);
+      } finally {
+        this.#taking = undefined;
+        // However it ended: a question queued meanwhile is asked on its own.
+        opened.resolve(false);
+        this.#opening = undefined;
+        this.#close(request.turnId);
+        // A turn whose run failed after its question is settled as its runs
+        // end, by the sync this asks for.
+        this.#syncSoon();
+      }
+    })();
     this.#taking = { turnId: request.turnId, end };
-    try {
-      return await end;
-    } finally {
-      this.#taking = undefined;
-      // However it ended: a question queued meanwhile is asked on its own.
-      opened.resolve(false);
-      this.#opening = undefined;
-      this.#close(request.turnId);
-      // A turn whose run failed after its question is settled as its runs
-      // end, by the sync this asks for.
-      this.#syncSoon();
+    this.#host.waitUntil(
+      (async () => {
+        try {
+          await end;
+        } catch (error) {
+          // A caller that still waits hears it; one told the turn waits
+          // on its person sees it in the chat.
+          if (!isExpectedError(error)) {
+            log.warn("chat.turn_failed", {
+              chatSession: this.#name,
+              turnId: request.turnId,
+              ...errorFields(error),
+            });
+          }
+        }
+      })()
+    );
+    return await end;
+  }
+
+  /**
+   * Tells each `run` that waits on the turn that its code step now waits
+   * on its person's decision on the calls it held (held-steps.ts).
+   */
+  #tellParked(): void {
+    if (this.#step?.parked !== true || this.#step.held === undefined) {
+      return;
+    }
+    for (const told of this.#onPark) {
+      told();
     }
   }
 
@@ -2239,6 +2325,29 @@ export class ChatHarness {
             await this.#placeHeld(active);
           } catch {
             // pi closed: placed as it opens again.
+          }
+        })()
+      );
+    }
+    // A turn pi still runs, or whose step waits on its person, that no
+    // `run` takes since a restart: taken up again, so it is checked, and
+    // wrapped up and settled, as when its caller waited (`#follow`).
+    if (active !== undefined && this.#taking === undefined && this.#running) {
+      this.#host.waitUntil(
+        (async () => {
+          try {
+            const turn = await this.#harness.snapshot(TurnDoc, context);
+            const request = turn === undefined ? undefined : requestOf(turn);
+            if (
+              turn?.ended === false &&
+              request?.turnId === active &&
+              this.#active === active
+            ) {
+              await this.#follow(request);
+            }
+          } catch {
+            // pi closed: taken up as it opens again; or the turn failed,
+            // which its chat shows, or a `run` took another meanwhile.
           }
         })()
       );

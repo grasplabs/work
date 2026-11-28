@@ -773,7 +773,7 @@ describe("a chat's ChatSession", () => {
     const ended = await session()
       .run(request("turn-a", "Stored?"))
       .then(
-        (end) => end.stopped ?? end.outcome,
+        (end) => ("stopped" in end ? end.stopped : undefined) ?? end.outcome,
         (error: unknown) =>
           z.object({ message: z.string() }).parse(error).message
       );
@@ -1332,7 +1332,7 @@ describe("a turn a restart cuts off", () => {
       const end = await session().run(request("turn-a", "Again?"));
       expect({
         outcome: end.outcome,
-        error: end.error,
+        error: "error" in end ? end.error : undefined,
         requests: provider.requests.length,
       }).toStrictEqual({
         outcome: "failed",

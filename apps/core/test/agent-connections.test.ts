@@ -130,7 +130,7 @@ describe("a chat's connections", setUpTime, () => {
     let again = "";
     await askHolding(
       person,
-      chat.chat.id,
+      chat,
       chat.ask("Send Ben the invoice."),
       async ({ held: [held], step }) => {
         const others = await person.api.pendingActions.list();
@@ -518,11 +518,11 @@ describe("a chat's connections", setUpTime, () => {
 
     await askHolding(
       person,
-      chat.chat.id,
+      chat,
       chat.ask("Send Ben the invoice."),
       declineAll
     );
-    await askHolding(person, chat.chat.id, chat.ask("Once more."), declineAll);
+    await askHolding(person, chat, chat.ask("Once more."), declineAll);
 
     const results = await texts(chat.stub, chat.chat.id);
     const returned = results.map((text) => readResult(text).returned);
@@ -552,7 +552,7 @@ describe("a chat's connections", setUpTime, () => {
     let searchedBefore: string[] = [];
     await askHolding(
       person,
-      chat.chat.id,
+      chat,
       chat.ask("Find the invoice."),
       async ({ held: [held] }) => {
         searchedBefore = await mail.searched();
@@ -608,7 +608,7 @@ describe("a chat's connections", setUpTime, () => {
     let confirmed = "";
     await askHolding(
       person,
-      chat.chat.id,
+      chat,
       chat.ask("Send Ben the invoice."),
       async ({ held: [held] }) => {
         confirmed = await outcome(

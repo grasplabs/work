@@ -1281,7 +1281,12 @@ export const executeCode = (turn: CodeTurn) =>
 export type TurnOutcome = "answered" | "cancelled" | "failed";
 
 export interface TurnResult {
-  outcome: TurnOutcome;
+  /**
+   * How it ended; or `waiting` while its code step waits on its person's
+   * decision on the calls it held, as it goes on once they decide
+   * (chat-harness.ts `TurnWaiting`).
+   */
+  outcome: TurnOutcome | "waiting";
   /** The model's last words: its answer, or where it stopped. */
   answer: string;
   /** Why it failed, in the gateway's words. */

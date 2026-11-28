@@ -1,10 +1,10 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
   codeResults,
@@ -12,6 +12,7 @@ import {
   model,
   readResult,
   says,
+  turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -90,6 +91,20 @@ const decline = ({ id }: PendingAction) => ({
   decision: "decline" as const,
 });
 
+/**
+ * What the turn `asked` in `chat` ends in: its ask answers as its step
+ * waits on its person, and the turn goes on in the chat's object once
+ * they decided, with nobody's call waiting on it (`turnEnded`).
+ */
+const endOf = async (
+  chat: Awaited<ReturnType<typeof setUp>>["chat"],
+  asked: Promise<{ outcome: string }>
+): Promise<string> => {
+  const waiting = await asked;
+  expect(waiting.outcome).toBe("waiting");
+  return await turnEnded(chat);
+};
+
 /** What the step's result handed the model of its held calls. */
 const heldAnswers = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) => {
   const [result] = await codeResults(chat.stub, chat.chat.id);
@@ -116,7 +131,7 @@ describe("a step that held calls", setUpTime, () => {
     const third = await person.api.chats.decide(chat.chat.id, step.step, [
       approve(three ?? (await Promise.reject(new Error("no third")))),
     ]);
-    const answer = await asked;
+    const answer = await endOf(chat, asked);
 
     expect({
       decided: [first, second, third].map((each) =>
@@ -124,7 +139,7 @@ describe("a step that held calls", setUpTime, () => {
       ),
       asked: meanwhile - before,
       after: chat.provider.requests.length - before,
-      answer: answer.answer,
+      answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
       waiting: await person.api.pendingActions.list(),
@@ -153,7 +168,7 @@ describe("a step that held calls", setUpTime, () => {
       step.step,
       held.map(approve)
     );
-    await asked;
+    await endOf(chat, asked);
 
     const results = await codeResults(chat.stub, chat.chat.id);
     expect({
@@ -183,7 +198,7 @@ describe("a step that held calls", setUpTime, () => {
       decline(two),
       approve(three),
     ]);
-    await asked;
+    await endOf(chat, asked);
 
     expect({
       held: await heldAnswers(chat),
@@ -227,7 +242,7 @@ describe("a step that held calls", setUpTime, () => {
     const read = await person.api.chats.heldStep(chat.chat.id);
     const before = await mail.did();
     await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
-    await asked;
+    await endOf(chat, asked);
 
     expect({
       presses: presses.flatMap((each) => each.map(({ outcome }) => outcome)),
@@ -260,11 +275,11 @@ describe("a step that held calls", setUpTime, () => {
       text: "No, show me the draft first.",
       model,
     });
-    const answer = await asked;
+    const answer = await endOf(chat, asked);
 
     const sentToModel = JSON.stringify(chat.provider.requests.at(-1)?.body);
     expect({
-      answer: answer.answer,
+      answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
       waiting: await person.api.pendingActions.list(),
@@ -287,15 +302,21 @@ describe("a step that held calls", setUpTime, () => {
     const asked = chat.ask("Send Ben the two mails.");
 
     await waitingStep(person, chat.chat.id, 2);
-    await person.api.chats.cancel(chat.chat.id);
-    const ended = await asked;
+    const waiting = await asked;
+    const stopped = await person.api.chats.cancel(chat.chat.id);
+    await turnEnded(chat);
 
     expect({
-      outcome: ended.outcome,
+      outcome: waiting.outcome,
+      stopped,
+      // Its step ended where it stood, as pi ends a call it stopped.
+      results: await codeResults(chat.stub, chat.chat.id),
       sent: await mail.did(),
       waiting: await person.api.pendingActions.list(),
     }).toStrictEqual({
-      outcome: "cancelled",
+      outcome: "waiting",
+      stopped: { dropped: [] },
+      results: [{ isError: true, text: "Tool executeCode was aborted" }],
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
@@ -315,7 +336,7 @@ describe("a step that held calls", setUpTime, () => {
       held?.id ?? "",
       held?.inputHash ?? ""
     );
-    await asked;
+    await endOf(chat, asked);
 
     expect({
       held: await heldAnswers(chat),
@@ -339,7 +360,7 @@ describe("a step that held calls", setUpTime, () => {
     await person.api.chats.decide(chat.chat.id, step.step, [
       decline(held ?? (await Promise.reject(new Error("none")))),
     ]);
-    await asked;
+    await endOf(chat, asked);
 
     // Another chat of theirs knows no step of this one's.
     const other = await chat.stub.createChat(
@@ -382,7 +403,7 @@ describe("a step that held calls", setUpTime, () => {
     await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
       decline(held),
     ]);
-    await asked;
+    await endOf(chat, asked);
 
     expect({
       again: again?.calls.map(({ id, state, reason }) => ({
@@ -435,13 +456,21 @@ describe("a step that held calls", setUpTime, () => {
       // Aborting fails the call that aborted: that is the restart.
     });
     await mail.release();
-    const answer = await asked;
+    // Woken by its alarm, as nothing calls it: its caller had its answer
+    // as the step began to wait.
+    await runDurableObjectAlarm(
+      chatSession(env, {
+        workspaceId: chat.id,
+        chatId: chatIdSchema.parse(chat.chat.id),
+      })
+    );
+    const answer = await endOf(chat, asked);
 
     // The step ran again and found it taken under its key: never sent
     // again, and the model told its outcome isn't known.
     const did = await mail.did();
     expect({
-      answer: answer.answer,
+      answer,
       held: await heldAnswers(chat),
       calls: did.calls,
       waiting: await person.api.pendingActions.list(),
@@ -456,6 +485,58 @@ describe("a step that held calls", setUpTime, () => {
         },
       ],
       calls: 1,
+      waiting: [],
+    });
+  });
+
+  it("waits with no call held open, through a restart of both objects, and goes on by itself once its person decides", async () => {
+    const { person, mail, chat } = await setUp(
+      sendStep(mails.slice(0, 1)),
+      says("Sent.")
+    );
+    // Answered as the step waits: nothing is held open for the person.
+    const waiting = await chat.ask("Send Ben the mail.");
+    const { step } = await waitingStep(person, chat.chat.id, 1);
+    // Both objects restart while it waits, as an eviction or a deploy does.
+    const session = chatSession(env, {
+      workspaceId: chat.id,
+      chatId: chatIdSchema.parse(chat.chat.id),
+    });
+    for (const stub of [session, chat.stub]) {
+      // oxlint-disable-next-line no-await-in-loop -- one restart after the other
+      await runInDurableObject(stub, (_instance, state) => {
+        state.abort("Restarted by the test");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+    }
+    // Read again after the restarts, as a reload does: it still waits.
+    const {
+      step: after,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    const before = chat.provider.requests.length;
+    await person.api.chats.decide(chat.chat.id, after.step, [approve(held)]);
+    const answer = await turnEnded(chat);
+
+    expect({
+      outcome: waiting.outcome,
+      sameStep: after.step === step.step,
+      answer,
+      asked: chat.provider.requests.length - before,
+      held: await heldAnswers({ ...chat, stub: workspace(env, chat.id) }),
+      sent: await mail.did(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      outcome: "waiting",
+      sameStep: true,
+      answer: "Sent.",
+      asked: 1,
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      sent: { calls: 1, sent: mails.slice(0, 1) },
       waiting: [],
     });
   });
@@ -479,7 +560,7 @@ describe("a step that held calls", setUpTime, () => {
       .bind(Date.now() - 1, held.id)
       .run();
     await person.api.chats.decide(chat.chat.id, step.step, [approve(held)]);
-    await asked;
+    await endOf(chat, asked);
 
     expect({
       held: await heldAnswers(chat),

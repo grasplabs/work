@@ -122,7 +122,7 @@ import type {
   CodeRunCall,
 } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
-import { builtNoteText, resultRunId, withheldResult } from "./agent.ts";
+import { builtNoteText, resultRunId, textOf, withheldResult } from "./agent.ts";
 import type {
   CodeRunEnd,
   QuestionBuilt,
@@ -160,6 +160,7 @@ import type {
   QueuedQuestion,
   TurnCapture,
   TurnEnd,
+  TurnWaiting,
   TurnMessage,
   TurnRequest,
   TurnStop,
@@ -997,6 +998,50 @@ const heldRunSchema = z.object({
   runId: z.string(),
   ids: z.array(z.uuid()),
 });
+
+/**
+ * Where a chat app's conversation is answered: the platform's ID for it
+ * (a Teams conversation, a Slack thread), and the language its person
+ * wrote in, as `answerOne` (channels/answer.ts) answers there.
+ */
+export interface ChannelReply {
+  threadId: string;
+  locale: string;
+}
+
+/**
+ * Where a chat app's turn whose code step waits on its person posts what
+ * it ends in, as `channel-reply:<chat>` (`#keepReply`): its conversation,
+ * and the chat's newest message as it began to wait, after which its
+ * answer comes.
+ */
+const replyKeyPrefix = "channel-reply:";
+
+const keptReplySchema = z.object({
+  threadId: z.string(),
+  locale: z.string(),
+  after: z.number().nullable(),
+});
+
+type KeptReply = z.infer<typeof keptReplySchema>;
+
+/**
+ * What a turn's caller hears of how its chat's object ran it: refused
+ * with why it stopped, when its guard or a restart stopped it.
+ */
+const turnResultOf = (end: TurnEnd | TurnWaiting): TurnResult => {
+  if (end.outcome === "waiting") {
+    return { outcome: end.outcome, answer: end.answer };
+  }
+  if (end.stopped !== undefined) {
+    throw turnStopError(end.stopped);
+  }
+  return {
+    outcome: end.outcome,
+    answer: end.answer,
+    ...(end.error === undefined ? {} : { error: end.error }),
+  };
+};
 
 /** Most messages one page of `exportMessages` hands over. */
 const exportPageMax = 200;
@@ -2953,7 +2998,12 @@ export class Workspace extends DurableObject<Env> {
     via: string,
     text: string,
     onText: ((text: string) => unknown) | undefined,
-    place: ChatPlace
+    place: ChatPlace,
+    /**
+     * Where to post what the turn ends in, should its code step wait on
+     * the person's decision (`#keepReply`): their conversation there.
+     */
+    replyTo?: ChannelReply
   ): Promise<{
     chatId: ChatId;
     answer: Answer;
@@ -3019,6 +3069,7 @@ export class Workspace extends DurableObject<Env> {
         onText,
         calls,
         remembered,
+        ...(replyTo === undefined ? {} : { replyTo }),
       });
     } catch (error) {
       // What the turn saved before it threw reaches no notice: retired.
@@ -3095,6 +3146,7 @@ export class Workspace extends DurableObject<Env> {
       calls,
       remembered,
       key,
+      replyTo,
     }: {
       started?: () => void;
       onText?: (text: string) => unknown;
@@ -3102,6 +3154,11 @@ export class Workspace extends DurableObject<Env> {
       remembered?: ChatSavedMemory[];
       /** The page's key for the question, kept with it in its turn. */
       key?: string;
+      /**
+       * Where a chat app's turn posts what it ends in, should its step wait
+       * on its person (`#keepReply`).
+       */
+      replyTo?: ChannelReply;
     } = {}
   ): Promise<Answer> {
     // What the turn's record times from (turn-records.ts).
@@ -3258,14 +3315,10 @@ export class Workspace extends DurableObject<Env> {
         context,
         capture: { attended: !unattended },
       });
-      if (end.stopped !== undefined) {
-        throw turnStopError(end.stopped);
+      const result = turnResultOf(end);
+      if (result.outcome === "waiting" && replyTo !== undefined) {
+        this.#keepReply(chat.id, replyTo);
       }
-      const result: TurnResult = {
-        outcome: end.outcome,
-        answer: end.answer,
-        ...(end.error === undefined ? {} : { error: end.error }),
-      };
       return {
         ...result,
         provenance: {
@@ -3354,7 +3407,7 @@ export class Workspace extends DurableObject<Env> {
    * again (`ChatHarness.run`). That object owns the turn from here: it
    * refuses one while another runs, settles it, and delivers its capture.
    */
-  async #runTurn(request: TurnRequest): Promise<TurnEnd> {
+  async #runTurn(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
     return await this.#toSession(
       request.scope.chatId,
       async (session) => await session.run(request)
@@ -4358,9 +4411,77 @@ export class Workspace extends DurableObject<Env> {
       this.ctx.storage.kv.put(key, true);
     } else {
       this.ctx.storage.kv.delete(key);
+      this.#postReply(chatId);
     }
     this.#changed(chatId);
     this.#listChanged();
+  }
+
+  /**
+   * Keeps where chat `chatId`'s turn, whose code step now waits on its
+   * person, posts what it ends in: `reply`, their conversation on the
+   * chat app it came through, and the chat's newest message by then, what
+   * it said before it waited. Kept through restarts, as the turn goes on
+   * in the chat's own object once they decide, with nothing here waiting
+   * on it; posted once it no longer runs (`#postReply`).
+   */
+  #keepReply(chatId: ChatId, reply: ChannelReply): void {
+    const [newest] = this.#db
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.chatId, chatId))
+      .orderBy(desc(chatMessages.id))
+      .limit(1)
+      .all();
+    const kept: KeptReply = { ...reply, after: newest?.id ?? null };
+    this.ctx.storage.kv.put(`${replyKeyPrefix}${chatId}`, kept);
+    // Ended meanwhile: posted now.
+    if (this.ctx.storage.kv.get(`${runningKeyPrefix}${chatId}`) === undefined) {
+      this.#postReply(chatId);
+    }
+  }
+
+  /**
+   * Posts what chat `chatId`'s turn ended in where its reply is kept
+   * (`#keepReply`), at most once: its last answer since it waited, or
+   * Stephen's line that something went wrong when it gave none. In the
+   * background, kept with the turns the alarm waits for.
+   */
+  #postReply(chatId: ChatId): void {
+    const key = `${replyKeyPrefix}${chatId}`;
+    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(key));
+    if (!kept.success) {
+      return;
+    }
+    this.ctx.storage.kv.delete(key);
+    const { after, ...reply } = kept.data;
+    const rows = this.#db
+      .select({ message: chatMessages.message })
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.chatId, chatId),
+          after === null ? undefined : gt(chatMessages.id, after)
+        )
+      )
+      .orderBy(asc(chatMessages.id))
+      .all();
+    const answer = rows
+      .map(({ message }) => storedMessageSchema.parse(JSON.parse(message)))
+      .findLast(
+        (message): message is AssistantMessage =>
+          message.role === "assistant" && textOf(message).trim() !== ""
+      );
+    const posting = (async () => {
+      const { postReply } = await import("./channels/answer.ts");
+      await postReply(this.env, {
+        ...reply,
+        platform: this.#chat(chatId).via,
+        text: answer === undefined ? "" : textOf(answer).trim(),
+      });
+    })();
+    this.#sent.add(posting);
+    void this.#forget(posting);
   }
 
   /**
@@ -6770,6 +6891,7 @@ export class Workspace extends DurableObject<Env> {
       this.ctx.storage.kv.delete(`${queuedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${copiedKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${heldRunKeyPrefix}${id}`);
+      this.ctx.storage.kv.delete(`${replyKeyPrefix}${id}`);
       this.ctx.storage.kv.delete(`${draftMadeKeyPrefix}${id}`);
       if (audited) {
         this.#outboxed(by, "chat.deleted", id, { declined: total });

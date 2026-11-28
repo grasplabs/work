@@ -21,6 +21,7 @@ import { postRemembered } from "./remembered.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
+import { slackAdapter } from "./slack.ts";
 import {
   answerDecides,
   heardFrom,
@@ -418,7 +419,9 @@ const answerOne = async (
       platform,
       text,
       card?.onText,
-      place.kind === "direct" ? place : { thread: thread.id, ...place }
+      place.kind === "direct" ? place : { thread: thread.id, ...place },
+      // Should its step wait on the person: what it ends in goes here.
+      { threadId: thread.id, locale }
     );
   } catch (error) {
     stopTyping();
@@ -453,8 +456,12 @@ const answerOne = async (
     );
   };
   const answered = answer.outcome === "answered";
+  // Its step waits on the person's decision on the writes it held: what
+  // it said so far, if anything, then the card they decide on. The turn
+  // goes on once they do, and what it ends in is posted then (`postReply`).
+  const waiting = answer.outcome === "waiting";
   const final = answer.answer.trim();
-  if (!answered || final === "") {
+  if (!waiting && (!answered || final === "")) {
     log.warn("channel.turn_failed", { platform, outcome: answer.outcome });
     await countSignal(env, platform, "failed");
     await settle({
@@ -477,7 +484,10 @@ const answerOne = async (
     await heardRequest(env, requestId, { calls });
   }
   const recorded = async () => {
-    await settle({ ended: "answered", calls }, final);
+    await settle(
+      { ended: "answered", calls },
+      final === "" ? undefined : final
+    );
   };
   // The starts the turn offered, each on its card, under the answer, each
   // kept with this request so a press on it is this request's.
@@ -543,7 +553,15 @@ const answerOne = async (
   // platform refuses ends it with the line that something went wrong,
   // and the held writes still get their card, which no page of Grasp
   // shows, and the turn is still kept, before what posting threw.
-  const [first, ...rest] = answerCards({ locale, text: final, platform, rate });
+  const [first, ...rest] =
+    final === ""
+      ? []
+      : answerCards({
+          locale,
+          text: final,
+          platform,
+          rate: waiting ? undefined : rate,
+        });
   try {
     if (first !== undefined) {
       await deliver(first);
@@ -565,12 +583,74 @@ const answerOne = async (
     }
     throw error;
   }
+  if (waiting) {
+    await notices();
+    await held();
+    await recorded();
+    return;
+  }
   await timed();
   await notices();
   await held();
   await offers();
   await offer();
   await recorded();
+};
+
+/** The adapter that posts to `platform`'s conversations, if Grasp has one. */
+const adapterFor = async (env: Env, platform: string) => {
+  if (platform === "teams") {
+    return await teamsAdapter(env);
+  }
+  return platform === "slack" ? slackAdapter(env) : undefined;
+};
+
+/**
+ * Posts what a chat app's turn ended in, once its code step had waited on
+ * the person's decision on the writes it held (workspace.ts `#postReply`):
+ * `text`, its last answer since, whole and inert on as many cards as it
+ * takes, or Stephen's line that something went wrong when it gave none.
+ * In `threadId`, the conversation the person asked in. Never throws: what
+ * couldn't be posted is logged and counted (`postIn`).
+ */
+export const postReply = async (
+  env: Env,
+  {
+    platform,
+    threadId,
+    locale: asked,
+    text,
+  }: { platform: string; threadId: string; locale: string; text: string }
+): Promise<void> => {
+  try {
+    const adapter = await adapterFor(env, platform);
+    if (adapter === undefined) {
+      return;
+    }
+    const locale = channelLocales.find((each) => each === asked) ?? "en";
+    const thread: Conversation = {
+      id: threadId,
+      post: async (message) => await adapter.postMessage(threadId, message),
+      startTyping: async () => {
+        await adapter.startTyping(threadId);
+      },
+    };
+    const parts =
+      text === ""
+        ? []
+        : answerCards({ locale, text, platform, rate: undefined });
+    if (parts.length === 0) {
+      await countSignal(env, platform, "failed");
+      await postIn(env, platform, thread, say("failed", locale));
+      return;
+    }
+    for (const part of parts) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await postIn(env, platform, thread, part);
+    }
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
 };
 
 /**

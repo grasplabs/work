@@ -9,7 +9,7 @@ import type { Schema, Static } from "@earendil-works/pi-schema";
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
@@ -188,35 +188,65 @@ export const waitingStep = async (
   };
 };
 
+/** A chat as the tests ask in it (`chatOf`). */
+interface AskedChat {
+  /** Its Workspace's ID. */
+  id: WorkspaceId;
+  stub: WorkspaceStub;
+  chat: { id: string };
+}
+
+/**
+ * The last words of chat `chat`'s agent once its Workspace no longer shows
+ * its turn running (`running:<chat>`, workspace.ts `turnRunning`): what a
+ * turn that went on after its step waited ended in, with nobody's call
+ * waiting on it.
+ */
+export const turnEnded = async (chat: AskedChat): Promise<string> => {
+  // A stub of its own each time: one to an object that restarted stays
+  // broken.
+  await vi.waitFor(
+    async () => {
+      const running = await runInDurableObject(
+        workspace(env, chat.id),
+        (_instance, state) => state.storage.kv.get(`running:${chat.chat.id}`)
+      );
+      expect(running).toBeUndefined();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  const messages = await runInDurableObject(
+    workspace(env, chat.id),
+    (instance) => instance.messages(chat.chat.id)
+  );
+  const last = messages.findLast(({ role }) => role === "assistant");
+  return last?.role === "assistant"
+    ? last.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("")
+    : "";
+};
+
 /**
  * Runs `asking`, a question whose turn's code step holds `count` calls
- * for `person`: once the step waits on them (`waitingStep`), `decide`
- * decides them, and the turn's end is what this returns.
+ * for `person`: it answers as the step waits on them (`waiting`), then
+ * `decide` decides them (`waitingStep`), and what the turn ends in once
+ * it went on is what this returns (`turnEnded`).
  */
-export const askHolding = async <T>(
+export const askHolding = async (
   person: HeldDecider,
-  chatId: string,
-  asking: Promise<T>,
+  chat: AskedChat,
+  asking: Promise<{ outcome: string }>,
   decide: (waiting: {
     step: ChatHeldStep;
     held: PendingAction[];
   }) => Promise<unknown>,
   count = 1
-): Promise<T> => {
-  // Settled however the decision goes, so a failure leaves nothing running.
-  const asked = (async (): Promise<{ value: T } | { error: unknown }> => {
-    try {
-      return { value: await asking };
-    } catch (error) {
-      return { error };
-    }
-  })();
-  await decide(await waitingStep(person, chatId, count));
-  const ended = await asked;
-  if ("error" in ended) {
-    throw ended.error;
-  }
-  return ended.value;
+): Promise<string> => {
+  const asked = await asking;
+  expect(asked.outcome).toBe("waiting");
+  await decide(await waitingStep(person, chat.chat.id, count));
+  return await turnEnded(chat);
 };
 
 /**
@@ -226,13 +256,13 @@ export const askHolding = async <T>(
  */
 export const askDeclining = async (
   person: HeldDecider,
-  chat: { chat: { id: string }; ask: (text: string) => Promise<unknown> },
+  chat: AskedChat & { ask: (text: string) => Promise<{ outcome: string }> },
   text: string,
   count = 1
 ): Promise<void> => {
   await askHolding(
     person,
-    chat.chat.id,
+    chat,
     chat.ask(text),
     async ({ step, held }) =>
       await person.api.chats.decide(

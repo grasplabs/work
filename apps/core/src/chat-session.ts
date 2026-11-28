@@ -17,6 +17,7 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
+  TurnWaiting,
 } from "./chat-harness.ts";
 import { workspace } from "./durable-objects.ts";
 
@@ -382,9 +383,10 @@ export class ChatSession extends DurableObject<Env> {
    * storage fail pi under it, the turn goes on in pi opened again, found
    * by its ID: its caller waits on, rather than see it fail, for as many
    * failures as an open may fail (`opensMost`). Past that, or when pi
-   * can't open, the caller hears it in our words, never pi's.
+   * can't open, the caller hears it in our words, never pi's. Returns
+   * early once the turn's code step waits on its person (`TurnWaiting`).
    */
-  async run(request: TurnRequest): Promise<TurnEnd> {
+  async run(request: TurnRequest): Promise<TurnEnd | TurnWaiting> {
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;
       try {
