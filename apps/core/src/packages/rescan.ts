@@ -28,6 +28,8 @@ import { buildersOf } from "./subjects.ts";
 // Approvals in force (`inForce`: current, or replaced but still what an
 // older release runs on) scanned again on core's clock (clock.ts): each
 // at most every `rescanMs`, the longest unscanned first, a few a run.
+// A build asks neither source itself: it stands on the last clean scan
+// while that is at most `cleanScanMaxAgeMs` old (packages/build.ts).
 // What could go wrong, and what stops it:
 //
 // - Malware reported after approval running on: every row in force of a
@@ -41,11 +43,29 @@ import { buildersOf } from "./subjects.ts";
 //   source changes nothing, is logged, and ends the run; the next asks
 //   again.
 
-/** How long an approval goes between two scans. */
-export const rescanMs = 6 * 60 * 60 * 1000;
+/**
+ * How old an approval's last clean scan may be for a build to stand on
+ * it (`lastCleanScan`): Nick's decision of 2026-11-28, which replaced a
+ * scan at every build. Past it, builds are refused until a rescan finds
+ * the graph clean again.
+ */
+export const cleanScanMaxAgeMs = 6 * 60 * 60 * 1000;
 
-/** Most approvals one run scans, one after another. */
-export const rescanBatch = 20;
+/**
+ * How long an approval goes between two scans: half of what a build
+ * stands on, so sources out of reach for up to that long stop no build.
+ */
+export const rescanMs = cleanScanMaxAgeMs / 2;
+
+/**
+ * Most approvals one run scans, {@link rescanConcurrency} at a time: the
+ * clock runs every quarter hour, so 960 approvals in force are each
+ * scanned within `rescanMs`, and builds stand on a scan of theirs.
+ */
+export const rescanBatch = 80;
+
+/** Approvals one run scans at once: connect's registry reads stay few. */
+const rescanConcurrency = 4;
 
 /** Core itself, as the actor of what no person decided. */
 const coreActor: AuditActor = { type: "system" };
@@ -229,8 +249,8 @@ const rescanApproval = async (
 
 /**
  * Scans the approvals due again (`rescanMs`), the longest unscanned
- * first, at most {@link rescanBatch} a run; one whose sources can't be
- * read ends the run, to be asked again by the next.
+ * first, at most {@link rescanBatch} a run, a few at once; sources that
+ * can't be read end the run, to be asked again by the next.
  */
 export const rescanPackages = async (
   env: Env,
@@ -256,9 +276,14 @@ export const rescanPackages = async (
     )
     .orderBy(asc(sql`coalesce(${dependencyRequests.malwareCheckedAt}, 0)`))
     .limit(rescanBatch);
-  for (const row of due) {
-    // oxlint-disable-next-line no-await-in-loop -- one at a time, bounded
-    if (!(await rescanApproval(env, row, at))) {
+  for (let first = 0; first < due.length; first += rescanConcurrency) {
+    // oxlint-disable-next-line no-await-in-loop -- a few at a time, bounded
+    const scanned = await Promise.all(
+      due
+        .slice(first, first + rescanConcurrency)
+        .map(async (row) => await rescanApproval(env, row, at))
+    );
+    if (scanned.includes(false)) {
       return;
     }
   }

@@ -37,8 +37,9 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // an entry to another key. One that fails its check is logged and taken
 // for a miss: it is made again, and the new entry replaces it. Cached
 // bytes grant nothing: an App's approved packages are kept here by their
-// graph's hash, but every build checks the App's approval and the malware
-// sources first, and is audited (packages/build.ts `buildPackages`).
+// graph's hash, but every build checks the App's approval and its last
+// clean scan's age first, and is audited (packages/build.ts
+// `buildPackages`).
 //
 // What a build made is answered at once and kept in the background
 // (`keepInCache`): a put takes 175 to 425 ms, and nothing waits on it.

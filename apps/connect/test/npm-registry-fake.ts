@@ -64,6 +64,8 @@ export const npmRegistryFake = () => {
   const overrides = new Map<string, () => Response>();
   /** Advisories by package name, as the bulk endpoint sends them. */
   const advisories = new Map<string, unknown[]>();
+  /** How the bulk endpoint answers a body naming a package, by its name. */
+  const failingAdvisories = new Map<string, () => Response>();
   const asked: {
     method: string;
     path: string;
@@ -330,6 +332,31 @@ export const npmRegistryFake = () => {
     });
   };
 
+  /**
+   * The bulk advisory endpoint, as `npm audit` asks it: the advisories of
+   * each package `body` names, as npm sends them.
+   */
+  const bulkAdvisories = (body: unknown): Response => {
+    const named =
+      typeof body === "object" && body !== null ? Object.keys(body) : [];
+    // As the registry does, for any body naming `constructor`.
+    if (named.includes("constructor")) {
+      return new Response("Service Unavailable", { status: 503 });
+    }
+    const failing = named.find((name) => failingAdvisories.has(name));
+    if (failing !== undefined) {
+      return failingAdvisories.get(failing)?.() ?? new Response(null);
+    }
+    return Response.json(
+      Object.fromEntries(
+        named.flatMap((name) => {
+          const known = advisories.get(name);
+          return known === undefined ? [] : [[name, known]];
+        })
+      )
+    );
+  };
+
   const answer = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     asked.push({
@@ -342,27 +369,11 @@ export const npmRegistryFake = () => {
     if (override !== undefined) {
       return override();
     }
-    // The bulk advisory endpoint, as `npm audit` asks it: the advisories
-    // of each package the body names, as npm sends them.
     if (
       request.method === "POST" &&
       url.pathname === "/-/npm/v1/security/advisories/bulk"
     ) {
-      const body: unknown = JSON.parse(asked.at(-1)?.body ?? "{}");
-      const named =
-        typeof body === "object" && body !== null ? Object.keys(body) : [];
-      // As the registry does, for any body naming `constructor`.
-      if (named.includes("constructor")) {
-        return new Response("Service Unavailable", { status: 503 });
-      }
-      return Response.json(
-        Object.fromEntries(
-          named.flatMap((name) => {
-            const known = advisories.get(name);
-            return known === undefined ? [] : [[name, known]];
-          })
-        )
-      );
+      return bulkAdvisories(JSON.parse(asked.at(-1)?.body ?? "{}"));
     }
     if (request.method !== "GET") {
       return Response.json({ error: "Method not allowed" }, { status: 405 });
@@ -404,6 +415,20 @@ export const npmRegistryFake = () => {
     advise: (name: string, advisory: unknown): void => {
       advisories.set(name, [...(advisories.get(name) ?? []), advisory]);
     },
+    /**
+     * Answers a bulk advisories request naming `name` with what `respond`
+     * makes, or with the registry's own again for `undefined`.
+     */
+    failAdvisoriesFor: (
+      name: string,
+      respond: (() => Response) | undefined
+    ): void => {
+      if (respond === undefined) {
+        failingAdvisories.delete(name);
+      } else {
+        failingAdvisories.set(name, respond);
+      }
+    },
     /** Answers `path` with what `respond` makes, instead of the registry's own. */
     override: (path: string, respond: () => Response): void => {
       overrides.set(path, respond);
@@ -414,6 +439,7 @@ export const npmRegistryFake = () => {
       packages.clear();
       overrides.clear();
       advisories.clear();
+      failingAdvisories.clear();
       asked.length = 0;
     },
   };

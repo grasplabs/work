@@ -2,6 +2,7 @@ import type { PackageTarget } from "@grasp-os/compiler";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
+import { log } from "@grasp-os/shared/log";
 import {
   packageBuildAnswerSchema,
   packageErrors,
@@ -19,13 +20,8 @@ import { PlatformBoundError, platformRunner } from "../platform-sandbox.ts";
 import type { PlatformEnv } from "../platform-sandbox.ts";
 import { inOrderReader } from "../sandbox-session.ts";
 import { SandboxUnavailableError, sessionHost } from "../sandboxed.ts";
-import {
-  approvedLock,
-  auditTargetOf,
-  latestApproval,
-  refuseMalware,
-} from "./approvals.ts";
-import { knownMalwareIn } from "./malware.ts";
+import { approvedLock, auditTargetOf, latestApproval } from "./approvals.ts";
+import { cleanScanMaxAgeMs } from "./rescan.ts";
 
 /** What building an approved graph reads from core's env. */
 export type PackageBuildEnv = PlatformEnv &
@@ -46,16 +42,19 @@ export type PackageBuildEnv = PlatformEnv &
 //   nothing.
 // - Other bytes than approved: each tarball's SHA-512 must be the lock's
 //   integrity, the one the approval's hash covers.
-// - A version reported as malware since it was approved: both sources are
-//   asked again first, and a report refuses the build (as does a check
-//   that can't be made).
+// - A version reported as malware since it was approved: the clock scans
+//   every approval again (rescan.ts) and revokes its graph at once on a
+//   report. A build asks neither source itself: it uses a graph only
+//   while the approval's last clean scan is at most `cleanScanMaxAgeMs`
+//   old, and is refused, logged as an error, past it.
 // - What the builder answers: its code is Grasp's, but it handled hostile
 //   bytes, so its answer is checked like any input.
 //
 // - A cached build standing in for governance: an App's bundle bytes may
 //   come from the build cache (`appPackageModules`), keyed by the graph's
-//   hash, which covers every tarball's integrity; the approval, the
-//   malware check and the audit run on every build all the same.
+//   hash, which covers every tarball's integrity; the approval, its last
+//   clean scan's age and the audit are checked on every build all the
+//   same.
 
 /**
  * Most bytes of modules core takes from the sandbox host for one build:
@@ -247,10 +246,11 @@ const bundleCached = async (
 /**
  * Each entry of `subject`'s current approved graph `graphHash`, built into
  * one ES module for `target`, by entry, audited as an install by `actor`
- * (`dependency.built`); and the approval it stands on. With `cached`, the
- * bytes may come from, and go to, the build cache under the graph's hash
- * and `target`: the approval and the malware check (failing closed) are
- * made, and the build audited, all the same.
+ * (`dependency.built`); and the approval it stands on, which must have
+ * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
+ * past it). With `cached`, the bytes may come from, and go to, the build
+ * cache under the graph's hash and `target`: the approval and its scan's
+ * age are checked, and the build audited, all the same.
  */
 export const buildPackages = async (
   env: PackageBuildEnv,
@@ -263,13 +263,23 @@ export const buildPackages = async (
   // Refused at once where nothing bounds the builder, before any tarball
   // is fetched.
   sessionHost(env);
-  const { approval, lock } = await approvedLock(env, subject, graphHash);
-  const [first, ...rest] = await knownMalwareIn(
+  const { approval, lock, scannedAt } = await approvedLock(
     env,
-    Object.values(lock.packages)
+    subject,
+    graphHash
   );
-  if (first !== undefined) {
-    await refuseMalware(env, actor, subject, [first, ...rest], "build");
+  if (
+    scannedAt === undefined ||
+    Date.now() - scannedAt.getTime() > cleanScanMaxAgeMs
+  ) {
+    // The rescan hasn't read the sources for that long: staff's to see.
+    log.error("dependencies.scan_overdue", {
+      [subject.type]: subject.id,
+      approval,
+      graphHash,
+      scannedAt: scannedAt?.toISOString(),
+    });
+    throw packageErrors.create("package.scan_overdue");
   }
   const { modules, refused } = cached
     ? await bundleCached(env, subject, lock, graphHash, target)
@@ -297,8 +307,8 @@ export const buildPackages = async (
  * its approved packages (the compiler's `packageModulesFile`): its
  * current approval's graph, each entry bundled for `target`, the bytes
  * cached by graph and target; none while it has no approval. Each build
- * checks the approval and the malware sources again, and is audited for
- * the App. A graph revoked since is no approval: the next build refuses
+ * checks the approval and its last clean scan's age again, and is
+ * audited for the App. A graph revoked since is no approval: the next build refuses
  * what imports it, as not approved.
  */
 export const appPackageModules = async (

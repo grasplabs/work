@@ -15,6 +15,7 @@ import type { NpmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
 import { rescanPackages } from "../src/packages/rescan.ts";
 import {
   npmAdviseUrl,
+  npmAdvisoriesAnswerUrl,
   osvAnswerUrl,
   osvReportUrl,
   npmAskedUrl,
@@ -113,6 +114,24 @@ export const osvAnswers = async (
     throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
   }
   await providers.fetch(osvAnswerUrl, {
+    method: "POST",
+    body: JSON.stringify({ name, status }),
+  });
+};
+
+/**
+ * The registry answers a bulk advisories request naming `name` with
+ * `status` and nothing readable, or with its own answers again for `null`.
+ */
+export const npmAdvisoriesAnswer = async (
+  name: string,
+  status: number | null
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  await providers.fetch(npmAdvisoriesAnswerUrl, {
     method: "POST",
     body: JSON.stringify({ name, status }),
   });

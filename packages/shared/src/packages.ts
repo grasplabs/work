@@ -229,6 +229,8 @@ export const packageErrors = defineErrorFamily({
     "No version of a package meets what is asked of it and is at least three days old.",
   "package.quota": "The dependencies are larger than Grasp takes.",
   "package.refused": "The packages couldn't be built.",
+  "package.scan_overdue":
+    "The packages' security check couldn't be completed: their last check for malware is more than six hours old, and the sources it asks haven't answered since. It is retried on its own; build again later.",
 });
 
 /**

@@ -257,6 +257,12 @@ export const graphAttachmentReadsUrl =
 export const npmPublishUrl = "https://npm-control.test/publish";
 /** POST `{ name, advisory }`: the registry knows `advisory` for `name`. */
 export const npmAdviseUrl = "https://npm-control.test/advise";
+/**
+ * POST `{ name, status }`: the registry answers a bulk advisories request
+ * naming the package with that status and nothing readable;
+ * `{ name, status: null }` restores its own.
+ */
+export const npmAdvisoriesAnswerUrl = "https://npm-control.test/advisories";
 
 /** POST `{ name, version, id }`: OSV.dev knows entry `id` for that version. */
 export const osvReportUrl = "https://osv-control.test/report";
@@ -1191,6 +1197,11 @@ export default {
     }
     if (url.href === ${JSON.stringify(npmAskedUrl)}) {
       return Response.json(npm.asked.map(({ path }) => path));
+    }
+    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdvisoriesAnswerUrl)}) {
+      const { name, status } = await request.json();
+      npm.failAdvisoriesFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
+      return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(npmAdviseUrl)}) {
       const { name, advisory } = await request.json();
