@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -8,6 +9,7 @@ import { z } from "zod";
 
 import { chatAgentId, personalWorkspaceId } from "../chats-rpc.ts";
 import { workspace } from "../durable-objects.ts";
+import { retireUnseen } from "../unseen-memories.ts";
 import { answerCards, draftCard, heldWritesCards, lineCard } from "./cards.tsx";
 import {
   offerConnectOwn,
@@ -732,30 +734,61 @@ export const postReply = async (
     threadId,
     locale: asked,
     text,
-  }: { platform: string; threadId: string; locale: string; text: string }
+    userId,
+    remembered,
+  }: {
+    platform: string;
+    threadId: string;
+    locale: string;
+    text: string;
+    userId: string;
+    /** The memories the turn saved since it waited: their notices last. */
+    remembered: readonly ChatSavedMemory[];
+  }
 ): Promise<void> => {
+  const locale = localeOf(asked);
+  let thread: Conversation | undefined;
   try {
-    const thread = await conversationOf(env, platform, threadId);
-    if (thread === undefined) {
-      return;
-    }
-    const locale = localeOf(asked);
+    thread = await conversationOf(env, platform, threadId);
+  } catch (error) {
+    log.warn("channel.reply_failed", { platform, ...errorFields(error) });
+  }
+  if (thread === undefined) {
+    // Nowhere to post their notices: nobody will see them.
+    await retireUnseen(
+      env,
+      userId,
+      "no_asker",
+      remembered.map(({ memory }) => memory)
+    );
+    return;
+  }
+  const to = thread;
+  try {
     const parts =
       text === ""
         ? []
         : answerCards({ locale, text, platform, rate: undefined });
     if (parts.length === 0) {
       await countSignal(env, platform, "failed");
-      await postIn(env, platform, thread, say("failed", locale));
-      return;
+      await postIn(env, platform, to, say("failed", locale));
     }
     for (const part of parts) {
       // oxlint-disable-next-line no-await-in-loop -- in order
-      await postIn(env, platform, thread, part);
+      await postIn(env, platform, to, part);
     }
   } catch (error) {
     log.warn("channel.reply_failed", { platform, ...errorFields(error) });
   }
+  // The memories it saved since it waited, each on its notice, under what
+  // it ended in, however that went.
+  await postRemembered(
+    env,
+    { platform, userId, locale, remembered },
+    async (notice) => {
+      await postIn(env, platform, to, notice);
+    }
+  );
 };
 
 /**

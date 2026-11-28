@@ -5,11 +5,15 @@ import {
 } from "@grasp-os/shared/permissions";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import {
+  cancelAction,
+  confirmAction,
+  undoAction,
+} from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
 import { chatAgentId } from "../src/chats-rpc.ts";
-import { codeStep, says } from "./agent-chat.ts";
+import { codeStep, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -498,5 +502,45 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
+  });
+
+  it("posts the notice of a memory the turn saved after it waited, under what it ends in", async () => {
+    const asked = "Mail ben@acme.test the invoice. I prefer sushi, by the way.";
+    const { person } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+      toolStep("remember", {
+        about: "me",
+        attribute: "preference",
+        value: "sushi",
+        type: "preference",
+        statement: "Prefers sushi",
+        quote: "I prefer sushi",
+      }),
+      // The second check of what it saves (agent-remember.ts): theirs.
+      says(JSON.stringify({ theirs: true })),
+      says("Not sent. Noted that you prefer sushi."),
+    ]);
+    await post(messageFrom(person.teams, { text: asked }));
+    const card = await lastCard(person.teams.conversation);
+    await post(
+      pressOn(person.teams, await pressFor(person, card), cancelAction)
+    );
+    const carried = await carriedOn(
+      person.teams.conversation,
+      card,
+      "Not sent. Noted that you prefer sushi."
+    );
+    const notice = await carriedOn(person.teams.conversation, card, undoAction);
+    const { sent } = await reached(person.teams.conversation);
+    const posted = sent.map(({ activity }) => JSON.stringify(activity));
+    expect({
+      carried: carried !== "",
+      notice: notice.includes("Prefers sushi"),
+      // The answer first, its notice under it.
+      inOrder: posted.indexOf(carried) < posted.indexOf(notice),
+    }).toStrictEqual({ carried: true, notice: true, inOrder: true });
   });
 });

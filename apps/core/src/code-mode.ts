@@ -1236,7 +1236,7 @@ const heldWithin = (held: readonly object[]): object[] => {
       return answer;
     }
     // Redacted as what the run returned is: an outside system's answer.
-    const text = redact(typeof said === "string" ? said : JSON.stringify(said));
+    const text = redact(JSON.stringify(said));
     const output = returnedValue(text);
     return jsonBytes(output) <= share
       ? { ...answer, output }

@@ -1149,6 +1149,13 @@ export class ChatHarness {
   /** Each `run` waiting until the turn's code step waits on its person. */
   readonly #onPark = new Set<() => void>();
   /**
+   * When the turn under way last began to run here, should that be after
+   * it was claimed: as its step woke from waiting on its person, or as
+   * this object took it up after a restart. What `turnMostMs` counts
+   * from, so a wait of days is no running time (`#watchdog`).
+   */
+  #runningSince: number | undefined;
+  /**
    * The turn questions may be queued into now (`queueQuestion`): from once its own
    * question is in pi until it is about to settle.
    */
@@ -1340,22 +1347,7 @@ export class ChatHarness {
       : null;
     const running = live.success && live.data.run !== undefined;
     this.#running = running;
-    this.#step = undefined;
-    for (const slot of live.success ? (live.data.tools ?? []) : []) {
-      if (
-        slot.name === "executeCode" &&
-        slot.taskId !== undefined &&
-        slot.status !== "done" &&
-        slot.status !== "pending"
-      ) {
-        this.#step = {
-          taskId: slot.taskId,
-          callId: slot.callId,
-          held: heldViewIn(slot.details),
-          parked: slot.status === "sleeping",
-        };
-      }
-    }
+    this.#seeStep(live.success ? (live.data.tools ?? []) : []);
     this.#tellParked();
     this.#partial = partial;
     this.#inbox = inboxQuestionsOf(value.docs["pi.inbox"]);
@@ -1493,6 +1485,33 @@ export class ChatHarness {
       })()
     );
     return await end;
+  }
+
+  /**
+   * Takes in the turn's code step from pi's live tool slots (`#step`), and
+   * when it woke from waiting on its person (`#runningSince`).
+   */
+  #seeStep(tools: NonNullable<z.infer<typeof liveSchema>["tools"]>): void {
+    const waited = this.#step?.parked === true;
+    this.#step = undefined;
+    for (const slot of tools) {
+      if (
+        slot.name === "executeCode" &&
+        slot.taskId !== undefined &&
+        slot.status !== "done" &&
+        slot.status !== "pending"
+      ) {
+        this.#step = {
+          taskId: slot.taskId,
+          callId: slot.callId,
+          held: heldViewIn(slot.details),
+          parked: slot.status === "sleeping",
+        };
+      }
+    }
+    if (waited && this.#step?.parked !== true) {
+      this.#runningSince = Date.now();
+    }
   }
 
   /**
@@ -1994,6 +2013,7 @@ export class ChatHarness {
       turn.startedAt = Date.now();
     }, context);
     this.#pace = paceOf(request.turnId, false);
+    this.#runningSince = undefined;
     this.#answering = undefined;
     // One guard for the turn's setup and its rebase: every request asks
     // it again (`withheld`).
@@ -2127,6 +2147,7 @@ export class ChatHarness {
       return;
     }
     this.#pace = paceOf(request.turnId, true);
+    this.#runningSince = Date.now();
     try {
       const { withheld } = await this.#setUpGuard(request.scope);
       const { messages } = await this.#conversation.context(context);
@@ -2375,6 +2396,10 @@ export class ChatHarness {
   async #watchdog(): Promise<void> {
     try {
       const turn = await this.#harness.snapshot(TurnDoc, context);
+      const since =
+        typeof turn?.startedAt === "number"
+          ? Math.max(turn.startedAt, this.#runningSince ?? 0)
+          : undefined;
       // Only while pi runs it: a turn that answered and waits only for its
       // copy to reach the Workspace is never stopped.
       if (
@@ -2387,18 +2412,14 @@ export class ChatHarness {
         (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
           // A turn an earlier release claimed says nothing of its start:
           // only the idle limit holds for it.
-          (typeof turn.startedAt !== "number" ||
-            Date.now() - turn.startedAt < turnMostMs))
+          (since === undefined || Date.now() - since < turnMostMs))
       ) {
         return;
       }
       log.warn("chat.turn_overdue", {
         chatSession: this.#name,
         turnId: requestOf(turn)?.turnId,
-        ms:
-          typeof turn.startedAt === "number"
-            ? Date.now() - turn.startedAt
-            : undefined,
+        ms: since === undefined ? undefined : Date.now() - since,
         idleMs: Date.now() - this.#progressAt,
       });
       this.#stop("overdue");

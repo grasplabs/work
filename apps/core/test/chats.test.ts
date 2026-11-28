@@ -1101,6 +1101,8 @@ describe("chats", () => {
     );
 
     expect({
+      // While the refused one waits again, the rest show as decided.
+      again: again?.calls.map(({ id, state }) => ({ id, state })),
       // The model was asked once, with every answer.
       requests: gateway.requests.length - asked,
       held: [sent, declined, failed, broken, unknown].map(({ id }) =>
@@ -1114,6 +1116,10 @@ describe("chats", () => {
       ],
       waiting: await ann.api.pendingActions.list(),
     }).toStrictEqual({
+      again: [sent, declined, failed, broken, unknown].map(({ id }) => ({
+        id,
+        state: id === sent.id ? "waiting" : "decided",
+      })),
       requests: 1,
       held: [
         { id: sent.id, action: "mail.send", output: anAnswer },

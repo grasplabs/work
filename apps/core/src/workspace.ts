@@ -17,6 +17,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
+import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatChannelSchema,
@@ -1019,8 +1020,8 @@ export interface ChannelReply {
  * it says from then on, as `channel-reply:<chat>` (`#keepReply`): its
  * conversation; the chat's newest message when it last posted there,
  * after which what it says next comes; the step whose card it posted
- * last, and since when the writes held are a next card's; and what the
- * turn read, which that card warns of.
+ * last, and since when the writes held are a next card's; what the turn
+ * read, which that card warns of; and the memories it saved since.
  */
 const replyKeyPrefix = "channel-reply:";
 
@@ -1034,6 +1035,8 @@ const keptReplySchema = z.object({
   check: z
     .object({ read: z.enum(["mail", "record"]), where: z.string() })
     .nullable(),
+  /** The memories it saved since, whose notices follow what it ends in. */
+  remembered: z.array(chatSavedMemorySchema),
 });
 
 type KeptReply = z.infer<typeof keptReplySchema>;
@@ -4490,6 +4493,7 @@ export class Workspace extends DurableObject<Env> {
         ...(was?.check ? [was.check] : []),
         ...(check ? [check] : []),
       ]),
+      remembered: was?.remembered ?? [],
     };
     this.ctx.storage.kv.put(key, kept);
     // Ended meanwhile: posted now.
@@ -4608,12 +4612,19 @@ export class Workspace extends DurableObject<Env> {
       return;
     }
     this.ctx.storage.kv.delete(key);
-    const { threadId, locale, after } = kept.data;
+    const { threadId, locale, after, remembered } = kept.data;
     const text = this.#saidSince(chatId, after);
-    const platform = this.#chat(chatId).via;
+    const { via: platform, personId } = this.#chat(chatId);
     const posting = (async () => {
       const { postReply } = await import("./channels/answer.ts");
-      await postReply(this.env, { platform, threadId, locale, text });
+      await postReply(this.env, {
+        platform,
+        threadId,
+        locale,
+        text,
+        userId: personId,
+        remembered,
+      });
     })();
     this.#sent.add(posting);
     void this.#forget(posting);
@@ -4707,7 +4718,7 @@ export class Workspace extends DurableObject<Env> {
       if (message.role === "assistant") {
         answer = id;
       }
-      this.#savedIn({ personId, via }, live, message);
+      this.#savedIn({ id: chatId, personId, via }, live, message);
     }
     // With the messages: no await between, so they are stored together.
     if (through > before.through) {
@@ -4718,13 +4729,15 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * A memory the chat's agent saved (`message`, a call of `remember`), for
-   * the asker of the live turn who shows its notice. In a chat app's
-   * conversation with nobody here to post it (the turn was cut short, or
-   * its result came after the turn ended), nobody ever will: retired
-   * (unseen-memories.ts). Grasp's own chat shows it from the message.
+   * the asker of the live turn who shows its notice; or, in a chat app's
+   * turn that went on after its step waited, for its notice after what
+   * the turn ends in (`#postReply`). In a chat app's conversation with
+   * nobody to post it (the turn was cut short, or its result came after
+   * the turn ended), nobody ever will: retired (unseen-memories.ts).
+   * Grasp's own chat shows it from the message.
    */
   #savedIn(
-    { personId, via }: Pick<Chat, "personId" | "via">,
+    { id, personId, via }: Pick<Chat, "id" | "personId" | "via">,
     live: LiveTurn | undefined,
     message: Message
   ): void {
@@ -4732,8 +4745,15 @@ export class Workspace extends DurableObject<Env> {
     if (saved === undefined) {
       return;
     }
+    const replyKey = `${replyKeyPrefix}${id}`;
+    const kept = keptReplySchema.safeParse(this.ctx.storage.kv.get(replyKey));
     if (live?.remembered !== undefined) {
       live.remembered.push(saved);
+    } else if (kept.success) {
+      this.ctx.storage.kv.put(replyKey, {
+        ...kept.data,
+        remembered: [...kept.data.remembered, saved],
+      } satisfies KeptReply);
     } else if (via !== "web") {
       this.ctx.waitUntil(
         retireUnseen(this.env, personId, "no_asker", [saved.memory])

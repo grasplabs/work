@@ -177,15 +177,18 @@ export interface HeldStepView {
   reason: string | null;
 }
 
-/** The calls of `step` as its chat shows them, decided or not by `decided`. */
+/**
+ * The calls of `step` as its chat shows them: decided once answered, or
+ * once `decided` holds their key.
+ */
 export const heldViewOf = (
   step: HeldStep,
   decided: ReadonlySet<string>
 ): HeldStepView[] =>
-  step.calls.map(({ id, key, reason }) => ({
+  step.calls.map(({ id, key, reason, answer }) => ({
     id,
     key,
-    state: decided.has(key) ? "decided" : "waiting",
+    state: answer !== null || decided.has(key) ? "decided" : "waiting",
     reason,
   }));
 
