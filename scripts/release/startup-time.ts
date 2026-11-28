@@ -9,8 +9,8 @@
  * (https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time).
  * An empty Worker's time, workerd's own launch, is taken off.
  *
- * CI's runners aren't all one machine: one release's startup took 581 ms
- * on one and 738 ms on another (November 2026). So the budget is a
+ * CI's runners aren't all one machine: one release's startup took 527 ms
+ * on one and 733 ms on another (November 2026). So the budget is a
  * multiple of a reference Worker's startup on the same machine in the
  * same run: `referenceSource`, code that never changes, that is compiled
  * and run as it's imported as core's is. Runs alternate between the
@@ -37,9 +37,10 @@ import { verifyRelease } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what CI measured on the release job (4.15, November 2026; 3.7
- * to 4.1 on an M5 Pro) with about 30% headroom, so a change that makes
- * core start much slower fails its pull request. The job's log prints both
+ * Worker's: what CI measured on the release job (4.01 to 4.15 on three
+ * runners whose startups took 527 to 733 ms, November 2026; 3.7 to 4.1 on
+ * an M5 Pro) with about a third headroom, so a change that makes core
+ * start much slower fails its pull request. The job's log prints both
  * figures every run. Change it here, saying why in the pull request.
  */
 export const startupBudget = 5.5;
