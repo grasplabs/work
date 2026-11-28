@@ -2,8 +2,9 @@ import { startUltracite } from "@grasp-os/compiler";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { readLints } from "../src/build-cache.ts";
 import { draftLintBuild } from "../src/save-builds.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
@@ -542,6 +543,13 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
       "src/components/sum.ts": `export const sum = (a: number, b: number) => a + b;\n// ${crypto.randomUUID()}\n`,
     };
     const first = await draftLintBuild(env, { app, version: 0, files });
+    // Each file's lint kept, in the background.
+    await vi.waitFor(
+      async () => {
+        expect(Object.keys(await readLints(env, files))).toHaveLength(2);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
 
     // The lint can't start now: what was linted is kept, a new file isn't.
     const { LOADER: loader } = env;

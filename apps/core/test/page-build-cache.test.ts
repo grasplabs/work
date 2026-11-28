@@ -1,6 +1,6 @@
 import { appCompilerName, typeCheckerName } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { cachedFilesManifest, filesManifest } from "../src/app-inspection.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
@@ -12,8 +12,10 @@ import { notesFiles } from "./notes-client-app.ts";
 // The toolchain's output kept in R2, served again only as core kept it
 // (build-cache.ts). From its threat model: bytes core never kept under a
 // key (forged, cut short, rotted, or moved there from another key) served
-// as a build; an entry that can't be read failing the build; and views of
-// one App's page at once each running the compiler.
+// as a build; an entry that can't be read failing the build; views of
+// one App's page at once each running the compiler; and a build waiting
+// on R2 to keep what it made. A build keeps its entry in the background,
+// so a test that reads R2 after one waits for it to land (`landed`).
 
 /** A page of this test's own, so nothing else built it. */
 const page = (): Record<string, string> => ({
@@ -76,12 +78,13 @@ const cacheKeys = async (): Promise<Set<string>> => {
   return keys;
 };
 
-/** The entries `run` kept, by key, with their text. */
-const keptBy = async (
-  run: () => Promise<unknown>
+/** How long a test waits for what a build keeps in the background. */
+const landing = { timeout: 10_000, interval: 50 };
+
+/** The entries kept since `before` (the cache's keys then), by key, with their text. */
+const keptSince = async (
+  before: ReadonlySet<string>
 ): Promise<Map<string, string>> => {
-  const before = await cacheKeys();
-  await run();
   const kept = new Map<string, string>();
   for (const key of await cacheKeys()) {
     if (!before.has(key)) {
@@ -94,18 +97,47 @@ const keptBy = async (
   return kept;
 };
 
+/**
+ * The entry `run` kept that `wanted` picks, by key, with its text, once
+ * it landed in R2.
+ */
+const keptBy = async (
+  run: () => Promise<unknown>,
+  wanted: (text: string) => boolean
+): Promise<[string, string]> => {
+  const before = await cacheKeys();
+  await run();
+  return await vi.waitFor(async () => {
+    const found = [...(await keptSince(before))].find(([, text]) =>
+      wanted(text)
+    );
+    if (found === undefined) {
+      throw new Error("Nothing kept yet");
+    }
+    return found;
+  }, landing);
+};
+
+/** Resolves once R2 holds `text` under `key`. */
+const landed = async (key: string, text: string): Promise<void> => {
+  await vi.waitFor(async () => {
+    const object = await env.FILES.get(key);
+    await expect(object?.text()).resolves.toBe(text);
+  }, landing);
+};
+
 /** A build of fresh files, and the key and text of its kept entry. */
 const keptBuild = async () => {
   const files = page();
   let built: unknown;
-  const entries = await keptBy(async () => {
-    built = await buildPages(env, files, "app-test");
-  });
-  const text = JSON.stringify(built);
-  const [key] = [...entries].find(([, entry]) => entry === text) ?? [];
-  if (key === undefined) {
-    throw new Error("The build kept no entry");
-  }
+  let text = "";
+  const [key] = await keptBy(
+    async () => {
+      built = await buildPages(env, files, "app-test");
+      text = JSON.stringify(built);
+    },
+    (entry) => entry === text
+  );
   return { files, built, text, key };
 };
 
@@ -119,7 +151,7 @@ const forged = JSON.stringify({
 
 describe("the build cache", { timeout: 120_000 }, () => {
   it("serves no bytes core didn't keep under their key, and builds them again", async () => {
-    const { files, built, key } = await keptBuild();
+    const { files, built, key, text } = await keptBuild();
     const other = await keptBuild();
     const kept = await env.FILES.get(key);
     const { started, loader } = counting();
@@ -128,15 +160,18 @@ describe("the build cache", { timeout: 120_000 }, () => {
     // Forged in place, its MAC kept: it no longer holds.
     await env.FILES.put(key, forged, { customMetadata: kept?.customMetadata });
     const afterForgery = await buildPages(counted, files, "app-test");
+    await landed(key, text);
     // Forged with no MAC at all.
     await env.FILES.put(key, forged);
     const unsigned = await buildPages(counted, files, "app-test");
+    await landed(key, text);
     // Another build core kept, moved here with its own MAC.
     const moved = await env.FILES.get(other.key);
     await env.FILES.put(key, other.text, {
       customMetadata: moved?.customMetadata,
     });
     const afterMove = await buildPages(counted, files, "app-test");
+    await landed(key, text);
 
     expect({
       afterForgery,
@@ -155,7 +190,7 @@ describe("the build cache", { timeout: 120_000 }, () => {
   });
 
   it("builds again when a kept entry can't be read", async () => {
-    const { files, built, key } = await keptBuild();
+    const { files, built, key, text } = await keptBuild();
     const unreadable: Pick<R2Bucket, "get" | "put"> = {
       get: async (...args: Parameters<R2Bucket["get"]>) => {
         if (args[0] === key) {
@@ -172,6 +207,8 @@ describe("the build cache", { timeout: 120_000 }, () => {
       files,
       "app-test"
     );
+    // Kept again, the same.
+    await landed(key, text);
 
     expect({ rebuilt, started: { ...started } }).toStrictEqual({
       rebuilt: built,
@@ -187,6 +224,38 @@ describe("the build cache", { timeout: 120_000 }, () => {
       put: async () => await Promise.reject(new Error("R2 is out")),
     };
     const built = await buildPages({ ...env, FILES: out }, files, "app-test");
+    // Nothing was kept, so the next build compiles again.
+    const { started, loader } = counting();
+    const again = await buildPages(
+      { ...env, LOADER: loader },
+      files,
+      "app-test"
+    );
+
+    expect({ ok: built.ok, again, started: { ...started } }).toStrictEqual({
+      ok: true,
+      again: built,
+      started: { compiler: 1, typeChecker: 1 },
+    });
+  });
+
+  it("answers before what it built is kept, and a write that fails then fails nothing", async () => {
+    const files = page();
+    // R2 takes the write only once the build has answered, and fails it.
+    const answered = Promise.withResolvers<true>();
+    const refused = Promise.withResolvers<true>();
+    const late: Pick<R2Bucket, "get" | "put"> = {
+      get: async (...args: Parameters<R2Bucket["get"]>) =>
+        await env.FILES.get(...args),
+      put: async () => {
+        await answered.promise;
+        refused.resolve(true);
+        throw new Error("R2 is out");
+      },
+    };
+    const built = await buildPages({ ...env, FILES: late }, files, "app-test");
+    answered.resolve(true);
+    await refused.promise;
     // Nothing was kept, so the next build compiles again.
     const { started, loader } = counting();
     const again = await buildPages(
@@ -233,6 +302,11 @@ describe("the build cache", { timeout: 120_000 }, () => {
     });
     const compiled = { ...started };
     const built = { ...env, LOADER: noBuilds };
+    // Both kept, in the background.
+    await vi.waitFor(async () => {
+      await buildPages(built, files, "app-test");
+      await buildPages(built, files, "app-test", { profile: "preview" });
+    }, landing);
     const artifacts = {
       production: await versionPages(built, files, 1, "app-test", "production"),
       preview: await versionPages(built, files, null, "app-test", "preview"),
@@ -275,17 +349,18 @@ const keptInspection = async (
   profile: "preview" | "production"
 ) => {
   let manifest: Awaited<ReturnType<typeof filesManifest>> | undefined;
-  const kept = await keptBy(async () => {
-    manifest = await filesManifest(env, files, "app-test", { profile });
-  });
   // The manifest's entry, among the builds the inspection kept: a build
   // says whether it is `ok`, a manifest doesn't.
-  const [key] =
-    [...kept].find(([, text]) => {
+  const [key] = await keptBy(
+    async () => {
+      manifest = await filesManifest(env, files, "app-test", { profile });
+    },
+    (text) => {
       const entry: unknown = JSON.parse(text);
       return typeof entry === "object" && entry !== null && !("ok" in entry);
-    }) ?? [];
-  if (key === undefined || manifest === undefined) {
+    }
+  );
+  if (manifest === undefined) {
     throw new Error("The inspection kept no manifest");
   }
   return { manifest, key };
@@ -307,12 +382,17 @@ describe("the inspection cache", { timeout: 120_000 }, () => {
 
     const sidebar = await cachedFilesManifest(env, files.files);
     const inspectedAgain = await filesManifest(env, files.files, "app-test");
+    const restored = await vi.waitFor(async () => {
+      const shown = await cachedFilesManifest(env, files.files);
+      expect(shown).toBeDefined();
+      return shown;
+    }, landing);
 
     expect({
       // The sidebar shows only what core kept, so nothing now.
       sidebar,
       name: inspectedAgain.name,
-      restored: await cachedFilesManifest(env, files.files),
+      restored,
     }).toStrictEqual({
       sidebar: undefined,
       name: manifest.name,

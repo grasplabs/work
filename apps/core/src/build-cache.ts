@@ -16,6 +16,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/release";
+import { waitUntil } from "cloudflare:workers";
 
 import { derivedHmacKey } from "./derived-keys.ts";
 
@@ -38,6 +39,15 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // bytes grant nothing: an App's approved packages are kept here by their
 // graph's hash, but every build checks the App's approval and the malware
 // sources first, and is audited (packages/build.ts `buildPackages`).
+//
+// What a build made is answered at once and kept in the background
+// (`keepInCache`): a put takes 175 to 425 ms, and nothing waits on it.
+// No answer rests on its own write being there: a read of an entry still
+// being written (a check's next build, another isolate's) misses and
+// makes it again, the same, so a write that is late or lost costs a later
+// build its time, never a wrong answer. Only a sealed draft's entry is
+// written before its seal answers (draft-seals.ts): every call of the
+// draft reads it back, and its App's removal must find it.
 
 /** Where every entry is kept: swept by age (pages.ts `sweepBuilds`). */
 export const buildCachePrefix = "build-cache/";
@@ -112,7 +122,12 @@ const macHolds = async (
   );
 };
 
-/** Keeps `text` under `key`, with its MAC; logged, never thrown, when it can't. */
+/**
+ * Keeps `text` under `key`, with its MAC, and waits until it is kept;
+ * logged, never thrown, when it can't. Only for what must be kept before
+ * its maker answers: everything else is kept in the background
+ * ({@link keepInCache}).
+ */
 export const writeCache = async (
   env: CacheEnv,
   key: string,
@@ -126,6 +141,29 @@ export const writeCache = async (
     // What it made stands: it is made again at its next use.
     log.warn("build.cache_write_failed", { key, ...errorFields(error) });
   }
+};
+
+/** Most entries read or kept at once. */
+const concurrency = 8;
+
+/**
+ * Keeps each of `entries` (key and text) as `writeCache` does, in the
+ * background (`waitUntil`), a few at a time: what made them answers
+ * without waiting, and a write that fails fails nothing but the next
+ * build's hit.
+ */
+const keepInCache = (
+  env: CacheEnv,
+  entries: readonly (readonly [key: string, text: string])[]
+): void => {
+  if (entries.length === 0) {
+    return;
+  }
+  waitUntil(
+    mapConcurrently(entries, concurrency, async ([key, text]) => {
+      await writeCache(env, key, text);
+    })
+  );
 };
 
 /**
@@ -165,7 +203,7 @@ export const readCache = async (
     return undefined;
   }
   if (refresh && Date.now() - object.uploaded.getTime() > refreshAfterMs) {
-    await writeCache(env, key, text);
+    keepInCache(env, [[key, text]]);
   }
   return text;
 };
@@ -188,13 +226,10 @@ export const throughCache = async (
   }
   const made = await make();
   if (made.cache) {
-    await writeCache(env, key, made.text);
+    keepInCache(env, [[key, made.text]]);
   }
   return { text: made.text, outcome: "built" };
 };
-
-/** Most entries read or kept at once. */
-const concurrency = 8;
 
 /** The parsed entry under `key`, or nothing. */
 const readJson = async (env: CacheEnv, key: string): Promise<unknown> => {
@@ -261,9 +296,15 @@ export const keepModules = async (
       keys.modules[record.path] === key &&
       moduleRecordOf(record, record.path) !== undefined
   );
-  await mapConcurrently(kept, concurrency, async ([key, record]) => {
-    await writeCache(env, await moduleCacheKey(key), JSON.stringify(record));
-  });
+  keepInCache(
+    env,
+    await Promise.all(
+      kept.map(
+        async ([key, record]) =>
+          [await moduleCacheKey(key), JSON.stringify(record)] as const
+      )
+    )
+  );
   return kept.length;
 };
 
@@ -302,18 +343,21 @@ export const keepLints = async (
   files: Readonly<Record<string, string>>,
   linted: Readonly<Record<string, Diagnostic[]>>
 ): Promise<void> => {
-  await mapConcurrently(
-    Object.entries(linted),
-    concurrency,
-    async ([path, diagnostics]) => {
-      const source = files[path];
-      if (source !== undefined) {
-        await writeCache(
-          env,
-          await lintCacheKey(path, source),
-          JSON.stringify({ path, diagnostics })
-        );
-      }
-    }
+  keepInCache(
+    env,
+    await Promise.all(
+      Object.entries(linted).flatMap(([path, diagnostics]) => {
+        const source = files[path];
+        return source === undefined
+          ? []
+          : [
+              (async () =>
+                [
+                  await lintCacheKey(path, source),
+                  JSON.stringify({ path, diagnostics }),
+                ] as const)(),
+            ];
+      })
+    )
   );
 };
