@@ -197,6 +197,9 @@ const AuditTrail = () => {
 };
 
 export const Route = createFileRoute("/_shell/settings/audit")({
+  // Its loader reads with the log's read (activity/audit-log.tsx), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   validateSearch: (search: Record<string, unknown>): LogSearch =>
     logSearchOf(search),
   loaderDeps: ({ search }) => search,

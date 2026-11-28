@@ -296,6 +296,10 @@ const WorkspacePending = () => {
 };
 
 export const Route = createFileRoute("/_shell/settings/workspace")({
+  // Its loader reads with people's own agents' card (agents/own-agents-admin.tsx),
+  // which only this page's own file holds: they come in that file together
+  // (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   pendingComponent: WorkspacePending,
   errorComponent: SettingsError,
   component: Workspace,
