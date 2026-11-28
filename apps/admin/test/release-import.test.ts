@@ -501,8 +501,6 @@ CREATE TABLE t (id TEXT);`,
     const first = await runImport();
 
     expect(first.imported).toStrictEqual(newest.toReversed());
-    // One left unread: retention waits for it (src/releases/retention.ts).
-    expect(first.caughtUp).toBeFalsy();
     await expect(releaseRow(oldest ?? "")).resolves.toBeUndefined();
 
     const second = await runImport();

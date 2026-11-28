@@ -4,7 +4,10 @@ import "@tanstack/react-start/server-only";
 export const rolloutErrorCodes = [
   /** The release isn't imported. */
   "release_not_imported",
-  /** The release's bundle left the bucket (src/releases/retention.ts): it can't be deployed. */
+  /**
+   * The release's bundle left the bucket, before the admin kept every
+   * release's (`releases.bundleDeletedAt`): it can't be deployed.
+   */
   "bundle_deleted",
   /**
    * Not a move a channel may make: a release goes Edge, then Beta, then

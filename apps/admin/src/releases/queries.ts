@@ -19,9 +19,8 @@ export interface ReleaseSummary {
   builtAt: Date;
   importedAt: Date;
   /**
-   * When its bundle files were deleted, as a release that was never
-   * promoted past Edge is after 14 days (src/releases/retention.ts); null
-   * while they're kept. Its record stays for good.
+   * When its bundle files were deleted, before the admin kept every
+   * release's; null for every other release. Its record stays for good.
    */
   bundleDeletedAt: Date | null;
 }
@@ -78,10 +77,10 @@ export const listReleases = async (
 };
 
 /**
- * Every release whose bundle is kept, newest first: all a channel may be
- * set to, however many newer releases the list shows instead
- * (`RELEASE_LIST_LIMIT`). Retention never deletes the bundle of a
- * channel's release (src/releases/retention.ts), so each channel's is here.
+ * Every release with its bundle, newest first: all a channel may be set
+ * to, however many newer releases the list shows instead
+ * (`RELEASE_LIST_LIMIT`). No channel's release lost its bundle, so each
+ * channel's is here.
  */
 export const listDeployableReleases = async (
   db: AdminDatabase

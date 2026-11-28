@@ -148,8 +148,10 @@ export const channelsOfReleases = async (
 };
 
 /**
- * Release `releaseId` refused unless the admin imported it and still has
- * its bundle to deploy (src/releases/retention.ts).
+ * Release `releaseId` refused unless the admin imported it and has its
+ * bundle to deploy. The admin keeps every release's bundle for good; only
+ * some never promoted past Edge lost theirs before it did, 14 days on,
+ * and are marked so (`bundleDeletedAt`), which nothing writes any more.
  */
 const assertDeployable = async (
   db: AdminDatabase,
@@ -173,14 +175,6 @@ const assertDeployable = async (
     );
   }
 };
-
-/**
- * Whether release `releaseId` still has its bundle, as SQL: checked in the
- * write that points a channel or pins a client at it, so retention's claim
- * (src/releases/retention.ts) and that write never both land.
- */
-const bundleKept = (releaseId: string) =>
-  sql`EXISTS (SELECT 1 FROM ${releases} WHERE ${releases.id} = ${releaseId} AND ${releases.bundleDeletedAt} IS NULL)`;
 
 /**
  * Whether release `releaseId`'s rollout on the channel before `channel`
@@ -247,7 +241,7 @@ const pointChannel = async (
     from === null
       ? sql`NOT EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${channel})`
       : sql`EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${channel} AND ${channels.releaseId} = ${from})`;
-  const when = sql`${pointing} AND ${bundleKept(releaseId)} AND NOT ${back ? sql`0` : previousHalted(channel, releaseId)}`;
+  const when = sql`${pointing} AND NOT ${back ? sql`0` : previousHalted(channel, releaseId)}`;
   const move =
     from === null
       ? db
@@ -376,9 +370,7 @@ export const promoteRelease = async (
     back,
   });
   if (!changed) {
-    // Its bundle claimed since it was checked, its rollout before halted,
-    // or the channel moved.
-    await assertDeployable(db, releaseId);
+    // Its rollout before halted since it was checked, or the channel moved.
     if (!back) {
       await assertPreviousGoing(db, channel, releaseId);
     }
@@ -602,7 +594,7 @@ export const pinClient = async (
     await assertDeployable(db, releaseId);
   }
   const pinned = clients.pinnedReleaseId;
-  const changed = await actIfChanged(
+  await actIfChanged(
     db,
     staff,
     db
@@ -613,19 +605,11 @@ export const pinClient = async (
           eq(clients.id, clientId),
           releaseId === null
             ? isNotNull(pinned)
-            : and(
-                or(isNull(pinned), ne(pinned, releaseId)),
-                bundleKept(releaseId)
-              )
+            : or(isNull(pinned), ne(pinned, releaseId))
         )
       ),
     releaseId === null
       ? { action: "client.unpin", clientId }
       : { action: "client.pin", clientId, target: releaseId }
   );
-  // Unchanged: pinned to it already, or its bundle claimed since it was
-  // checked, which is refused.
-  if (!changed && releaseId !== null) {
-    await assertDeployable(db, releaseId);
-  }
 };

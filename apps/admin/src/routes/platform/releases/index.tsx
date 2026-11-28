@@ -69,7 +69,7 @@ const ReleasesPage = () => {
   const { releases, older, channelsOn } = Route.useLoaderData();
   return (
     <PlatformPage
-      description="Every merge to main publishes a release; the admin imports it and puts it on Edge by itself. Promote it to Beta, then Stable, from Platform. A release never promoted past Edge keeps its bundle for 14 days; its record stays for good."
+      description="Every merge to main publishes a release; the admin imports it and puts it on Edge by itself. Promote it to Beta, then Stable, from Platform. Every release is kept for good, its bundle too."
       parents={[platformCrumb]}
       title="Releases"
     >

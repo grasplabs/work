@@ -29,7 +29,7 @@ export type ChangeResult =
   | { clientId: string; refused: null }
   | { clientId: null; refused: ProvisionErrorCode };
 
-/** The imported releases whose bundles are kept, newest first: what a client can be pinned to. */
+/** The imported releases with their bundles, newest first: what a client can be pinned to. */
 export const fetchPinChoices = createServerFn({ method: "GET" }).handler(
   async () => {
     const { releases } = await listReleases(adminDatabase(env.DB));

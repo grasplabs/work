@@ -15,12 +15,10 @@
  * every minute besides, one import at a time. Every minute after the
  * import, the rollout pass deploys each client whose Workers run
  * something other than its target, as its channel's rollout orders it
- * (src/rollout/scheduler.ts). Every fifth minute the cron also deletes the
- * bundles of releases never promoted past Edge after 14 days
- * (src/releases/retention.ts), under the import's lease, and resumes
- * provisioning that isn't getting anywhere
- * (src/hosting/reconcile.ts). Each minute's run ends by telling staff of
- * what failed or recovered (src/alerts/alert.ts); the watch's own cron reads how Stephen fares
+ * (src/rollout/scheduler.ts). Every fifth minute the cron also resumes
+ * provisioning that isn't getting anywhere (src/hosting/reconcile.ts).
+ * Each minute's run ends by telling staff of what failed or recovered
+ * (src/alerts/alert.ts); the watch's own cron reads how Stephen fares
  * at every client every hour (src/clients/watch.ts).
  * `AdminRuns` holds the admin's runs on Workerflow (src/workflow-runs.ts):
  * applying a client's settings now
@@ -48,7 +46,6 @@ import { errorCode } from "./deploy/errors.ts";
 import { reconcileProvisioning } from "./hosting/reconcile.ts";
 import { importReleases } from "./releases/import.ts";
 import type { ImportResult } from "./releases/import.ts";
-import { deleteExpiredBundles } from "./releases/retention.ts";
 import { runRolloutPass } from "./rollout/scheduler.ts";
 
 export { AdminRuns } from "./run-object.ts";
@@ -65,46 +62,27 @@ const withStaff = withAccess(async (request, staff) =>
     : await handler.fetch(request, { context: { staff } })
 );
 
-/** Every this many minutes, the admin's cron runs retention and provisioning's resumes. */
+/** Every this many minutes, the admin's cron resumes provisioning. */
 const TICK_MINUTES = 5;
 
 /** What an import that didn't run did. */
 const nothingImported: ImportResult = {
   imported: [],
   failed: [],
-  caughtUp: false,
 };
 
 /**
  * The import, one run at a time (the `releases` lease, src/db/lease.ts):
- * nothing, at once, while another runs. With `retentionAt` (the tick's),
- * retention runs after it under the same lease, once the import read
- * every release published, so it never deletes a blob an import running
- * beside it relies on. A failure of either is logged by its code.
+ * nothing, at once, while another runs. A failure is logged by its code.
  */
-const importNow = async (
-  env: Env,
-  retentionAt?: Date
-): Promise<ImportResult> => {
+const importNow = async (env: Env): Promise<ImportResult> => {
   const db = adminDatabase(env.DB);
   try {
     const result = await withLease(
       db,
       "releases",
       invocationLeaseMs,
-      async () => {
-        const done = await importReleases(env.RELEASES, db);
-        // Bundles of releases never promoted past Edge go after 14 days:
-        // only once each published release's blobs are on record and kept.
-        if (retentionAt !== undefined && done.caughtUp) {
-          try {
-            await deleteExpiredBundles(db, env.RELEASES, retentionAt);
-          } catch (error) {
-            log.error("releases.retention_failed", { error: errorCode(error) });
-          }
-        }
-        return done;
-      }
+      async () => await importReleases(env.RELEASES, db)
     );
     return result ?? nothingImported;
   } catch (error) {
@@ -125,11 +103,11 @@ export default {
       return;
     }
     // Every minute, the import, then the rollout pass, Edge's new release
-    // among what it deploys; every fifth, retention with the import, and
-    // provisioning's resumes. An import that fails, or that another run
-    // holds, never keeps the rest from running.
+    // among what it deploys; every fifth, provisioning's resumes. An
+    // import that fails, or that another run holds, never keeps the rest
+    // from running.
     const tick = at.getUTCMinutes() % TICK_MINUTES === 0;
-    await importNow(env, tick ? at : undefined);
+    await importNow(env);
     await runRolloutPass(env);
     if (tick) {
       // After the import: a client waiting for a newer release takes it.
