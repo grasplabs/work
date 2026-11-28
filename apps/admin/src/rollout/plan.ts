@@ -13,8 +13,10 @@
  *   first organization deploys alone, and a release proves itself on a
  *   few before many deploy at once.
  * - **Budget.** One more starts only while Cloudflare's last count of the
- *   token's requests left is at least `budgetReserve` plus
- *   `callsPerRun` for each run out; none while a 429 blocks the token.
+ *   token's requests left is at least `budgetReserve` plus `callsPerRun`
+ *   for each run out, the one it starts included; none while a 429
+ *   blocks the token. A count it doesn't have (none yet, or its window
+ *   reset since) is a fresh window's `windowRequests`.
  * - **Halt.** A running rollout halts once `failuresToHalt` organizations
  *   failed on it since it started or was last resumed (resuming clears
  *   its failures), counting only organizations that still follow its
@@ -39,14 +41,12 @@ import type { ChannelReleases, ClientFacts } from "./desired.ts";
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
   /**
-   * Runs out at once across the fleet. About 30 to 35 requests each over
-   * about 2 minutes, against Cloudflare's 1,200 per 5 minutes: 8 stay
-   * under it with nothing else to go by. Raise it to 16 only once the
-   * organization runs write the API's `Ratelimit` count to `api_budget`,
-   * so the budget binds before the slots do; until then no row exists and
-   * the budget reads as unknown (`budgetRoom`).
+   * Runs out at once across the fleet: as many as a fresh window covers
+   * beyond the reserve, at `callsPerRun` each. Each organization's run
+   * writes the API's `Ratelimit` count to `api_budget` as each step ends
+   * (src/rollout/api-budget.ts), and the pass admits by it (`budgetRoom`).
    */
-  maxInFlight: 8,
+  maxInFlight: 16,
   /**
    * Platform faults in a row on one organization after which its rollout
    * sets it aside, alerted, until staff resume or retry it.
@@ -54,10 +54,32 @@ export const rolloutLimits = {
   platformFaultsToSetAside: 3,
   /** Failures since a rollout started or was resumed that halt it. */
   failuresToHalt: 3,
+  /**
+   * The deployer token's requests in a window of Cloudflare's limit: 1,200
+   * per 5 minutes per user
+   * (https://developers.cloudflare.com/fundamentals/api/reference/limits/).
+   */
+  windowRequests: 1200,
   /** Requests of the token's window kept back for staff pages, drift reads and provisioning. */
   budgetReserve: 200,
-  /** About how many requests one organization's run makes. */
-  callsPerRun: 30,
+  /**
+   * The most requests one organization's run makes, each answered the
+   * first time: a run 34, and a run that restores 62, counted from the
+   * code (src/hosting/operation.ts). Its steps: `snapshot` 6 (each of the
+   * release's 2 databases found, its migrations read, a bookmark taken),
+   * `migrate` 7 (each found, read and migrated in one query, the models
+   * bucket listed), `install` 21 (each Worker's script read, read again
+   * past a new Durable Object migration, its settings read, uploaded,
+   * read back and its settings read again: 6 each; core's static files in
+   * a session and 8 requests of up to 8 MiB for its frontend whole, about
+   * 70 MB); the rest none. The restore 28: `snapshot` 4 and `migrate` 5,
+   * nothing to bookmark or migrate, both Workers 5 each (it never goes
+   * back past a Durable Object migration), the static files again 9. A
+   * database or bucket a release adds makes 2 more, a model file changed
+   * 1, and so does each retry and each read back that lags. 16 runs out
+   * at once make at most 992 of a fresh window's 1,000 beyond the reserve.
+   */
+  callsPerRun: 62,
 } as const;
 
 /**
@@ -316,15 +338,18 @@ const isOutsideRollouts = (
   organization.running === targetOf(organization, releases) ||
   current.get(organization.channel)?.status === "done";
 
-/** How many more runs the budget lets start beside `inFlight`; Infinity while it's unknown. */
+/**
+ * How many more runs the budget lets start beside `inFlight`: as many as
+ * its requests left cover beyond the reserve, every run out counted, and
+ * a fresh window's while it's unknown, so calls bound every start, never
+ * the slots alone.
+ */
 const budgetRoom = (budget: Budget, inFlight: number): number => {
-  if (budget.remaining === null) {
-    return Number.POSITIVE_INFINITY;
-  }
-  const { budgetReserve, callsPerRun } = rolloutLimits;
+  const { windowRequests, budgetReserve, callsPerRun } = rolloutLimits;
+  const remaining = budget.remaining ?? windowRequests;
   return Math.max(
     0,
-    Math.floor((budget.remaining - budgetReserve) / callsPerRun) - inFlight + 1
+    Math.floor((remaining - budgetReserve) / callsPerRun) - inFlight
   );
 };
 

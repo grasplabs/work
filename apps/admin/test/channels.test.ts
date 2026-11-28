@@ -43,7 +43,7 @@ import {
 } from "./placed.ts";
 import { racingDb } from "./racing-db.ts";
 import { onPi } from "./releases.ts";
-import { ended, followAdminRuns } from "./runs.ts";
+import { ended, followAdminRuns, wrapBindingOf } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // Release channels, their rollouts and the rollout pass
@@ -168,6 +168,54 @@ const deploysStarted = async (clientId: string): Promise<number> =>
   );
 
 /**
+ * Holds every batch each organization's run started from now on writes,
+ * before it lands, until `release`: none records its end meanwhile, so
+ * none refills a slot or counts toward a halt while a test reads what a
+ * pass started. `settle` waits for each to end.
+ */
+const holdRuns = () => {
+  const released = Promise.withResolvers<unknown>();
+  let holding = true;
+  const runs = followAdminRuns(async (stub, workflow) => {
+    if (holding && workflow === adminWorkflows.orgRollout) {
+      await wrapBindingOf(stub, "DB", (database) =>
+        // SAFETY: an object whose prototype is `database` is a database:
+        // it has every member, and the ones the run calls are kept.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        Object.assign(Object.create(database) as D1Database, {
+          prepare: (query: string) => database.prepare(query),
+          exec: async (query: string) => await database.exec(query),
+          withSession: (
+            constraint?: Parameters<D1Database["withSession"]>[0]
+          ) => database.withSession(constraint),
+          batch: async <T>(statements: D1PreparedStatement[]) => {
+            await released.promise;
+            return await database.batch<T>(statements);
+          },
+        })
+      );
+    }
+  });
+  return {
+    release: () => {
+      holding = false;
+      released.resolve(true);
+    },
+    settle: async (): Promise<void> => {
+      await Promise.all(
+        runs
+          .of(adminWorkflows.orgRollout)
+          .map(async (id) => await ended(adminWorkflows.orgRollout, id))
+      );
+    },
+    [Symbol.asyncDispose]: async () => {
+      released.resolve(true);
+      await runs[Symbol.asyncDispose]();
+    },
+  };
+};
+
+/**
  * The admin's runs as the test starts them, retries and sleeps going at
  * once: `tick` is the cron's rollout pass, `settle` waits for every
  * deploy started so far to end, and `converge` runs passes until nothing
@@ -178,8 +226,8 @@ const followRuns = () => {
   const settle = async (): Promise<void> => {
     await Promise.all(
       runs
-        .of(adminWorkflows.deploy)
-        .map(async (id) => await ended(adminWorkflows.deploy, id))
+        .of(adminWorkflows.orgRollout)
+        .map(async (id) => await ended(adminWorkflows.orgRollout, id))
     );
   };
   return {
@@ -189,12 +237,12 @@ const followRuns = () => {
     settle,
     converge: async (): Promise<void> => {
       for (let round = 0; round < 6; round += 1) {
-        const before = runs.of(adminWorkflows.deploy).length;
+        const before = runs.of(adminWorkflows.orgRollout).length;
         // oxlint-disable-next-line no-await-in-loop -- one pass at a time
         await rolloutPass(env);
         // oxlint-disable-next-line no-await-in-loop -- one pass at a time
         await settle();
-        if (runs.of(adminWorkflows.deploy).length === before) {
+        if (runs.of(adminWorkflows.orgRollout).length === before) {
           return;
         }
       }
@@ -318,8 +366,9 @@ const coreUpload = async (
 };
 
 /**
- * Sets aside what earlier tests left: their clients offboarded, and no
- * release on any channel.
+ * Sets aside what earlier tests left: their clients offboarded, no
+ * release on any channel, and no count of the API's budget their runs
+ * recorded.
  */
 const setAsideEarlierTests = async (): Promise<void> => {
   await db
@@ -327,6 +376,7 @@ const setAsideEarlierTests = async (): Promise<void> => {
     .set({ status: "offboarded" })
     .where(inArray(clients.status, ["active", "provisioning"]));
   await db.delete(channels);
+  await db.delete(apiBudget);
 };
 
 describe("release channels", () => {
@@ -823,11 +873,16 @@ describe("release channels", () => {
     await using runs = followRuns();
     await releaseToEdge(env, [first]);
     await runs.tick();
-    await vi.waitFor(() => {
-      if (!held) {
-        throw new Error("The deploy hasn't reached core yet");
-      }
-    });
+    // A rollout run's steps reach it later than the wait's default
+    // second under a busy suite.
+    await vi.waitFor(
+      () => {
+        if (!held) {
+          throw new Error("The deploy hasn't reached core yet");
+        }
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     const second = await placedRelease("feat(core): arrives mid-deploy");
     await releaseToEdge(env, [second]);
@@ -963,14 +1018,106 @@ describe("release channels", () => {
       }))
     );
     await promoteTo("beta", release);
+    await using held = holdRuns();
 
+    try {
+      await rolloutPass(env);
+      expect({
+        edge: await startedOf(edge),
+        beta: await startedOf(beta),
+      }).toStrictEqual({
+        // The slots the older admin's runs leave, one each in turn.
+        edge: (rolloutLimits.maxInFlight - busy.length) / 2,
+        beta: (rolloutLimits.maxInFlight - busy.length) / 2,
+      });
+    } finally {
+      held.release();
+    }
+  });
+
+  it("starts the next organization as a run ends: the run's own end runs the pass, with no pass or tick after the first", async () => {
+    const before = await placedRelease("feat(core): before the next");
+    const first = await live("edge", before);
+    const second = await live("edge", before);
+    const both = [first.clientId, second.clientId];
+    const release = await placedRelease("feat(core): one run starts the next");
+    await releaseToEdge(env, [release]);
+    await using held = holdRuns();
+
+    // Slow start: the first alone, held before it writes anything.
     await rolloutPass(env);
+    const afterPass = await startedOf(both);
+    held.release();
+    await vi.waitFor(
+      async () => {
+        const deploys = await Promise.all(
+          both.map(async (clientId) => await deployOf(clientId))
+        );
+        if (deploys.some((deploy) => deploy?.status !== "done")) {
+          throw new Error("Both haven't deployed yet");
+        }
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     expect({
-      edge: await startedOf(edge),
-      beta: await startedOf(beta),
-    }).toStrictEqual({ edge: 2, beta: 2 });
+      afterPass,
+      started: await startedOf(both),
+      first: await releasesOf(first.clientId),
+      second: await releasesOf(second.clientId),
+    }).toStrictEqual({
+      afterPass: 1,
+      started: 2,
+      first: on(release),
+      second: on(release),
+    });
   });
+
+  it.each([
+    "no row",
+    "a row from a window since reset, none left in it",
+  ] as const)(
+    "reads the API's budget as a fresh window when it has %s: the reserve kept back and every run out counted",
+    async (budgetRow) => {
+      const release = await placedRelease(`feat(core): budget, ${budgetRow}`);
+      const waiting = await waitingClients("edge", "q-unknown", 4);
+      // 10 on the release, so slow start leaves room for 11.
+      await runOn(await waitingClients("edge", "q-on", 10), release);
+      // 14 deploys out already, as an older admin started them.
+      const busy = await waitingClients("stable", "q-busy", 14);
+      const now = new Date();
+      await db.insert(clientDeploys).values(
+        busy.map((clientId) => ({
+          clientId,
+          releaseId: release,
+          runId: `deploy-older-${clientId}`,
+          status: "deploying" as const,
+          startedAt: now,
+        }))
+      );
+      if (budgetRow !== "no row") {
+        // Read as it stands, it would start no one.
+        await db.insert(apiBudget).values({
+          token: "DEPLOYER_API_TOKEN",
+          remaining: 0,
+          resetAt: new Date(now.getTime() - 1000),
+          blockedUntil: null,
+          updatedAt: new Date(now.getTime() - 5 * 60_000),
+        });
+      }
+      await releaseToEdge(env, [release]);
+      await using held = holdRuns();
+
+      try {
+        await rolloutPass(env);
+        // A fresh window's 1,000 beyond the reserve cover 16 runs of 62:
+        // the 14 out leave 2.
+        await expect(startedOf(waiting)).resolves.toBe(2);
+      } finally {
+        held.release();
+      }
+    }
+  );
 
   it("loses nothing when a pass is cut off mid-way: once its lease runs out, the next starts what it didn't, and no client twice", async () => {
     const release = await placedRelease("feat(core): a pass cut off");
@@ -1010,13 +1157,19 @@ describe("release channels", () => {
       },
     });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using held = holdRuns();
     try {
       const cut = rolloutPass({ ...env, DB: dying });
-      await vi.waitFor(() => {
-        if (claims < 2) {
-          throw new Error("The pass hasn't reached its second claim yet");
-        }
-      });
+      // Each run's start is held first (`holdRuns`), so the claims come
+      // slower than the wait's default second under a busy suite.
+      await vi.waitFor(
+        () => {
+          if (claims < 2) {
+            throw new Error("The pass hasn't reached its second claim yet");
+          }
+        },
+        { timeout: 20_000, interval: 50 }
+      );
       // A pass while it holds the lease does nothing; once the lease has
       // run out, the next goes on.
       await rolloutPass(env);
@@ -1038,6 +1191,7 @@ describe("release channels", () => {
       });
     } finally {
       killed.resolve(true);
+      held.release();
       errors.mockRestore();
     }
   });
@@ -1291,7 +1445,6 @@ describe("release channels", () => {
       .where(eq(apiBudget.token, "DEPLOYER_API_TOKEN"));
     await rolloutPass(env);
     const underReserve = await startedOf(waiting);
-    await db.delete(apiBudget);
 
     expect({ whileBlocked, underReserve }).toStrictEqual({
       whileBlocked: { started: 0, audited: 1, told: 1 },

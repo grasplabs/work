@@ -607,16 +607,10 @@ const busyStatuses: ReadonlySet<string> = new Set([
   "rollingBack",
 ]);
 
-/**
- * Settles every run noted since `trackRuns`: once none has code under way
- * (each ended, or waiting, paused, with nothing out), one that hasn't
- * ended is terminated, so it starts nothing more. A run left going after
- * its test reached the bindings the test had stood in for once they were
- * gone (the dispatch namespace, the fake Cloudflare API) and failed outside
- * any test, as an unhandled rejection that failed the whole file.
- */
-export const settleRuns = async (): Promise<void> => {
-  const runs = tracked.splice(0);
+/** Settles runs `runs`, as `settleRuns` below does. */
+const settleEach = async (
+  runs: readonly { workflow: Workflow; id: string }[]
+): Promise<void> => {
   await Promise.all(
     runs.map(async ({ workflow, id }) => {
       const instance = await workflow.get(id);
@@ -637,4 +631,25 @@ export const settleRuns = async (): Promise<void> => {
       }
     })
   );
+};
+
+/**
+ * Settles every run noted since `trackRuns`: once none has code under way
+ * (each ended, or waiting, paused, with nothing out), one that hasn't
+ * ended is terminated, so it starts nothing more. A run left going after
+ * its test reached the bindings the test had stood in for once they were
+ * gone (the dispatch namespace, the fake Cloudflare API) and failed outside
+ * any test, as an unhandled rejection that failed the whole file.
+ */
+export const settleRuns = async (): Promise<void> => {
+  // Until no run is left: a run's end may run the rollout pass, which
+  // starts more, each noted as it's created.
+  for (
+    let runs = tracked.splice(0);
+    runs.length > 0;
+    runs = tracked.splice(0)
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- the runs the last ones started
+    await settleEach(runs);
+  }
 };
