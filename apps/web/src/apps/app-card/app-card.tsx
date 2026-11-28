@@ -92,6 +92,10 @@ export const AppCard = ({
               aria-describedby={describedBy}
               data-card-link=""
               params={{ app }}
+              // Resting on the card, or touching it, starts its workspace's
+              // code and the App's reads (the route's loader, read-only),
+              // so the click finds them on their way or there.
+              preload="intent"
               title={title}
               to="/apps/$app"
               {...stylex.props(styles.link)}
