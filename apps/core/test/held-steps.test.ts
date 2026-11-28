@@ -1,3 +1,4 @@
+import type { ChatUpdate } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -251,6 +252,45 @@ describe("a step that held calls", setUpTime, () => {
       sent: { calls: 2, sent: [mails[0], mails[2]] },
       waiting: [],
     });
+  });
+
+  it("tells the chat's pages each time its waiting step changes: a call decided, and the step gone on", async () => {
+    const { person, chat } = await setUp(
+      sendStep(mails.slice(0, 2)),
+      says("Sent.")
+    );
+    // What the page last heard of what waits (`ChatUpdate.held`).
+    let heard = 0;
+    await chat.stub.watch(
+      chat.chat.id,
+      chat.personId,
+      null,
+      async (update: ChatUpdate) => {
+        heard = update.held;
+        await Promise.resolve();
+      }
+    );
+    const asked = chat.ask("Send Ben the two mails.");
+    const {
+      step,
+      held: [one, two],
+    } = await waitingStep(person, chat.chat.id, 2);
+    if (one === undefined || two === undefined) {
+      throw new Error("Expected two held calls");
+    }
+    const waiting = heard;
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(one)]);
+    await vi.waitFor(() => {
+      expect(heard).toBeGreaterThan(waiting);
+    });
+    const afterOne = heard;
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(two)]);
+    await endOf(chat, asked);
+
+    await vi.waitFor(() => {
+      expect(heard).toBeGreaterThan(afterOne);
+    });
+    await expect(person.api.chats.heldStep(chat.chat.id)).resolves.toBeNull();
   });
 
   it("keeps one decision, from a second press or a second tab, and shows it to each", async () => {

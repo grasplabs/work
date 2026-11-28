@@ -314,7 +314,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("on a native connection is shown as its tool describes it, in the input's own values, with the connection's name", async () => {
+  it("on a native connection is shown as its tool describes it, in the input's own values, with the connection's name and what it makes", async () => {
     const anna = someone();
     const connectionId = await addConnection({
       provider: "microsoft",
@@ -350,6 +350,8 @@ describe("a side effect from chat", () => {
           { input: "body", label: "Body", value: input.body },
         ],
         complete: true,
+        // What it makes, as the tool says: its card shows it as an email.
+        shows: "email",
       },
       input: JSON.stringify(input),
     });
@@ -399,6 +401,7 @@ describe("a side effect from chat", () => {
           { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
+        shows: "email",
       },
       input: JSON.stringify(input),
     });

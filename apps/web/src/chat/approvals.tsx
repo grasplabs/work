@@ -148,7 +148,8 @@ const useWords = () => {
     removedApp: t`An App that was removed`,
     visit: (hosts: readonly string[]) => {
       const where = formatList(hosts.map(shownVisibly));
-      return t`${plural(hosts.length, {
+      const count = hosts.length;
+      return t`${plural(count, {
         one: `Open a web page on ${where}`,
         other: `Open web pages on ${where}`,
       })}`;

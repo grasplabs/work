@@ -17,11 +17,10 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { size } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatList } from "../format.ts";
@@ -37,7 +36,6 @@ import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { DraftView } from "./draft-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { tellingOf } from "./held-summary.ts";
-import { WithheldInput } from "./held-writes.tsx";
 
 // The card a person sees when the chat's agent wants to do things that
 // need their OK: every call one step of its code holds, together (core's
@@ -55,25 +53,33 @@ import { WithheldInput } from "./held-writes.tsx";
 const styles = stylex.create({
   card: { maxWidth: size.confirmationWidth, width: "100%" },
   // A value as the input holds it, never hyphenated.
-  value: { overflowWrap: "anywhere", hyphens: "none" },
+  value: { hyphens: "none" },
+  // The sentence and the chevron that opens Details, side by side: the
+  // chevron never stands on a line of its own.
+  title: { display: "flex", alignItems: "center", gap: space["1"] },
+  // On a phone, where the answers go under the words, the mark stands by
+  // the sentence's first line, not in the middle of the words.
+  mark: {
+    alignSelf: { default: null, "@media (width < 40rem)": "flex-start" },
+  },
+  // The quiet line: one line, cut with an ellipsis at the row's edge.
+  line: {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
 });
 
 /** Whether the person can still answer `call`. */
 const isWaiting = (call: CardCall): boolean => call.state.is === "waiting";
 
 /**
- * The quiet line under a call's sentence: where it acts, the value that
- * says most, when it ends, and what opens its Details (`details`).
+ * The quiet line under a call's sentence, on one line, cut with an
+ * ellipsis: the value that says most of it, and when it ends unanswered;
+ * none when it has neither.
  */
-const Meta = ({
-  call,
-  waiting,
-  details,
-}: {
-  call: CardCall;
-  waiting: boolean;
-  details: ReactNode;
-}) => {
+const Meta = ({ call }: { call: CardCall }) => {
   let telling =
     call.summary === undefined
       ? undefined
@@ -81,27 +87,18 @@ const Meta = ({
   if (call.addresses !== undefined) {
     telling = formatList(call.addresses);
   }
-  const parts: { key: string; part: ReactNode }[] = [
-    { key: "where", part: call.where.name },
-  ];
-  if (telling !== undefined) {
-    parts.push({
-      key: "telling",
-      part: <span {...stylex.props(styles.value)}>{telling}</span>,
-    });
-  }
-  if (waiting && call.endsAt !== undefined) {
-    parts.push({ key: "ends", part: <EndsAt at={call.endsAt} /> });
+  if (telling === undefined && call.endsAt === undefined) {
+    return null;
   }
   return (
     <ItemDescription>
-      {parts.map(({ key, part }, index) => (
-        <span key={key}>
-          {index === 0 ? null : " · "}
-          {part}
-        </span>
-      ))}
-      {details === null ? null : <> · {details}</>}
+      <span {...stylex.props(styles.line)}>
+        {telling === undefined ? null : (
+          <span {...stylex.props(styles.value)}>{telling}</span>
+        )}
+        {telling !== undefined && call.endsAt !== undefined ? " · " : null}
+        {call.endsAt === undefined ? null : <EndsAt at={call.endsAt} />}
+      </span>
     </ItemDescription>
   );
 };
@@ -126,7 +123,7 @@ const CallRow = ({
       variant={alone ? "outline" : "default"}
       {...(alone ? { style: styles.card } : {})}
     >
-      <ItemMedia>
+      <ItemMedia align="center" style={styles.mark}>
         <ProviderMark
           id={call.where.provider}
           logo={call.where.logo}
@@ -134,26 +131,23 @@ const CallRow = ({
         />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>{call.what}</ItemTitle>
-        {waiting ? (
-          <Meta
-            call={call}
-            details={
-              call.exact === undefined ? null : (
-                <DetailsToggle
-                  controls={detailsId}
-                  inline
-                  name={call.what}
-                  onToggle={() => {
-                    setOpen(!open);
-                  }}
-                  open={open}
-                />
-              )
-            }
-            waiting={waiting}
-          />
-        ) : null}
+        <ItemTitle>
+          <span {...stylex.props(styles.title)}>
+            <span>{call.what}</span>
+            {waiting && call.exact !== undefined ? (
+              <DetailsToggle
+                controls={detailsId}
+                inline
+                name={call.what}
+                onToggle={() => {
+                  setOpen(!open);
+                }}
+                open={open}
+              />
+            ) : null}
+          </span>
+        </ItemTitle>
+        {waiting ? <Meta call={call} /> : null}
         {call.state.is === "approved" ? (
           <ItemDescription>
             <Trans>It runs once the rest is decided.</Trans>
@@ -161,7 +155,18 @@ const CallRow = ({
         ) : null}
         {waiting && call.private ? <PrivateLine /> : null}
         {waiting && call.withheld !== undefined ? (
-          <WithheldInput withheld={call.withheld} />
+          <ItemDescription>
+            {call.withheld === "revoked" ? (
+              <Trans>
+                Its details are withheld, so it can only be declined.
+              </Trans>
+            ) : (
+              <Trans>
+                Its details can&apos;t be shown right now, so it can only be
+                declined.
+              </Trans>
+            )}
+          </ItemDescription>
         ) : null}
         <FailureLine>{reason}</FailureLine>
       </ItemContent>

@@ -275,6 +275,7 @@ export const DraftView = ({
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const { icon, head, make } = useKind(draft);
+  const { what } = call;
   const reason = call.state.is === "waiting" ? call.state.reason : undefined;
   const frame = (
     <div {...stylex.props(styles.frame)}>
@@ -293,7 +294,7 @@ export const DraftView = ({
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
       <div {...stylex.props(styles.foot)}>
         <Button
-          aria-label={t`Decline: ${call.what}`}
+          aria-label={t`Decline: ${what}`}
           onClick={() => {
             onDecide([{ id: call.id, approve: false }]);
           }}
@@ -311,7 +312,7 @@ export const DraftView = ({
           open={open}
         />
         <Button
-          aria-label={t`${make}: ${call.what}`}
+          aria-label={t`${make}: ${what}`}
           onClick={() => {
             onDecide([{ id: call.id, approve: true }]);
           }}

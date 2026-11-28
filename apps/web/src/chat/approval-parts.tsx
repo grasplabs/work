@@ -89,7 +89,6 @@ const styles = stylex.create({
   },
   chevron: {
     display: "inline-flex",
-    marginInlineStart: space["1"],
     verticalAlign: "middle",
     transitionProperty: "rotate",
     rotate: { default: "0deg" },
@@ -271,9 +270,10 @@ const RowValue = ({ value }: { value: SummaryValue }) => {
       </span>
     );
   }
+  const { count } = value;
   return (
     <span {...stylex.props(styles.quiet)}>
-      <Plural one="# item" other="# items" value={value.count} />
+      <Plural one="# item" other="# items" value={count} />
     </span>
   );
 };
@@ -327,8 +327,9 @@ export const Status = ({ state, name }: { state: CallState; name: string }) => {
 };
 
 /**
- * What opens a call's Details: "Details" and a chevron, named for the
- * call, as a quiet link in a row's line or a button in a draft's foot.
+ * What opens a call's Details, named for the call: a quiet chevron at the
+ * end of a row's sentence (`inline`), or "Details" and its chevron in a
+ * draft's foot.
  */
 export const DetailsToggle = ({
   open,
@@ -341,29 +342,25 @@ export const DetailsToggle = ({
   onToggle: () => void;
   controls: string;
   name: string;
-  /** A link in a line of words, not a button. */
   inline?: boolean;
 }) => {
   const { t } = useLingui();
-  const press = (
-    <button
+  const chevron = (
+    <span {...stylex.props(styles.chevron, open && styles.open)}>
+      <Icon icon={ChevronDownIcon} />
+    </span>
+  );
+  return (
+    <Button
       aria-controls={controls}
       aria-expanded={open}
       aria-label={t`Details: ${name}`}
       onClick={onToggle}
-      type="button"
+      size={inline ? "icon-xs" : "sm"}
+      variant="ghost"
     >
-      <Trans>Details</Trans>
-      <span {...stylex.props(styles.chevron, open && styles.open)}>
-        <Icon icon={ChevronDownIcon} />
-      </span>
-    </button>
-  );
-  return inline ? (
-    <Link asChild>{press}</Link>
-  ) : (
-    <Button asChild size="sm" variant="ghost">
-      {press}
+      {inline ? chevron : <Trans>Details</Trans>}
+      {inline ? null : chevron}
     </Button>
   );
 };
@@ -414,10 +411,11 @@ export const Answers = ({
   approve?: string;
 }) => {
   const { t } = useLingui();
+  const { what } = call;
   return (
     <>
       <Button
-        aria-label={t`Decline: ${call.what}`}
+        aria-label={t`Decline: ${what}`}
         onClick={() => {
           onDecide([{ id: call.id, approve: false }]);
         }}
@@ -428,7 +426,7 @@ export const Answers = ({
       </Button>
       {call.withheld === undefined ? (
         <Button
-          aria-label={t`Approve: ${call.what}`}
+          aria-label={t`Approve: ${what}`}
           onClick={() => {
             onDecide([{ id: call.id, approve: true }]);
           }}

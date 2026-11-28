@@ -367,6 +367,7 @@ describe("the Microsoft 365 connector's calendar writes", () => {
           { input: "location", label: "Where", value: "Desk 3" },
         ],
         complete: true,
+        shows: "event",
       },
       sent: [],
     });
