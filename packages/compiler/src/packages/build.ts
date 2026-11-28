@@ -358,6 +358,9 @@ const isLocated = (value: unknown): value is Located =>
   typeof value.key === "string" &&
   typeof value.file === "string";
 
+/** What a file is once the last build loaded it: still there, no longer held. */
+const loaded = new Uint8Array();
+
 /**
  * The plugin that resolves and loads every module of a build from the
  * lock's packages alone (see the top of this file).
@@ -365,7 +368,9 @@ const isLocated = (value: unknown): value is Located =>
 const lockPlugin = (
   lock: GraspLock,
   packages: ReadonlyMap<string, Unpacked>,
-  target: PackageTarget
+  target: PackageTarget,
+  /** Whether this build is the last to read the files: it lets each go once loaded. */
+  last: boolean
 ): Plugin => {
   const conditions = conditionsOf[target];
   /** Package `name` as `from` depends on it, or as the lock's direct one. */
@@ -603,11 +608,16 @@ const lockPlugin = (
           };
         }
         // Only code was kept as it unpacked.
-        const bytes = packages.get(pluginData.key)?.files.get(pluginData.file);
-        if (bytes === undefined) {
+        const files = packages.get(pluginData.key)?.files;
+        const bytes = files?.get(pluginData.file);
+        if (files === undefined || bytes === undefined) {
           return {
             errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
+        }
+        // esbuild loads each file once a build, and holds what it loaded.
+        if (last) {
+          files.set(pluginData.file, loaded);
         }
         // Its imports are resolved from where it is.
         return {
@@ -641,11 +651,12 @@ const refusalsOf = (messages: readonly Message[]): string[] =>
 
 /**
  * Builds each entry of `lock` into one self-contained ES module, from the
- * tarballs core checked against it.
+ * tarballs core checked against it, each taken as it is unpacked: none
+ * is held once its code is, so give each only as it is asked for.
  */
 export const buildLock = async (
   lock: GraspLock,
-  tarballs: readonly PackageTarball[],
+  tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
   target: PackageTarget,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
@@ -657,9 +668,8 @@ export const buildLock = async (
     code: packageLimits.codeBytes,
   };
   try {
-    for (const { key, tarball } of tarballs) {
-      // One at a time: each spends the graph's budget as it unpacks.
-      // oxlint-disable-next-line no-await-in-loop
+    // One at a time: each spends the graph's budget as it unpacks.
+    for await (const { key, tarball } of tarballs) {
       packages.set(key, await unpack(key, tarball, budget));
     }
   } catch (error) {
@@ -672,7 +682,7 @@ export const buildLock = async (
   // Each entry on its own: one that can't run here (a page's chart in an
   // isolate, say) leaves the others, and says why.
   const unbuilt: Record<string, string[]> = {};
-  for (const entry of lock.entries) {
+  for (const [at, entry] of lock.entries.entries()) {
     try {
       // One entry at a time: esbuild's memory is the isolate's.
       // oxlint-disable-next-line no-await-in-loop
@@ -686,7 +696,9 @@ export const buildLock = async (
         // Packages branch on it for their production build; neither a page
         // nor an isolate has a `process` to read it from.
         define: { "process.env.NODE_ENV": '"production"' },
-        plugins: [lockPlugin(lock, packages, target)],
+        plugins: [
+          lockPlugin(lock, packages, target, at === lock.entries.length - 1),
+        ],
       });
       modules[entry] = result.outputFiles[0]?.text ?? "";
     } catch (error) {

@@ -34,6 +34,17 @@ type WriteChunk = (entry: string, chunk: Uint8Array) => Promise<unknown>;
 
 const encoder = new TextEncoder();
 
+/**
+ * `items`, each taken out as it is given: none is held here once used.
+ *
+ * @yields {T} each of `items`, in order
+ */
+const taken = function* taken<T>(items: T[]): Generator<T> {
+  for (let item = items.shift(); item !== undefined; item = items.shift()) {
+    yield item;
+  }
+};
+
 export default class PackageBuilder extends WorkerEntrypoint {
   /** Builds each entry of `lock` from `tarballs` (build.ts). */
   // RPC exposes prototype methods only, so these can't be static.
@@ -43,7 +54,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
     target: PackageTarget
   ): Promise<PackageBuildAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    return await buildLock(lock, tarballs, target, esbuildWasm);
+    return await buildLock(lock, taken(tarballs), target, esbuildWasm);
   }
 
   /**
@@ -61,13 +72,15 @@ export default class PackageBuilder extends WorkerEntrypoint {
   ): Promise<PackageBuildAnswer> {
     // Before a tarball is read: the isolate is checked as it is called.
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    const tarballs: PackageTarball[] = [];
-    for (const { key, size } of headers) {
-      // In order: each tarball after the one before.
-      // oxlint-disable-next-line no-await-in-loop
-      tarballs.push({ key, tarball: await readWhole(read, key, size) });
-    }
-    const answer = await this.build(lock, tarballs, target);
+    // In order, each read only as the one before is unpacked.
+    const tarballs =
+      async function* tarballs(): AsyncGenerator<PackageTarball> {
+        for (const { key, size } of headers) {
+          // oxlint-disable-next-line no-await-in-loop
+          yield { key, tarball: await readWhole(read, key, size) };
+        }
+      };
+    const answer = await buildLock(lock, tarballs(), target, esbuildWasm);
     if (!answer.ok) {
       return answer;
     }
@@ -77,7 +90,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
       for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
         // In order: core appends each chunk to the module's last.
         // oxlint-disable-next-line no-await-in-loop
-        await write(entry, bytes.slice(at, at + chunkBytes));
+        await write(entry, bytes.subarray(at, at + chunkBytes));
       }
       modules[entry] = "";
     }
