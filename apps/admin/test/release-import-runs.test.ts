@@ -51,8 +51,6 @@ const recording = () => {
 
 /** Which of the tick's jobs `statements` show ran, by the first thing each reads. */
 const jobsIn = (statements: readonly string[]) => ({
-  // Records the blobs of kept releases not yet on record, first.
-  retention: statements.some((query) => query.includes('"release_blobs"')),
   // The rollout pass: reads the channels' releases once it holds its lease.
   pass: statements.filter(
     (query) => query === 'select "id", "release_id" from "channels"'
@@ -134,7 +132,7 @@ const quietly = async <T>(run: () => Promise<T>): Promise<T> => {
 };
 
 describe("what starts an import", () => {
-  it("runs the rollout pass every minute, and retention and provisioning on the fifth minute only", async () => {
+  it("runs the rollout pass every minute, and provisioning on the fifth minute only", async () => {
     const between = recording();
     await quietly(async () => {
       await worker.scheduled(cronAt(1), between.env);
@@ -148,12 +146,12 @@ describe("what starts an import", () => {
       between: jobsIn(between.statements),
       onTick: jobsIn(onTick.statements),
     }).toStrictEqual({
-      between: { retention: false, pass: 1, provisioning: false },
-      onTick: { retention: true, pass: 1, provisioning: true },
+      between: { pass: 1, provisioning: false },
+      onTick: { pass: 1, provisioning: true },
     });
   });
 
-  it("imports nothing, and runs no retention, while another run holds the import, and takes over a hold that expired", async () => {
+  it("imports nothing while another run holds the import, and takes over a hold that expired", async () => {
     const release = await publishRelease({ notes: "feat(core): held" });
     const holdUntil = async (expiresAt: Date) => {
       await db
@@ -183,7 +181,7 @@ describe("what starts an import", () => {
     }).toStrictEqual({
       whileHeld: 0,
       // The rest of the tick runs all the same.
-      jobs: { retention: false, pass: 1, provisioning: true },
+      jobs: { pass: 1, provisioning: true },
       afterExpiry: 1,
     });
   });

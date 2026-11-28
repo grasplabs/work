@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
+import { auditEvents, channels, clients, releases } from "../src/db/schema.ts";
 import {
   pinClient,
   promoteRelease,
@@ -19,7 +19,9 @@ import { placedRelease } from "./placed.ts";
 // (src/rollout/channels.ts): fields only, each audited. How it can fail:
 // - a release skipping a channel, or a channel unable to go back;
 // - Edge taken back by a release imported late;
-// - a change landing without its audit event.
+// - a change landing without its audit event;
+// - a release whose bundle was deleted, before every release was kept,
+//   put on a channel or pinned.
 
 /** The refusal's code a promotion answers, or null when it went through. */
 const promoting = async (
@@ -171,6 +173,42 @@ describe("changing the desired state", () => {
       row: { channel: "beta", pinned: null },
       actions: ["client.channel", "client.pin", "client.unpin"],
       pins: 1,
+    });
+  });
+
+  it("refuses to put on a channel or pin a release whose bundle was deleted, before every release was kept", async () => {
+    const gone = await placedRelease("feat(core): bundle deleted");
+    await db
+      .update(releases)
+      .set({ bundleDeletedAt: new Date() })
+      .where(eq(releases.id, gone));
+    const clientId = await client();
+
+    const toEdge = await promoting("edge", gone);
+    const pinning = await pinClient(env, staff, {
+      clientId,
+      releaseId: gone,
+    }).then(
+      () => null,
+      (error: unknown) => (error instanceof RolloutError ? error.code : error)
+    );
+    const row = await db
+      .select({ pinned: clients.pinnedReleaseId })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+    const { edge } = await channelReleases(db);
+
+    expect({
+      toEdge,
+      pinning,
+      pinned: row?.pinned,
+      edge,
+    }).toStrictEqual({
+      toEdge: "bundle_deleted",
+      pinning: "bundle_deleted",
+      pinned: null,
+      edge: null,
     });
   });
 });

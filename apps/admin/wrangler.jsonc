@@ -100,8 +100,8 @@
   ],
   // Every minute, imports newly published releases (src/releases/import.ts),
   // should the queue below not bring one, and every fifth minute runs the
-  // rest of the admin's tick after it (src/server.ts): retention, the
-  // reconciler and provisioning; every hour, watches Stephen at every
+  // rest of the admin's tick after it (src/server.ts): the reconciler and
+  // provisioning; every hour, watches Stephen at every
   // client (src/clients/watch.ts, `watchCron`).
   "triggers": {
     "crons": ["* * * * *", "45 * * * *"],

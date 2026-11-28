@@ -34,21 +34,20 @@ export const releases = sqliteTable("releases", {
   builtAt: timestamp("built_at").notNull(),
   importedAt: timestamp("imported_at").notNull(),
   /**
-   * When its bundle files left the releases bucket: a release never
-   * promoted past Edge, 14 days on (src/releases/retention.ts). Null while
-   * they're kept; the record itself is kept for good.
+   * When its bundle files left the releases bucket, before the admin kept
+   * every release's: some never promoted past Edge lost theirs 14 days on.
+   * Nothing writes it any more; such a release is refused for a channel
+   * or a pin (src/rollout/channels.ts). Null for every other release; the
+   * record itself is kept for good.
    */
   bundleDeletedAt: timestamp("bundle_deleted_at"),
 });
 
 /**
- * Which blobs each published release names (src/releases/blobs.ts): one
- * row a blob, written when the import reads the release's manifest,
- * imported yet or not, and replaced when that manifest is. Blobs are content-addressed and shared, so a blob
- * may leave the releases bucket only once no release still holding its
- * bundle names it (src/releases/retention.ts): an indexed look-up, never
- * a read of every manifest. No foreign key: a release still being
- * imported has no record yet, and its blobs are kept all the same.
+ * Which blobs each published release named, for the bundle deletion the
+ * admin no longer does. Neither read nor written: kept only for the admin
+ * before, which writes it in the minutes it still runs after a deploy,
+ * and dropped in the release after (expand, then contract).
  */
 export const releaseBlobs = sqliteTable(
   "release_blobs",

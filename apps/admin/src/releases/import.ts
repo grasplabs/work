@@ -14,12 +14,11 @@
  *
  * - its manifest: its id the one its key names, every blob at its content
  *   address, every static file it indexes one a Worker serves (`blobsOf`);
- * - each blob the newest imported release whose bundle is kept checked
- *   the same way (the same key, size and, for a static file, extension:
- *   `checksOf`), most of a release, as a merge changes a few files: not
- *   read again. Blobs are content-addressed, that release's import read
+ * - each blob the newest imported release checked the same way (the same
+ *   key, size and, for a static file, extension: `checksOf`), most of a
+ *   release, as a merge changes a few files: not read again. Blobs are content-addressed, that release's import read
  *   and hashed it (or found it so checked by the release before it), and
- *   retention never deletes a blob a kept release names. Its head says
+ *   the admin keeps every release's blobs for good. Its head says
  *   it's still there, at its size, and, for a module or migration, with
  *   the SHA-256 R2 checked as CI stored it (`storedBlobProblem`);
  * - each other blob: read whole and hashed, as CI hashed it (`checkBlob`);
@@ -79,7 +78,7 @@ import {
   compareReleaseIds,
   releaseIdSchema,
 } from "@grasp-os/shared/release-id";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
@@ -91,7 +90,6 @@ import {
   releases,
 } from "../db/schema.ts";
 import { toEdge } from "../rollout/channels.ts";
-import { recordBlobs } from "./blobs.ts";
 
 /**
  * The releases bucket, as the import uses it: reading only, so the import
@@ -109,9 +107,9 @@ const RELEASES_PREFIX = "releases/";
  * Most releases one run tries, imported, failed or deferred alike. Every
  * merge is a release, so a run normally finds one or none; this bounds the
  * first run, or one after an outage, and however many broken releases are
- * due at once: each costs at most about 15 D1 statements (its attempt, its
- * blobs on record, its progress a batch at a time, its record or its
- * failure), so a run makes at most about 150 besides its R2 requests.
+ * due at once: each costs at most about 13 D1 statements (its attempt,
+ * its progress a batch at a time, its record or its failure), so a run
+ * makes at most about 130 besides its R2 requests.
  * The rest follow on the next runs.
  */
 export const MAX_RELEASES_PER_RUN = 10;
@@ -124,8 +122,8 @@ export const MAX_RELEASES_PER_RUN = 10;
  * developers.cloudflare.com/workers/platform/limits/, read 27 Nov 2026).
  * The import takes half: the rest is for its D1 statements (bounded by
  * {@link MAX_RELEASES_PER_RUN}), its listing (a page per 1,000 releases),
- * and, on the cron, the retention, reconciling and provisioning that
- * share the invocation. A release built from main today
+ * and, on the cron, the reconciling and provisioning that share the
+ * invocation. A release built from main today
  * (1,163 blobs and 3 model files) costs 1,167, so a run imports four; a
  * release it doesn't finish goes on next run from where it got.
  */
@@ -191,12 +189,6 @@ export interface ImportResult {
   imported: string[];
   /** Published, but didn't verify: tried again after a wait. */
   failed: string[];
-  /**
-   * Whether it read every release published and not yet imported (those
-   * waiting after a failure were read before): each one's blobs are on
-   * record (src/releases/blobs.ts), so retention may run.
-   */
-  caughtUp: boolean;
 }
 
 /** The id of every release with a manifest in `store`. */
@@ -384,11 +376,10 @@ const parseManifest = (
 };
 
 /**
- * What the newest imported release whose bundle is kept checked of each
- * of its blobs (`checksOf`), by key: a release shares most of its blobs
- * with the one before it. Its import read and hashed each, or found it
- * checked the same way by the release before it, and so on back; and
- * retention never deletes a blob a kept release names. Nothing when no
+ * What the newest imported release checked of each of its blobs
+ * (`checksOf`), by key: a release shares most of its blobs with the one
+ * before it. Its import read and hashed each, or found it checked the
+ * same way by the release before it, and so on back. Nothing when no
  * release is imported, or its manifest no longer parses as this admin's
  * (another manifest version): then every blob is read.
  */
@@ -398,7 +389,6 @@ const checkedBefore = async (
   const [newest] = await db
     .select({ manifest: releases.manifest })
     .from(releases)
-    .where(isNull(releases.bundleDeletedAt))
     .orderBy(desc(releases.importedAt))
     .limit(1);
   const parsed =
@@ -564,10 +554,6 @@ const importRelease = async (
       `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
     );
   }
-  // Before anything is checked: retention keeps the blobs of a release
-  // that's still being imported, over however many runs it takes, as the
-  // manifest it has now names them.
-  await recordBlobs(db, id, manifest);
   const manifestSha256 = await sha256OfBytes(manifestBytes);
   const before = await checkedBefore(db);
   let failure: Error | undefined;
@@ -742,7 +728,7 @@ export const importReleases = async (
     .toSorted(newestFirst);
 
   const reader = readerOf(store);
-  const result: ImportResult = { imported: [], failed: [], caughtUp: false };
+  const result: ImportResult = { imported: [], failed: [] };
   let read = 0;
   // One release at a time, to bound the blobs read at once.
   for (const id of pending) {
@@ -800,6 +786,5 @@ export const importReleases = async (
       result.imported.push(id);
     }
   }
-  result.caughtUp = read === pending.length;
   return result;
 };

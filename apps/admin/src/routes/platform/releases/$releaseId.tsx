@@ -119,7 +119,7 @@ const ReleasePage = () => {
               value:
                 release.bundleDeletedAt === null
                   ? "Kept"
-                  : `Deleted ${formatTime(release.bundleDeletedAt)} UTC: never promoted past Edge`,
+                  : `Deleted ${formatTime(release.bundleDeletedAt)} UTC, before every release was kept`,
               attention: release.bundleDeletedAt !== null,
             },
             {
