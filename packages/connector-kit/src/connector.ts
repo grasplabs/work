@@ -24,7 +24,7 @@ import type {
   Tool,
   ToolResult,
 } from "@grasp-os/runtime/connector";
-import type { ToolReach } from "@grasp-os/shared/connect";
+import type { ActionShows, ToolReach } from "@grasp-os/shared/connect";
 import {
   attachmentRefsSchema,
   attachmentsMatch,
@@ -101,6 +101,13 @@ export interface ToolDefinition<
       label: string;
       input: Extract<keyof z.input<Input>, string>;
     }[];
+    /**
+     * What the call makes, when a person knows it by its look: an email
+     * it sends, an event it puts in a calendar, a task it adds. Its card
+     * then shows it as that thing, read from the input's own properties
+     * (to, subject and body; subject, start and end; title and due).
+     */
+    shows?: ActionShows;
   };
   /**
    * The tool reads a file and answers its content as `contentAs` makes it:
@@ -477,6 +484,9 @@ export const defineTool = <
             describe: {
               title: definition.describe.title,
               fields: [...definition.describe.fields],
+              ...(definition.describe.shows === undefined
+                ? {}
+                : { shows: definition.describe.shows }),
             },
           }),
     },

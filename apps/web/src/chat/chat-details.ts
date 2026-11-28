@@ -59,7 +59,8 @@ const readSourceNames = async (
     for (const { id, provider } of listed) {
       const name = named.get(id);
       if (name !== undefined) {
-        names.set(id, { name, provider });
+        const logo = entries.find((entry) => entry.id === provider)?.logo;
+        names.set(id, { name, provider, logo: logo ?? null });
       }
     }
   } catch {

@@ -25,6 +25,8 @@ export interface SourceName {
   name: string;
   /** Its provider's ID, which picks the product's own mark for it. */
   provider: string;
+  /** Where core serves its catalog entry's logo (`CatalogEntry.logo`), if it has one. */
+  logo: string | null;
 }
 
 /**

@@ -1876,7 +1876,16 @@ export interface ActionDescription {
    * so: the exact input (`PendingAction.input`) holds more.
    */
   complete: boolean;
+  /** What the call makes, as its tool declares (`ActionShows`): its card shows it as that. */
+  shows?: ActionShows;
 }
+
+/**
+ * What a held call makes, when its tool says a person knows it by its
+ * look: an email it sends, an event it puts in a calendar, a task it
+ * adds.
+ */
+export type ActionShows = "email" | "event" | "task";
 
 /**
  * Where a held action was held: in Grasp (a chat in Grasp, an App, a

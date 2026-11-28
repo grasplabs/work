@@ -157,6 +157,11 @@ const actionDescribeSchema = z.strictObject({
     )
     .min(1)
     .max(32),
+  /**
+   * What the call makes, when it makes something a person knows by its
+   * look (`ActionShows`): its card shows it as that thing.
+   */
+  shows: z.enum(["email", "event", "task"]).optional(),
 });
 export type ActionDescribe = z.infer<typeof actionDescribeSchema>;
 

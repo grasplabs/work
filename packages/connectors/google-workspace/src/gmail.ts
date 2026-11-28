@@ -610,7 +610,7 @@ const sendMail = defineTool({
   resource: "mailbox",
   mail: { recipients: ["to", "cc", "bcc"] },
   routes: [post("/messages/send")],
-  describe: { title: "Send an email", fields: draftFields },
+  describe: { title: "Send an email", fields: draftFields, shows: "email" },
   run: async (input, effect) => {
     const sent = await googleJson(
       googleUrl(gmailHost, mailboxPath(input.mailbox, "/messages/send")),

@@ -286,6 +286,8 @@ export const ChatConversation = ({
               void ask(t`Confirmed. Carry on.`);
             }
           }}
+          running={view.running}
+          sourceNames={sourceNames}
           version={view.held}
         />
       </ChatThread>

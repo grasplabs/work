@@ -1203,6 +1203,8 @@ export class ChatHarness {
     queued?: string;
     /** The code step it was last told waits on its person (`turnParked`). */
     parked?: string | null;
+    /** How that step stood when its pages were last told (`heldChanged`). */
+    held?: string;
   } = { partial: null };
   /** The Workspace brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
@@ -3184,6 +3186,16 @@ export class ChatHarness {
       });
     }
     this.#told.parked = parked;
+    // The chat's pages read the step again (`ChatUpdate.held`) whenever
+    // how it stands changes: it waits, a call is decided or waits again,
+    // it is carried out and goes on.
+    const held = JSON.stringify(this.heldStep());
+    if (held !== this.#told.held) {
+      await callObject(async () => {
+        await this.#workspace(scope).heldChanged(scope.chatId);
+      });
+      this.#told.held = held;
+    }
   }
 
   /**
