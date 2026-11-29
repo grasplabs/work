@@ -13,16 +13,6 @@ import { defineConfig } from "vite-plus";
 import { serverOnlyCheck } from "./server-only-check.ts";
 
 /**
- * The build the admin's pages run, in the errors they report
- * (src/admin/page-errors.ts): the commit CI built it from, or `local`.
- */
-export const adminDefine = {
-  "import.meta.env.VITE_GRASP_BUILD": JSON.stringify(
-    process.env.GITHUB_SHA ?? "local"
-  ),
-};
-
-/**
  * Damsko's tokens give a colour's light and dark values in one
  * `light-dark()`, which every browser staff use reads: kept as written by
  * both CSS passes, StyleX's and Vite's, as in apps/web, whose config says
@@ -80,7 +70,6 @@ export const adminPlugins = (worker: PluginConfig = {}) => [
   {
     name: "grasp-admin-build",
     config: () => ({
-      define: adminDefine,
       css: { lightningcss: keepLightDark },
     }),
   },

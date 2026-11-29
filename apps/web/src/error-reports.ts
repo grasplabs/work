@@ -1,4 +1,5 @@
 import {
+  entryBuild,
   errorReportLimits,
   errorReportMaxBytes,
   errorReportPath,
@@ -9,11 +10,8 @@ import { requestIdHeader } from "@grasp-os/shared/http";
 
 import { CoreTimeoutError } from "./core.ts";
 
-/** The build this page runs, set when it was built. */
-const build = import.meta.env.VITE_GRASP_BUILD.slice(
-  0,
-  errorReportLimits.build
-);
+/** The build this page runs (`entryBuild`), once `reportUncaughtErrors` is told it. */
+let build = "unknown";
 
 /**
  * How each browser says a page's own script file couldn't be fetched
@@ -164,10 +162,15 @@ export const reportError = async (
 /**
  * Reports what the page throws and never catches, and promises that
  * reject with nobody to handle them. `route` says which route's pattern
- * the page is on when one comes.
+ * the page is on when one comes; `entry` is the URL of the page's entry
+ * module (its `import.meta.url`), whose file names the build.
  */
-export const reportUncaughtErrors = (route: () => string | undefined): void => {
+export const reportUncaughtErrors = (
+  route: () => string | undefined,
+  entry: string
+): void => {
   routeNow = () => route() ?? "unknown";
+  build = entryBuild(entry);
   window.addEventListener("error", (event) => {
     // A resource that failed to load has no error: not a fault of code.
     if (event.error !== undefined && event.error !== null) {

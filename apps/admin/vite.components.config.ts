@@ -3,10 +3,9 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineProject } from "vite-plus";
 
-import { adminDefine, damskoStyles } from "./vite.config.ts";
+import { damskoStyles } from "./vite.config.ts";
 
 export default defineProject({
-  define: adminDefine,
   plugins: [tanstackStart(), stylex(damskoStyles("serve")), react()],
   test: {
     name: "admin-components",

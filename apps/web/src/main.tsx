@@ -62,8 +62,12 @@ const fetchPagesCode = (): void => {
 };
 
 // What the page throws and never catches, reported with the route's
-// pattern (such as `/apps/$app`), never its URL.
-reportUncaughtErrors(() => router.state.matches.at(-1)?.fullPath);
+// pattern (such as `/apps/$app`), never its URL, and the build: this
+// module's file, the frontend's entry.
+reportUncaughtErrors(
+  () => router.state.matches.at(-1)?.fullPath,
+  import.meta.url
+);
 
 declare module "@tanstack/react-router" {
   interface Register {
