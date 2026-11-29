@@ -14,11 +14,14 @@
  * is parsed whole and checked). What the checker decides is the same; the
  * rest of the preset (checker scheduling and history, lazy members) can
  * add or remove diagnostics in known cases, and lazy declaration parsing
- * is "separate from lazy checker members" (tsrs 0.20.1, docs/USAGE.md,
- * "Performance options"), so the rest stays off. Every App fixture, kit demo and core test's check gave the
- * same diagnostics with it as without (November 2026), and it took a
- * check of the `hello` blueprint's pages from 130 MB of WebAssembly memory
- * to 114 MB, of an App at its limits from 167 MB to 134 MB.
+ * is "separate from lazy checker members" (tsrs's docs/USAGE.md,
+ * "Performance options", in its repository at tag v0.20.1,
+ * github.com/oxc-project/tsrs: the npm package ships no docs), so the
+ * rest stays off. Every App fixture, kit demo and core test's check gave
+ * the same diagnostics with it as without (November 2026; held by
+ * build-type-check.test.ts), and it took a check of the `hello`
+ * blueprint's pages from 130 MB of WebAssembly memory to 114 MB, of an
+ * App at its limits from 167 MB to 134 MB.
  */
 import {
   EXIT_CRASHED,
@@ -233,7 +236,7 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
   ].join("");
 
 /** What tsrs is run with: lazy declaration parsing alone (see above). */
-const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
+export const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
 
 /** A path as tsrs's `memoryFileSystem` keys it: absolute, with no `.`, `..` or empty segment. */
 const normalized = (path: string): string => {
@@ -254,12 +257,13 @@ const encoder = new TextEncoder();
  * The files a check reads: the App's (and its tsconfig) in tsrs's
  * `memoryFileSystem`, and the kit's (`kit`, by path) through an index of
  * their directories, made at each check, answered as `memoryFileSystem`
- * answers them, in the same order. Its own looks at every file for each
- * directory it is asked about, and encodes every file before the run:
- * over the kit's 1,500 files, that took about a quarter of a large App's
- * check. The kit's files are encoded once each, as they are read.
+ * answers them, in the same order (held by build-type-check.test.ts).
+ * Its own looks at every file for each directory it is asked about, and
+ * encodes every file before the run: over the kit's 1,500 files, that
+ * took about a quarter of a large App's check. The kit's files are
+ * encoded once each, as they are read.
  */
-const checkFileSystem = (
+export const checkFileSystem = (
   kit: Readonly<Record<string, string>>,
   app: Readonly<Record<string, string>>
 ): HostFileSystem => {
