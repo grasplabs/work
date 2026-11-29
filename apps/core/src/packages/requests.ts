@@ -31,7 +31,7 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { prepareSeal } from "../drafts.ts";
+import { preparePreview } from "../drafts.ts";
 import { callObject, workspace } from "../durable-objects.ts";
 import {
   latest,
@@ -543,9 +543,9 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   await tellChats(env, decided, status);
-  // What the App's draft builds with changed: its preview seals it anew.
+  // What the App's draft builds with changed: its preview builds it anew.
   if (approved && subject.type === "app") {
-    waitUntil(prepareSeal(env, subject.id));
+    waitUntil(preparePreview(env, subject.id, { packages: true }));
   }
   return await toRequest(env, decided);
 };

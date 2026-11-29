@@ -122,14 +122,18 @@ const pausedFor = (question: FrameQuestion): Error => {
 
 /**
  * What a frame says of a page that runs: that its preview is fixing a
- * problem, or that a new version waits for its unsaved edits; nothing
- * while it does neither.
+ * problem, or shows an earlier build while the newest comes, or that a new
+ * version waits for its unsaved edits; nothing while it does none of them.
  */
 const useStatusWords = (state: PageState): string | undefined => {
   const { t } = useLingui();
   if (state.status === "fixing") {
     // Calm, and never what went wrong: the agent hears that.
     return t`Fixing a problem…`;
+  }
+  if (state.status === "behind") {
+    // The page shown is the last that built: the newest comes in place.
+    return t`Your latest changes are on their way…`;
   }
   if (state.status === "updated") {
     // Only a page holding unsaved edits shows this: one with nothing
@@ -139,6 +143,14 @@ const useStatusWords = (state: PageState): string | undefined => {
   return undefined;
 };
 
+/** Whether the preview is at work on what it shows: fixing it, or bringing in the newest. */
+const working = (state: PageState): boolean =>
+  state.status === "fixing" || state.status === "behind";
+
+/** Whether the page runs: as it is, or while its preview works on it (`working`). */
+const runs = (state: PageState): boolean =>
+  state.status === "running" || working(state);
+
 /** What the page's own bar says of a page that runs (`useStatusWords`). */
 const RunningStatus = ({ state }: { state: PageState }) => {
   const words = useStatusWords(state);
@@ -147,7 +159,7 @@ const RunningStatus = ({ state }: { state: PageState }) => {
   }
   return (
     <output {...stylex.props(styles.status)}>
-      {state.status === "fixing" ? <Spinner /> : null}
+      {working(state) ? <Spinner /> : null}
       <Text as="span" size="xs" color="muted">
         {words}
       </Text>
@@ -467,10 +479,7 @@ const FrameNotice = ({ state }: { state: PageState }) => {
   }
   return (
     <div {...stylex.props(styles.notice, fadeIn)}>
-      <Alert
-        icon={state.status === "fixing" ? Working : InfoIcon}
-        live="polite"
-      >
+      <Alert icon={working(state) ? Working : InfoIcon} live="polite">
         <AlertTitle>{words}</AlertTitle>
       </Alert>
     </div>
@@ -558,7 +567,8 @@ const FramedPage = ({
     if (state.status === "failed" || state.status === "signed-out") {
       endedTo.current?.(state);
     }
-    if (state.status === "running") {
+    // Fixing a problem, or behind its newest, its page runs all the same.
+    if (runs(state)) {
       runningTo.current?.();
     }
   }, [state]);
@@ -576,8 +586,7 @@ const FramedPage = ({
   const [update, setUpdate] = useState<Update>("none");
   const updateNow = useRef<Update>("none");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
-  const holdsEdits =
-    guarded && (state.status === "running" || state.status === "updated");
+  const holdsEdits = guarded && (runs(state) || state.status === "updated");
   const leaving = useBlocker({
     shouldBlockFn: ({ next }) =>
       holdsEdits && ownPath?.(next.pathname) !== true,

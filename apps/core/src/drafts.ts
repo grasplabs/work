@@ -445,18 +445,23 @@ const tellRevised = async (
 };
 
 /**
- * Has App `id`'s preview seal its draft as it is now (app-preview.ts
- * `prepare`), so whoever opens or calls it next finds it sealed: after
- * any change of what decides its seal, its draft or its approved packages
- * (packages/requests.ts). The seal is the object's work, which goes on
- * after this request ends. Never thrown: a seal that isn't there is made
- * by the next to need it.
+ * Has App `id`'s preview seal and build its draft as it is now for its
+ * frames (app-preview.ts `prepare`), so whoever opens, calls or updates
+ * it next finds it built: after any change of what decides its build,
+ * its draft or its approved packages (packages/requests.ts). The build is
+ * the object's work, which goes on after this request ends. Never thrown:
+ * a build that isn't there is made by the next to need it.
  */
-export const prepareSeal = async (env: Env, id: string): Promise<void> => {
+export const preparePreview = async (
+  env: Env,
+  id: string,
+  /** What changed is its approved packages, not its draft: built anew at its revision. */
+  changed: { packages?: true } = {}
+): Promise<void> => {
   try {
-    await appPreview(env, appIdSchema.parse(id)).prepare();
+    await appPreview(env, appIdSchema.parse(id)).prepare(changed);
   } catch (error) {
-    log.warn("draft.seal_unprepared", { app: id, ...errorFields(error) });
+    log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
   }
 };
 
@@ -464,8 +469,8 @@ export const prepareSeal = async (env: Env, id: string): Promise<void> => {
  * Tells everyone who follows `subject`'s draft that it moved to
  * `revision` (draft-watch.ts), whoever moved it; read first when the
  * caller can't know it (a publish or roll back, whose batch may have
- * landed over a write since). An App's draft is sealed for its preview
- * too (`prepareSeal`). Never waited for nor thrown for: the write landed,
+ * landed over a write since). An App's draft is built for its preview
+ * too (`preparePreview`). Never waited for nor thrown for: the write landed,
  * and a follower reads the draft afresh at its next call anyway.
  */
 export const draftRevised = (
@@ -475,7 +480,7 @@ export const draftRevised = (
 ): void => {
   waitUntil(tellRevised(env, subject, revision));
   if (subject.kind === "app") {
-    waitUntil(prepareSeal(env, subject.id));
+    waitUntil(preparePreview(env, subject.id));
   }
 };
 

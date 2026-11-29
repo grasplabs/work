@@ -37,10 +37,17 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 // the page reports a problem, the frame keeps showing the last version
 // that worked and the page shows that the problem is being fixed: the
 // agent hears of it from the preview's reports (core's
-// preview-reports.ts), never the person as a stack trace.
+// preview-reports.ts), never the person as a stack trace. While a newer
+// revision is on its way (core builds each change as it comes, and
+// answers once it is built), the frame keeps showing the one it has and
+// the page says it is behind.
 
-/** What the preview shows besides the page: whether a problem is being fixed. */
-export type PreviewHealth = "working" | "fixing";
+/**
+ * What the preview shows besides the page: whether a problem is being
+ * fixed, or whether the frame shows an earlier build than the draft's
+ * newest, which is on its way (`behind`).
+ */
+export type PreviewHealth = "working" | "behind" | "fixing";
 
 /** What the page does for a preview's updates. */
 export interface PreviewUpdatesHost {
@@ -107,9 +114,12 @@ const newBytes = (
 
 /**
  * Follows the draft's revisions for one open frame of a preview of
- * `app`, opened at `opened`: `fallback` when that is the App's latest
- * version in place of the draft's page, which didn't build, so the
- * problem is being fixed until a write of the draft shows.
+ * `app`, opened at `opened`: `fallback` when that stands in for the
+ * draft's page, which didn't build, so the problem is being fixed until a
+ * write of the draft shows; `behind` when a newer build is on its way,
+ * which may be of the same revision (built by the release before's
+ * compiler or kit), so the frame asks for the revision it shows once more
+ * and takes another build of it.
  */
 export class PreviewUpdates {
   readonly #app: string;
@@ -131,6 +141,8 @@ export class PreviewUpdates {
   #troubled = false;
   /** Whether the App's version may have changed under the revision shown (`again`). */
   #again = false;
+  /** Whether another build of the revision shown is on its way (`behind`), once. */
+  #rebuilt = false;
   #health: PreviewHealth;
   /** The update the frame shows: the last that rendered. */
   #applied: PreviewRefresh;
@@ -146,11 +158,18 @@ export class PreviewUpdates {
     app: string,
     opened: PreviewRefresh,
     host: PreviewUpdatesHost,
-    fallback = false
+    { fallback = false, behind = false } = {}
   ) {
     this.#app = app;
-    this.#health =
-      fallback || opened.serverUnbuilt === true ? "fixing" : "working";
+    this.#health = "working";
+    if (behind) {
+      this.#health = "behind";
+      this.#again = true;
+      this.#rebuilt = true;
+    }
+    if (fallback || opened.serverUnbuilt === true) {
+      this.#health = "fixing";
+    }
     this.#applied = opened;
     this.#host = host;
     this.#kit = new Set(opened.kit);
@@ -164,6 +183,11 @@ export class PreviewUpdates {
       running: new Set(modules),
     };
     this.#taken.bytes = newBytes(opened);
+  }
+
+  /** What the preview shows besides the page now (`PreviewHealth`). */
+  get health(): PreviewHealth {
+    return this.#health;
   }
 
   /** The frame's receiver, once it handed it over: then whatever the chat named since. */
@@ -249,6 +273,11 @@ export class PreviewUpdates {
         const again = this.#again && this.#wanted <= this.#shown;
         this.#again = false;
         this.#asked = Math.max(this.#wanted, this.#asked);
+        // Behind while a newer revision is on its way, unless a problem
+        // is being fixed: that says more.
+        if (!again && this.#health === "working") {
+          this.#say("behind");
+        }
         // oxlint-disable-next-line no-await-in-loop -- one update at a time
         const update = await this.#ask(again ? this.#shown : this.#asked);
         if (update === undefined) {
@@ -261,6 +290,10 @@ export class PreviewUpdates {
       }
     } finally {
       this.#asking = false;
+      // Nothing more on its way: the frame shows what there is to show.
+      if (this.#health === "behind") {
+        this.#say("working");
+      }
     }
   }
 
@@ -273,7 +306,12 @@ export class PreviewUpdates {
   async #ask(revision: number): Promise<PreviewRefresh | undefined> {
     let answered: PreviewUpdate;
     try {
-      answered = await this.#host.fetch(revision, this.#applied.appVersion);
+      // Asked for another build of what it shows, it names no version of
+      // the App it shows, so core answers the build, never `unchanged`.
+      answered = await this.#host.fetch(
+        revision,
+        this.#rebuilt ? undefined : this.#applied.appVersion
+      );
     } catch (error) {
       // Its code doesn't build, its pages' or its server code's: the
       // frame keeps what it shows.
@@ -294,9 +332,18 @@ export class PreviewUpdates {
       this.#reset();
       return undefined;
     }
-    // Only a revision past the one it shows.
+    // Only a revision past the one it shows, or another build of that one
+    // while it is on its way (`behind`).
     const { refresh } = answered;
-    if (refresh.revision <= this.#shown) {
+    // Another build of it: other code, or the same on another kit (a
+    // release of it), which the frame then starts afresh on (`#fits`).
+    const rebuilt =
+      this.#rebuilt &&
+      refresh.revision === this.#shown &&
+      (refresh.entry !== this.#applied.entry ||
+        refresh.kit.some((module) => !this.#kit.has(module)));
+    this.#rebuilt = false;
+    if (refresh.revision <= this.#shown && !rebuilt) {
       return undefined;
     }
     // What core had when it built: one the chat named since is asked for.
@@ -366,7 +413,7 @@ export class PreviewUpdates {
     const { revisions, bytes } = this.#taken;
     return (
       !this.#closed &&
-      version.kit.every((name) => this.#kit.has(name)) &&
+      version.kit.every((module) => this.#kit.has(module)) &&
       revisions + 1 <= platformLimits.previewResetRevisions &&
       bytes + newBytes(version, this.#visitFor(version).seen) <=
         platformLimits.previewResetBytes

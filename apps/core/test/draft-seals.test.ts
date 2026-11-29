@@ -29,6 +29,7 @@ import {
   previewOf,
   previewWatch,
 } from "./previews.ts";
+import { withSandbox } from "./sandbox-holds.ts";
 import { appWith } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -43,73 +44,6 @@ import { coreOrigin } from "./sign-in.ts";
 
 const idp = mockIdp();
 const { setUp } = previewDraftsOf(idp);
-
-/** The sandbox's inspections of App code since it was counted, and a hold on the first. */
-interface Sandbox {
-  readonly inspections: () => number;
-  /** Answers once the first inspection reached the sandbox. */
-  readonly reached: () => Promise<void>;
-  /** Lets a held inspection go on. */
-  readonly release: () => void;
-}
-
-/**
- * Runs `test` with the sandbox's inspections counted, the first held
- * until `release` when `hold`: in every isolate of the test's runtime,
- * the preview object's included. Released and put back however it ends.
- * The test and the object each look at the other's progress on timers
- * of their own, never awaiting the other's promise, which would carry
- * the rest of one on in the other's context.
- */
-const withSandbox = async <T>(
-  { hold = false }: { hold?: boolean },
-  test: (sandbox: Sandbox) => Promise<T>
-): Promise<T> => {
-  const { LOADER: loader } = env;
-  const state = { inspections: 0, released: false };
-  env.LOADER = {
-    // Unnamed: an isolate of the sandbox's, its code read as it starts.
-    get: (name, code) =>
-      loader.get(
-        name,
-        name === null
-          ? async () => {
-              const worker = await code();
-              if (Object.hasOwn(worker.modules, "grasp-inspect.js")) {
-                state.inspections += 1;
-                if (hold && state.inspections === 1) {
-                  while (!state.released) {
-                    // oxlint-disable-next-line no-await-in-loop -- one look after the other
-                    await scheduler.wait(5);
-                  }
-                }
-              }
-              return worker;
-            }
-          : code
-      ),
-    load: (code) => loader.load(code),
-  };
-  try {
-    return await test({
-      inspections: () => state.inspections,
-      reached: async () => {
-        await vi.waitFor(
-          () => {
-            expect(state.inspections).toBeGreaterThan(0);
-          },
-          { timeout: 120_000 }
-        );
-      },
-      release: () => {
-        state.released = true;
-      },
-    });
-  } finally {
-    state.released = true;
-    env.LOADER = loader;
-  }
-};
 
 /** What App `app`'s preview object is asked to seal of `draft`, as its callers ask. */
 const sealOf = async (app: Fixture["app"], draft: DraftState) => {
@@ -232,6 +166,29 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     });
   });
 
+  it("is kept across a deploy that changes nothing of the toolchain: nothing is sealed again", async () => {
+    const { app } = await setUp();
+    const draft = await previewOf(app).draft();
+    await draftRelease(env, app, draft);
+    const { CF_VERSION_METADATA: version } = env;
+    env.CF_VERSION_METADATA = {
+      id: crypto.randomUUID(),
+      tag: "",
+      timestamp: "",
+    };
+    let inspections: number;
+    try {
+      inspections = await withSandbox({}, async (sandbox) => {
+        await draftRelease(env, app, draft);
+        return sandbox.inspections();
+      });
+    } finally {
+      env.CF_VERSION_METADATA = version;
+    }
+
+    expect(inspections).toBe(0);
+  });
+
   it("goes on when the call that asked for it is cancelled, for the next to read", async () => {
     const { builder, app, revision, write } = await setUp();
     const lease = await previewLease(builder, app);
@@ -245,7 +202,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     await unsealed(app);
 
     const { cancelled, after, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         // A page's call, through the Worker as a frame sends it, whose
         // caller gives up while the seal it started inspects the code.
@@ -300,7 +257,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { key } = await unsealed(app);
 
     const { held, after } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const during = livePushes();
         await previewWatch(builder, app, titles, during.push, lease);
@@ -377,7 +334,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { app, draft, key } = await notes();
 
     const { release, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const asked = draftRelease(env, app, draft);
         await sandbox.reached();
@@ -401,7 +358,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     const { owner, app } = await notes();
 
     const { first, next, inspections } = await withSandbox(
-      { hold: true },
+      { hold: "inspection" },
       async (sandbox) => {
         const early = await callDraftOn(env, owner, app, titles, {
           deadline: Date.now() + 100,
@@ -608,6 +565,8 @@ const approved = async ({ owner, app }: Fixture, packages: string[]) => {
     approved: true,
     graphHash: request.graphHash,
   });
+  // The build of the preview the approval starts, waited for.
+  await previewOf(app).prepare();
   return request;
 };
 

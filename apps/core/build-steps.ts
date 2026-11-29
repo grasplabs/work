@@ -2,7 +2,8 @@
  * Core's build, step by step, each run from core's folder: the App
  * compiler, the extractor and the SDK docs, each into its own place in the
  * frontend's static files (`../web/dist`, so after the frontend's build,
- * which empties it), and the blueprints and the agent's docs into dist/.
+ * which empties it), and the blueprints, the seal code's version and the
+ * agent's docs into dist/.
  * Each reads only sources and writes only its own files, so they run at
  * once: Vite+ runs `buildSteps` as core's `build` task's dependencies
  * (vite.config.ts), and `lastBuildStep` as `build` itself, after them,
@@ -17,6 +18,7 @@ export const buildSteps = {
   extractor: `node build-extractor.ts ${frontendDist}`,
   docs: `node ../docs/build.ts ${frontendDist}/docs`,
   blueprints: "node build-blueprints.ts",
+  sealCode: "node build-seal-code.ts",
 } as const;
 
 /** The step `build` itself runs, once the others have ended. */

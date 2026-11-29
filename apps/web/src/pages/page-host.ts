@@ -121,6 +121,11 @@ export type PageState =
    * the agent fixes it.
    */
   | { status: "fixing" }
+  /**
+   * The App's preview showing an earlier build of its draft while the
+   * newest change is on its way: it comes in place once built.
+   */
+  | { status: "behind" }
   | { status: "updated" }
   | { status: "signed-out" }
   /**
@@ -1590,16 +1595,17 @@ export const previewPage = (
   stateOf: (state: PageState) => void;
 } => {
   // Shown over `running` while it lasts: the frame shows the last version
-  // that worked.
+  // that worked, or an earlier one while the newest is on its way.
   let health: PreviewHealth = "working";
   let running = false;
+  const healthOf = (): PageState =>
+    health === "working" ? { status: "running" } : { status: health };
   const stateOf = (state: PageState): void => {
-    running = state.status === "running" || state.status === "fixing";
-    onState(
-      state.status === "running" && health === "fixing"
-        ? { status: "fixing" }
-        : state
-    );
+    running =
+      state.status === "running" ||
+      state.status === "fixing" ||
+      state.status === "behind";
+    onState(state.status === "running" ? healthOf() : state);
   };
   return {
     stateOf,
@@ -1616,10 +1622,6 @@ export const previewPage = (
           return { target };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
-        health =
-          bundle.fallback === true || opened.serverUnbuilt === true
-            ? "fixing"
-            : "working";
         const updates = new PreviewUpdates(
           bundle.app,
           opened,
@@ -1640,7 +1642,7 @@ export const previewPage = (
             health: (next) => {
               health = next;
               if (running) {
-                onState({ status: next === "fixing" ? "fixing" : "running" });
+                onState(healthOf());
               }
             },
             reset: () => {
@@ -1650,8 +1652,12 @@ export const previewPage = (
               moves.to?.(next);
             },
           },
-          bundle.fallback === true
+          {
+            fallback: bundle.fallback === true,
+            behind: bundle.behind === true,
+          }
         );
+        ({ health } = updates);
         // The App's version, as the tab's one subscription of it pushes it
         // (app-versions.ts): a frame showing a version of the App opens
         // afresh on another committed since. Its first push too, which may

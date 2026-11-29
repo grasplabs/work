@@ -299,3 +299,23 @@ export const graphApproved = async (
     .get();
   return row !== undefined;
 };
+
+/**
+ * Whether any of `graphs`, the approved package graphs a build bundles
+ * (@grasp-os/compiler's `graphsOfModules`), is no longer in force
+ * (`graphApproved`): revoked as malware since (rescan.ts). Nothing of
+ * such a build is served, loaded or handed to a frame: checked at every
+ * use, never only when the revocation is told.
+ */
+export const bundlesRevoked = async (
+  env: Env,
+  graphs: Iterable<string>
+): Promise<boolean> => {
+  for (const graph of graphs) {
+    // oxlint-disable-next-line no-await-in-loop -- one graph a build, at most
+    if (!(await graphApproved(env, graph))) {
+      return true;
+    }
+  }
+  return false;
+};

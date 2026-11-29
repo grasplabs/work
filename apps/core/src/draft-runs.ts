@@ -208,19 +208,26 @@ const fromPreview = async (env: Env, seal: DraftSeal): Promise<string> => {
   }
 };
 
-/** `seal`'s release from the App's preview object (`fromPreview`), by `until`. */
+/**
+ * How a seal no isolate or R2 holds is had: from the App's preview object
+ * (`fromPreview`), or, inside that object, from its own seals.
+ */
+export type Sealer = (env: Env, seal: DraftSeal) => Promise<string>;
+
+/** `seal`'s release as `sealer` answers it, by `until`. */
 const releaseFromPreview = async (
   env: Env,
   seal: DraftSeal,
-  until: number | undefined
+  until: number | undefined,
+  sealer: Sealer
 ): Promise<Release> => {
   let text: string;
   try {
     text =
       until === undefined
-        ? await fromPreview(env, seal)
+        ? await sealer(env, seal)
         : await withinTime(
-            async () => await fromPreview(env, seal),
+            async () => await sealer(env, seal),
             Math.max(until - Date.now(), 0)
           );
   } catch (error) {
@@ -244,25 +251,33 @@ const releaseFromPreview = async (
  * (`appCodeAndTestFiles`, the very selection its build and check make),
  * so a write of a page seals nothing again. By `until`, if given, or
  * refused with `version.seal_slow` while the seal goes on, for the next
- * to read; a seal that failed is never kept here.
+ * to read; a seal that failed is never kept here. Inside the App's
+ * preview object, from its own seals (`sealer`) alone, which read R2:
+ * this isolate's memory is its callers'.
  */
 const sealed = async (
   env: Env,
   app: AppId,
   version: number,
   source: DraftSource,
-  until?: number
+  until?: number,
+  sealer?: Sealer
 ): Promise<Release> => {
   const seal = sealOfSource(app, version, source);
-  const key = await draftSealKey(env, seal);
-  const inR2 = sealedDrafts.has(key)
-    ? undefined
-    : await keptRelease(env, key, seal);
-  const release =
-    sealedDrafts.get(key) ??
-    inR2?.release ??
-    (await releaseFromPreview(env, seal, until));
-  keepSealed(key, release);
+  let release: Release;
+  if (sealer === undefined) {
+    const key = await draftSealKey(env, seal);
+    const inR2 = sealedDrafts.has(key)
+      ? undefined
+      : await keptRelease(env, key, seal);
+    release =
+      sealedDrafts.get(key) ??
+      inR2?.release ??
+      (await releaseFromPreview(env, seal, until, fromPreview));
+    keepSealed(key, release);
+  } else {
+    release = await releaseFromPreview(env, seal, until, sealer);
+  }
   await requireApprovedPackages(env, release);
   return release;
 };
@@ -276,14 +291,22 @@ const sealedDraft = async (
   env: Env,
   app: AppId,
   draft: DraftState,
-  until?: number
+  until?: number,
+  sealer?: Sealer
 ) => {
   const source = await draftSource(env, app, draft);
   return source === null
     ? null
     : {
         source,
-        release: await sealed(env, app, (draft.base ?? 0) + 1, source, until),
+        release: await sealed(
+          env,
+          app,
+          (draft.base ?? 0) + 1,
+          source,
+          until,
+          sealer
+        ),
       };
 };
 
@@ -306,15 +329,17 @@ export const draftRelease = async (
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on.
- * Null when it generates none; throws as the seal does.
+ * release the draft seals to (`sealed`), the very one its calls run on:
+ * sealed by `sealer` when no isolate or R2 holds it. Null when it
+ * generates none; throws as the seal does.
  */
 export const draftReferences = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  sealer?: Sealer
 ): Promise<PageModules | null> => {
-  const drafted = await sealedDraft(env, app, draft);
+  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
   if (drafted === null) {
     return null;
   }

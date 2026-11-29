@@ -10,6 +10,8 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
+import sealCode from "#seal-code";
+
 import { loadDraftRelease, sealDraftRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind, draftDefinition } from "./apps.ts";
@@ -21,7 +23,7 @@ import {
 } from "./build-cache.ts";
 import { filesOf } from "./drafts.ts";
 import type { DraftState } from "./drafts.ts";
-import { graphApproved, latestApproval } from "./packages/approvals.ts";
+import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import { appCodeAndTestFiles } from "./pages.ts";
 
 // A draft App sealed (app-releases.ts `sealDraftRelease`): its code and
@@ -39,12 +41,16 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   work belongs to the object, so a caller that goes, cancelled or past
 //   its deadline, leaves it running for the next to read.
 //
-// What decides a seal, its key: the entry's format, the toolchain
-// (`compilerVersion`: the compiler, the kit and the SDKs), the platform's
-// release (`CF_VERSION_METADATA`: core's own sealing, the modules it
-// generates and the release it packages), the App, the version it would
-// become, its code and tests, its definition, and the App's approved
-// packages (`latestApproval`), which its builds bundle. Pages are left
+// What decides a seal, its key: the entry's format (`draftSealFormat`),
+// core's own part of a seal (`sealCode`: a hash of the code that decides
+// it, build-seal-code.ts), the toolchain (`compilerVersion`: the
+// compiler, the kit and the SDKs), the App, the
+// version it would become, its code and tests, its definition, and the
+// App's approved packages (`latestApproval`), which its builds bundle. Not
+// the deploy: core deploys many times a day, and a deploy that changes
+// none of these seals the same bytes. An entry a release can't load all
+// the same (`loadDraftRelease` refuses it) is a miss, and sealed again.
+// Pages are left
 // out: a seal reads none, so a write of a page seals nothing again. A
 // package approval revoked as malware since stops a sealed draft that
 // bundles it from loading (`requireApprovedPackages`), as it stops a
@@ -69,8 +75,26 @@ import { appCodeAndTestFiles } from "./pages.ts";
 //   deletes any seal 30 days after it was made (pages.ts `sweepBuilds`),
 //   and the next ask seals it again.
 
-/** What a sealed draft's key and entry are made of; another is a miss. */
-const draftSealFormat = 1;
+/**
+ * The shape of a sealed draft's entry (`entrySchema`); another is a miss.
+ * Raised only with a change of that shape: what core's code puts in a
+ * seal is in the key by its content (`sealCode`), so no change of that
+ * code needs it raised. Its entry crosses releases as the App's preview
+ * object answers `seal` while a deploy reaches every object, so raising
+ * it is for a change of the entry, never of the key alone.
+ */
+export const draftSealFormat = 1;
+
+/**
+ * What seals a draft now, beside its source: the entry's format, core's
+ * seal code and the toolchain. A seal, or a preview built on one
+ * (preview-results.ts), made by another is not one of now.
+ */
+export const sealedBy = JSON.stringify([
+  draftSealFormat,
+  sealCode,
+  compilerVersion,
+]);
 
 /** Where an App's sealed drafts are kept, under the build cache's prefix. */
 const sealsPrefix = (app: AppId): string =>
@@ -135,14 +159,11 @@ const approvalOf = async (
 
 /** `draftSealKey`, with the App's approved packages as given. */
 const keyOf = async (
-  env: Pick<Env, "CF_VERSION_METADATA">,
   seal: DraftSeal,
   packages: string | null
 ): Promise<string> => {
   const parts = [
-    draftSealFormat,
-    compilerVersion,
-    env.CF_VERSION_METADATA?.id ?? null,
+    sealedBy,
     seal.app,
     seal.version,
     inOrder(seal.files),
@@ -157,9 +178,9 @@ const keyOf = async (
  * header), so any change to one of them is another key.
  */
 export const draftSealKey = async (
-  env: Pick<Env, "DB" | "CF_VERSION_METADATA">,
+  env: Pick<Env, "DB">,
   seal: DraftSeal
-): Promise<string> => await keyOf(env, seal, await approvalOf(env, seal.app));
+): Promise<string> => await keyOf(seal, await approvalOf(env, seal.app));
 
 /** A sealed draft as its entry holds it: the manifest, and each artifact's text by hash. */
 const entrySchema = z.strictObject({
@@ -281,16 +302,12 @@ export const requireApprovedPackages = async (
   env: Env,
   release: Release
 ): Promise<void> => {
-  for (const graph of graphsOfModules(Object.keys(release.modules))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a release, at most
-    if (!(await graphApproved(env, graph))) {
-      throw dependencyErrors.create("dependency.revoked");
-    }
+  if (
+    await bundlesRevoked(env, graphsOfModules(Object.keys(release.modules)))
+  ) {
+    throw dependencyErrors.create("dependency.revoked");
   }
 };
-
-/** How many keys a preview object remembers it kept, so a change that seals nothing new reads nothing. */
-const doneMax = 16;
 
 /** How long a draft's own seal failure answers for it before it is sealed again. */
 const failureKeptMs = 60_000;
@@ -317,19 +334,13 @@ export class DraftSeals {
   readonly #running = new Map<string, Promise<string>>();
   /** The draft's own failures, by key, and until when each answers. */
   readonly #failed = new Map<string, { error: Error; until: number }>();
-  /** The keys sealed or found kept lately, the latest last: nothing to prepare. */
-  readonly #done = new Set<string>();
-  /** Whether a prepare runs now. */
-  #preparing = false;
-  /** Whether the draft changed while one ran, to be read again after it. */
-  #again = false;
   /** Whether the App was removed: nothing is kept for it any more. */
   #discarded = false;
 
   /** The entry of `seal`, kept or made now (see above). */
   async seal(env: Env, seal: DraftSeal): Promise<string> {
     const packages = await approvalOf(env, seal.app);
-    const key = await keyOf(env, seal, packages);
+    const key = await keyOf(seal, packages);
     const now = Date.now();
     for (const [failedKey, { until }] of this.#failed) {
       if (until <= now) {
@@ -343,54 +354,6 @@ export class DraftSeals {
     const running =
       this.#running.get(key) ?? this.#start(env, key, seal, packages);
     return await running;
-  }
-
-  /**
-   * Seals what `shown` reads, the draft as it is now, unless it is sealed
-   * already: the draft changed (drafts.ts), so that opening or calling it
-   * finds it sealed. One prepare at a time: a change while one runs has
-   * the draft read again once it settled, so of a burst of writes only
-   * the first and the last are sealed, never each in between. Answers
-   * once none is left; never throws (logged), as the next to need a seal
-   * makes it.
-   */
-  async prepare(
-    env: Env,
-    shown: () => Promise<DraftSeal | null>
-  ): Promise<void> {
-    if (this.#preparing) {
-      this.#again = true;
-      return;
-    }
-    this.#preparing = true;
-    try {
-      do {
-        this.#again = false;
-        // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
-        await this.#prepareNow(env, shown);
-      } while (this.#again);
-    } finally {
-      this.#preparing = false;
-    }
-  }
-
-  /** Seals what `shown` reads unless it is sealed (`prepare`). */
-  async #prepareNow(
-    env: Env,
-    shown: () => Promise<DraftSeal | null>
-  ): Promise<void> {
-    try {
-      const seal = await shown();
-      if (seal !== null && !this.#done.has(await draftSealKey(env, seal))) {
-        await this.seal(env, seal);
-      }
-    } catch (error) {
-      // A draft's own failure is kept by `seal`; anything else is the
-      // next ask's to meet.
-      if (!(isExpectedError(error) && draftSealFailures.has(error.code))) {
-        log.warn("draft.seal_unprepared", errorFields(error));
-      }
-    }
   }
 
   /**
@@ -414,18 +377,6 @@ export class DraftSeals {
     } while (cursor !== undefined);
   }
 
-  /** Notes that `key` is kept in R2, as the latest. */
-  #kept(key: string): void {
-    this.#done.delete(key);
-    this.#done.add(key);
-    if (this.#done.size > doneMax) {
-      const [oldest] = this.#done;
-      if (oldest !== undefined) {
-        this.#done.delete(oldest);
-      }
-    }
-  }
-
   /** Starts the seal of `seal` under `key`, sharing it until it settles. */
   async #start(
     env: Env,
@@ -441,7 +392,6 @@ export class DraftSeals {
         // object's restart.
         const kept = await keptRelease(env, key, seal);
         if (kept !== undefined) {
-          this.#kept(key);
           return kept.text;
         }
         let text: string;
@@ -471,7 +421,6 @@ export class DraftSeals {
         }
         if (!this.#discarded) {
           await writeCache(env, key, text);
-          this.#kept(key);
         }
         // How long a seal takes, made: what a caller's deadline is set against.
         log.info("draft.seal", {

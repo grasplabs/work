@@ -28,7 +28,7 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
-import { graphApproved } from "./packages/approvals.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
 import { pageFramePolicy } from "./security-headers.ts";
 
 // The document an App's page runs in, and the only code it can run.
@@ -500,7 +500,7 @@ const oversizedBuild = (): Error =>
   });
 
 /** A kit module's address: the hash of its name and its code. */
-const kitAddress = async (name: string, code: string): Promise<string> =>
+export const kitAddress = async (name: string, code: string): Promise<string> =>
   await sha256Hex(canonicalJson([name, code]));
 
 /** A module's Subresource Integrity: the sha384 of the bytes served. */
@@ -698,18 +698,31 @@ export const appModules = (
     bytes: encoder.encode(code),
   }));
 
-/** Whether every kit module of `manifest` is stored (`servedIntegrity` reads the App's). */
+/**
+ * Whether every kit module of `manifest` is stored (`servedIntegrity` reads
+ * the App's): one listing of its kit's directory, which holds that set of
+ * modules alone (`kitScopeOf`), rather than one `head` a module. What each
+ * module's bytes are is checked as it is served (`pageModuleResponse`).
+ */
 const allStaged = async (
   env: Env,
   { kit }: Pick<FrameManifest, "kit">
 ): Promise<boolean> => {
   const scope = await kitScopeOf(kit);
-  const found = await Promise.all(
-    Object.values(kit).map(
-      async (hash) => await env.FILES.head(moduleKey(scope, hash))
-    )
-  );
-  return found.every((head) => head !== null);
+  const stored = new Set<string>();
+  let cursor: string | undefined = undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- one page after the other
+    const listed: R2Objects = await env.FILES.list({
+      prefix: `${modulesPrefix}${scope}/`,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const { key } of listed.objects) {
+      stored.add(key);
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor !== undefined);
+  return Object.values(kit).every((hash) => stored.has(moduleKey(scope, hash)));
 };
 
 /**
@@ -809,6 +822,26 @@ const stageAll = async (
   });
 };
 
+/**
+ * Whether the build of `artifact` is staged, in full, under core's key now,
+ * recently enough (`frameVouchMs`) that nothing of it is near the sweep's
+ * limit: one `head` and one MAC, nothing hashed. What its frame's document
+ * serves is checked as it serves it all the same (`pageFrameResponse`).
+ */
+export const frameStaged = async (
+  env: Env,
+  artifact: string,
+  now = new Date()
+): Promise<boolean> => {
+  const vouch = await stagedMac(env, stagedPurpose, artifact);
+  const kept = await env.FILES.head(frameKey(artifact));
+  return (
+    kept !== null &&
+    kept.customMetadata?.staged === vouch &&
+    now.getTime() - kept.uploaded.getTime() < frameVouchMs
+  );
+};
+
 /** The stagings running now in this isolate, by artifact (`stageFrame`). */
 const stagingsRunning = new Map<string, SharedRun<boolean>>();
 
@@ -842,15 +875,10 @@ export const stageFrame = async (
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
-    const vouch = await stagedMac(env, stagedPurpose, artifact);
-    const kept = await env.FILES.head(frameKey(artifact));
-    if (
-      kept !== null &&
-      kept.customMetadata?.staged === vouch &&
-      now.getTime() - kept.uploaded.getTime() < frameVouchMs
-    ) {
+    if (await frameStaged(env, artifact, now)) {
       return false;
     }
+    const vouch = await stagedMac(env, stagedPurpose, artifact);
     await stageAll(env, artifact, code, { ...options, now, vouch });
     return true;
   });
@@ -1499,23 +1527,6 @@ const hashSource = async (text: string): Promise<string> => {
 };
 
 /**
- * Whether `manifest`'s build bundles approved packages revoked as malware
- * since: a frame of it runs nothing, and isn't served.
- */
-const bundlesRevoked = async (
-  env: Env,
-  manifest: FrameManifest
-): Promise<boolean> => {
-  for (const graph of graphsOfModules(Object.keys(manifest.app))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a build, at most
-    if (!(await graphApproved(env, graph))) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/**
  * The frame's document for the build its address names, under a policy
  * that runs that build's modules and nothing else; core sets its other
  * headers with everyone else's. Only with a token core made for that
@@ -1582,7 +1593,9 @@ export const pageFrameResponse = async (
     // them too, so only a frame taking the draft's updates is served it.
     return refused(403);
   }
-  if (await bundlesRevoked(env, manifest)) {
+  // A build that bundles approved packages revoked as malware since runs
+  // nothing, and isn't served.
+  if (await bundlesRevoked(env, graphsOfModules(Object.keys(manifest.app)))) {
     return refused(403);
   }
   const origin = signInConfig(env)?.origin ?? url.origin;

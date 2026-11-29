@@ -21434,6 +21434,10 @@ msgstr "Your export's files"
 msgid "Your instructions"
 msgstr "Your instructions"
 
+#: src/pages/page-frame.tsx
+msgid "Your latest changes are on their way…"
+msgstr "Your latest changes are on their way…"
+
 #: src/chat/failure.ts
 msgid "Your organization doesn't allow this model. Pick another one."
 msgstr "Your organization doesn't allow this model. Pick another one."
