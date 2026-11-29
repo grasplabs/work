@@ -811,6 +811,36 @@ CREATE TABLE t (id TEXT);`,
     expect(row?.event.includes("storage_read_failed")).toBeFalsy();
   });
 
+  it("tells a buffer the Worker couldn't allocate while hashing a static file by its own words, never blaming the file", async () => {
+    const release = await buildRelease({
+      notes: "feat(web): a page too big to encode",
+      assets: { "/index.html": `<html>${crypto.randomUUID()}</html>` },
+    });
+    await putBlobs(release);
+    await putManifest(release);
+    // Hashing a served file encodes it as base64, which can't allocate.
+    const encode = vi.spyOn(globalThis, "btoa").mockImplementation(() => {
+      throw new RangeError("Array buffer allocation failed");
+    });
+    try {
+      await runImport(new Date());
+    } finally {
+      encode.mockRestore();
+    }
+
+    const [row] = await db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.key, `import:${release.id}`));
+    const event: unknown = row === undefined ? null : JSON.parse(row.event);
+    expect(event).toMatchObject({
+      kind: "import_failed",
+      releaseId: release.id,
+      message: "Array buffer allocation failed",
+    });
+    expect(row?.event.includes("blob_mismatch")).toBeFalsy();
+  });
+
   it("drops a row it can't read that told no channel, so the next failure is told", async () => {
     await withWebhook();
     await switchChannel("discord", true);

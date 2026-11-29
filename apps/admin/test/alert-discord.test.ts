@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AlertEvent } from "../src/alerts/alert.ts";
 import { discordPostsOf, embedOf } from "../src/alerts/discord.ts";
 import type { DiscordEmbed } from "../src/alerts/discord.ts";
-import { cardOf, messageOf } from "../src/alerts/message.ts";
+import { cardOf, messageOf, testMessageOf } from "../src/alerts/message.ts";
 import type { AlertFacts, AlertOrganization } from "../src/alerts/message.ts";
 
 const red = 0xed_42_45;
@@ -93,6 +93,10 @@ const weight = (card: DiscordEmbed) =>
     (sum, { name, value }) => sum + name.length + value.length,
     0
   );
+
+/** The link of each embed of each post in `posts`. */
+const links = (posts: ReturnType<typeof discordPostsOf>) =>
+  posts.map(({ embeds }) => embeds.map(({ url }) => url));
 
 describe("the Discord alert card", () => {
   it("says a release the import refused for its manifest's size in plain words, its code beside it, and that trying again won't help", () => {
@@ -607,6 +611,49 @@ describe("the Discord alert card", () => {
       told: releases,
       within: [true, true],
       titles: true,
+    });
+  });
+
+  it("never gives two embeds of one post the same link, as Discord would show only the first", () => {
+    // A full card and a short last one, which share a post.
+    const [first, ...rest] = Array.from({ length: 11 }, (_, index) =>
+      factsOf(
+        importFailed(`26.11.${900 + index}`, { message: "m".repeat(300) })
+      )
+    );
+    if (first === undefined) {
+      throw new Error("expected alerts");
+    }
+    const split = discordPostsOf(messageOf(staging, [first, ...rest]));
+    const sample = discordPostsOf(testMessageOf(staging, failedAt));
+
+    expect({
+      shared: split.some(({ embeds }) => embeds.length > 1),
+      split: links(split).every(
+        (urls) =>
+          new Set(urls.filter((url) => url !== undefined)).size ===
+          urls.filter((url) => url !== undefined).length
+      ),
+      // The first embed of each post still links its title.
+      firsts: links(split).map(([url]) => url),
+      sample: links(sample),
+      // Every embed still ends with the link.
+      described: split
+        .flatMap(({ embeds }) => embeds)
+        .every(({ description }) =>
+          description.endsWith(`[Open in the admin dashboard](${link})`)
+        ),
+    }).toStrictEqual({
+      shared: true,
+      split: true,
+      firsts: split.map(() => link),
+      sample: [
+        [
+          "https://admin.grasp.test/platform/maintenance#alerts",
+          "https://admin.grasp.test/platform/maintenance?sample=recovery#alerts",
+        ],
+      ],
+      described: true,
     });
   });
 

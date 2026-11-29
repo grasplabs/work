@@ -215,6 +215,17 @@ class RequestsSpentError extends Error {
 const asError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(String(error));
 
+/**
+ * `error` as the import's refusal `code`, unless it's a buffer the Worker
+ * couldn't allocate (a `RangeError`): no fault of the release's, so it's
+ * told by its own message and tried again at the release's next attempt,
+ * as any failure the import doesn't name.
+ */
+const refusal = (code: ImportRefusal, error: unknown): Error =>
+  error instanceof RangeError
+    ? error
+    : new ImportRefusedError(code, asError(error).message);
+
 /** What R2 reports of an object: its size and the SHA-256 (hex) it kept, if any. */
 interface StoredObject {
   size: number;
@@ -369,7 +380,7 @@ const parseManifest = (
     }).decode(bytes);
     parsed = { manifest: releaseManifestSchema.parse(JSON.parse(text)), text };
   } catch (error) {
-    throw new ImportRefusedError("manifest_unreadable", asError(error).message);
+    throw refusal("manifest_unreadable", error);
   }
   if (parsed.manifest.releaseId !== id) {
     throw new ImportRefusedError(
@@ -446,7 +457,9 @@ const checkBlobs = async (
         try {
           await checkBlob(blob, bytes);
         } catch (error) {
-          throw new ImportRefusedError("blob_mismatch", asError(error).message);
+          // Hashing a static file encodes it again (base64): a buffer
+          // that encoding couldn't allocate is no fault of the file's.
+          throw refusal("blob_mismatch", error);
         }
       });
     }

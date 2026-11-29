@@ -226,9 +226,20 @@ const embedsOf = (card: AlertCard): DiscordEmbed[] => {
   return embeds;
 };
 
+/** `embed` without its link: its title then links nowhere. */
+const unlinked = ({
+  title,
+  description,
+  color,
+  fields,
+}: DiscordEmbed): DiscordEmbed => ({ title, description, color, fields });
+
 /**
  * What Discord is sent for `message`, in order: its cards' embeds, as
- * many to a post as keep within ten and 6000 characters.
+ * many to a post as keep within ten and 6000 characters. Discord shows
+ * only the first of a post's embeds that share a `url` (it reads them as
+ * one gallery), so of a card split in several, only the first in a post
+ * links its title; each still ends with the link in its description.
  */
 export const discordPostsOf = (message: AlertMessage): DiscordPost[] => {
   const posts: DiscordPost[] = [];
@@ -244,7 +255,10 @@ export const discordPostsOf = (message: AlertMessage): DiscordPost[] => {
       embeds = [];
       weight = 0;
     }
-    embeds.push(embed);
+    const linkedBefore = embeds.some(
+      ({ url }) => url !== undefined && url === embed.url
+    );
+    embeds.push(linkedBefore ? unlinked(embed) : embed);
     weight += more;
   }
   if (embeds.length > 0) {
