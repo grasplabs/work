@@ -32,6 +32,7 @@ import type {
   IndexUse,
   PlanField,
 } from "@grasp-os/shared/data-model";
+import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 
 import { catalogOf, planSchemaChange } from "./schema-changes.ts";
@@ -691,18 +692,34 @@ const singleDetail = (operation: unknown): Record<string, string | null> => {
 };
 
 /**
- * An audit's detail of `operation`, or of operations made as one: their
- * ops, in order, with the table and alias of the first.
+ * An audit's detail of `operation`, or of operations made as one, in one
+ * event: its op, table, alias and workflow, each as a list of every
+ * operation's, in order, joined by commas, within an identifier's length.
+ * An operation that names no table, alias or workflow leaves its place
+ * empty; a list of which none names one is null (a workflow left out).
  */
 export const operationDetail = (
   operation: unknown
 ): Record<string, string | null> => {
-  if (Array.isArray(operation)) {
-    const details = operation.map(singleDetail);
-    return {
-      ...details[0],
-      op: details.map(({ op }) => op ?? "?").join(","),
-    };
+  if (!Array.isArray(operation)) {
+    return singleDetail(operation);
   }
-  return singleDetail(operation);
+  const details = operation.map(singleDetail);
+  const listOf = (key: string, none: string): string | null =>
+    details.every((detail) => (detail[key] ?? null) === null)
+      ? null
+      : details
+          .map((detail) => detail[key] ?? none)
+          .join(",")
+          .slice(0, identifierMaxLength);
+  const workflow = listOf("workflow", "");
+  return {
+    op: details
+      .map(({ op }) => op ?? "?")
+      .join(",")
+      .slice(0, identifierMaxLength),
+    table: listOf("table", ""),
+    alias: listOf("alias", ""),
+    ...(workflow === null ? {} : { workflow }),
+  };
 };

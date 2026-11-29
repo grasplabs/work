@@ -333,7 +333,9 @@ const typeChecked = async (
  * once the compiler has answered, never inside its call, through the
  * cache (`typeChecked`), and put together with the build as the build
  * would have (`withTypeCheck`). A build that waits on no check (one that
- * failed before it) is as it came.
+ * failed before it) is as it came. Kept as a build is (`cache`) unless its
+ * check couldn't finish (`stopOf`): then it is no verdict on the files,
+ * which the next build checks again.
  */
 const withItsCheck = async (
   env: CacheEnv,
@@ -341,7 +343,7 @@ const withItsCheck = async (
   whose: string,
   answer: unknown,
   stage: string
-): Promise<unknown> => {
+): Promise<{ built: unknown; cache: boolean }> => {
   if (
     typeof answer !== "object" ||
     answer === null ||
@@ -355,12 +357,19 @@ const withItsCheck = async (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const unchecked = answer as Unchecked<{ ok: boolean }>;
   if (unchecked.typeCheck === undefined) {
-    return unchecked.built;
+    return { built: unchecked.built, cache: true };
   }
-  return withTypeCheck(
-    unchecked,
-    await typeChecked(env, runner, whose, unchecked.typeCheck.request, stage)
+  const diagnostics = await typeChecked(
+    env,
+    runner,
+    whose,
+    unchecked.typeCheck.request,
+    stage
   );
+  return {
+    built: withTypeCheck(unchecked, diagnostics),
+    cache: stopOf(diagnostics) === undefined,
+  };
 };
 
 /**
@@ -385,8 +394,8 @@ const compiled = async (
   kind: BuildKind,
   files: AppFiles,
   profile: BuildProfile,
-  /** The compiler call, when not the kind's own: what it answers as the build. */
-  call: () => Promise<unknown> = async () => {
+  /** The compiler call, when not the kind's own: the build, and whether to keep it. */
+  call: () => Promise<{ built: unknown; cache: boolean }> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
     const answer = await timedStage(
       `${stageOf[kind]}CompileMs`,
@@ -395,11 +404,11 @@ const compiled = async (
     // Inspection checks no types: its build is as it came.
     return method === "build"
       ? await withItsCheck(env, runner, whose, answer, stageOf[kind])
-      : answer;
+      : { built: answer, cache: true };
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
   try {
-    return { built: await call(), cache: true };
+    return await call();
   } catch (error) {
     // A JSON workflow's generated module is never its author's to fix:
     // a stop of its build is thrown on, for the caller to answer as a

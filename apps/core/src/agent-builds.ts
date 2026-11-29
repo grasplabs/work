@@ -24,6 +24,7 @@ import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -1224,6 +1225,34 @@ const callOrder = (count: number) => {
   };
 };
 
+/**
+ * Why a `calls` list failed: the error of its first call that threw
+ * (`failure`, at its place in the list), its code and details kept, its
+ * message naming the call, and in `details` which call it was and the
+ * answers of every call before it, which ran and whose changes stay.
+ */
+const failedList = (
+  { at, error }: { at: number; error: unknown },
+  method: string,
+  answers: readonly DraftCall[]
+): Error => {
+  const coded = isExpectedError(error) ? error : undefined;
+  return Object.assign(
+    new Error(
+      `Call ${at + 1} of the list (${method}) failed: ${messageOf(error)}`
+    ),
+    {
+      code: coded?.code ?? "internal.unexpected",
+      details: {
+        ...coded?.details,
+        call: at,
+        method,
+        answers: answers.slice(0, at),
+      },
+    }
+  );
+};
+
 /** Building Apps, as a chat's code does it. */
 export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
   /**
@@ -1581,11 +1610,28 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * once: queries side by side, and each mutation or action alone, after
    * every call listed before it and before any listed after it
    * (`callOrder`). Each call's answer, in the order listed; rejected as
-   * the first call in that order that threw, after which no call starts
-   * and none that waited on it runs its function.
+   * the first call in that order that threw (`failedList`), after which
+   * no call starts and none that waited on it runs its function. A list
+   * that isn't one (past {@link maxCalls}, an item that names no
+   * function) is refused as a malformed `call` is: audited, once the
+   * run's check passed.
    */
   async calls(app: unknown, calls: unknown): Promise<DraftCall[]> {
-    const listed = appErrors.parse("app.invalid", callsSchema, calls);
+    const parsed = callsSchema.safeParse(calls);
+    if (!parsed.success) {
+      return await this.#build(
+        "build.calls",
+        // oxlint-disable-next-line require-await -- refused as it starts
+        async (): Promise<DraftCall[]> => {
+          throw appErrors.create("app.invalid", {
+            issues: issuesOf(parsed.error),
+          });
+        },
+        undefined,
+        app
+      );
+    }
+    const listed = parsed.data;
     const order = callOrder(listed.length);
     const answers: DraftCall[] = [];
     const failures: { at: number; error: unknown }[] = [];
@@ -1612,7 +1658,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     );
     const [first] = failures.toSorted((a, b) => a.at - b.at);
     if (first !== undefined) {
-      throw first.error;
+      throw failedList(first, listed[first.at]?.method ?? "", answers);
     }
     return answers;
   }
@@ -2033,8 +2079,11 @@ build: {
    * mutation or action only after every call listed before it, and before
    * any listed after it, so the store changes in the order listed and a
    * query reads what came before it. Each call's answer, in the order
-   * listed; rejected as the first call in that order that threw. Use it to
-   * try several functions, or to add example records, at once.
+   * listed; rejected as the first call in that order that threw: its
+   * \`code\`, a \`message\` that names the call, and \`details\` with \`call\`
+   * (its place in the list, from 0), \`method\` and \`answers\` (those of
+   * the calls before it, whose changes stay). Use it to try several
+   * functions, or to add example records, at once.
    */
   calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
     ({ ok: true; answer: unknown } | { ok: false; code: string; message: string })[]

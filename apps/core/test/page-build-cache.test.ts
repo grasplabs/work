@@ -1,4 +1,5 @@
 import { appCompilerName, typeCheckerName } from "@grasp-os/compiler";
+import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -315,6 +316,53 @@ describe("the build cache", { timeout: 120_000 }, () => {
       changed: true,
       checked: 2,
     });
+  });
+
+  it("keeps no build whose type check couldn't finish, and checks it again at the next build", async () => {
+    const files = page();
+    // The release's type checker, its run of tsrs stopped before it
+    // finished, as when a type recurses past its stack (type-check.ts).
+    const stopping: WorkerLoader = {
+      get: (name, code) =>
+        name?.startsWith(typeCheckerName) === true
+          ? env.LOADER.get(`stopped-${crypto.randomUUID()}`, () => ({
+              ...isolateBase,
+              mainModule: "checker.js",
+              modules: {
+                "checker.js": `import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  check() {
+    return { diagnostics: [{ rule: "check", severity: "error", message: "The type check stopped before it finished." }], files: 0, memoryBytes: 0, cold: true };
+  }
+}`,
+              },
+            }))
+          : env.LOADER.get(name, code),
+      load: (code) => env.LOADER.load(code),
+    };
+    const before = await cacheKeys();
+    const stopped = await buildPages(
+      { ...env, LOADER: stopping },
+      files,
+      "app-test"
+    );
+    // What the build keeps in the background has landed: its modules.
+    await vi.waitFor(async () => {
+      const keys = [...(await cacheKeys())].filter((key) => !before.has(key));
+      expect(keys.some((key) => key.includes("/module/"))).toBeTruthy();
+    }, landing);
+    const { started, loader } = counting();
+    const again = await buildPages(
+      { ...env, LOADER: loader },
+      files,
+      "app-test"
+    );
+
+    expect({
+      stopped: stopped.ok ? [] : stopped.diagnostics.map(({ rule }) => rule),
+      again: again.ok,
+      checked: started.typeChecker,
+    }).toStrictEqual({ stopped: ["check"], again: true, checked: 1 });
   });
 
   it("compiles once for many views of one App's page at once", async () => {

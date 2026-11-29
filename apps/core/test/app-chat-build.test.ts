@@ -186,8 +186,9 @@ const examples = (app: string) =>
 
 /**
  * Code that adds a card in a list of calls whose next call throws (an
- * input past what plain data may be), before a card after it: what the
- * list threw, and the cards by title then.
+ * input past what plain data may be), before a card after it, then makes
+ * a list longer than a list may be: what each threw, which call the first
+ * names and the answers it carries, and the cards by title then.
  */
 const failing = (app: string) =>
   `export default async (self, env) => {
@@ -204,10 +205,25 @@ const failing = (app: string) =>
         { method: "cards.list", args: {} },
       ]);
     } catch (error) {
-      refused = error.code ?? error.message;
+      refused = {
+        code: error.code,
+        names: error.message.startsWith("Call 2 of the list (cards.list) failed"),
+        call: error.details?.call,
+        method: error.details?.method,
+        answers: error.details?.answers?.map((answer) => answer.ok),
+      };
+    }
+    let tooMany;
+    try {
+      await env.build.calls(
+        ${JSON.stringify(app)},
+        Array.from({ length: 21 }, () => ({ method: "cards.list" }))
+      );
+    } catch (error) {
+      tooMany = error.code ?? error.message;
     }
     const listed = await env.build.call(${JSON.stringify(app)}, "cards.list", {});
-    return { refused, titles: listed.answer.map(({ title }) => title) };
+    return { refused, tooMany, titles: listed.answer.map(({ title }) => title) };
   };`;
 
 /** What a code step returned, as JSON. */
@@ -267,7 +283,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     const [typed, fixed, tried, failed] = await codeResults(stub, chat.id);
     // Each call of the draft, as the chat's steps show it: on the App, the
     // one that failed as failed, so a page knows when examples were added.
-    const calls = await runInDurableObject(stub, (_instance, state) =>
+    const events = await runInDurableObject(stub, (_instance, state) =>
       state.storage.sql
         .exec<{ event: string }>(
           "SELECT event FROM chat_tool_events WHERE chat_id = ? ORDER BY id",
@@ -283,9 +299,10 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
             })
             .parse(JSON.parse(event))
         )
-        .filter(({ method }) => method === "build.call")
-        .map(({ target, outcome }) => ({ target, outcome }))
     );
+    const calls = events
+      .filter(({ method }) => method === "build.call")
+      .map(({ target, outcome }) => ({ target, outcome }));
     const drafts = [await builder.api.drafts.get({ kind: "app", id: app.id })];
     expect({
       docs: docs?.text.includes("# @grasp-os/sdk/server"),
@@ -325,6 +342,10 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       outcome,
     });
     expect({
+      // A list longer than a list may be: refused, and recorded as such.
+      lists: events
+        .filter(({ method }) => method === "build.calls")
+        .map(({ target, outcome }) => ({ target, outcome })),
       first: calls.slice(0, 2),
       // Each call of the list a call of its own, recorded as it ends.
       listed: calls
@@ -332,6 +353,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         .map(({ target, outcome }) => ({ target, outcome }))
         .toSorted((a, b) => a.outcome.localeCompare(b.outcome)),
     }).toStrictEqual({
+      lists: [onApp("refused")],
       first: [onApp("failed"), onApp("ok")],
       listed: [
         onApp("failed"),
@@ -353,7 +375,16 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     }).toStrictEqual({
       called: { ok: true, answer: [] },
       failed: {
-        refused: "app.invalid",
+        // The call that threw, by its place and function, and what the
+        // call before it answered: its card stays.
+        refused: {
+          code: "app.invalid",
+          names: true,
+          call: 1,
+          method: "cards.list",
+          answers: [true],
+        },
+        tooMany: "app.invalid",
         titles: ["First", "Second", "Third"],
       },
       tried: [

@@ -197,6 +197,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         changes: [
           invoices,
           due,
+          { op: "addPermission", permission: "people" },
           {
             op: "addField",
             table: "payments",
@@ -242,15 +243,30 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         name,
         fields.map((field) => field.name),
       ]),
-      // One call each, of every change in it.
-      audited: defined.map(({ detail }) => [detail.op, detail.ok]),
+      // One call each, of every change in it, in order.
+      audited: defined.map(({ detail }) => [
+        detail.op,
+        detail.table,
+        detail.alias,
+        detail.ok,
+      ]),
     }).toStrictEqual({
       refused: [true, true],
       made: true,
       tables: [["invoices", ["amount", "due"]]],
       audited: [
-        ["addTable,addField,addField", false],
-        ["addTable,addField,addIndex", true],
+        [
+          "addTable,addField,addPermission,addField",
+          "invoices,invoices,,payments",
+          ",,people,",
+          false,
+        ],
+        [
+          "addTable,addField,addIndex",
+          "invoices,invoices,invoices",
+          null,
+          true,
+        ],
       ],
     });
   });
