@@ -7,7 +7,10 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import { Text } from "@grasp-os/ui/components/text";
-import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
+import {
+  scrollEdgesOf,
+  useScrollEdges,
+} from "@grasp-os/ui/hooks/use-scroll-edges";
 import { codeStyles, focusRing } from "@grasp-os/ui/lib/styles";
 import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -215,7 +218,7 @@ export const Described = ({
  * element per line, highlighted: about 1.3 s more to open a request at
  * connect's 64 KiB. Long lines wrap; what still overflows scrolls inside
  * it, and, `bounded`, so does what is taller than a few lines: a stop for
- * the keyboard then, named `name`.
+ * the keyboard then, named `name`, whichever way it overflows.
  */
 export const ExactText = ({
   input,
@@ -230,8 +233,10 @@ export const ExactText = ({
 }) => {
   const [scrolls, setScrolls] = useState(false);
   const scroller = useScrollEdges({
-    onChange: ({ overflows }) => {
-      setScrolls(overflows);
+    onChange: ({ overflows }, element) => {
+      setScrolls(
+        overflows || (bounded && scrollEdgesOf(element, "block").overflows)
+      );
     },
   });
   return (

@@ -444,7 +444,8 @@ const withoutContent = (group: Group, over: Partial<Group>): Group => ({
  * its calls now (`actions`, none when connect couldn't be read): each call
  * with what connect returned of it and nothing else. A new step starts
  * afresh, but for the calls before it whose decision didn't go through
- * (`failed`), which keep their places.
+ * (`failed`), which keep their places on every read of it while their
+ * reason lasts.
  */
 const nextGroup = (
   was: Group | undefined,
@@ -455,9 +456,10 @@ const nextGroup = (
   const same = was?.step === step.step && !was.ended;
   const before = new Map(was?.calls.map((call) => [call.id, call]));
   const byId = new Map(actions?.map((action) => [action.id, action]));
-  const carried = same
-    ? []
-    : (was?.calls ?? []).filter(({ id }) => failed.has(id)).map(contentless);
+  const holds = new Set(step.calls.map(({ id }) => id));
+  const carried = (was?.calls ?? [])
+    .filter(({ id }) => !holds.has(id) && failed.has(id))
+    .map(contentless);
   return {
     step: step.step,
     ended: false,
@@ -737,7 +739,11 @@ const stepCardOf = (
   const all = group.calls
     .filter(holding)
     .every(({ id, seen }) => seen === "decided" || choices.has(id));
-  return group.calls.map((call) => {
+  // A call of a step before stays only while its reason does.
+  const shown = group.calls.filter(
+    (call) => call.step === group.step || failures.has(call.id)
+  );
+  return shown.map((call) => {
     const standing = stepState(
       call,
       holding(call),

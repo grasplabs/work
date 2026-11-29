@@ -481,6 +481,12 @@ const press = async (name: string | RegExp): Promise<void> => {
   await pressAtOnce(name);
 };
 
+/** How each decided call stands, as its status is named. */
+const statuses = (): (string | null)[] =>
+  [...document.querySelectorAll("output")].map((each) =>
+    each.getAttribute("aria-label")
+  );
+
 /** Where each call acts, as its mark is named. */
 const marks = (): (string | null)[] =>
   [...document.querySelectorAll("[data-slot=item-media] [role=img]")].map(
@@ -507,6 +513,8 @@ describe("a step's held calls", () => {
     root = undefined;
     document.body.replaceChildren();
     Reflect.deleteProperty(document, "visibilityState");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -1324,7 +1332,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("keep why a decision didn't go through on its call when the next step takes the card's place", async () => {
+  it("keep why a decision didn't go through on its call when the next step takes the card's place, on every read of it, until it is dismissed", async () => {
     const page = await shown([issue], {
       answer: async () => {
         await Promise.resolve();
@@ -1336,20 +1344,34 @@ describe("a step's held calls", () => {
     page.step.calls = [{ id: visit.id, state: "waiting", reason: null }];
     page.hold([visit]);
     await page.changed();
-
-    expect({
+    // The new step read again, twice.
+    await page.changed();
+    await page.changed();
+    const kept = {
       reason: pageText().split("This step has ended.").length - 1,
-      status: document.querySelector("output")?.getAttribute("aria-label"),
+      statuses: statuses(),
       input: pageText().includes("Send the invoice"),
       answers: answersOf(),
+    };
+    await press("Dismiss");
+
+    expect({
+      kept,
+      dismissed: {
+        reason: pageText().includes("This step has ended."),
+        statuses: statuses(),
+      },
     }).toStrictEqual({
-      reason: 1,
-      status: "Create issue: Not done",
-      input: false,
-      answers: [
-        "Decline: Open a web page on example.com",
-        "Approve: Open a web page on example.com",
-      ],
+      kept: {
+        reason: 1,
+        statuses: ["Create issue: Not done"],
+        input: false,
+        answers: [
+          "Decline: Open a web page on example.com",
+          "Approve: Open a web page on example.com",
+        ],
+      },
+      dismissed: { reason: false, statuses: [] },
     });
   });
 
@@ -1469,6 +1491,58 @@ describe("a step's held calls", () => {
     expect({ before, after: exactShown() }).toStrictEqual({
       before: true,
       after: undefined,
+    });
+  });
+
+  it("make the exact input a stop for the keyboard, named, once it is taller than its bound", async () => {
+    // happy-dom lays nothing out: the block's sizes, and the size watch
+    // that reads them as the browser's first does, are given here.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+      function scrollHeight(this: HTMLElement) {
+        return this.tagName === "PRE" ? 900 : 0;
+      }
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+      function clientHeight(this: HTMLElement) {
+        return this.tagName === "PRE" ? 240 : 0;
+      }
+    );
+    vi.stubGlobal(
+      "ResizeObserver",
+      class implements ResizeObserver {
+        readonly #heard: ResizeObserverCallback;
+        #watching = false;
+        constructor(heard: ResizeObserverCallback) {
+          this.#heard = heard;
+        }
+        observe() {
+          this.#watching = true;
+          queueMicrotask(() => {
+            if (this.#watching) {
+              this.#heard([], this);
+            }
+          });
+        }
+        unobserve() {
+          this.#watching = false;
+        }
+        disconnect() {
+          this.#watching = false;
+        }
+      }
+    );
+    await shown([issue]);
+    await press("Details: Create issue, 2 more");
+    const block = document.querySelector("pre");
+
+    expect({
+      focusable: block?.tabIndex,
+      role: block?.getAttribute("role"),
+      name: block?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      focusable: 0,
+      role: "region",
+      name: "Exactly what Grasp sends",
     });
   });
 });
