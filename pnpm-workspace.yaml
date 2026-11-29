@@ -6,27 +6,6 @@ packages:
 # Supply-chain defaults: new versions wait 3 days, exotic sub-dependencies are
 # blocked, and only the packages listed here may run install scripts.
 minimumReleaseAge: 4320
-# Pi 1.6.1 (25 November 2026) before its three days, approved by the owner
-# for the Pi upgrade: these packages alone, at this version alone, each
-# published by Pi's release workflow with provenance and no install scripts.
-# Removed (#2781) after 28 November 2026, 13:37 UTC, when 1.6.1 is three
-# days old.
-# And Damsko's code block highlighter, approved by the owner, younger than
-# the rule until 29 November 2026, 01:53 UTC; removed (#2795) once it is
-# three days old.
-# And Cloudflare's cf CLI 1.0.0-rc.6 (25 November 2026, 16:40 UTC), the
-# admin's deploy tool, approved by the owner before its three days: this
-# package alone, at this version alone, published with provenance and no
-# install scripts. Remove it after 28 November 2026, 16:40 UTC.
-minimumReleaseAgeExclude:
-  - "@earendil-works/chord@1.6.1"
-  - "@earendil-works/pi-ai@1.6.1"
-  - "@earendil-works/pi-codemode@1.6.1"
-  - "@earendil-works/pi-durable@1.6.1"
-  - "@earendil-works/pi-schema@1.6.1"
-  - "@earendil-works/pi-telemetry@1.6.1"
-  - "@pierre/highlights@0.6.0"
-  - "cf@1.0.0-rc.6"
 blockExoticSubdeps: true
 strictDepBuilds: true
 allowBuilds:
