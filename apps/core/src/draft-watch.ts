@@ -92,10 +92,7 @@ export class DraftWatch extends DurableObject<Env> {
       return new Response(null, { status: 400 });
     }
     makeRoom(watchersOf(this.ctx, followerSchema), personId, watchersPerPerson);
-    const { socket, response } = acceptWatcher(this.ctx, {
-      personId,
-      at: Date.now(),
-    });
+    const { socket, response } = acceptWatcher(this.ctx, { personId });
     const told = this.#told();
     if (told !== undefined && told.seq > after) {
       sendFrame(socket, told);

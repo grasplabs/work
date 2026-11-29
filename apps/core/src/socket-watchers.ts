@@ -19,6 +19,11 @@ import { z } from "zod";
 // finds a socket whose state it can't read (one made by another version,
 // across a deploy) closes it with `watchReopens`, and the Worker opens it
 // again, to whichever code then answers, never leaving it frozen.
+//
+// Each socket also carries its place in the order the object accepted its
+// watchers (`order`), one past the highest any of them carries, so which is
+// oldest is never in doubt. The clock can't tell: a Worker's stands still
+// between I/O, so two pages that open at once open at the same millisecond.
 
 /**
  * How an object, or the Worker's side itself, ends a watch for good: the
@@ -42,29 +47,35 @@ export const watchEnds = {
 const watchReopens = 1012;
 
 /** The version of what a watcher's socket carries. */
-const watcherStateVersion = 1;
+const watcherStateVersion = 2;
 
-/**
- * Sets what `socket` carries through hibernation (at most 16 KiB as
- * JSON), versioned: what `watchersOf` reads back.
- */
-const setWatcherState = (socket: WebSocket, state: unknown): void => {
-  socket.serializeAttachment({ v: watcherStateVersion, state });
-};
+/** What every watcher's socket carries, whatever its state. */
+const carriedSchema = z.object({
+  v: z.literal(watcherStateVersion),
+  order: z.int(),
+});
 
 /**
  * Accepts the Worker's upgrade as a watcher that hibernates with the
- * object: it carries `state` (`setWatcherState`), and `tags` name it for
- * `watchersOf`. Answers the upgrade.
+ * object: its socket carries `state` (at most 16 KiB as JSON, what
+ * `watchersOf` reads back) and its place after every watcher the object
+ * holds, and `tags` name it for `watchersOf`. Answers the upgrade.
  */
 export const acceptWatcher = (
   ctx: DurableObjectState,
   state: unknown,
   tags?: string[]
 ): { socket: WebSocket; response: Response } => {
+  let order = 0;
+  for (const socket of ctx.getWebSockets()) {
+    const read = carriedSchema.safeParse(socket.deserializeAttachment());
+    if (read.success) {
+      order = Math.max(order, read.data.order + 1);
+    }
+  }
   const { 0: client, 1: server } = new WebSocketPair();
   ctx.acceptWebSocket(server, tags);
-  setWatcherState(server, state);
+  server.serializeAttachment({ v: watcherStateVersion, order, state });
   return {
     socket: server,
     response: new Response(null, { status: 101, webSocket: client }),
@@ -86,19 +97,16 @@ export const closeWatcher = (
 
 /**
  * The object's open watchers (those tagged `tag`, if given), each with its
- * state as `schema` reads it. One whose state this code can't read is
- * closed for the Worker to open again (`watchReopens`); one closing
- * already is left out.
+ * place in the order they were accepted and its state as `schema` reads
+ * it. One whose state this code can't read is closed for the Worker to
+ * open again (`watchReopens`); one closing already is left out.
  */
 export const watchersOf = <T>(
   ctx: DurableObjectState,
   schema: z.ZodType<T>,
   tag?: string
-): { socket: WebSocket; state: T }[] => {
-  const carried = z.object({
-    v: z.literal(watcherStateVersion),
-    state: schema,
-  });
+): { socket: WebSocket; order: number; state: T }[] => {
+  const carried = carriedSchema.extend({ state: schema });
   return ctx.getWebSockets(tag).flatMap((socket) => {
     if (socket.readyState !== WebSocket.OPEN) {
       return [];
@@ -108,7 +116,7 @@ export const watchersOf = <T>(
       closeWatcher(socket, watchReopens, "Open again");
       return [];
     }
-    return [{ socket, state: read.data.state }];
+    return [{ socket, order: read.data.order, state: read.data.state }];
   });
 };
 
@@ -124,11 +132,8 @@ export const sendFrame = (socket: WebSocket, frame: unknown): void => {
   }
 };
 
-/** A watcher's state, by a person: who, and since when (oldest first). */
-export const personWatcherSchema = z.object({
-  personId: z.string(),
-  at: z.number(),
-});
+/** A watcher's state, by a person: who. */
+export const personWatcherSchema = z.object({ personId: z.string() });
 
 /**
  * Makes room for one more of `personId`'s watchers among `watchers`: past
@@ -138,6 +143,7 @@ export const personWatcherSchema = z.object({
 export const makeRoom = (
   watchers: readonly {
     socket: WebSocket;
+    order: number;
     state: z.infer<typeof personWatcherSchema>;
   }[],
   personId: string,
@@ -145,7 +151,7 @@ export const makeRoom = (
 ): void => {
   const theirs = watchers
     .filter(({ state }) => state.personId === personId)
-    .toSorted((a, b) => a.state.at - b.state.at);
+    .toSorted((a, b) => a.order - b.order);
   for (const { socket } of theirs.slice(
     0,
     Math.max(0, theirs.length - most + 1)

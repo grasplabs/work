@@ -83,11 +83,7 @@ export const acceptPersonSocket = (
     return new Response(null, { status: 400 });
   }
   makeRoom(watchersOf(ctx, personWatcherSchema, tag), personId, maxConnections);
-  const { socket, response } = acceptWatcher(
-    ctx,
-    { personId, at: Date.now() },
-    [tag]
-  );
+  const { socket, response } = acceptWatcher(ctx, { personId }, [tag]);
   if (tag === listTag) {
     const sent = new ChatListWatch();
     listSent.set(socket, sent);
