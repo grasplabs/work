@@ -129,7 +129,8 @@ describe("the agent building an independent workflow", () => {
     // agent creates and publishes none.
     const made = await person.api.workflowResources.create(name);
     await publishOverRpc(person.api, made.id, definitionOf("first"));
-    const before = await allEvents();
+    const subject = { kind: "workflow", id: made.id } as const;
+    const before = await allEvents(subject);
     const earlier = new Set(before.map(({ id }) => id));
     const build = `export default async (self, env) => {
       const created = { id: ${JSON.stringify(made.id)} };
@@ -193,7 +194,7 @@ describe("the agent building an independent workflow", () => {
     });
     // What it changed, each the agent's, acting for the person.
     const events = await vi.waitFor(async () => {
-      const all = await allEvents();
+      const all = await allEvents(subject);
       const changes = all.filter(
         ({ id, action, target }) =>
           !earlier.has(id) &&

@@ -6,7 +6,6 @@ import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
-import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
@@ -41,17 +40,27 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
+import {
+  changesOver,
+  contentHashOf as heldHashOf,
+  targetTypes,
+  touchedPaths,
+} from "./draft-store.ts";
+import type { ChatWriter, Kept, Who } from "./draft-store.ts";
 import { appPreview, draftWatch } from "./durable-objects.ts";
 
-// The draft of an App or a workflow (GRA-1665): one per subject, in core's
-// database, shared by everyone who builds it and by their chats' agents
-// (agent-builds.ts, agent-workflow-build.ts, drafts-rpc.ts). Only core
-// calls these, having checked the writer may write the subject's draft
-// (its kind's `editable`) and, for an agent, that its code run is still
-// open. What differs by kind (who may write, which version a draft is
-// over, a version's files) is its `DraftKind` (apps.ts,
-// workflow-resources.ts); publishing a draft is publish.ts's, with each
-// kind's `PublishSteps`.
+// The draft of an App (GRA-1665): one per App, in core's database, shared
+// by everyone who builds it and by their chats' agents (agent-builds.ts,
+// drafts-rpc.ts). A workflow's draft is in its own object instead
+// (draft-store.ts, object-drafts.ts), as an App's will be. Only core calls
+// these, having checked the writer may write the App's draft (its kind's
+// `editable`) and, for an agent, that its code run is still open. What
+// differs by kind (who may write, which version a draft is over, a
+// version's files) is its `DraftKind` (apps.ts, workflow-resources.ts);
+// publishing a draft is publish.ts's, with each kind's `PublishSteps`.
+// The readers of what a chat worked on (`chatWork`, `turnSubjects`,
+// `chatsWorkedOn`) read the checkpoints here, a workflow's too
+// (`keepChatWork`).
 //
 // Threat model, and how each is closed:
 //
@@ -118,8 +127,6 @@ export interface DraftKind {
    * (session-check.ts, `fullAccess`).
    */
   editable: (env: Env, by: Acting, input: unknown) => Promise<string>;
-  /** That `by` may still write subject `id`'s draft, as SQL. */
-  stillEditable: (id: string, by: Builder) => SQL;
   /** The version live now; null for none. */
   currentVersion: (env: Env, id: string) => Promise<number | null>;
   /**
@@ -160,12 +167,6 @@ export interface DraftKind {
   };
 }
 
-/** The chat whose agent writes a draft: in which turn and code step. */
-export interface ChatWriter extends ChatRef {
-  turnId: string | null;
-  callId: string | null;
-}
-
 /**
  * Who writes a draft, `by`, one of the subject's builders: a chat's agent
  * acting for the chat's person, in turn `turnId` and its code step
@@ -176,6 +177,15 @@ export type DraftWriter = { by: Acting } & (
   | { chat: ChatWriter }
   | { detail: Record<string, AuditDetailValue> }
 );
+
+/**
+ * A kind whose drafts are still in core's database (an App, until its
+ * draft moves into its own object as a workflow's did): that `by` may
+ * still write subject `id`'s draft, as SQL.
+ */
+export type CentralKind = DraftKind & {
+  stillEditable: (id: string, by: Builder) => SQL;
+};
 
 /** Core's database, as a draft's write batches over it. */
 type CoreDb = ReturnType<typeof drizzle<Record<string, never>, D1Database>>;
@@ -191,12 +201,6 @@ type SubjectTable =
 /** A subject's rows of `table`, as SQL. */
 const ofSubject = (table: SubjectTable, { kind, id }: Subject) =>
   and(eq(table.subjectKind, kind), eq(table.subjectId, id));
-
-/** The audit log's target for each kind of subject. */
-const targetTypes: Readonly<Record<SubjectKind, string>> = {
-  app: "app",
-  workflow: "workflow_resource",
-};
 
 /**
  * The label the next version of `subject` to go live takes at `at`
@@ -349,17 +353,7 @@ export const rebasedOnto = async (
     filesOf(env, kind, id, draft),
     filesOf(env, kind, id, { base: onto, changes: {} }),
   ]);
-  const changes: DraftState["changes"] = {};
-  for (const [path, content] of files) {
-    if (live.get(path) !== content) {
-      changes[path] = content;
-    }
-  }
-  for (const path of live.keys()) {
-    if (!files.has(path)) {
-      changes[path] = null;
-    }
-  }
+  const changes = Object.fromEntries(changesOver(files, live));
   const definitionOf = async (version: number | null) =>
     version === null ? null : await kind.versionDefinition(env, id, version);
   const definition = draft.definition ?? (await definitionOf(draft.base));
@@ -417,7 +411,7 @@ export const draftSummary = async (
  * since its kind's `editable` let them in (`notNullFailed`).
  */
 const nextRevision = (
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   revision: number,
   by: Builder
@@ -523,23 +517,20 @@ const throughGate = async (
 };
 
 /**
- * Tells everyone who follows `subject`'s draft that it moved to
+ * Tells everyone who follows App `subject`'s draft that it moved to
  * `revision` (draft-watch.ts), whoever moved it; read first when the
  * caller can't know it (a publish or roll back, whose batch may have
- * landed over a write since). An App's draft is built for its preview
- * too (`preparePreview`). Never waited for nor thrown for: the write landed,
- * and a follower reads the draft afresh at its next call anyway.
+ * landed over a write since), and has it built for its preview
+ * (`preparePreview`). Never waited for nor thrown for: the write landed,
+ * and a follower reads the draft afresh at its next call anyway. A
+ * workflow's draft object tells its own followers (draft-store.ts).
  */
 export const draftRevised = (
   env: Env,
   subject: Subject,
   revision?: number
 ): void => {
-  waitUntil(
-    subject.kind === "app"
-      ? throughGate(env, subject.id, revision)
-      : tellRevised(env, subject, revision)
-  );
+  waitUntil(throughGate(env, subject.id, revision));
 };
 
 /**
@@ -691,18 +682,19 @@ const storedHashes = async (
   return new Set(rows.map(({ sha256: hash }) => hash));
 };
 
-/** The SHA-256 of what a checkpoint holds: its base, files and definition. */
+/**
+ * The SHA-256 of what a checkpoint holds: its base, files and definition,
+ * as a draft's own object hashes it (draft-store.ts `contentHashOf`).
+ */
 const contentHashOf = async (
   base: number | null,
   files: Record<string, string | null>,
   definition: string | null
 ): Promise<string> =>
-  await sha256Hex(
-    canonicalJson({
-      base,
-      files,
-      definition: definition === null ? null : await sha256Hex(definition),
-    })
+  await heldHashOf(
+    base,
+    files,
+    definition === null ? null : await sha256Hex(definition)
   );
 
 /**
@@ -805,7 +797,7 @@ const keepCheckpoint = async (
  */
 const draftRow = (
   db: CoreDb,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   { base, definition }: { base: number | null; definition: string | null },
   revision: number,
@@ -849,7 +841,7 @@ const draftRow = (
  */
 export const saveDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   draft: DraftState,
   {
@@ -938,7 +930,7 @@ export const saveDraft = async (
  */
 export const emptyDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   {
     revision,
@@ -1082,14 +1074,6 @@ export const emptyDraftStatements = async (
   ];
 };
 
-/** Paths in one stable order, whatever order they were read in. */
-const byPath = (one: string, other: string): number => {
-  if (one === other) {
-    return 0;
-  }
-  return one < other ? -1 : 1;
-};
-
 /** Most checkpoints one `draftCheckpointsOf` call answers. */
 const checkpointsPerPage = 50;
 
@@ -1113,21 +1097,22 @@ const touchedByCheckpoint = (
     held.set(number, each);
   }
   const ascending = checkpoints.toSorted((a, b) => a.number - b.number);
+  const filesOfCheckpoint = (number: number) =>
+    held.get(number) ?? new Map<string, string | null>();
   return new Map(
     ascending.map(({ number, base }, at): [number, string[]] => {
-      const now = held.get(number) ?? new Map<string, string | null>();
       const previous = at === 0 ? undefined : ascending[at - 1];
-      if (previous === undefined || previous.base !== base) {
-        return [number, [...now.keys()].toSorted(byPath)];
-      }
-      const before =
-        held.get(previous.number) ?? new Map<string, string | null>();
-      const paths = new Set([...before.keys(), ...now.keys()]);
       return [
         number,
-        [...paths]
-          .filter((path) => before.get(path) !== now.get(path))
-          .toSorted(byPath),
+        touchedPaths(
+          previous === undefined
+            ? undefined
+            : {
+                base: previous.base,
+                files: filesOfCheckpoint(previous.number),
+              },
+          { base, files: filesOfCheckpoint(number) }
+        ),
       ];
     })
   );
@@ -1259,7 +1244,7 @@ export const readCheckpoint = async (
  */
 const replaceDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting,
   { draft, revision }: { draft: DraftState; revision: number },
@@ -1312,7 +1297,7 @@ const replaceDraft = async (
  */
 export const restoreCheckpoint = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting,
   number: unknown,
@@ -1361,7 +1346,7 @@ const rebaseTries = 3;
  */
 export const rebaseDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting
 ): Promise<void> => {
@@ -1482,17 +1467,70 @@ export const chatsWorkedOn = async (
 };
 
 /**
+ * RELEASE WINDOW (contract: #2917 replaces it, with what a chat's own
+ * object records of its work): keeps what a chat's agent wrote to
+ * `subject`'s draft in that subject's own object (object-drafts.ts),
+ * checkpoint `kept`, as that chat's work: a row here naming the subject,
+ * the chat, its turn and call, and when, without files or content, which
+ * is all `chatWork` and `turnSubjects` read of it; amended with its
+ * checkpoint. A failure is logged and fails nothing: the draft was
+ * written, and the turn's next write keeps it.
+ */
+export const keepChatWork = async (
+  env: Env,
+  subject: Subject,
+  who: Pick<Who, "personId">,
+  chat: ChatWriter,
+  kept: Kept
+): Promise<void> => {
+  const row = {
+    revision: kept.revision,
+    base: kept.base,
+    definition: null,
+    contentHash: kept.contentHash,
+    personId: who.personId,
+    workspaceId: chat.workspaceId,
+    chatId: chat.chatId,
+    turnId: chat.turnId,
+    callId: chat.callId,
+    restoredFrom: null,
+    createdAt: new Date(kept.createdAt),
+  };
+  try {
+    await drizzle(env.DB)
+      .insert(draftCheckpoints)
+      .values({
+        subjectKind: subject.kind,
+        subjectId: subject.id,
+        number: kept.number,
+        ...row,
+      })
+      .onConflictDoUpdate({
+        target: [
+          draftCheckpoints.subjectKind,
+          draftCheckpoints.subjectId,
+          draftCheckpoints.number,
+        ],
+        set: row,
+      });
+  } catch (error) {
+    log.warn("draft.chat_work_unkept", { ...subject, ...errorFields(error) });
+  }
+};
+
+/**
  * Keeps subject `id`, which Build it just made in a chat of `personId`'s
  * (`ChatsApi.build`), as worked on by that chat: its draft as it starts,
  * empty, kept as a checkpoint naming the chat and the plan's call
  * (`chat`), before the chat's agent writes a thing. So the chat is the
  * subject's (`chatsWorkedOn`) and lists it (`chatWork`) the moment it is
  * made, whether its turn then starts or not. The draft itself doesn't
- * move: nothing was written to it.
+ * move: nothing was written to it. A workflow's is its draft object's
+ * (object-drafts.ts `keepMadeInObject`).
  */
 export const keepMadeInChat = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   personId: string,
   chat: ChatWriter

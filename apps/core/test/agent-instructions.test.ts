@@ -7,8 +7,10 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { appKind } from "../src/apps.ts";
 import { installShippedSkills } from "../src/brain-skills.ts";
 import { keepMadeInChat } from "../src/drafts.ts";
+import { keepMadeInObject } from "../src/object-drafts.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
-import { workflowKind } from "../src/workflow-resources.ts";
+import { draftedAt, liveOf } from "../src/workflow-editor.ts";
+import { liveWorkflow } from "../src/workflow-resources.ts";
 import { chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -55,17 +57,25 @@ const workedOn = async (
   personId: string,
   subject: { kind: "app" | "workflow"; id: string }
 ) => {
-  await keepMadeInChat(
+  const chat = {
+    workspaceId,
+    chatId: chatIdSchema.parse(chatId),
+    turnId: null,
+    callId: null,
+  };
+  if (subject.kind === "app") {
+    await keepMadeInChat(env, appKind, subject.id, personId, chat);
+    return;
+  }
+  const workflow = await liveWorkflow(env, subject.id);
+  if (workflow === undefined) {
+    throw new Error("No such workflow");
+  }
+  await keepMadeInObject(
     env,
-    subject.kind === "app" ? appKind : workflowKind,
-    subject.id,
-    personId,
-    {
-      workspaceId,
-      chatId: chatIdSchema.parse(chatId),
-      turnId: null,
-      callId: null,
-    }
+    draftedAt(env, subject.id, liveOf(workflow)),
+    { userId: personId, staff: false },
+    chat
   );
 };
 

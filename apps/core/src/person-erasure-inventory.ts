@@ -178,6 +178,16 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "drafts of Apps and workflows they wrote",
   },
   "core.draft_blobs": { company: "drafts of Apps and workflows they wrote" },
+  // A workflow's draft in its own object (draft-store.ts), the company's
+  // as a draft here is; erased with the workflow, never with a person.
+  "draftStore.draft": { company: "drafts of workflows they wrote" },
+  "draftStore.checkpoints": { company: "drafts of workflows they wrote" },
+  "draftStore.blobs": { company: "drafts of workflows they wrote" },
+  "draftStore.base": noPerson,
+  "draftStore.base_files": { company: "a published version's files" },
+  "draftStore.audit_outbox": {
+    kept: "audit events on their way to the log (D2)",
+  },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },
@@ -996,6 +1006,8 @@ export const reviewedPersonColumns: Readonly<
   "dataStore.sdk_records": ["owner_id"],
   "dataStore.sdk_schema_backfills": ["cursor_owner"],
   "dataStore.sdk_store": ["deleted_by"],
+  "draftStore.checkpoints": ["person_id"],
+  "draftStore.draft": ["updated_by"],
   "onboarding.approvals": ["person"],
   "onboarding.asked_about": ["person"],
   "onboarding.brain_interviews": ["person", "user_id"],

@@ -1,0 +1,452 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { DraftChange, Writer } from "../src/draft-store.ts";
+import { chatWork } from "../src/drafts.ts";
+import { draftWatch } from "../src/durable-objects.ts";
+import {
+  chatsOfObject,
+  checkpointsOfObject,
+  discardInObject,
+  draftOfObject,
+  restoreInObject,
+  whoOf,
+  writeToObject,
+} from "../src/object-drafts.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { publish, rollback } from "../src/publish.ts";
+import {
+  editWorkflowDraft,
+  workflowDraft,
+  workflowDrafted,
+} from "../src/workflow-editor.ts";
+import {
+  createWorkflowResource,
+  deleteWorkflowResource,
+  eraseDeletedDrafts,
+  workflowKind,
+} from "../src/workflow-resources.ts";
+import { allEvents } from "./audit-events.ts";
+import { greetingOf } from "./json-workflow-apps.ts";
+import { person } from "./sealed-run-harness.ts";
+import { outcome, unique } from "./sign-in.ts";
+
+// A workflow's draft in its own object (draft-store.ts, in draft-watch.ts),
+// from its threat model: it follows what core's database made live, also
+// when a Worker of the release before made it (the 15 minutes after a
+// deploy), refuses a call read at an older generation, answers a change
+// sent again under its key as landed and refuses its key with another,
+// writes nothing once erased, and is erased by the clock when its
+// deletion's erasure failed. Each test makes its own people and workflows.
+
+/** Writes `text` into workflow `id`'s draft over the revision it is at. */
+const saved = async (by: Identity, id: string, text: string) => {
+  const { revision } = await workflowDraft(env, by, id);
+  return await editWorkflowDraft(env, by, id, { revision, source: text });
+};
+
+/** A workflow of `by`'s, its draft written `text` and published. */
+const publishedWorkflow = async (by: Identity, text: string) => {
+  const workflow = await createWorkflowResource(env, by, `flow-${unique()}`);
+  await saved(by, workflow.id, text);
+  const { revision } = await workflowDraft(env, by, workflow.id);
+  await publish(env, workflowKind, by, workflow.id, revision);
+  return workflow;
+};
+
+/** How many rows `table` of workflow `id`'s draft object holds. */
+const rowsOf = async (
+  id: string,
+  table: "draft" | "checkpoints" | "blobs"
+): Promise<number> =>
+  await runInDurableObject(
+    draftWatch(env, { kind: "workflow", id }),
+    (_object, state) => {
+      const [row] = state.storage.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+        .toArray();
+      return row?.n ?? 0;
+    }
+  );
+
+/**
+ * Whether `statements` are the batch that makes a version live: the one
+ * that records which draft revision it was made from.
+ */
+const activates = (statements: readonly D1PreparedStatement[]): boolean =>
+  statements.some((statement) =>
+    /^update "workflow_resource_versions" set "from_revision"/iu.test(
+      String(Reflect.get(statement, "statement"))
+    )
+  );
+
+/** `env` with workflow drafts' objects whose `method` fails as `failure` says. */
+const objectsFailing = (method: string, failure: () => Error): Env => ({
+  ...env,
+  DRAFT_WATCHES: new Proxy(env.DRAFT_WATCHES, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "getByName" && typeof value === "function") {
+        return (key: string): unknown =>
+          new Proxy(Reflect.apply(value, target, [key]), {
+            get: (stub, called): unknown =>
+              called === method
+                ? async () => {
+                    await Promise.resolve();
+                    throw failure();
+                  }
+                : Reflect.get(stub, called),
+          });
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  }),
+});
+
+describe("a workflow's draft in its own object", () => {
+  it("starts from the version live, whatever the central draft tables still hold for it", async () => {
+    const ada = await person("builder");
+    const first = greetingOf(undefined, "v1");
+    const workflow = await publishedWorkflow(ada, first);
+    // As a Worker of the release before writes it, in the minutes after
+    // a deploy: never read by this one.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, 1, 7, NULL, ?, ?)"
+      ).bind(workflow.id, Date.now(), ada.userId),
+      env.DB.prepare(
+        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', ?)"
+      ).bind(workflow.id, greetingOf(undefined, "Old")),
+    ]);
+    const draft = await workflowDraft(env, ada, workflow.id);
+
+    expect({ source: draft.source, revision: draft.revision }).toStrictEqual({
+      source: first,
+      revision: 2,
+    });
+  });
+
+  it("follows a version a Worker of the release before made live: emptied over it, what it held audited as discarded once and kept to restore", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const two = await workflowDraft(env, ada, workflow.id);
+    await publish(env, workflowKind, ada, workflow.id, two.revision);
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    await rollback(env, workflowKind, ada, workflow.id, 1, revision);
+    const mine = greetingOf(undefined, "Mine");
+    await saved(ada, workflow.id, mine);
+    // That release makes version 2 live again, saying nothing of a draft
+    // revision: its batch writes no `from_revision`.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE workflow_resource_versions SET from_revision = NULL WHERE workflow_resource_id = ? AND version = 2"
+      ).bind(workflow.id),
+      env.DB.prepare(
+        "UPDATE workflow_resources SET current_version = 2 WHERE id = ?"
+      ).bind(workflow.id),
+    ]);
+
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const draft = await draftOfObject(drafted, ada);
+    const [emptied, held] = await checkpointsOfObject(drafted, ada);
+    if (held === undefined) {
+      throw new Error("Nothing kept to restore");
+    }
+    await restoreInObject(drafted, ada, held.number, draft.revision);
+    const restored = await workflowDraft(env, ada, workflow.id);
+    const events = await allEvents(drafted.subject);
+
+    expect({
+      draft: { base: draft.base, changed: draft.changed },
+      emptied: { base: emptied?.base, changes: emptied?.changes },
+      restored: restored.source,
+      discarded: events.filter(
+        ({ action, target, detail }) =>
+          action === "draft.discarded" &&
+          target?.id === workflow.id &&
+          detail.version === 2
+      ).length,
+    }).toStrictEqual({
+      draft: { base: 2, changed: [] },
+      emptied: { base: 2, changes: 0 },
+      restored: mine,
+      discarded: 1,
+    });
+  });
+
+  it("refuses a call read at an older generation than one it followed", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const before = await workflowDrafted(env, ada, workflow.id);
+    const { revision } = await draftOfObject(before, ada);
+    await publish(env, workflowKind, ada, workflow.id, revision);
+    const after = await draftOfObject(
+      await workflowDrafted(env, ada, workflow.id),
+      ada
+    );
+
+    await expect(
+      outcome(
+        writeToObject(env, before, ada, {
+          revision: after.revision,
+          changes: { "workflow.json": greetingOf(undefined, "Late") },
+        })
+      )
+    ).resolves.toBe("draft.conflict");
+  });
+
+  it("answers a change sent again under its key as landed, once, and refuses its key with another change", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const { subject, live } = await workflowDrafted(env, ada, workflow.id);
+    const object = draftWatch(env, subject);
+    const writer: Writer = { ...whoOf(ada), chat: null, detail: {} };
+    const change: DraftChange = {
+      over: 0,
+      key: crypto.randomUUID(),
+      changes: { "workflow.json": greetingOf(undefined, "Once") },
+    };
+    const first = await object.write(live, writer, change);
+    const again = await object.write(live, writer, change);
+    const other = await outcome(
+      object.write(live, writer, {
+        ...change,
+        changes: { "workflow.json": greetingOf(undefined, "Other") },
+      })
+    );
+    const events = await allEvents(subject);
+
+    expect({
+      again: again.kept,
+      revision: again.draft.revision,
+      other,
+      checkpoints: await rowsOf(workflow.id, "checkpoints"),
+      saved: events.filter(
+        ({ action, target }) =>
+          action === "draft.saved" && target?.id === workflow.id
+      ).length,
+    }).toStrictEqual({
+      again: first.kept,
+      revision: 1,
+      other: "draft.invalid",
+      checkpoints: 1,
+      saved: 1,
+    });
+  });
+
+  it("keeps a discard as an empty checkpoint, audited, refusing a write over the revision before it and restoring what it discarded", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const kept = greetingOf(undefined, "Kept");
+    const { revision } = await saved(ada, workflow.id, kept);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    await discardInObject(drafted, ada, revision);
+    const stale = await outcome(
+      editWorkflowDraft(env, ada, workflow.id, { revision, source: kept })
+    );
+    const [discarded, written] = await checkpointsOfObject(drafted, ada);
+    await restoreInObject(drafted, ada, written?.number ?? 0, revision + 1);
+    const restored = await workflowDraft(env, ada, workflow.id);
+    const events = await allEvents(drafted.subject);
+
+    expect({
+      stale,
+      discarded: { changes: discarded?.changes, touched: discarded?.touched },
+      restored: restored.source,
+      audited: events
+        .filter(({ target }) => target?.id === workflow.id)
+        .map(({ action }) => action)
+        .filter((action) => action.startsWith("draft.")),
+    }).toStrictEqual({
+      stale: "draft.conflict",
+      discarded: { changes: 0, touched: ["workflow.json"] },
+      restored: kept,
+      audited: ["draft.saved", "draft.discarded", "draft.restored"],
+    });
+  });
+
+  it("keeps one checkpoint for an agent's turn, amended after a restart of its object, as the chat's work and among the chats that worked on it", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const workspaceId = personalWorkspaceId(ada.userId);
+    const chat = {
+      workspaceId,
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+      turnId: `turn-${unique()}`,
+      callId: "call-1",
+    };
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const first = await writeToObject(env, drafted, ada, {
+      revision: 0,
+      changes: { "workflow.json": greetingOf(undefined, "First") },
+      chat,
+    });
+    await runInDurableObject(drafted.object(), (_object, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    await writeToObject(env, drafted, ada, {
+      revision: first.revision,
+      changes: { "workflow.json": greetingOf(undefined, "Second") },
+      chat: { ...chat, callId: "call-2" },
+    });
+
+    const checkpoints = await checkpointsOfObject(drafted, ada);
+    const worked = await chatWork(env, chat);
+
+    expect({
+      checkpoints: checkpoints.map(({ number, callId, chatId }) => ({
+        number,
+        callId,
+        chatId,
+      })),
+      worked: worked.map(({ kind, id, callId }) => ({ kind, id, callId })),
+      chats: await chatsOfObject(drafted, ada, workspaceId),
+    }).toStrictEqual({
+      checkpoints: [{ number: 1, callId: "call-2", chatId: chat.chatId }],
+      worked: [{ kind: "workflow", id: workflow.id, callId: "call-2" }],
+      chats: [chat.chatId],
+    });
+  });
+
+  it("is erased once its workflow is deleted: a write read before lands nothing", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await saved(ada, workflow.id, greetingOf(undefined, "Secret default"));
+    const before = await workflowDrafted(env, ada, workflow.id);
+    await deleteWorkflowResource(env, ada, workflow.id);
+    const late = await outcome(
+      writeToObject(env, before, ada, {
+        revision: 1,
+        changes: { "workflow.json": greetingOf(undefined, "Late") },
+      })
+    );
+
+    expect({
+      late,
+      read: await outcome(workflowDraft(env, ada, workflow.id)),
+      rows: await Promise.all([
+        rowsOf(workflow.id, "draft"),
+        rowsOf(workflow.id, "checkpoints"),
+        rowsOf(workflow.id, "blobs"),
+      ]),
+    }).toStrictEqual({
+      late: "draft.conflict",
+      read: "workflow.resource_unavailable",
+      rows: [0, 0, 0],
+    });
+  });
+
+  it("is erased by the clock when its erasure at the deletion failed", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await saved(ada, workflow.id, greetingOf(undefined, "Secret default"));
+    await deleteWorkflowResource(
+      objectsFailing("erase", () => new Error("Network connection lost.")),
+      ada,
+      workflow.id
+    );
+    const owed = await rowsOf(workflow.id, "checkpoints");
+    await eraseDeletedDrafts(env);
+    const erased = await env.DB.prepare(
+      "SELECT draft_erased_at IS NOT NULL AS erased FROM workflow_resources WHERE id = ?"
+    )
+      .bind(workflow.id)
+      .first<{ erased: number }>();
+
+    expect({
+      owed,
+      left: await rowsOf(workflow.id, "checkpoints"),
+      erased: erased?.erased,
+    }).toStrictEqual({ owed: 1, left: 0, erased: 1 });
+  });
+
+  it("is unavailable, to try again, from an object still on the release before", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const lacking = objectsFailing(
+      "files",
+      () =>
+        new TypeError('The RPC receiver does not implement the method "files".')
+    );
+
+    await expect(
+      outcome(workflowDraft(lacking, ada, workflow.id))
+    ).resolves.toBe("draft.unavailable");
+  });
+
+  it("leaves its revision where it is when a Worker of the release before tells it of one", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const { revision } = await saved(
+      ada,
+      workflow.id,
+      greetingOf(undefined, "Mine")
+    );
+    await draftWatch(env, { kind: "workflow", id: workflow.id }).revised(40);
+    const draft = await workflowDraft(env, ada, workflow.id);
+
+    expect({ revision: draft.revision, source: draft.source }).toStrictEqual({
+      revision,
+      source: greetingOf(undefined, "Mine"),
+    });
+  });
+
+  it("answers a publish whose batch landed but whose answer was lost as made, the draft emptied over it once", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    let lost = false;
+    const lossy: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, name): unknown => {
+          if (name !== "batch") {
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+          return async (statements: D1PreparedStatement[]) => {
+            const result = await target.batch(statements);
+            if (!lost && activates(statements)) {
+              lost = true;
+              throw new Error("Network connection lost.");
+            }
+            return result;
+          };
+        },
+      }),
+    };
+
+    const live = await publish(lossy, workflowKind, ada, workflow.id, revision);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const draft = await draftOfObject(drafted, ada);
+    const [emptied] = await checkpointsOfObject(drafted, ada);
+    const events = await allEvents(drafted.subject);
+
+    expect({
+      lost,
+      live: live.version,
+      draft: { base: draft.base, changed: draft.changed },
+      emptied: { base: emptied?.base, changes: emptied?.changes },
+      published: events.filter(
+        ({ action, target }) =>
+          action === "version.published" && target?.id === workflow.id
+      ).length,
+    }).toStrictEqual({
+      lost: true,
+      live: 2,
+      draft: { base: 2, changed: [] },
+      emptied: { base: 2, changes: 0 },
+      published: 2,
+    });
+  });
+});

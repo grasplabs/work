@@ -26,7 +26,7 @@ import { admitEffect } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
-import type { ChatWriter } from "./drafts.ts";
+import type { ChatWriter } from "./draft-store.ts";
 import { workspace } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";

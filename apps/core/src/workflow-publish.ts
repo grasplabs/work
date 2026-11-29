@@ -205,6 +205,30 @@ const activate = async (
 };
 
 /**
+ * The statement that records version `version` of workflow `id` as made
+ * from draft revision `revision` (null: a roll back, made from none), in
+ * the batch that makes it live, only if `live` holds: what its draft's
+ * object follows (draft-store.ts, the fence).
+ */
+export const fromRevisionOf = (
+  env: Env,
+  id: string,
+  version: number,
+  revision: number | null,
+  live: SQL
+): BatchItem<"sqlite"> =>
+  drizzle(env.DB)
+    .update(workflowResourceVersions)
+    .set({ fromRevision: revision })
+    .where(
+      and(
+        eq(workflowResourceVersions.workflowResourceId, id),
+        eq(workflowResourceVersions.version, version),
+        live
+      )
+    );
+
+/**
  * How a workflow's draft is published (publish.ts): its one file,
  * `workflow.json`, checked as the profile and the catalog take it
  * (`definitionProblems`), built as its next version

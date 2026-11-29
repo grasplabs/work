@@ -1117,6 +1117,13 @@ export const apps = sqliteTable(
      */
     removedAt: timestamp("removed_at"),
     removedBy: text("removed_by"),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, archiving, unarchiving and removal (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -1509,6 +1516,12 @@ export const appVersions = sqliteTable(
      * its write commits. Null while it has none.
      */
     picture: text(),
+    /**
+     * The draft revision a publish made this version of, set in the batch
+     * that makes it live, and cleared by a roll back to it: what its
+     * draft's object empties over (draft-store.ts, the fence).
+     */
+    fromRevision: integer("from_revision"),
   },
   (table) => [
     primaryKey({ columns: [table.appId, table.version] }),
@@ -4837,6 +4850,19 @@ export const workflowResources = sqliteTable(
      * `name` stays the key everything references.
      */
     title: text(),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, and its deletion (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
+    /**
+     * When its draft's object was erased after its deletion
+     * (workflow-resources.ts, `eraseDeletedDrafts`); null while that is
+     * owed, or for a live workflow.
+     */
+    draftErasedAt: timestamp("draft_erased_at"),
   },
   (table) => [
     // Listing reads a person's own workflows by owner (`listWorkflowResources`).
@@ -4911,6 +4937,12 @@ export const workflowResourceVersions = sqliteTable(
      * again. Null for a version never live.
      */
     label: text(),
+    /**
+     * The draft revision a publish made this version of, set in the batch
+     * that makes it live, and cleared by a roll back to it: what its
+     * draft's object empties over (draft-store.ts, the fence).
+     */
+    fromRevision: integer("from_revision"),
   },
   (table) => [
     primaryKey({ columns: [table.workflowResourceId, table.version] }),

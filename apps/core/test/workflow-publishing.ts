@@ -3,9 +3,8 @@ import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { draftOf } from "../src/drafts.ts";
 import { publish } from "../src/publish.ts";
-import { editWorkflowDraft } from "../src/workflow-editor.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
 
 /**
@@ -45,7 +44,7 @@ export const publishDefinition = async (
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     ...by,
   };
-  const { revision } = await draftOf(env, workflowKind, id);
+  const { revision } = await workflowDraft(env, person, id);
   await editWorkflowDraft(env, person, id, { revision, source: definition });
   const live = await publish(env, workflowKind, person, id, revision + 1);
   return await workflowVersion(env, person, id, live.version);

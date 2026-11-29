@@ -1,4 +1,5 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
+import type { Draft } from "@grasp-os/shared/drafts";
 import {
   workflowDraftEditSchema,
   workflowStepEditSchema,
@@ -12,23 +13,28 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { z } from "zod";
 
 import type { Acting } from "./auth/identity.ts";
-import { draftOf, filesOf, saveDraft } from "./drafts.ts";
-import type { ChatWriter, DraftState, DraftWriter } from "./drafts.ts";
+import type { ChatWriter, Live } from "./draft-store.ts";
+import { draftWatch } from "./durable-objects.ts";
+import { filesOfObject, writeToObject } from "./object-drafts.ts";
+import type { Drafted } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import { workflowDiagram } from "./workflow-diagram.ts";
+import { fromRevisionOf } from "./workflow-publish.ts";
 import {
-  workflowKind,
   definitionProblems,
+  requireWorkflowRole,
   workflowFile,
 } from "./workflow-resources.ts";
 import { applyStepEdit } from "./workflow-steps.ts";
 
 // A workflow's draft as its editor and its builders' agents write it
-// (platform specification 13.10 and 22.7): one file, `workflow.json`, in
-// the draft every subject shares (drafts.ts), whose revisions, conflicts,
-// checkpoints and audit are drafts.ts's. Nothing runs a draft but a test
-// run of an exact revision (workflows/candidate-runs.ts); a person
-// publishes it (publish.ts, workflow-publish.ts).
+// (platform specification 13.10 and 22.7): one file, `workflow.json`,
+// kept in the workflow's own draft object (draft-watch.ts, the store
+// draft-store.ts), whose revisions, conflicts, checkpoints and audit are
+// the store's. Every call is let in here first (`workflowDrafted`), with
+// what is live of the workflow as that check read it. Nothing runs a
+// draft but a test run of an exact revision (workflows/candidate-runs.ts);
+// a person publishes it (publish.ts, workflow-publish.ts).
 //
 // Threat model, and how each is closed:
 //
@@ -81,14 +87,54 @@ const starterDefinition = `${JSON.stringify(
   2
 )}\n`;
 
-/** The text of workflow `id`'s `draft`: its `workflow.json`. */
-const textOf = async (
+/** A workflow as its draft's object follows it (draft-store.ts `Live`). */
+export const liveOf = (workflow: {
+  currentVersion: number | null;
+  draftGeneration: number;
+  fromRevision: number | null;
+}): Live => ({
+  version: workflow.currentVersion,
+  generation: workflow.draftGeneration,
+  fromRevision: workflow.fromRevision,
+});
+
+/** Workflow `id`'s draft object, with `live` read of it. */
+export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
+  const subject = { kind: "workflow" as const, id };
+  return {
+    subject,
+    live,
+    object: () => draftWatch(env, subject),
+    fromRevision: (version, revision, made) =>
+      fromRevisionOf(env, id, version, revision, made),
+  };
+};
+
+/**
+ * The workflow `input` names, whose draft `by` may read and write: one
+ * they build that isn't deleted (`requireWorkflowRole`), checked once, at
+ * the start of the call, with what is live of it.
+ */
+export const workflowDrafted = async (
   env: Env,
-  id: string,
-  draft: DraftState
-): Promise<string> => {
-  const files = await filesOf(env, workflowKind, id, draft);
-  return files.get(workflowFile) ?? starterDefinition;
+  by: Acting,
+  input: unknown
+): Promise<Drafted> => {
+  const workflow = await requireWorkflowRole(env, by, input, "builder");
+  return draftedAt(env, workflow.id, liveOf(workflow));
+};
+
+/** The text of a workflow's draft: its `workflow.json`. */
+const textOf = (files: Readonly<Record<string, string>>): string =>
+  files[workflowFile] ?? starterDefinition;
+
+/** The draft of `drafted` and its text, for `by`. */
+const readText = async (
+  drafted: Drafted,
+  by: Acting
+): Promise<{ revision: number; source: string }> => {
+  const { revision, files } = await filesOfObject(drafted, by);
+  return { revision, source: textOf(files) };
 };
 
 /** `source`, at `revision`, as the editor shows it. */
@@ -111,20 +157,25 @@ const shown = async (
 };
 
 /**
- * The text of workflow `id`'s draft at exactly `revision`, for a test run
- * of it (workflows/candidate-runs.ts): `draft.conflict` once the draft
- * moved past it. Whether it passes is the run's to check.
+ * The text of `workflow`'s draft, which `by` builds (as
+ * `requireWorkflowRole` read it), at exactly `revision`, for a test run of
+ * it (workflows/candidate-runs.ts): `draft.conflict` once the draft moved
+ * past it. Whether it passes is the run's to check.
  */
 export const draftText = async (
   env: Env,
-  id: string,
+  by: Acting,
+  workflow: Parameters<typeof liveOf>[0] & { id: string },
   revision: number
 ): Promise<string> => {
-  const draft = await draftOf(env, workflowKind, id);
-  if (draft.revision !== revision) {
+  const read = await readText(
+    draftedAt(env, workflow.id, liveOf(workflow)),
+    by
+  );
+  if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  return await textOf(env, id, draft);
+  return read.source;
 };
 
 /** Workflow `id`'s draft, for `by`, who must build it (`WorkflowDraft`). */
@@ -133,60 +184,44 @@ export const workflowDraft = async (
   by: Acting,
   input: unknown
 ): Promise<WorkflowDraft> => {
-  const id = await workflowKind.readable(env, by, input);
-  const draft = await draftOf(env, workflowKind, id);
-  return await shown(env, by, id, draft.revision, await textOf(env, id, draft));
+  const drafted = await workflowDrafted(env, by, input);
+  const { revision, source } = await readText(drafted, by);
+  return await shown(env, by, drafted.subject.id, revision, source);
 };
 
+/** How an edit is written: by a chat's agent, admitted, or a canvas step. */
+interface Edit {
+  chat?: ChatWriter;
+  admit?: () => Promise<void>;
+  step?: { kind: "change" | "insert"; pointer: string };
+}
+
 /**
- * Saves `input` (`workflowDraftEditSchema`) as workflow `id`'s draft for
- * `by`, who may write it (`workflowKind.editable`), over the revision they
- * read (`draft.conflict` otherwise): as their own checkpoint, or the turn
- * of `chat`'s agent's. The text is kept as written, problems and all; a
- * text that is the live version's again is no change. `step` names the
- * step edited on the canvas, which its audit event names. `admit`, if
- * given, admits the write right before it commits. Answers the draft as
- * saved.
+ * Saves `source` over `revision` into `drafted`'s draft for `by`: as
+ * their own checkpoint, or the turn of `chat`'s agent's; a text that is
+ * the live version's again is no change (draft-store.ts). The text is
+ * kept as written, problems and all. `admit`, if given, admits the write
+ * right before it is sent. Answers the draft as the editor shows it, and
+ * as its builders see it.
  */
-export const editWorkflowDraft = async (
+const saveText = async (
   env: Env,
   by: Acting,
-  workflowInput: unknown,
-  input: unknown,
-  {
-    chat,
-    admit,
-    step,
-  }: {
-    chat?: ChatWriter;
-    admit?: () => Promise<void>;
-    step?: { kind: "change" | "insert"; pointer: string };
-  } = {}
-): Promise<WorkflowDraft> => {
-  const id = await workflowKind.editable(env, by, workflowInput);
-  const { revision, source: given } = workflowResourceErrors.parse(
-    "workflow.resource_invalid",
-    workflowDraftEditSchema,
-    input
-  );
+  drafted: Drafted,
+  { revision, source: given }: { revision: number; source: string },
+  { chat, admit, step }: Edit
+): Promise<{ shown: WorkflowDraft; draft: Draft }> => {
+  const { id } = drafted.subject;
   // Each App function it calls named as its App names it now: the hint
   // its code's member is named by (workflow-app-functions.ts).
   const source = await withCurrentFunctionNames(env, by, given);
-  const draft = await draftOf(env, workflowKind, id);
-  if (draft.revision !== revision) {
-    throw draftErrors.create("draft.conflict");
-  }
-  // The live version's text, whatever version the draft is over: only
-  // that is no change, as a draft with no changes reads as it.
-  const live = await filesOf(env, workflowKind, id, {
-    base: await workflowKind.liveBase(env, id),
-    changes: {},
-  });
   const after = await shown(env, by, id, revision + 1, source);
-  const writer: DraftWriter =
-    chat === undefined
+  await admit?.();
+  const draft = await writeToObject(env, drafted, by, {
+    revision,
+    changes: { [workflowFile]: source },
+    ...(chat === undefined
       ? {
-          by,
           detail: {
             problems: after.problems.length,
             ...(step === undefined
@@ -194,18 +229,31 @@ export const editWorkflowDraft = async (
               : { step: step.kind, stepPointer: step.pointer }),
           },
         }
-      : { by, chat };
-  await saveDraft(
-    env,
-    workflowKind,
-    id,
-    draft,
-    live.get(workflowFile) === source
-      ? { changes: {}, unchanged: [workflowFile] }
-      : { changes: { [workflowFile]: source } },
-    writer,
-    admit
+      : { chat }),
+  });
+  return { shown: after, draft };
+};
+
+/**
+ * Saves `input` (`workflowDraftEditSchema`) as workflow `id`'s draft for
+ * `by`, who may write it (`workflowDrafted`), over the revision they read
+ * (`draft.conflict` otherwise), as `saveText` saves it. Answers the draft
+ * as saved.
+ */
+export const editWorkflowDraft = async (
+  env: Env,
+  by: Acting,
+  workflowInput: unknown,
+  input: unknown,
+  edit: Omit<Edit, "step"> = {}
+): Promise<WorkflowDraft> => {
+  const drafted = await workflowDrafted(env, by, workflowInput);
+  const edited = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    workflowDraftEditSchema,
+    input
   );
+  const { shown: after } = await saveText(env, by, drafted, edited, edit);
   return after;
 };
 
@@ -216,8 +264,8 @@ const workflowChangesSchema = z.strictObject({ [workflowFile]: z.string() });
  * Writes `changes` into workflow `input`'s draft for `by` over
  * `revision`, the one they read (`drafts.write`): its one file,
  * `workflow.json`, given whole, saved as `editWorkflowDraft` saves it;
- * any other path, or deleting it, is `draft.invalid`. Answers the
- * workflow's ID.
+ * any other path, or deleting it, is `draft.invalid`. Answers the draft
+ * as its builders see it.
  */
 export const writeWorkflowDraft = async (
   env: Env,
@@ -225,15 +273,20 @@ export const writeWorkflowDraft = async (
   input: unknown,
   revision: number,
   changes: unknown
-): Promise<string> => {
-  const id = await workflowKind.editable(env, by, input);
+): Promise<Draft> => {
+  const drafted = await workflowDrafted(env, by, input);
   const { [workflowFile]: source } = draftErrors.parse(
     "draft.invalid",
     workflowChangesSchema,
     changes
   );
-  await editWorkflowDraft(env, by, id, { revision, source });
-  return id;
+  const edited = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    workflowDraftEditSchema,
+    { revision, source }
+  );
+  const { draft } = await saveText(env, by, drafted, edited, {});
+  return draft;
 };
 
 /**
@@ -248,29 +301,33 @@ export const editWorkflowStep = async (
   by: Acting,
   workflowInput: unknown,
   input: unknown,
-  writer: { chat?: ChatWriter; admit?: () => Promise<void> } = {}
+  edit: Omit<Edit, "step"> = {}
 ): Promise<WorkflowDraft> => {
-  const id = await workflowKind.editable(env, by, workflowInput);
-  const { revision, edit } = workflowResourceErrors.parse(
+  const drafted = await workflowDrafted(env, by, workflowInput);
+  const { revision, edit: step } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowStepEditSchema,
     input
   );
-  const source = await draftText(env, id, revision);
-  return await editWorkflowDraft(
+  const read = await readText(drafted, by);
+  if (read.revision !== revision) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const { shown: after } = await saveText(
     env,
     by,
-    id,
-    { revision, source: applyStepEdit(source, edit) },
+    drafted,
+    { revision, source: applyStepEdit(read.source, step) },
     {
-      ...writer,
+      ...edit,
       step: {
-        kind: edit.kind,
+        kind: step.kind,
         pointer:
-          edit.kind === "change"
-            ? edit.pointer
-            : `${edit.list}/${String(edit.index)}`,
+          step.kind === "change"
+            ? step.pointer
+            : `${step.list}/${String(step.index)}`,
       },
     }
   );
+  return after;
 };
