@@ -48,8 +48,9 @@ export const refreshOf = (
   css: code.css,
   // Its files, each the hash of its bytes: a release of the kit changes
   // what a name holds, and a frame's import map, fixed once it loaded,
-  // holds the old.
-  kit: [...new Set(Object.values(code.kit))],
+  // holds the old. Its packages' files too: a write that imports another
+  // package's needs them in the frame's import map and policy.
+  kit: [...new Set(Object.values(code.kit)), ...Object.keys(code.packages)],
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 

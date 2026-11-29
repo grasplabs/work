@@ -3334,6 +3334,54 @@ export const dependencyRequests = sqliteTable(
 );
 
 /**
+ * The files a page loads of the organisation's npm packages, each built
+ * once for a package version (src/packages/prebuilt.ts) and kept in the
+ * files bucket under `pkg-files/<key>/<name>/<sha256>.js`: what core
+ * serves at `/_pkg/<key>/<name>.js`, only as the bytes whose SHA-256 the
+ * row names, and what a page build is handed of it. Written once a
+ * file is in the bucket, never changed.
+ */
+export const packageFiles = sqliteTable(
+  "package_files",
+  {
+    /** Its package version's build key (src/packages/prebuilt.ts `packageKeysOf`). */
+    key: text().notNull(),
+    /** Its name in that build. */
+    name: text().notNull(),
+    /** The package it is a file of, by `name@version`. */
+    package: text().notNull(),
+    sha256: text().notNull(),
+    /** Its size, and gzipped: what a page's start is held to. */
+    bytes: integer().notNull(),
+    gzip: integer().notNull(),
+    /** Other files it imports at once, and only through `import()`, by address (`<key>/<name>`). */
+    imports: text({ mode: "json" }).$type<string[]>().notNull(),
+    lazy: text({ mode: "json" }).$type<string[]>().notNull(),
+    /** The kit's modules it imports (React's), by flat name. */
+    kit: text({ mode: "json" }).$type<string[]>().notNull(),
+    /** Whether it has a default export. */
+    hasDefault: integer("has_default", { mode: "boolean" }).notNull(),
+    builtAt: timestamp("built_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.name] })]
+);
+
+/**
+ * Which approved graph stands behind each package build key: a key's
+ * files are served only while one of its graphs is in force
+ * (packages/approvals.ts `inForce`), so a graph revoked as malware, or
+ * withdrawn with its App, stops what only it stood for.
+ */
+export const packageKeys = sqliteTable(
+  "package_keys",
+  {
+    key: text().notNull(),
+    graphHash: text("graph_hash").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.graphHash] })]
+);
+
+/**
  * Whether the deployment is open to the company, in its one row (`id` is
  * `gate`; none yet is open). Grasp's staff close it while the company is
  * onboarding, and open it with their go: until then only the admins named

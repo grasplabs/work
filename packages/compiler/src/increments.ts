@@ -4,9 +4,9 @@ import type { ClassSite } from "./classes.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { buildFiles, declarationFile, sourceCode } from "./inputs.ts";
 import {
-  bundledPackagesOf,
-  packageModulesByName,
-  packageModulesFile,
+  packageFilesFile,
+  packageFilesOf,
+  packageShims,
   pageFunctions,
   pageReferences,
 } from "./kit.ts";
@@ -31,7 +31,7 @@ import {
 //   never skips a gate.
 
 /** Part of every key: a change to what a record holds or means misses every one. */
-export const incrementSchema = "i3";
+export const incrementSchema = "i4";
 
 /** A module's transform, as a build keeps it. */
 export interface ModuleRecord {
@@ -39,6 +39,8 @@ export interface ModuleRecord {
   code: string;
   /** The App's modules and the kit's it imports, by flat name. */
   app: string[];
+  /** Of `app`, those it imports only through `import()`. */
+  lazy: string[];
   kit: string[];
   /** lucide-react's icons it imports, by export name (imports.ts `ModuleImports`). */
   icons: string[];
@@ -123,7 +125,7 @@ export const moduleKey = async ({
  */
 export const pageSources = (
   app: Readonly<Record<string, string>>,
-  /** The flat names of the App's approved packages' modules (`packageModulesByName`). */
+  /** The flat names of the App's approved packages' modules (`packageShims`). */
   packages: Iterable<string> = []
 ): {
   sources: [string, string][];
@@ -184,6 +186,15 @@ const isClassSites = (value: unknown): value is ClassSite[] =>
           typeof each.component.module === "string"))
   );
 
+/** What a module record imports, by flat name: each a list of strings. */
+const importLists = ["app", "lazy", "kit", "icons"] as const;
+
+/** Whether `value` holds each of `importLists` as a list of strings. */
+const hasImportLists = (
+  value: object
+): value is Record<(typeof importLists)[number], string[]> =>
+  importLists.every((list) => isStrings(Reflect.get(value, list)));
+
 /** `value` as a module record of `path`, or nothing when it isn't one. */
 export const moduleRecordOf = (
   value: unknown,
@@ -195,12 +206,7 @@ export const moduleRecordOf = (
   value.path === path &&
   "code" in value &&
   typeof value.code === "string" &&
-  "app" in value &&
-  isStrings(value.app) &&
-  "kit" in value &&
-  isStrings(value.kit) &&
-  "icons" in value &&
-  isStrings(value.icons) &&
+  hasImportLists(value) &&
   "candidates" in value &&
   isStrings(value.candidates) &&
   "classes" in value &&
@@ -209,6 +215,7 @@ export const moduleRecordOf = (
         path,
         code: value.code,
         app: value.app,
+        lazy: value.lazy,
         kit: value.kit,
         icons: value.icons,
         candidates: value.candidates,
@@ -251,11 +258,11 @@ export const pageIncrementKeys = async (
   files: Readonly<Record<string, string>>,
   preview: boolean
 ): Promise<{ modules: Record<string, string> }> => {
-  const { [packageModulesFile]: bundled, ...given } = files;
+  const { [packageFilesFile]: described, ...given } = files;
   const app = buildFiles(given);
   const { sources, known, typeFiles } = pageSources(
     app,
-    packageModulesByName(bundledPackagesOf(bundled)).keys()
+    packageShims(packageFilesOf(described)).keys()
   );
   const modules = await Promise.all(
     sources.map(

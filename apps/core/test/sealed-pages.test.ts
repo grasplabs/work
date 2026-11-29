@@ -35,6 +35,7 @@ import {
   loadFrame,
   moduleKeyOf,
   noKit,
+  noPackages,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -341,6 +342,25 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     });
   });
 
+  it("opens a page sealed before its packages were files of their own, as it was sealed", async () => {
+    const { builder, app, id } = await published();
+    const { code, artifact } = await sealedPage(env, id, 1);
+    // As a release before sealed it: no package's files, its packages (had
+    // it any) bundled into its own modules, the same artifact.
+    const { packages: _files, lazyPackages: _lazy, ...before } = code;
+    await rewritePages(app, JSON.stringify({ code: before, artifact }));
+    await clearBuildCache();
+
+    const bundle = await builder.api.pages.open(app);
+    const frame = await loadFrame(bundle);
+
+    expect({
+      artifact: bundle.artifact,
+      entry: frame?.entry,
+      built: await cachedBuilds(),
+    }).toStrictEqual({ artifact, entry: code.entry, built: 0 });
+  });
+
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {
     const { builder, app, id } = await published();
     const sealed = await loadRelease(env, id, 1);
@@ -491,6 +511,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
         addresses: { "app~huge": "d".repeat(64) },
         ...noKit,
+        ...noPackages,
         css: "",
       });
     });
@@ -519,6 +540,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
       ...noKit,
+      ...noPackages,
       css: "",
     };
     const artifact = "b".repeat(64);

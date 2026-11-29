@@ -17,6 +17,7 @@ import {
   modulePartsOf,
   modulePath,
   noKit,
+  noPackages,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -509,6 +510,7 @@ describe(
         ...(await kitOf({
           "kit~runtime": `export const run = "${artifact}";\n`,
         })),
+        ...noPackages,
         css: "",
       };
       const puts = vi.spyOn(env.FILES, "put");
@@ -623,6 +625,7 @@ describe(
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "f".repeat(64) },
         ...noKit,
+        ...noPackages,
         css: "",
       };
       // Staged under the secret before a rotation, then again after it.

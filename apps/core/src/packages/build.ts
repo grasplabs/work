@@ -76,58 +76,132 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
   return bytes;
 };
 
+/** The package builder's methods for one kind of build: in one call, and read and written in chunks. */
+type BuilderMethods =
+  | readonly ["build", "buildRead"]
+  | readonly ["prebuild", "prebuildRead"];
+
 /**
- * What the package builder answers for building `lock` from `tarballs`,
- * for `whose` (`app:<id>`, its sub-owner on the sandbox
- * host): the modules, or why not; checked by its caller.
+ * What the package builder answers `methods` with for `lock` and
+ * `tarballs` (and `argument`, the build's target or plan), for `whose`
+ * (`app:<id>`, its sub-owner on the sandbox host), and what it wrote back
+ * by name, on the sandbox host, where neither the tarballs nor what it
+ * makes fit one of a session's messages: they go a chunk at a time,
+ * each read once, in order. Checked by its caller.
  */
 export const runBuilder = async (
   env: PlatformEnv,
   whose: string,
+  [method, readMethod]: BuilderMethods,
   lock: GraspLock,
   tarballs: PackageTarball[],
-  target: PackageTarget
-): Promise<unknown> => {
+  argument: unknown
+): Promise<{ answer: unknown; written: ReadonlyMap<string, string> }> => {
   const { inCore, run } = platformRunner(env, whose);
   if (inCore) {
-    return await run("package-builder", "build", [lock, tarballs, target]);
+    return {
+      answer: await run("package-builder", method, [lock, tarballs, argument]),
+      written: new Map(),
+    };
   }
-  // On the sandbox host neither the tarballs nor the modules fit one of a
-  // session's messages: they go a chunk at a time, each read once, in order.
-  const written = new Map<string, Uint8Array[]>();
+  const chunks = new Map<string, Uint8Array[]>();
   let bytes = 0;
-  const write = (entry: unknown, chunk: unknown): void => {
-    if (typeof entry !== "string" || !(chunk instanceof Uint8Array)) {
+  const write = (name: unknown, chunk: unknown): void => {
+    if (typeof name !== "string" || !(chunk instanceof Uint8Array)) {
       throw new TypeError("A chunk of a module isn't in its shape.");
     }
     bytes += chunk.byteLength;
     if (bytes > maxModuleBytes) {
       throw new RangeError("The modules are larger than a build holds.");
     }
-    written.set(entry, [...(written.get(entry) ?? []), chunk]);
+    chunks.set(name, [...(chunks.get(name) ?? []), chunk]);
   };
-  const answer = await run("package-builder", "buildRead", [
+  const answer = await run("package-builder", readMethod, [
     lock,
     tarballs.map(({ key, tarball }) => ({ key, size: tarball.byteLength })),
     inOrderReader(tarballs.map(({ key, tarball }) => [key, tarball] as const)),
     write,
-    target,
+    argument,
   ]);
-  const parsed = packageBuildAnswerSchema.safeParse(answer);
-  if (!parsed.success || !parsed.data.ok) {
-    return answer;
-  }
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   return {
-    ok: true,
-    refused: parsed.data.refused,
-    modules: Object.fromEntries(
-      Object.keys(parsed.data.modules).map((entry) => [
-        entry,
-        decoder.decode(joined(written.get(entry) ?? [])),
-      ])
+    answer,
+    written: new Map(
+      [...chunks].map(([name, parts]) => [name, decoder.decode(joined(parts))])
     ),
   };
+};
+
+/**
+ * The tarballs of every package of `lock`, each checked against the
+ * lock's integrity, and all of them within what one build takes.
+ */
+const lockTarballs = async (
+  env: Pick<Env, "CONNECT">,
+  lock: GraspLock
+): Promise<PackageTarball[]> => {
+  const tarballs: PackageTarball[] = [];
+  let archived = 0;
+  for (const { name, version, integrity } of Object.values(lock.packages)) {
+    // One at a time: connect reads each whole.
+    // oxlint-disable-next-line no-await-in-loop
+    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    // oxlint-disable-next-line no-await-in-loop
+    if ((await sha512Integrity(tarball)) !== integrity) {
+      throw packageErrors.create("package.integrity_mismatch", {
+        package: `${name}@${version}`,
+      });
+    }
+    archived += tarball.byteLength;
+    if (archived > packageLimits.archiveBytes) {
+      throw packageErrors.create("package.quota", {
+        limit: packageLimits.archiveBytes,
+      });
+    }
+    tarballs.push({ key: `${name}@${version}`, tarball });
+  }
+  return tarballs;
+};
+
+/**
+ * What the package builder answers `methods` with for `subject`'s
+ * `lock`, its tarballs fetched and checked first (`lockTarballs`): a stop
+ * the packages reach is theirs, refused as too large; one the load can
+ * cause is the sandbox's, to try again.
+ */
+export const builtBy = async (
+  env: PackageBuildEnv,
+  subject: DependencySubject,
+  methods: BuilderMethods,
+  lock: GraspLock,
+  argument: unknown
+): Promise<{ answer: unknown; written: ReadonlyMap<string, string> }> => {
+  const tarballs = await lockTarballs(env, lock);
+  try {
+    return await runBuilder(
+      env,
+      `${subject.type}:${subject.id}`,
+      methods,
+      lock,
+      tarballs,
+      argument
+    );
+  } catch (error) {
+    if (!(error instanceof PlatformBoundError)) {
+      throw error;
+    }
+    if (error.own) {
+      throw packageErrors.create("package.refused", {
+        refusals: [
+          "Building these packages took more memory or time than a build has: they are too large to build.",
+        ],
+      });
+    }
+    throw new SandboxUnavailableError(
+      `The package builder was stopped before it finished: ${error.message}`,
+      { cause: error }
+    );
+  }
 };
 
 /** What one build of a graph makes: each entry's module, or why not. */
@@ -147,54 +221,13 @@ const bundle = async (
   lock: GraspLock,
   target: PackageTarget
 ): Promise<Bundled> => {
-  const locked = Object.values(lock.packages);
-  const tarballs: PackageTarball[] = [];
-  let archived = 0;
-  for (const { name, version, integrity } of locked) {
-    // One at a time: connect reads each whole.
-    // oxlint-disable-next-line no-await-in-loop
-    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
-    // oxlint-disable-next-line no-await-in-loop
-    if ((await sha512Integrity(tarball)) !== integrity) {
-      throw packageErrors.create("package.integrity_mismatch", {
-        package: `${name}@${version}`,
-      });
-    }
-    archived += tarball.byteLength;
-    if (archived > packageLimits.archiveBytes) {
-      throw packageErrors.create("package.quota", {
-        limit: packageLimits.archiveBytes,
-      });
-    }
-    tarballs.push({ key: `${name}@${version}`, tarball });
-  }
-  let answer: unknown;
-  try {
-    answer = await runBuilder(
-      env,
-      `${subject.type}:${subject.id}`,
-      lock,
-      tarballs,
-      target
-    );
-  } catch (error) {
-    if (!(error instanceof PlatformBoundError)) {
-      throw error;
-    }
-    // A stop the packages reach whatever the load is theirs; one the load
-    // can cause is the sandbox's, to try again.
-    if (error.own) {
-      throw packageErrors.create("package.refused", {
-        refusals: [
-          "Building these packages took more memory or time than a build has: they are too large to build.",
-        ],
-      });
-    }
-    throw new SandboxUnavailableError(
-      `The package builder was stopped before it finished: ${error.message}`,
-      { cause: error }
-    );
-  }
+  const { answer, written } = await builtBy(
+    env,
+    subject,
+    ["build", "buildRead"],
+    lock,
+    target
+  );
   const built = packageBuildAnswerSchema.safeParse(answer);
   if (!built.success) {
     throw new Error("The package builder answered in another shape.");
@@ -204,7 +237,13 @@ const bundle = async (
       refusals: built.data.refusals,
     });
   }
-  const { modules, refused } = built.data;
+  const { refused } = built.data;
+  const modules = Object.fromEntries(
+    Object.entries(built.data.modules).map(([entry, code]) => [
+      entry,
+      written.get(entry) ?? code,
+    ])
+  );
   if (
     lock.entries.some(
       (entry) =>
@@ -246,22 +285,23 @@ const bundleCached = async (
 };
 
 /**
- * Each entry of `subject`'s current approved graph `graphHash`, built into
- * one ES module for `target`, by entry, audited as an install by `actor`
- * (`dependency.built`); and the approval it stands on, which must have
- * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
- * past it). With `cached`, the bytes may come from, and go to, the build
- * cache under the graph's hash and `target`: the approval and its scan's
- * age are checked, and the build audited, all the same.
+ * What `make` makes of `subject`'s current approved graph `graphHash`
+ * for `target`, audited as an install by `actor` (`dependency.built`):
+ * only while it is the subject's approval, and was found clean at most
+ * `cleanScanMaxAgeMs` ago (`package.scan_overdue` past it, logged for
+ * staff); and the approval it stands on. Every build of an App's
+ * packages, for its pages and its server, passes here: whatever `make`
+ * takes from a cache, the approval and its scan's age are checked, and
+ * the build audited, all the same.
  */
-export const buildPackages = async (
+export const fromApprovedGraph = async <T>(
   env: PackageBuildEnv,
   actor: AuditActor,
   subject: DependencySubject,
   graphHash: string,
   target: PackageTarget,
-  cached = false
-): Promise<Bundled & { approval: string }> => {
+  make: (lock: GraspLock) => Promise<T>
+): Promise<{ approval: string; made: T }> => {
   // Refused at once where nothing bounds the builder, before any tarball
   // is fetched.
   sessionHost(env);
@@ -283,9 +323,7 @@ export const buildPackages = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
-  const { modules, refused } = cached
-    ? await bundleCached(env, subject, lock, graphHash, target)
-    : await bundle(env, subject, lock, target);
+  const made = await make(lock);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -301,7 +339,35 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, refused };
+  return { approval, made };
+};
+
+/**
+ * Each entry of `subject`'s current approved graph `graphHash`, built into
+ * one ES module for `target`, by entry (`fromApprovedGraph`), and the
+ * approval it stands on. With `cached`, the bytes may come from, and go
+ * to, the build cache under the graph's hash and `target`.
+ */
+export const buildPackages = async (
+  env: PackageBuildEnv,
+  actor: AuditActor,
+  subject: DependencySubject,
+  graphHash: string,
+  target: PackageTarget,
+  cached = false
+): Promise<Bundled & { approval: string }> => {
+  const { approval, made } = await fromApprovedGraph(
+    env,
+    actor,
+    subject,
+    graphHash,
+    target,
+    async (lock) =>
+      cached
+        ? await bundleCached(env, subject, lock, graphHash, target)
+        : await bundle(env, subject, lock, target)
+  );
+  return { approval, ...made };
 };
 
 /**

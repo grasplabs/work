@@ -38,6 +38,12 @@ export const noKit: Pick<FrameCode, "kit" | "kitCode" | "lazyKit"> = {
   lazyKit: [],
 };
 
+/** A build's packages when it loads none of theirs. */
+export const noPackages: Pick<FrameCode, "packages" | "lazyPackages"> = {
+  packages: {},
+  lazyPackages: [],
+};
+
 /** A request to core as the router sends it, for `path`. */
 export const routed = async (
   path: string,

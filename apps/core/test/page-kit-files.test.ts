@@ -26,6 +26,7 @@ import {
   kitFileOf,
   kitOf,
   loadFrame,
+  noPackages,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -98,6 +99,7 @@ const staged = async (code: string): Promise<string> => {
     modules: { "app~desk": 'import "kit~gone";\nexport default 1;\n' },
     addresses: { "app~desk": await sha256Hex(`desk:${code}`) },
     ...(await kitOf({ "kit~gone": code })),
+    ...noPackages,
     css: "",
   });
   return artifact;
@@ -270,6 +272,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       addresses: { "app~desk": await sha256Hex(`desk:${besides}`) },
       ...kit,
       kitCode: { ...kit.kitCode, [extra]: besides },
+      ...noPackages,
       css: "",
     });
 

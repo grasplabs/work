@@ -9,6 +9,7 @@
  * (`compilerAssets`), read when a build starts an isolate; core itself
  * imports only the version.
  */
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { inTurn, sharedRun } from "@grasp-os/shared/shared-runs";
@@ -75,10 +76,13 @@ export {
   appModuleName,
   graphsOfModules,
   kitModuleName,
+  kitPeers,
   packageModuleName,
+  packageFilesFile,
   packageModulePrefix,
   packageModulesFile,
   pageIcons,
+  prebuiltUrl,
   previewRuntime,
   pageRuntime,
   serverRunner,
@@ -693,4 +697,36 @@ export const ultraciteCode = async (assets: Fetcher): Promise<PlatformCode> =>
       cpuMs: isolateSettings.limits.cpuMs,
     };
   });
-export type { PackageTarget } from "./packages/build.ts";
+export type { PackageTarget, PrebuildPlan } from "./packages/build.ts";
+
+/** The package builder's version, worked out once per isolate (`packageBuilderVersion`). */
+let builderVersion: Promise<string> | undefined;
+
+/**
+ * The package builder's version: the SHA-256 of its code (esbuild's
+ * version within it) in hex, read from the static assets once per
+ * isolate. Part of every key a page's files of a package are kept
+ * under, so a builder that makes other files makes them under others,
+ * and one that doesn't changes nothing: a release that leaves the
+ * builder as it was builds no package again.
+ */
+export const packageBuilderVersion = async (
+  assets: Fetcher
+): Promise<string> => {
+  builderVersion ??= (async () =>
+    await sha256HexOfBytes(
+      new Uint8Array(
+        await readCompilerBytes(
+          assets,
+          compilerAssets.packageBuilder,
+          "javascript"
+        )
+      )
+    ))();
+  try {
+    return await builderVersion;
+  } catch (error) {
+    builderVersion = undefined;
+    throw error;
+  }
+};

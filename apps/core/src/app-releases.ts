@@ -47,6 +47,7 @@ import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { prebuiltAddressSchema } from "@grasp-os/shared/packages";
 import { pageErrors, surfaceKinds } from "@grasp-os/shared/pages";
 import type { SurfaceSummary } from "@grasp-os/shared/pages";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
@@ -352,10 +353,28 @@ const sealedPageSchema = z.strictObject({
     kit: z.record(z.string(), kitFileSchema),
     kitCode: z.record(kitFileSchema, z.string()),
     lazyKit: z.array(kitFileSchema),
+    // Pages sealed while their packages were bundled into their own
+    // modules load no package's files: they open as they were sealed.
+    packages: z
+      .record(prebuiltAddressSchema, kitFileSchema)
+      .default(() => ({})),
+    lazyPackages: z.array(prebuiltAddressSchema).default(() => []),
     css: z.string(),
   }),
   artifact: z.string(),
 });
+
+/**
+ * Pages' code as a release seals it: one that loads no package's files
+ * without their fields, as a release before this one sealed it and reads
+ * it (`sealedPageSchema`), with the same artifact (pages.ts
+ * `pageArtifact`), so the release before opens it during a deploy or
+ * after a rollback.
+ */
+const sealedCode = (code: BuiltPage["code"]): object => {
+  const { packages, lazyPackages: _lazy, ...without } = code;
+  return Object.keys(packages).length === 0 ? without : code;
+};
 
 /**
  * Whether `sealed` is pages sealed before the kit was files: their kit's
@@ -1223,7 +1242,10 @@ const packaged = async (
       : [
           artifactOf(
             pageArtifactPath,
-            canonicalText({ code: pages.code, artifact: pages.artifact })
+            canonicalText({
+              code: sealedCode(pages.code),
+              artifact: pages.artifact,
+            })
           ),
           artifactOf(surfacesArtifactPath, canonicalText(pages.surfaces)),
         ]),

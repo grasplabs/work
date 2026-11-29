@@ -14,13 +14,14 @@ import type { ChunkRead } from "@grasp-os/shared/chunks";
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackagePrebuildAnswer,
   PackageTarball,
 } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { assertNoBindings } from "../authority.ts";
-import { buildLock } from "./build.ts";
-import type { PackageTarget } from "./build.ts";
+import { buildLock, prebuildLock } from "./build.ts";
+import type { PackageTarget, PrebuildPlan } from "./build.ts";
 import esbuildWasm from "./esbuild.wasm";
 
 /** A tarball as the on-prem sandbox host hands it over: its size, not its bytes. */
@@ -45,6 +46,35 @@ const taken = function* taken<T>(items: T[]): Generator<T> {
   }
 };
 
+/**
+ * The tarballs `headers` name, read through `read` in order, each only as
+ * the one before is unpacked.
+ *
+ * @yields {PackageTarball} each tarball, read whole
+ */
+const readTarballs = async function* readTarballs(
+  headers: readonly TarballHeader[],
+  read: ChunkRead
+): AsyncGenerator<PackageTarball> {
+  for (const { key, size } of headers) {
+    // oxlint-disable-next-line no-await-in-loop
+    yield { key, tarball: await readWhole(read, key, size) };
+  }
+};
+
+/** Writes `text` back through `write` under `name`, a chunk at a time, in order. */
+const writeChunks = async (
+  write: WriteChunk,
+  name: string,
+  text: string
+): Promise<void> => {
+  const bytes = encoder.encode(text);
+  for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
+    // oxlint-disable-next-line no-await-in-loop -- core appends each chunk to the last
+    await write(name, bytes.subarray(at, at + chunkBytes));
+  }
+};
+
 export default class PackageBuilder extends WorkerEntrypoint {
   /** Builds each entry of `lock` from `tarballs` (build.ts). */
   // RPC exposes prototype methods only, so these can't be static.
@@ -55,6 +85,49 @@ export default class PackageBuilder extends WorkerEntrypoint {
   ): Promise<PackageBuildAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
     return await buildLock(lock, taken(tarballs), target, esbuildWasm);
+  }
+
+  /** Builds what a page imports of `lock`, as files of each package's own build (build.ts `prebuildLock`). */
+  async prebuild(
+    lock: GraspLock,
+    tarballs: PackageTarball[],
+    plan: PrebuildPlan
+  ): Promise<PackagePrebuildAnswer> {
+    assertNoBindings(this.env, this.ctx.props, "The package builder");
+    return await prebuildLock(lock, taken(tarballs), plan, esbuildWasm);
+  }
+
+  /**
+   * `prebuild` as `buildRead` reads and writes: each file's code written
+   * back through `write` by its address, the answer's codes then empty.
+   */
+  async prebuildRead(
+    lock: GraspLock,
+    headers: TarballHeader[],
+    read: ChunkRead,
+    write: WriteChunk,
+    plan: PrebuildPlan
+  ): Promise<PackagePrebuildAnswer> {
+    assertNoBindings(this.env, this.ctx.props, "The package builder");
+    const answer = await prebuildLock(
+      lock,
+      readTarballs(headers, read),
+      plan,
+      esbuildWasm
+    );
+    if (!answer.ok) {
+      return answer;
+    }
+    const files: PackagePrebuildAnswer & { ok: true } = {
+      ...answer,
+      files: {},
+    };
+    for (const [address, file] of Object.entries(answer.files)) {
+      // oxlint-disable-next-line no-await-in-loop -- in order, as `buildRead`'s
+      await writeChunks(write, address, file.code);
+      files.files[address] = { ...file, code: "" };
+    }
+    return files;
   }
 
   /**
@@ -72,26 +145,19 @@ export default class PackageBuilder extends WorkerEntrypoint {
   ): Promise<PackageBuildAnswer> {
     // Before a tarball is read: the isolate is checked as it is called.
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    // In order, each read only as the one before is unpacked.
-    const tarballs =
-      async function* tarballs(): AsyncGenerator<PackageTarball> {
-        for (const { key, size } of headers) {
-          // oxlint-disable-next-line no-await-in-loop
-          yield { key, tarball: await readWhole(read, key, size) };
-        }
-      };
-    const answer = await buildLock(lock, tarballs(), target, esbuildWasm);
+    const answer = await buildLock(
+      lock,
+      readTarballs(headers, read),
+      target,
+      esbuildWasm
+    );
     if (!answer.ok) {
       return answer;
     }
     const modules: Record<string, string> = {};
     for (const [entry, text] of Object.entries(answer.modules)) {
-      const bytes = encoder.encode(text);
-      for (let at = 0; at < bytes.byteLength; at += chunkBytes) {
-        // In order: core appends each chunk to the module's last.
-        // oxlint-disable-next-line no-await-in-loop
-        await write(entry, bytes.subarray(at, at + chunkBytes));
-      }
+      // oxlint-disable-next-line no-await-in-loop -- in order: core appends each chunk to the module's last
+      await writeChunks(write, entry, text);
       modules[entry] = "";
     }
     return { ok: true, modules, refused: answer.refused };

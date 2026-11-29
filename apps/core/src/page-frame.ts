@@ -3,6 +3,7 @@ import {
   kitFileCode,
   kitFiles,
   kitPreviewFiles,
+  prebuiltUrl,
 } from "@grasp-os/compiler";
 import {
   fromBase64Url,
@@ -15,6 +16,7 @@ import {
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+import { prebuiltAddressSchema } from "@grasp-os/shared/packages";
 import {
   artifactSchema,
   pageErrors,
@@ -25,6 +27,7 @@ import {
   pageModulePath,
   pageNestedDocuments,
   pageNestedInterfaces,
+  pagePackagePath,
   pagePeerInterfaces,
 } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -36,6 +39,7 @@ import { z } from "zod";
 import { signInConfig } from "./auth/config.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
+import { permanentFileResponse } from "./permanent-files.ts";
 import { pageFramePolicy } from "./security-headers.ts";
 
 // The document an App's page runs in, and the only code it can run.
@@ -95,8 +99,15 @@ import { pageFramePolicy } from "./security-headers.ts";
 //   that takes no updates is staged under a scope of its own build alone
 //   (`previewFrame`), and core frames a build in a shared scope only to
 //   take its updates.
-// - A package's files or a person's (an upload, an App's or a run's file):
-//   served on paths of their own, never under `/page-modules/`.
+// - Code put under the packages' directory (`/_pkg/`, named only for a
+//   build that loads a package's file): core serves there only files it
+//   built from an approved graph of the organisation's, while a graph in
+//   force stands behind them, as the bytes whose hash core recorded
+//   (packages/prebuilt.ts). Each is npm's public code, which App code
+//   could have bundled itself, and the import map names each file the
+//   frame loads with its SHA-256.
+// - A person's files (an upload, an App's or a run's file): served on
+//   paths of their own, never under `/page-modules/`.
 // - A path that the browser matches as under a directory but core reads
 //   as another (`%2e%2e/`, `..%2F`, an escaped `\`): the URL parser makes
 //   `%2e%2e` a `..` and resolves it before the policy sees it, and core
@@ -149,6 +160,14 @@ export interface FrameCode {
   kitCode: Record<string, string>;
   /** Of `kit`'s files, those only an `import()` asks for: never preloaded. */
   lazyKit: string[];
+  /**
+   * The files of the App's approved packages its modules load, each
+   * package version's own (packages/prebuilt.ts), by address
+   * (`<key>/<name>`), each with the SHA-256 of its bytes in hex.
+   */
+  packages: Record<string, string>;
+  /** Of `packages`, those only an `import()` reaches: never preloaded. */
+  lazyPackages: string[];
   css: string;
 }
 
@@ -468,6 +487,8 @@ const frameManifestSchema = z
     scope: z.string().regex(hashPattern),
     kit: z.record(z.string(), z.string().regex(hashPattern)),
     lazyKit: z.array(z.string().regex(hashPattern)),
+    packages: z.record(prebuiltAddressSchema, z.string().regex(hashPattern)),
+    lazyPackages: z.array(prebuiltAddressSchema),
     app: z.record(z.string(), z.string().regex(hashPattern)),
     /** Each App module's Subresource Integrity, by its address. */
     integrity: z.record(z.string(), z.string().startsWith("sha384-")),
@@ -475,10 +496,11 @@ const frameManifestSchema = z
     preview: z.boolean(),
   })
   .refine(
-    ({ entry, kit, lazyKit, app, integrity }) =>
+    ({ entry, kit, lazyKit, packages, lazyPackages, app, integrity }) =>
       Object.hasOwn(app, entry) &&
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
-      lazyKit.every((file) => Object.values(kit).includes(file))
+      lazyKit.every((file) => Object.values(kit).includes(file)) &&
+      lazyPackages.every((address) => Object.hasOwn(packages, address))
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -619,10 +641,11 @@ const modulesPrefix = "page-modules/";
  * as a manifest it isn't. Raised with each change of the format, or of
  * where its modules are kept: `3` keeps modules by scope, `4` the kit's
  * by the set a build loads (`kitScopeOf`), `5` names the kit's files
- * (`kitFileResponse`). What is left under an older key goes with the
- * sweep (`sweepPageFrames`), which reads the whole prefix.
+ * (`kitFileResponse`), `6` its packages' (`prebuiltFileResponse`). What
+ * is left under an older key goes with the sweep (`sweepPageFrames`),
+ * which reads the whole prefix.
  */
-const frameManifestFormat = 5;
+const frameManifestFormat = 6;
 
 export const frameKey = (artifact: string): string =>
   `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
@@ -978,9 +1001,6 @@ const releaseKitFile = async (
   return code;
 };
 
-/** A year, as long as caches keep anything. */
-const kitFileMaxAge = 365 * 24 * 60 * 60;
-
 /**
  * A file of the kit, as a frame imports it (`/_kit/<hash>.js`), or null
  * when the path isn't under the kit's: this release's from its static
@@ -1011,20 +1031,7 @@ export const kitFileResponse = async (
     file === undefined || released === null
       ? undefined
       : (released ?? (await archivedKitFile(env, file)));
-  if (code === undefined) {
-    return new Response("Not found", {
-      status: 404,
-      headers: { "cache-control": "no-store" },
-    });
-  }
-  return new Response(code, {
-    headers: {
-      "content-type": "text/javascript; charset=utf-8",
-      // A frame's origin is opaque, so its imports are cross-origin.
-      "access-control-allow-origin": "*",
-      "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
-    },
-  });
+  return permanentFileResponse(code);
 };
 
 /** A kit file's Subresource Integrity: the SHA-256 its name is. */
@@ -1052,6 +1059,8 @@ const stageAll = async (
     scope,
     kit: code.kit,
     lazyKit: code.lazyKit,
+    packages: code.packages,
+    lazyPackages: code.lazyPackages,
     app: code.addresses,
     integrity: Object.fromEntries(
       await Promise.all(
@@ -1865,6 +1874,32 @@ const kitOf = (
 };
 
 /**
+ * The files of the App's packages `manifest` loads, each at its own
+ * address on `origin` (packages/prebuilt.ts `prebuiltFileResponse`), with
+ * its hash for integrity; the policy names the directory they are served
+ * from only for a build that loads one (`/_pkg/`, which holds only the
+ * organisation's approved packages' files), and the document asks for all
+ * but those only an `import()` reaches.
+ */
+const packagesOf = (
+  origin: string,
+  manifest: Pick<FrameManifest, "packages" | "lazyPackages"> | null | undefined
+): Omit<FrameKit, "imports"> => {
+  const lazy = new Set(manifest?.lazyPackages);
+  const files = Object.entries(manifest?.packages ?? {}).map(
+    ([address, sha256]) => ({
+      address: `${origin}${prebuiltUrl(address)}`,
+      integrity: kitFileIntegrity(sha256),
+      preload: !lazy.has(address),
+    })
+  );
+  return {
+    files,
+    scripts: files.length === 0 ? [] : [`${origin}${pagePackagePath}/`],
+  };
+};
+
+/**
  * MIXED VERSIONS, FOR ONE RELEASE ONLY (see `kitScopePrefix`): the kit's
  * modules of a manifest of the release before, in their directory and
  * behind its token; null when one is gone.
@@ -1992,18 +2027,19 @@ export const pageFrameResponse = async (
     address: `${appDirectory}${hash}.js${appQuery}`,
     integrity: appIntegrity[hash] ?? "",
   }));
+  const packages = packagesOf(origin, current);
   // Keyed by the address a module resolves to, as the browser matches it:
   // the App's modules import each other relative to their own, under the
   // query core serves them with.
   const integrity: Record<string, string> = Object.fromEntries(
-    [...kit.files, ...app].map(({ address, integrity: hash }) => [
-      address,
-      hash,
-    ])
+    [...kit.files, ...packages.files, ...app].map(
+      ({ address, integrity: hash }) => [address, hash]
+    )
   );
   const importMap = scriptJson({ imports: kit.imports, integrity });
   const preloads = preloadLinks([
     ...kit.files.filter(({ preload }) => preload),
+    ...packages.files.filter(({ preload }) => preload),
     ...app,
   ]);
   const page = scriptJson({
@@ -2019,6 +2055,7 @@ export const pageFrameResponse = async (
     await hashSource(bootstrap),
     await hashSource(importMap),
     ...kit.scripts,
+    ...packages.scripts,
     appDirectory,
   ];
   // The page's language, one it speaks or English: never text of the
@@ -2039,7 +2076,11 @@ export const pageFrameResponse = async (
   <body></body>
 </html>
 `;
-  logServed(manifest, kit.files.length + app.length, started);
+  logServed(
+    manifest,
+    kit.files.length + packages.files.length + app.length,
+    started
+  );
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",

@@ -412,3 +412,69 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
+
+/**
+ * Where a page's file of a package is kept and served (`/_pkg/<address>.js`):
+ * its package's key, then its name in that package's build.
+ */
+export const prebuiltAddressSchema = z
+  .string()
+  .regex(/^[0-9a-f]{64}\/[A-Za-z0-9._~-]{1,200}$/u);
+
+/** A page's file of a package, as the builder makes it (`prebuildLock`). */
+export const prebuiltFileSchema = z.strictObject({
+  code: z.string(),
+  /** The package it is a file of, by `name@version`. */
+  package: z.string().min(1).max(300),
+  /** Other files it imports at once, and only through `import()`, by address. */
+  imports: z.array(prebuiltAddressSchema).max(1000),
+  lazy: z.array(prebuiltAddressSchema).max(1000),
+  /** The kit's modules it imports (React's), by flat name. */
+  kit: z.array(z.string().max(100)).max(20),
+  /** Whether it has a default export. */
+  default: z.boolean(),
+});
+export type PrebuiltFile = z.infer<typeof prebuiltFileSchema>;
+
+/**
+ * What the builder answers a page's build of a graph with: the file each
+ * entry is, each file it built now, and why each entry that doesn't build
+ * doesn't; or why nothing could be.
+ */
+export const packagePrebuildAnswerSchema = z.discriminatedUnion("ok", [
+  z.strictObject({
+    ok: z.literal(true),
+    entries: z.record(packageEntrySchema, prebuiltAddressSchema),
+    files: z.record(prebuiltAddressSchema, prebuiltFileSchema),
+    refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    refusals: z.array(z.string().max(500)).min(1).max(50),
+  }),
+]);
+export type PackagePrebuildAnswer = z.infer<typeof packagePrebuildAnswerSchema>;
+
+/** A page's file of a package, as core keeps it and hands it to a page build: its code aside. */
+export const packageFileSchema = prebuiltFileSchema
+  .omit({ code: true })
+  .extend({
+    /** The SHA-256 of its bytes, in hex: what core serves it only as, and the frame's integrity. */
+    sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+    /** Its size gzipped, which a page's start is held to. */
+    gzip: z.number().int().nonnegative(),
+  });
+export type PackageFile = z.infer<typeof packageFileSchema>;
+
+/**
+ * What a page build is handed of an App's approved packages: its
+ * approval's graph, the file each entry that builds is, each file those
+ * reach, and why each entry that doesn't build doesn't.
+ */
+export const packageFilesSchema = z.strictObject({
+  graphHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  entries: z.record(packageEntrySchema, prebuiltAddressSchema),
+  files: z.record(prebuiltAddressSchema, packageFileSchema),
+  refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+});
+export type PackageFiles = z.infer<typeof packageFilesSchema>;

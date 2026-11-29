@@ -209,6 +209,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_decision_recipients": { company: "who a decision asked" },
   "core.workflow_decision_confirmations": { erased: "runs" },
   "core.dependency_requests": { company: "package requests and decisions" },
+  // npm packages' public code, built for pages, and which graph stands behind each.
+  "core.package_files": noPerson,
+  "core.package_keys": noPerson,
   "core.dependency_approvers": { company: "package approvers" },
   "core.dependency_locks": { none: "subject is an App or workflow" },
   "core.dependency_build_leases": { none: "subject is an App or workflow" },

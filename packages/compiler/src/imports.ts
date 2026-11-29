@@ -7,7 +7,6 @@ import {
   appModuleName,
   iconFactory,
   kitModuleName,
-  kitPeers,
   ownEntry,
   packageModuleIn,
   packageRefusal,
@@ -75,7 +74,7 @@ interface Edit {
  */
 const pointImports = (
   code: string,
-  moduleFor: (specifier: string | undefined) => string,
+  moduleFor: (specifier: string | undefined, dynamic: boolean) => string,
   statement?: (site: Import) => string | undefined
 ): string => {
   const [imports] = parse(code);
@@ -89,7 +88,9 @@ const pointImports = (
     }
     // An `import()`'s span is its argument, quotes and all; a static
     // import's, the specifier's text alone, between its quotes.
-    const quoted = JSON.stringify(moduleFor(site.specifier));
+    const quoted = JSON.stringify(
+      moduleFor(site.specifier, site.type === "dynamic")
+    );
     return site.type === "dynamic"
       ? [{ start: site.start, end: site.end, text: quoted }]
       : [{ start: site.start - 1, end: site.end + 1, text: quoted }];
@@ -405,7 +406,7 @@ export const importError = (
   files: ReadonlySet<string>,
   kit: Kit,
   /** The App's approved packages, for why one of them didn't build for a page. */
-  bundled?: BundledPackages
+  bundled?: Pick<BundledPackages, "refused">
 ): string | undefined => {
   if (typeOnly) {
     return pageTypeImportError({ specifier, ambient }, file, files, kit);
@@ -452,6 +453,8 @@ export const importError = (
 export interface ModuleImports {
   /** The App's own modules. */
   app: Set<string>;
+  /** Of `app`, those it imports only through `import()`: loaded on demand. */
+  lazy: Set<string>;
   /** The kit's modules. */
   kit: Set<string>;
   /** lucide-react's icons, by export name, from the build's icons module (`pageIconsModule`). */
@@ -492,7 +495,18 @@ export const rewriteImports = (
     imported.icons.add(name);
     imported.app.add(pageIconsModule);
   };
-  const moduleFor = (specifier: string | undefined): string => {
+  // What it imports at once, and through `import()`, of the App's modules.
+  const eager = new Set<string>();
+  const onDemand = new Set<string>();
+  const appModule = (module: string, dynamic: boolean): string => {
+    imported.app.add(module);
+    (dynamic ? onDemand : eager).add(module);
+    return module;
+  };
+  const moduleFor = (
+    specifier: string | undefined,
+    dynamic: boolean
+  ): string => {
     if (specifier === undefined) {
       throw new Error("import() must name a module in quotes.");
     }
@@ -500,9 +514,7 @@ export const rewriteImports = (
       specifier === pageReferences.specifier &&
       files.has(pageReferences.path)
     ) {
-      const module = appModuleName(pageReferences.path);
-      imported.app.add(module);
-      return module;
+      return appModule(appModuleName(pageReferences.path), dynamic);
     }
     // The kit's own module before an approved package of the same name:
     // the kit's chart and a page's charts share one recharts, never a copy
@@ -512,8 +524,7 @@ export const rewriteImports = (
     }
     const approved = packageModuleIn(files, specifier);
     if (approved !== undefined) {
-      imported.app.add(approved);
-      return approved;
+      return appModule(approved, dynamic);
     }
     if (!isRelative(specifier)) {
       if (!allowed.has(specifier)) {
@@ -527,45 +538,20 @@ export const rewriteImports = (
     if (target === undefined) {
       throw new Error(`"${specifier}" is not a file in this App.`);
     }
-    const module = appModuleName(target);
-    imported.app.add(module);
-    return module;
+    return appModule(appModuleName(target), dynamic);
   };
-  return pointImports(code, moduleFor, (site) =>
+  const pointed = pointImports(code, moduleFor, (site) =>
     site.type === "static" && site.specifier === "lucide-react"
       ? iconStatement(code.slice(site.importStart, site.importEnd), icon)
       : undefined
   );
-};
-
-/**
- * Points an approved package's page module (`code`, bundled in core's
- * package builder with the kit's React left out) at the kit: React and
- * React DOM are the kit's own modules, never a copy of the package's, and
- * it imports nothing else. Adds the kit modules it points at to
- * `imported`.
- */
-export const rewritePackageImports = (
-  code: string,
-  kit: Kit,
-  imported: ModuleImports
-): string =>
-  pointImports(code, (specifier) => {
-    // React's alone, as the package builder leaves only those out: any
-    // other of the kit's modules (its `createLucideIcon` as
-    // `lucide-react`) is no package's whole.
-    const module =
-      specifier !== undefined && kitPeers.includes(specifier)
-        ? kitModuleName(specifier)
-        : undefined;
-    if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
-      throw new Error(
-        `An approved package imports ${String(specifier)}, which neither it nor the kit has.`
-      );
+  for (const module of onDemand) {
+    if (!eager.has(module)) {
+      imported.lazy.add(module);
     }
-    imported.kit.add(module);
-    return module;
-  });
+  }
+  return pointed;
+};
 
 /**
  * Code built here that runs outside the pages: a JSON workflow's

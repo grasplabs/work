@@ -12,6 +12,7 @@ describe("records handed to a build", () => {
       path: "src/components/card.tsx",
       code: "export {};",
       app: [],
+      lazy: [],
       kit: [],
       icons: [],
       candidates: [],

@@ -11,6 +11,7 @@ import {
   previewRuntime,
   pageRuntime,
   limitErrors,
+  packageFilesFile,
   packageModulesFile,
   expressionTypeCheck,
   generatedWorkflowErrors,
@@ -56,8 +57,10 @@ import {
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
 import { appPackageModules } from "./packages/build.ts";
-import type { PackageBuildEnv } from "./packages/build.ts";
+import { appPackageFiles } from "./packages/prebuilt.ts";
+import type { PrebuiltEnv } from "./packages/prebuilt.ts";
 import type { FrameCode } from "./page-frame.ts";
+import { pageStartProblems } from "./page-start.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
@@ -133,7 +136,7 @@ interface FailedBuild {
  * What building reads from core's env: the sandbox, the cache (in R2, in
  * the EU), and what bundles an App's approved packages (packages/build.ts).
  */
-export type BuildEnv = PackageBuildEnv;
+export type BuildEnv = PrebuiltEnv;
 
 /**
  * Which build profile a build is for (spec 19.2.1): `production`, what a
@@ -685,9 +688,11 @@ const cachedBuild = async <Build>(
 };
 
 /**
- * `select`, handing the build the App's approved packages too, bundled for
- * `target` (packages/build.ts `appPackageModules`): what its code may
- * import of npm, and nothing else.
+ * `select`, handing the build the App's approved packages too: for its
+ * pages (`browser`) the files of each package version (packages/prebuilt.ts
+ * `appPackageFiles`), for its server code (`worker`) each entry bundled
+ * for its isolate (packages/build.ts `appPackageModules`): what its code
+ * may import of npm, and nothing else.
  */
 const withPackages = async (
   env: BuildEnv,
@@ -698,10 +703,13 @@ const withPackages = async (
   // Refused where nothing bounds a build, before anything is read: as
   // the build itself would be.
   sessionHost(env);
-  const bundled = await appPackageModules(env, app, target);
-  return bundled === undefined
+  const [handed, path] =
+    target === "browser"
+      ? [await appPackageFiles(env, app), packageFilesFile]
+      : [await appPackageModules(env, app, target), packageModulesFile];
+  return handed === undefined
     ? select
-    : (files) => ({ ...select(files), [packageModulesFile]: bundled });
+    : (files) => ({ ...select(files), [path]: handed });
 };
 
 /**
@@ -949,16 +957,40 @@ const kitOfClosure = async (
  * approves, and what its frame is staged under. The profile is part of
  * it, so a preview's artifact never passes for production's. The kit's
  * files are in it by name, the hash of their bytes (`kitCode` is checked
- * against it as it is staged).
+ * against it as it is staged), and its packages' files by address, with
+ * the hash of theirs.
  */
 export const pageArtifact = async (
   profile: BuildProfile,
-  { entry, runtime, modules, addresses, kit, lazyKit, css }: FrameCode
+  {
+    entry,
+    runtime,
+    modules,
+    addresses,
+    kit,
+    lazyKit,
+    packages,
+    lazyPackages,
+    css,
+  }: FrameCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({
       profile,
-      code: { entry, runtime, modules, addresses, kit, lazyKit, css },
+      code: {
+        entry,
+        runtime,
+        modules,
+        addresses,
+        kit,
+        lazyKit,
+        // Pages that load no package's files hash as they always did: a
+        // version sealed before packages were files is the same artifact.
+        ...(Object.keys(packages).length === 0
+          ? {}
+          : { packages, lazyPackages }),
+        css,
+      },
     })
   );
 
@@ -1020,8 +1052,23 @@ export const versionPages = async (
     modules: pick(build.modules, closure.modules),
     addresses: pick(build.addresses, closure.modules),
     ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules)),
+    packages: Object.fromEntries(
+      Object.entries(closure.packages).map(([address, file]) => [
+        address,
+        file.sha256,
+      ])
+    ),
+    lazyPackages: closure.lazyPackages,
     css: build.css,
   };
+  // What a page starts with is held to its budget, as a page builds.
+  const tooMuch = await pageStartProblems(code, build);
+  if (tooMuch.length > 0) {
+    throw pageErrors.create(
+      "page.build_failed",
+      buildFailed(version, { ok: false, diagnostics: tooMuch })
+    );
+  }
   // Which code a frame runs, in core's words: what an admin approves,
   // what the frame's document runs and nothing else (page-frame.ts),
   // and what the page expects the frame to say back once the pages have

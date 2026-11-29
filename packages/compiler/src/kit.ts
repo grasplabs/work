@@ -1,3 +1,7 @@
+import { packageFilesSchema } from "@grasp-os/shared/packages";
+import type { PackageFiles } from "@grasp-os/shared/packages";
+import { pagePackagePath } from "@grasp-os/shared/page-limits";
+
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
  * release, as a few files of ES modules (`KitFiles`) and as what the
@@ -304,13 +308,35 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
 ];
 
 /**
- * Where core hands an App's page or server build its approved packages,
- * each entry already bundled for where it runs (packages/build.ts in
- * core), as JSON `{ graphHash, modules: { [entry]: code }, refused: {
- * [entry]: reasons } }`: never an App file, and part of what the build
- * is cached by, as every file is.
+ * Where core hands an App's server build its approved packages, each
+ * entry already bundled for an isolate (packages/build.ts in core), as
+ * JSON `{ graphHash, modules: { [entry]: code }, refused: { [entry]:
+ * reasons } }`: never an App file, and part of what the build is cached
+ * by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
+
+/**
+ * Where core hands an App's page build its approved packages: the files
+ * each package version's own build is (packages/prebuilt.ts in core),
+ * served apart from the App at `prebuiltUrl` (`PackageFiles`, as JSON).
+ * Never an App file, and part of what the build is cached by.
+ */
+export const packageFilesFile = ".grasp/package-files.json";
+
+/** The approved packages `text` (`packageFilesFile`) hands a page build; none for a build without. */
+export const packageFilesOf = (
+  text: string | undefined
+): PackageFiles | undefined => {
+  if (text === undefined) {
+    return undefined;
+  }
+  try {
+    return packageFilesSchema.parse(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * The modules of React and React DOM the kit provides, by specifier: a
@@ -351,7 +377,7 @@ const refusedOf = (value: unknown): Record<string, string[]> =>
  * that built, or isn't approved.
  */
 export const packageRefusal = (
-  bundled: BundledPackages | undefined,
+  bundled: Pick<BundledPackages, "refused"> | undefined,
   specifier: string,
   where: string
 ): string | undefined => {
@@ -431,6 +457,61 @@ export const packageModuleIn = (
       appPackageModule.test(name) &&
       name.slice(packageModulePrefix.length + 65) === suffix
   );
+};
+
+/** Where a page's file of a package is served, by its address (`<key>/<name>`): on the frame's own origin. */
+export const prebuiltUrl = (address: string): string =>
+  `${pagePackagePath}/${address}.js`;
+
+/**
+ * The module a page build stands each approved entry in with, by the
+ * flat name it is loaded under (`packageModuleName`, with its graph): a
+ * module of the App's build that re-exports the file it is
+ * (`packageFilesFile`). So what a build stands on is named by its
+ * modules (`graphsOfModules`), as a server build's is, while the
+ * package's code is the package version's own files.
+ */
+export const packageShims = (
+  approved: PackageFiles | undefined
+): Map<string, string> =>
+  new Map(
+    Object.entries(approved?.entries ?? {}).map(([entry, address]) => {
+      const url = JSON.stringify(prebuiltUrl(address));
+      const file = approved?.files[address];
+      return [
+        packageModuleName(entry, approved?.graphHash),
+        file?.default === true
+          ? `export * from ${url};\nexport { default } from ${url};\n`
+          : `export * from ${url};\n`,
+      ];
+    })
+  );
+
+/**
+ * The files `roots` are and every file they import, at once or through
+ * `import()`, among `files` (by address): what isn't among them is
+ * included, and not followed.
+ */
+export const closureOfFiles = (
+  roots: Iterable<string>,
+  files: Readonly<
+    Record<string, { imports: readonly string[]; lazy: readonly string[] }>
+  >,
+  eager = false
+): string[] => {
+  const found = new Set<string>();
+  const queue = [...roots];
+  for (const address of queue) {
+    if (!found.has(address)) {
+      found.add(address);
+      const file = Object.hasOwn(files, address) ? files[address] : undefined;
+      queue.push(
+        ...(file?.imports ?? []),
+        ...(eager ? [] : (file?.lazy ?? []))
+      );
+    }
+  }
+  return [...found];
 };
 
 /** The flat name of an App file's module, e.g. `app~src~routes~desk.js`. */

@@ -8,7 +8,11 @@ import {
 } from "@grasp-os/shared/content-security-policy";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import { organizationLogoPrefix } from "@grasp-os/shared/organization";
-import { pageFramePath, pageModulePath } from "@grasp-os/shared/pages";
+import {
+  pageFramePath,
+  pageModulePath,
+  pagePackagePath,
+} from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
 
 /**
@@ -70,9 +74,14 @@ export const docsPolicy = (origin: string, inline: InlineHashes): string =>
 export const isDocsPath = (pathname: string): boolean =>
   pathname === docsPath || pathname.startsWith(`${docsPath}/`);
 
-/** Whether `pathname` is where core serves code we didn't write: a page's modules. */
+/**
+ * Whether `pathname` is where core serves code we didn't write: a page's
+ * modules, and the files of its npm packages.
+ */
 const isThirdPartyCodePath = (pathname: string): boolean =>
-  pathname === pageModulePath || pathname.startsWith(`${pageModulePath}/`);
+  [pageModulePath, pagePackagePath].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
+  );
 
 /**
  * Whether core refuses `request`: one the product page itself makes for
@@ -93,12 +102,14 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * The policy of the document pages run in (page-frame.ts), for one
  * build: App code nobody reviewed line by line, so no network at all, and
  * no script but `scripts`, the hash sources of the document's own inline
- * scripts, the directory of the build's App modules and the kit's
- * directory: a source ending in `/` matches every path under it, the
- * App's directory holds one build's modules alone and never changes, and
- * the kit's holds the platform's own public code alone (page-frame.ts
- * says how), so the policy stays a few hundred bytes however many modules
- * and kit files a page loads.
+ * scripts, the directory of the build's App modules, the kit's
+ * directory and, for a build that loads one, its packages' directory: a
+ * source ending in `/` matches every path under it, the App's directory
+ * holds one build's modules alone and never changes, the kit's holds the
+ * platform's own public code alone, and the packages' only the files of
+ * the organisation's approved npm packages (page-frame.ts says how), so
+ * the policy stays a few hundred bytes however many modules and files a
+ * page loads.
  *
  * - `sandbox allow-scripts` gives it an opaque origin even when it is
  *   opened on its own, not framed: no cookies, storage or DOM of this

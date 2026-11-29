@@ -32,7 +32,9 @@ import { entryPackage, packageLimits } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackagePrebuildAnswer,
   PackageTarball,
+  PrebuiltFile,
 } from "@grasp-os/shared/packages";
 import { parse as parseCommonJs } from "cjs-module-lexer";
 import { parse as parseModule } from "es-module-lexer/js";
@@ -51,7 +53,12 @@ import {
   legacy,
 } from "resolve.exports";
 
-import { kitPeers } from "../kit.ts";
+import {
+  closureOfFiles,
+  kitModuleName,
+  kitPeers,
+  prebuiltUrl,
+} from "../kit.ts";
 
 /**
  * Where a build runs: a page, in the browser, beside the kit's React; or
@@ -436,17 +443,96 @@ type Resolve = (
   kind: ImportKind
 ) => OnResolveResult;
 
+/** What a page's file of a package reaches outside itself (`Linking`). */
+interface Reached {
+  /** Other files, by address (`<key>/<file>`), imported at once. */
+  imports: Set<string>;
+  /** Other files, by address, imported only through `import()`. */
+  lazy: Set<string>;
+  /** The kit's modules, React's, by flat name. */
+  kit: Set<string>;
+}
+
+/**
+ * How a page's build of one file of a package (`unit`, `prebuildLock`)
+ * reaches what isn't its own to bundle: another package's file, or its
+ * own package's root, at the address that file's own build is served at
+ * (`addressOf` answers it, and undefined for what the unit bundles);
+ * React at the kit's module, by the flat name the frame's import map
+ * names. A CommonJS `require()` of another file goes through a module of
+ * the bundle that imports it (`linkedRequire`). What it reaches is noted
+ * in `reached`.
+ */
+interface Linking {
+  unit: Located;
+  addressOf: (at: Located) => string | undefined;
+  reached: Reached;
+}
+
+/** What a prebuild's entry module asks for: the unit being built (`Linking`). */
+const unitSpecifier = "grasp:unit";
+
+/**
+ * A CommonJS `require()` of another file's build, as an ES module of the
+ * bundle that imports it: its `module.exports` where it was built from
+ * CommonJS (`commonJsEntry` exports it by that name), else its namespace,
+ * marked as one compiled from an ES module, as esbuild's `require()` of
+ * an ES module gives. Vite's optimizer does the same for an external a
+ * CommonJS module requires.
+ */
+const linkedRequire = (url: string): string =>
+  `import * as m from ${JSON.stringify(url)};\nmodule.exports = Object.hasOwn(m, "module.exports") ? m["module.exports"] : { __esModule: true, ...m };`;
+
+/**
+ * `result`, linked as `linking` says: React to the kit's module by flat
+ * name, another build's file to its address, each noted; anything else as
+ * it is.
+ */
+const linkOf = (
+  result: OnResolveResult,
+  kind: ImportKind,
+  { addressOf, reached }: Linking
+): OnResolveResult => {
+  if (
+    result.external === true &&
+    result.path !== undefined &&
+    kitPeers.includes(result.path)
+  ) {
+    const name = kitModuleName(result.path);
+    reached.kit.add(name);
+    return { path: name, external: true };
+  }
+  const at: unknown = result.pluginData;
+  const address =
+    result.namespace === "pkg" && isLocated(at) ? addressOf(at) : undefined;
+  if (address === undefined) {
+    return result;
+  }
+  (kind === "dynamic-import" ? reached.lazy : reached.imports).add(address);
+  return kind === "require-call"
+    ? { path: prebuiltUrl(address), namespace: "linked" }
+    : { path: prebuiltUrl(address), external: true };
+};
+
 /**
  * The plugin that resolves and loads every module of a build from the
- * lock's packages alone (see the top of this file), and how it resolves.
+ * lock's packages alone (see the top of this file), how it resolves, and
+ * where each package's root leads (`rootOf`). With `linking`, a page's
+ * build of one file of a package, which links rather than bundles what
+ * isn't its own.
  */
 const lockPlugin = (
   lock: GraspLock,
   packages: ReadonlyMap<string, Unpacked>,
   target: PackageTarget,
   /** Whether this build is the last to read the files: it lets each go once loaded. */
-  last: boolean
-): { plugin: Plugin; resolve: Resolve } => {
+  last: boolean,
+  linking?: Linking
+): {
+  plugin: Plugin;
+  resolve: Resolve;
+  rootOf: (key: string) => string | undefined;
+} => {
   const conditions = conditionsOf[target];
   /** Package `name` as `from` depends on it, or as the lock's direct one. */
   const dependency = (name: string, from?: Located): string | undefined => {
@@ -688,10 +774,38 @@ const lockPlugin = (
       ? within(path, from, kind)
       : bare(path, from, kind);
   };
+  /** The file package `key`'s root leads to, as another package imports it by name. */
+  const rootOf = (key: string): string | undefined => {
+    const pkg = packages.get(key);
+    const name = lock.packages[key]?.name;
+    if (pkg === undefined || name === undefined) {
+      return undefined;
+    }
+    const found = inPackage(
+      key,
+      exported(pkg, ".", conditions),
+      name,
+      "import-statement",
+      pkg.manifest.exports !== undefined,
+      ""
+    );
+    const at: unknown = found.pluginData;
+    return isLocated(at) ? at.file : undefined;
+  };
+  /** How the plugin answers `kind`'s `result`: linked, for a page's file of a package. */
+  const answer = (
+    result: OnResolveResult,
+    kind: ImportKind
+  ): OnResolveResult =>
+    linking === undefined ? result : linkOf(result, kind, linking);
   const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
-      on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
+      on.onResolve({ filter: anything, namespace: "kit" }, ({ path, kind }) =>
+        answer({ path, external: true }, kind)
+      );
+      // Another file's build, which a `require()` reaches (`linkedRequire`).
+      on.onResolve({ filter: anything, namespace: "linked" }, ({ path }) => ({
         path,
         external: true,
       }));
@@ -699,19 +813,31 @@ const lockPlugin = (
         { filter: anything },
         ({ path, pluginData, kind, importer }) => {
           const from = isLocated(pluginData) ? pluginData : undefined;
+          // The file a page's build is of.
+          if (
+            linking !== undefined &&
+            path === unitSpecifier &&
+            (kind === "entry-point" || importer === "<stdin>")
+          ) {
+            return located(linking.unit);
+          }
           // The entry, or what the module standing in for it imports: the
           // App's own dependency.
           if (kind === "entry-point" || importer === "<stdin>") {
-            return resolve(path, undefined, kind);
+            return answer(resolve(path, undefined, kind), kind);
           }
           return from === undefined
             ? refused(`Nothing imports ${path}.`)
-            : resolve(path, from, kind);
+            : answer(resolve(path, from, kind), kind);
         }
       );
       // The kit's React, as CommonJS requires it: its named exports.
       on.onLoad({ filter: anything, namespace: "kit" }, ({ path }) => ({
         contents: `export * from ${JSON.stringify(path)};`,
+        loader: "js",
+      }));
+      on.onLoad({ filter: anything, namespace: "linked" }, ({ path }) => ({
+        contents: linkedRequire(path),
         loader: "js",
       }));
       // What a `browser` map leaves out: an empty module, as esbuild's.
@@ -752,7 +878,7 @@ const lockPlugin = (
       });
     },
   };
-  return { plugin, resolve };
+  return { plugin, resolve, rootOf };
 };
 
 /**
@@ -805,38 +931,39 @@ const commonJsNames = (
 };
 
 /**
- * What stands in for `entry` when its module is CommonJS: an ES module
- * exporting each name Node's lexer finds, as Node gives an ES module
- * that imports a CommonJS one (nodejs.org/api/esm.html, "CommonJS
- * namespaces"). A module compiled from an ES module (`__esModule`) that
- * has a `default` export gives that, whatever its value, `null`
- * included; any other gives `module.exports`, as bundlers do. A page or an App's
- * server imports a package by name from a module of its own, which a
- * CommonJS module's `export default` alone would leave without them.
- * Undefined for an ES module, which is built as it is.
+ * What stands in for the module `at` resolves to (`specifier` asks for
+ * it) when it is CommonJS: an ES module exporting each name Node's lexer
+ * finds, as Node gives an ES module that imports a CommonJS one
+ * (nodejs.org/api/esm.html, "CommonJS namespaces"). A module compiled
+ * from an ES module (`__esModule`) that has a `default` export gives
+ * that, whatever its value, `null` included; any other gives
+ * `module.exports`, as bundlers do. A page or an App's server imports a
+ * package by name from a module of its own, which a CommonJS module's
+ * `export default` alone would leave without them. A page's file of a
+ * package (`linked`) also exports `module.exports` by that name, which
+ * another file's `require()` of it gives (`linkedRequire`). Undefined for
+ * an ES module, which is built as it is.
  */
 const commonJsEntry = (
-  entry: string,
+  specifier: string,
+  at: OnResolveResult,
   resolve: Resolve,
-  packages: ReadonlyMap<string, Unpacked>
+  packages: ReadonlyMap<string, Unpacked>,
+  linked = false
 ): string | undefined => {
-  const names = commonJsNames(
-    resolve(entry, undefined, "entry-point"),
-    resolve,
-    packages,
-    new Set()
-  );
+  const names = commonJsNames(at, resolve, packages, new Set());
   if (names === undefined) {
     return undefined;
   }
   const named = [...names].filter((name) => name !== "default").toSorted();
   return [
-    `const entry = require(${JSON.stringify(entry)});`,
+    `const entry = require(${JSON.stringify(specifier)});`,
     'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;',
     ...named.map(
-      (name, at) => `const e${at} = entry?.[${JSON.stringify(name)}];`
+      (name, index) => `const e${index} = entry?.[${JSON.stringify(name)}];`
     ),
-    `export { ${named.map((name, at) => `e${at} as ${JSON.stringify(name)}`).join(", ")} };`,
+    `export { ${named.map((name, index) => `e${index} as ${JSON.stringify(name)}`).join(", ")} };`,
+    ...(linked ? ['export { entry as "module.exports" };'] : []),
   ].join("\n");
 };
 
@@ -859,17 +986,43 @@ const refusalsOf = (messages: readonly Message[]): string[] =>
     maxRefusals
   );
 
+/** Why esbuild failed a build, by its messages; anything else is thrown on. */
+const buildRefusals = (error: unknown): string[] => {
+  const errors: unknown =
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "errors")
+      : undefined;
+  if (!Array.isArray(errors)) {
+    throw error;
+  }
+  return refusalsOf(errors.filter(isMessage));
+};
+
+/** How every build bundles, for a page and for an isolate alike. */
+const bundling = {
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  // Smaller to keep, send and parse in a page or an isolate; the
+  // packages' licence comments stay, at the end (esbuild's
+  // `legalComments` when bundling).
+  minify: true,
+  write: false,
+  logLevel: "silent",
+  // Packages branch on it for their production build; neither a page
+  // nor an isolate has a `process` to read it from.
+  define: { "process.env.NODE_ENV": '"production"' },
+} as const;
+
 /**
- * Builds each entry of `lock` into one self-contained ES module, from the
- * tarballs core checked against it, each taken as it is unpacked: none
- * is held once its code is, so give each only as it is asked for.
+ * Every package of the tarballs, each taken as it is unpacked: none is
+ * held once its code is, so give each only as it is asked for. Or why
+ * they can't be read.
  */
-export const buildLock = async (
-  lock: GraspLock,
+const unpackAll = async (
   tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
-  target: PackageTarget,
   wasmModule: WebAssembly.Module
-): Promise<PackageBuildAnswer> => {
+): Promise<Map<string, Unpacked> | { refusal: string }> => {
   started ??= initialize({ wasmModule, worker: false });
   await started;
   const packages = new Map<string, Unpacked>();
@@ -884,9 +1037,28 @@ export const buildLock = async (
     }
   } catch (error) {
     if (error instanceof RefusedError) {
-      return { ok: false, refusals: [error.message] };
+      return { refusal: error.message };
     }
     throw error;
+  }
+  return packages;
+};
+
+/**
+ * Builds each entry of `lock` into one self-contained ES module for
+ * `target`, from the tarballs core checked against it (`unpackAll`): what
+ * an App's server code loads. A page loads each package version's own
+ * files instead (`prebuildLock`).
+ */
+export const buildLock = async (
+  lock: GraspLock,
+  tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
+  target: PackageTarget,
+  wasmModule: WebAssembly.Module
+): Promise<PackageBuildAnswer> => {
+  const packages = await unpackAll(tarballs, wasmModule);
+  if (!(packages instanceof Map)) {
+    return { ok: false, refusals: [packages.refusal] };
   }
   const modules: Record<string, string> = {};
   // Each entry on its own: one that can't run here (a page's chart in an
@@ -900,39 +1072,260 @@ export const buildLock = async (
         target,
         at === lock.entries.length - 1
       );
-      const commonJs = commonJsEntry(entry, resolve, packages);
+      const commonJs = commonJsEntry(
+        entry,
+        resolve(entry, undefined, "entry-point"),
+        resolve,
+        packages
+      );
       // One entry at a time: esbuild's memory is the isolate's.
       // oxlint-disable-next-line no-await-in-loop
       const result = await build({
+        ...bundling,
         ...(commonJs === undefined
           ? { entryPoints: [entry] }
           : { stdin: { contents: commonJs, loader: "js" } }),
-        bundle: true,
-        format: "esm",
-        platform: "neutral",
-        // Smaller to keep, send and parse in a page or an isolate; the
-        // packages' licence comments stay, at the end (esbuild's
-        // `legalComments` when bundling).
-        minify: true,
-        write: false,
-        logLevel: "silent",
-        // Packages branch on it for their production build; neither a page
-        // nor an isolate has a `process` to read it from.
-        define: { "process.env.NODE_ENV": '"production"' },
         plugins: [plugin],
       });
       modules[entry] = result.outputFiles[0]?.text ?? "";
     } catch (error) {
-      // esbuild fails a build with its messages; anything else is thrown on.
-      const errors: unknown =
-        typeof error === "object" && error !== null
-          ? Reflect.get(error, "errors")
-          : undefined;
-      if (!Array.isArray(errors)) {
-        throw error;
-      }
-      unbuilt[entry] = refusalsOf(errors.filter(isMessage));
+      unbuilt[entry] = buildRefusals(error);
     }
   }
   return { ok: true, modules, refused: unbuilt };
+};
+
+/**
+ * What a page's build of a graph is told (`prebuildLock`): each package's
+ * key (`name@version` to the hex key its files are kept under, which
+ * core works out from the package, what it depends on and the builder),
+ * and the files built before, by address, which it doesn't build again.
+ */
+export interface PrebuildPlan {
+  keys: Record<string, string>;
+  built: string[];
+}
+
+/**
+ * Most files one graph's page build makes: each is a file a page may ask
+ * for, so a graph that makes more is refused rather than kept.
+ */
+export const prebuildMaxFiles = 100;
+
+/**
+ * A file's name in its package's build: its path, each `/` a `~` and
+ * anything but letters, digits, `.`, `_` and `-` a `_`, at most 200
+ * characters. Two files of one package with one name are refused.
+ */
+const prebuiltName = (file: string): string =>
+  file
+    .split("/")
+    .map((segment) => segment.replaceAll(/[^A-Za-z0-9._-]/gu, "_"))
+    .join("~")
+    .slice(0, 200);
+
+/**
+ * The file each entry of `lock` is, by address, and the files to build
+ * first; or why an entry is none a page can load.
+ */
+const prebuiltEntries = (
+  lock: GraspLock,
+  resolve: Resolve,
+  addressOf: (at: Located) => string | undefined
+): {
+  entries: Record<string, string>;
+  refused: Record<string, string[]>;
+  queue: Located[];
+} => {
+  const entries: Record<string, string> = {};
+  const unbuilt: Record<string, string[]> = {};
+  const queue: Located[] = [];
+  for (const entry of lock.entries) {
+    const at = resolve(entry, undefined, "entry-point");
+    const unit: unknown = at.namespace === "pkg" ? at.pluginData : undefined;
+    let address: string | undefined;
+    let refusal: string | undefined;
+    try {
+      address = isLocated(unit) ? addressOf(unit) : undefined;
+    } catch (error) {
+      refusal = error instanceof Error ? error.message : String(error);
+    }
+    if (isLocated(unit) && address !== undefined) {
+      entries[entry] = address;
+      queue.push(unit);
+    } else if (at.errors !== undefined && at.errors.length > 0) {
+      unbuilt[entry] = refusalsOf(at.errors.filter(isMessage));
+    } else {
+      unbuilt[entry] = [
+        refusal ?? `${entry} is no file of a package a page can load.`,
+      ];
+    }
+  }
+  return { entries, refused: unbuilt, queue };
+};
+
+/**
+ * `unit`, one file of a package, built for a page as `prebuildLock`
+ * says, with what it links (`linkTo` answers each address); thrown with
+ * esbuild's messages when it doesn't build.
+ */
+const prebuildFile = async (
+  lock: GraspLock,
+  packages: ReadonlyMap<string, Unpacked>,
+  unit: Located,
+  linkTo: (at: Located) => string | undefined
+): Promise<PrebuiltFile> => {
+  const reached: Reached = {
+    imports: new Set(),
+    lazy: new Set(),
+    kit: new Set(),
+  };
+  const { plugin, resolve } = lockPlugin(lock, packages, "browser", false, {
+    unit,
+    reached,
+    addressOf: linkTo,
+  });
+  const commonJs = commonJsEntry(
+    unitSpecifier,
+    located(unit),
+    resolve,
+    packages,
+    true
+  );
+  const result = await build({
+    ...bundling,
+    ...(commonJs === undefined
+      ? { entryPoints: [unitSpecifier] }
+      : { stdin: { contents: commonJs, loader: "js" } }),
+    metafile: true,
+    plugins: [plugin],
+  });
+  const [output] = Object.values(result.metafile.outputs);
+  return {
+    code: result.outputFiles[0]?.text ?? "",
+    package: unit.key,
+    imports: [...reached.imports].toSorted(),
+    lazy: [...reached.lazy]
+      .filter((each) => !reached.imports.has(each))
+      .toSorted(),
+    kit: [...reached.kit].toSorted(),
+    default: output?.exports.includes("default") ?? false,
+  };
+};
+
+/**
+ * Builds what a page imports of `lock` as files of each package's own
+ * build, kept by core under the package's key (`plan.keys`) and served
+ * at `prebuiltUrl`: one file for each package root reached, and one for
+ * each entry the App imports that isn't a root (`date-fns/format`). A
+ * file bundles what it imports, but any package's root, which it links
+ * by address (so every App and every file that imports a package gets
+ * one copy of it, with one state: react-chartjs-2 and the App share
+ * chart.js, and three's addons three), and React, which it links to the
+ * kit's module. So a package makes a few files, never one for each of its
+ * modules, and each is the same whoever asks: what it links is in its
+ * package's key. What was built before (`plan.built`) is not built
+ * again, nor what it imports.
+ *
+ * Answers which file each entry is, each file built now with what it
+ * links (`PackagePrebuildAnswer`), and why each entry that can't be
+ * built isn't: its own refusal, or that of a file it imports.
+ */
+export const prebuildLock = async (
+  lock: GraspLock,
+  tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
+  plan: PrebuildPlan,
+  wasmModule: WebAssembly.Module
+): Promise<PackagePrebuildAnswer> => {
+  const packages = await unpackAll(tarballs, wasmModule);
+  if (!(packages instanceof Map)) {
+    return { ok: false, refusals: [packages.refusal] };
+  }
+  const { resolve, rootOf } = lockPlugin(lock, packages, "browser", false);
+  const named = new Map<string, string>();
+  /**
+   * Where `at` is kept, its package's key and its name in it; undefined
+   * for a package without a key (none but the lock's), and an error for
+   * a second file of its package under one name.
+   */
+  const addressOf = ({ key, file }: Located): string | undefined => {
+    const packageKey = Object.hasOwn(plan.keys, key)
+      ? plan.keys[key]
+      : undefined;
+    if (packageKey === undefined) {
+      return undefined;
+    }
+    const address = `${packageKey}/${prebuiltName(file)}`;
+    const was = named.get(address) ?? `${key}/${file}`;
+    if (was !== `${key}/${file}`) {
+      throw new Error(
+        `${key} has two files a page would load at one address: ${was} and ${file}.`
+      );
+    }
+    named.set(address, was);
+    return address;
+  };
+  const {
+    entries,
+    refused: unbuilt,
+    queue,
+  } = prebuiltEntries(lock, resolve, addressOf);
+  const roots = new Map<string, string | undefined>();
+  const isRoot = ({ key, file }: Located): boolean => {
+    if (!roots.has(key)) {
+      roots.set(key, rootOf(key));
+    }
+    return roots.get(key) === file;
+  };
+  const files: Record<string, PrebuiltFile> = {};
+  const failed = new Map<string, string[]>();
+  const done = new Set(plan.built);
+  for (const unit of queue) {
+    const address = addressOf(unit);
+    if (address === undefined || done.has(address)) {
+      continue;
+    }
+    done.add(address);
+    if (Object.keys(files).length + failed.size >= prebuildMaxFiles) {
+      return {
+        ok: false,
+        refusals: [
+          `The packages make more than ${prebuildMaxFiles} files for a page: import fewer of them, or fewer of their entries.`,
+        ],
+      };
+    }
+    // A package's root, its own or another's, from any other file: built
+    // on its own, and queued to be. Any other file is bundled: linking
+    // deep files of another package (echarts' of zrender) would copy that
+    // package's internals into each of them.
+    const linkTo = (at: Located): string | undefined => {
+      const linkable =
+        isRoot(at) && !(at.key === unit.key && at.file === unit.file);
+      if (linkable) {
+        queue.push(at);
+      }
+      return linkable ? addressOf(at) : undefined;
+    };
+    try {
+      // One file at a time: esbuild's memory is the isolate's.
+      // oxlint-disable-next-line no-await-in-loop
+      files[address] = await prebuildFile(lock, packages, unit, linkTo);
+    } catch (error) {
+      failed.set(address, buildRefusals(error));
+    }
+  }
+  // An entry stands on every file it reaches: one that didn't build
+  // refuses it, with that file's reasons.
+  const standing: Record<string, string> = {};
+  for (const [entry, address] of Object.entries(entries)) {
+    const reasons = closureOfFiles([address], files).flatMap(
+      (each) => failed.get(each) ?? []
+    );
+    if (reasons.length === 0) {
+      standing[entry] = address;
+    } else {
+      unbuilt[entry] = [...new Set(reasons)].slice(0, maxRefusals);
+    }
+  }
+  return { ok: true, entries: standing, files, refused: unbuilt };
 };

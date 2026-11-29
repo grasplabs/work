@@ -85,6 +85,7 @@ import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
+import { prebuiltFileResponse } from "./packages/prebuilt.ts";
 import { pageCallRoute } from "./page-calls.ts";
 import {
   kitFileResponse,
@@ -257,8 +258,9 @@ const linkResponse = async (
 };
 
 /**
- * The code pages' frames load: the kit's files, public, and their App
- * modules, never to the product page itself (`isRefusedToProductPage`).
+ * The code pages' frames load: the kit's files and their packages', public,
+ * and their App modules, never to the product page itself
+ * (`isRefusedToProductPage`).
  */
 const frameCodeResponse = async (
   request: Request,
@@ -274,7 +276,9 @@ const frameCodeResponse = async (
     );
   }
   return (
-    (await kitFileResponse(env, url)) ?? (await pageModuleResponse(env, url))
+    (await kitFileResponse(env, url)) ??
+    (await prebuiltFileResponse(env, url)) ??
+    (await pageModuleResponse(env, url))
   );
 };
 

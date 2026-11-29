@@ -7,8 +7,9 @@ import { apiOf, peopleIn, release } from "./people.ts";
 
 // A chart library, end to end: asked for in the chat, approved on its
 // card by the App's builder, imported in a page and drawn in the App's
-// frame, its module served from the build's own directory under the
-// frame's policy. Once revoked, the page's frame is no longer served.
+// frame, its file built once for its version and served public under
+// `/_pkg/`, which the frame's policy names. Once revoked, the page's
+// frame is no longer served.
 
 /** How long the App may take to build and draw. */
 const drawn = { timeout: 60_000 };
@@ -68,12 +69,24 @@ test("a builder approves a chart library the agent asked for, a page draws with 
     await expect(card).toHaveCount(0, drawn);
 
     await release(api, app, { "src/routes/index.tsx": chartPage });
+    const served = page.waitForResponse(
+      (response) => new URL(response.url()).pathname.startsWith("/_pkg/"),
+      drawn
+    );
     await page.goto(`/apps/${app}/full`);
     const frame = page.frameLocator('iframe[title="App"]');
     await expect(frame.getByRole("heading", { name: "Totals" })).toBeVisible(
       drawn
     );
     await expect(frame.locator("svg path")).toHaveCount(1);
+    const file = await served;
+    expect({
+      status: file.status(),
+      cache: file.headers()["cache-control"],
+    }).toStrictEqual({
+      status: 200,
+      cache: "public, max-age=31536000, immutable",
+    });
 
     // Revoked, as the clock's rescan revokes one reported as malware.
     await execute(

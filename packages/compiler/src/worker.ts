@@ -15,6 +15,7 @@
  * the CSS for the classes in the App's sources and in the kit modules it
  * loads.
  */
+import type { PackageFile, PackageFiles } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { compile } from "tailwindcss";
 
@@ -56,7 +57,6 @@ import {
   iconsModuleCode,
   pageIconsModule,
   rewriteImports,
-  rewritePackageImports,
   pageTypeImportError,
   importSitesOf,
 } from "./imports.ts";
@@ -89,10 +89,15 @@ import {
   appModuleName,
   bundledPackagesOf,
   iconFactory,
+  closureOfFiles,
   packageEntriesOf,
   kitModuleName,
+  packageFilesFile,
+  packageFilesOf,
+  packageModuleName,
   packageModulesByName,
   packageModulesFile,
+  packageShims,
   kitStylesheet,
   ownEntry,
   previewRefresh,
@@ -127,7 +132,16 @@ startOxc(oxcWasm);
  */
 export interface PageClosure {
   modules: string[];
+  /** Of `modules`, those a page loads at its start: reached by static imports, never only through `import()`. */
+  start: string[];
   kitModules: string[];
+  /**
+   * The files of approved packages the modules reach, by address
+   * (`packageFilesFile`): what core serves each as, and its size.
+   */
+  packages: Record<string, PackageFile>;
+  /** Of `packages`, those reached only through an `import()`: loaded on demand, never at the start. */
+  lazyPackages: string[];
 }
 
 /**
@@ -258,7 +272,7 @@ const compileFile = (
   }: {
     files: ReadonlySet<string>;
     typeFiles: ReadonlySet<string>;
-    bundled?: BundledPackages;
+    bundled?: Pick<BundledPackages, "refused">;
   },
   { unparsed, untyped }: { unparsed: Set<string>; untyped: Set<string> },
   refresh = false
@@ -308,6 +322,7 @@ const compileFile = (
   }
   const imported: ModuleImports = {
     app: new Set(),
+    lazy: new Set(),
     kit: new Set(),
     icons: new Set(),
   };
@@ -383,7 +398,7 @@ const transformSource = (
   }: {
     known: ReadonlySet<string>;
     typeFiles: ReadonlySet<string>;
-    bundled?: BundledPackages;
+    bundled?: Pick<BundledPackages, "refused">;
   },
   flags: { unparsed: Set<string>; untyped: Set<string> },
   preview: boolean
@@ -403,6 +418,7 @@ const transformSource = (
       path,
       code: result.code,
       app: [...result.imported.app],
+      lazy: [...result.imported.lazy],
       kit: [...result.imported.kit],
       icons: [...result.imported.icons],
       // The references' and the route tree's classes are the host's.
@@ -464,15 +480,42 @@ const kitModulesFor = (
 const pageClosure = (
   entry: string,
   imports: ReadonlyMap<string, ModuleImports>,
-  preview = false
+  preview = false,
+  approved?: PackageFiles
 ): PageClosure => {
   const modules = closureOf([entry], (name) => imports.get(name)?.app ?? []);
+  const start = closureOf([entry], (name) => {
+    const imported = imports.get(name);
+    return [...(imported?.app ?? [])].filter(
+      (each) => imported?.lazy.has(each) !== true
+    );
+  });
+  // Each approved entry's module stands for the file it is.
+  const addresses = new Map(
+    Object.entries(approved?.entries ?? {}).map(([name, address]) => [
+      packageModuleName(name, approved?.graphHash),
+      address,
+    ])
+  );
+  const filesOf = (names: readonly string[]): string[] =>
+    names.flatMap((name) => addresses.get(name) ?? []);
+  const files = approved?.files ?? {};
+  const packages = closureOfFiles(filesOf(modules), files);
+  const atStart = new Set(closureOfFiles(filesOf(start), files, true));
   return {
     modules,
+    start,
     kitModules: kitModulesFor(
       modules.flatMap((name) => [...(imports.get(name)?.kit ?? [])]),
       preview
     ),
+    packages: Object.fromEntries(
+      packages.flatMap((address) => {
+        const file = ownEntry(files, address);
+        return file === undefined ? [] : [[address, file] as const];
+      })
+    ),
+    lazyPackages: packages.filter((address) => !atStart.has(address)),
   };
 };
 
@@ -545,30 +588,34 @@ const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
  * gate, beside its compile and import checks.
  */
 /**
- * Adds each approved package's module (`packages`) to a pages build's
- * `modules` and `imports`, pointed at the kit's React: what a page
- * imports of it loads from the build's own directory. Answers what
- * doesn't point.
+ * Adds each approved entry's module (`packageShims`) to a pages build's
+ * `modules` and `imports`: what it imports of the kit (React's modules,
+ * which the frame's import map names) is what the files it reaches do.
  */
-const addPackageModules = (
-  packages: ReadonlyMap<string, string>,
+const addPackageShims = (
+  shims: ReadonlyMap<string, string>,
+  approved: PackageFiles | undefined,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
-): Diagnostic[] =>
-  [...packages].flatMap(([name, code]) => {
-    const imported: ModuleImports = {
-      app: new Set(),
-      kit: new Set(),
-      icons: new Set(),
-    };
-    try {
-      modules[name] = rewritePackageImports(code, kit, imported);
-      imports.set(name, imported);
-      return [];
-    } catch (error) {
-      return [problem("imports", messageOf(error))];
+): void => {
+  for (const [entry, address] of Object.entries(approved?.entries ?? {})) {
+    const name = packageModuleName(entry, approved?.graphHash);
+    const code = shims.get(name);
+    if (code !== undefined) {
+      modules[name] = code;
+      imports.set(name, {
+        app: new Set(),
+        lazy: new Set(),
+        kit: new Set(
+          closureOfFiles([address], approved?.files ?? {}).flatMap(
+            (file) => approved?.files[file]?.kit ?? []
+          )
+        ),
+        icons: new Set(),
+      });
     }
-  });
+  }
+};
 
 /**
  * Adds the build's icons module (`pageIcons`) to its `modules` and
@@ -590,6 +637,7 @@ const addIconsModule = (
     modules[pageIconsModule] = iconsModuleCode(icons, kit);
     imports.set(pageIconsModule, {
       app: new Set(),
+      lazy: new Set(),
       kit: new Set([kitModuleName(iconFactory)]),
       icons: new Set(),
     });
@@ -610,6 +658,10 @@ const packageDeclarations = (
           .map((entry) => `declare module ${JSON.stringify(entry)};`)
           .join("\n"),
       };
+
+/** The approved entries a page build has a file for. */
+const entriesOf = (approved: PackageFiles | undefined): string[] =>
+  Object.keys(approved?.entries ?? {});
 
 /**
  * `tree`, its module also handing the page runtime the release's
@@ -697,11 +749,12 @@ export const buildPagesIncrementally = async (
     fresh,
     metrics,
   });
-  // The App's approved packages, bundled by core: modules of the build,
-  // never App files, so held to no App limit.
-  const { [packageModulesFile]: bundled, ...given } = files;
-  const approved = bundledPackagesOf(bundled);
-  const packages = packageModulesByName(approved);
+  // The App's approved packages, as files of each package version's own
+  // build (`packageFilesFile`): never App files, so held to no App limit,
+  // each entry a module of the build that re-exports its file.
+  const { [packageFilesFile]: described, ...given } = files;
+  const approved = packageFilesOf(described);
+  const packages = packageShims(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -760,6 +813,7 @@ export const buildPagesIncrementally = async (
     modules[name] = record.code;
     imports.set(name, {
       app: new Set(record.app),
+      lazy: new Set(record.lazy),
       kit: new Set(record.kit),
       icons: new Set(record.icons),
     });
@@ -840,12 +894,12 @@ export const buildPagesIncrementally = async (
           ...(tree.source === undefined
             ? routed
             : { ...routed, [routeTreePath]: tree.source }),
-          ...packageDeclarations(packageEntriesOf(bundled)),
+          ...packageDeclarations(entriesOf(approved)),
         },
         { found: errors, unparsed, untyped }
       )
     : undefined;
-  errors.push(...addPackageModules(packages, modules, imports));
+  addPackageShims(packages, approved, modules, imports);
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
@@ -860,7 +914,7 @@ export const buildPagesIncrementally = async (
       ok: true,
       ...(await addressModules(modules)),
       entry,
-      closure: pageClosure(entry, imports, preview),
+      closure: pageClosure(entry, imports, preview, approved),
       surfaces: tree.surfaces,
       css,
       calls,

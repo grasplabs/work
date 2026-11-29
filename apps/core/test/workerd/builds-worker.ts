@@ -4,6 +4,7 @@ import { sha512Integrity } from "@grasp-os/shared/encoding";
 import {
   packageBuildAnswerSchema,
   packageLimits,
+  packagePrebuildAnswerSchema,
 } from "@grasp-os/shared/packages";
 import type { GraspLock, PackageTarball } from "@grasp-os/shared/packages";
 
@@ -231,16 +232,25 @@ const packageOf = async (
  * whether it holds what the package exports, whole and in order. Anything
  * else as it came.
  */
-const builtModules = (answer: unknown): unknown => {
+const builtModules = ({
+  answer,
+  written,
+}: {
+  answer: unknown;
+  written: ReadonlyMap<string, string>;
+}): unknown => {
   const built = packageBuildAnswerSchema.safeParse(answer).data;
   if (built === undefined || !built.ok) {
     return answer;
   }
-  return Object.entries(built.modules).map(([entry, text]) => ({
-    entry,
-    bytes: encoder.encode(text).byteLength,
-    holdsExport: text.includes(counted),
-  }));
+  return Object.entries(built.modules).map(([entry, sent]) => {
+    const text = written.get(entry) ?? sent;
+    return {
+      entry,
+      bytes: encoder.encode(text).byteLength,
+      holdsExport: text.includes(counted),
+    };
+  });
 };
 
 /** Core's static assets as far as the builder reads them. */
@@ -431,13 +441,51 @@ export default {
     );
     // Whose build it is: the builder's sub-owner on the sandbox host.
     const whose = searchParams.get("app") ?? "app-stand-in";
+    if (pathname === "/prebuild") {
+      // A page's files of the package, each written back in chunks.
+      return Response.json(
+        await outcomeOf(async () => {
+          const { answer, written } = await runBuilder(
+            builderEnv,
+            whose,
+            ["prebuild", "prebuildRead"],
+            lock,
+            [tarball],
+            {
+              keys: Object.fromEntries(
+                Object.keys(lock.packages).map((key) => [key, "a".repeat(64)])
+              ),
+              built: [],
+            }
+          );
+          const built = packagePrebuildAnswerSchema.safeParse(answer).data;
+          return built === undefined || !built.ok
+            ? answer
+            : Object.keys(built.files).map((address) => {
+                const text = written.get(address) ?? "";
+                return {
+                  entry: address,
+                  bytes: encoder.encode(text).byteLength,
+                  holdsExport: text.includes(counted),
+                };
+              });
+        })
+      );
+    }
     if (pathname === "/build-twice") {
       // Two builds, each starting the builder afresh.
       return Response.json(
         await outcomeOf(async () => {
           for (const _ of [1, 2]) {
             // oxlint-disable-next-line no-await-in-loop -- one after the other
-            await runBuilder(builderEnv, whose, lock, [tarball], "worker");
+            await runBuilder(
+              builderEnv,
+              whose,
+              ["build", "buildRead"],
+              lock,
+              [tarball],
+              "worker"
+            );
           }
           return reads.builder;
         })
@@ -446,7 +494,14 @@ export default {
     return Response.json(
       await outcomeOf(async () =>
         builtModules(
-          await runBuilder(builderEnv, whose, lock, [tarball], "worker")
+          await runBuilder(
+            builderEnv,
+            whose,
+            ["build", "buildRead"],
+            lock,
+            [tarball],
+            "worker"
+          )
         )
       )
     );

@@ -1,4 +1,7 @@
-import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
+import { kitModuleName } from "@grasp-os/compiler";
+import type { PageBuild } from "@grasp-os/compiler";
+import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
+import { pagePackagePath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -6,7 +9,8 @@ import { appKind } from "../src/apps.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { buildAppCode, buildPages } from "../src/pages.ts";
+import { frameAccess, stageFrame } from "../src/page-frame.ts";
+import { buildAppCode, buildPages, versionPages } from "../src/pages.ts";
 import { rollback } from "../src/publish.ts";
 import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
@@ -21,17 +25,21 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { allowsScript, loadFrame, routed } from "./page-frames.ts";
+import type { LoadedFrame } from "./page-frames.ts";
 import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
 
 // An App's approved npm packages, from GRA-1636's threat model: imported
-// in its pages and its server code as any package is, each bundled into
-// the build's own modules, so a page's are served from the build's own
-// directory under the frame's policy, and a server's load in its isolate,
-// which has no network. Only the App's approved lock is importable; a
-// page's React is the kit's, never a package's; and a graph revoked as
-// malware is no longer built, loaded or served.
+// in its pages and its server code as any package is. A page's are each
+// package version's own files, built once for the organisation and served
+// public under `/_pkg/` (packages/prebuilt.ts), on the kit's React; a
+// server's are bundled into the build's own modules and load in its
+// isolate, which has no network. Only the App's approved lock is
+// importable; a page's React is the kit's, never a package's; a page
+// starts with no more than its budget; and a graph revoked as malware is
+// no longer built, loaded or served.
 
 /** A package for a page: a component on the kit's React. */
 const chart = async (): Promise<string> => {
@@ -176,12 +184,27 @@ const whileSourcesDown = async <T>(
 const saidOf = (built: { ok: boolean } & object): string =>
   "diagnostics" in built ? JSON.stringify(built.diagnostics) : "";
 
+/** The addresses of the packages' files a page build loads (`/_pkg/<address>.js`). */
+const filesOf = (built: PageBuild): string[] =>
+  built.ok ? Object.keys(built.closure.packages) : [];
+
+/** `length` characters that gzip barely shrinks, the same every run. */
+const noise = (length: number): string => {
+  let state = 1;
+  let text = "";
+  while (text.length < length) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    text += state.toString(36);
+  }
+  return text.slice(0, length);
+};
+
 describe("an App's approved packages", () => {
-  it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
+  it("are imported in its pages and server code, a page's from its package version's own file on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);
     const fixture = await appWith(files, "Charts");
-    const request = await approved(fixture, [page, server]);
+    await approved(fixture, [page, server]);
 
     const pages = await buildPages(env, files.files, fixture.app);
     await seal(fixture);
@@ -192,24 +215,190 @@ describe("an App's approved packages", () => {
       { name: "points.doubled", kind: "query" },
       { n: 21 }
     );
-    const module =
-      pages.ok && "modules" in pages
-        ? Object.entries(pages.modules).find(([name]) =>
-            name.startsWith(
-              packageModuleName(page, request.graphHash).slice(0, -3)
-            )
-          )
-        : undefined;
+    const [address] = filesOf(pages);
+    const served = await routed(`${pagePackagePath}/${address}.js`);
+    const code = await served.text();
 
     expect({
       built: pages.ok,
+      status: served.status,
+      cache: served.headers.get("cache-control"),
       // On the kit's React module, by name: never a copy of React.
-      onKitReact: module?.[1].includes(kitModuleName("react")),
+      onKitReact: code.includes(kitModuleName("react")),
       doubled,
     }).toMatchObject({
       built: true,
+      status: 200,
+      cache: "public, max-age=31536000, immutable",
       onKitReact: true,
       doubled: { ok: true, value: 42 },
+    });
+  });
+
+  it("are built once per package version, the same file for every App and every edit, never with the App's code", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const first = await appWith(pageOnlyFiles(page), "Charts");
+    const second = await appWith(appFiles(page, server), "Charts");
+    await approved(first, [page]);
+    // Another graph, the same version of the page's package in it.
+    await approved(second, [page, server]);
+    const edited = withFiles(pageOnlyFiles(page), {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { Bars } from ${JSON.stringify(page)};
+
+export const Route = createFileRoute("/")({ component: () => <section><Bars /></section> });
+`,
+    });
+
+    const built = [
+      await buildPages(env, pageOnlyFiles(page).files, first.app),
+      await buildPages(env, edited.files, first.app),
+      await buildPages(env, appFiles(page, server).files, second.app),
+    ];
+    const kept = await env.DB.prepare(
+      "SELECT count(*) AS files FROM package_files WHERE package = ?"
+    )
+      .bind(`${page}@1.0.0`)
+      .first<{ files: number }>();
+
+    expect({
+      built: built.map(({ ok }) => ok),
+      files: new Set(built.flatMap((each) => filesOf(each))).size,
+      kept: kept?.files,
+    }).toStrictEqual({ built: [true, true, true], files: 1, kept: 1 });
+  });
+
+  it("are named in their frame's policy by their directory and in its import map by each file's SHA-256, only for a build that loads one", async () => {
+    const page = await chart();
+    const files = pageOnlyFiles(page);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page]);
+    const without = withFiles(files, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/")({ component: () => <p>No chart</p> });
+`,
+    });
+
+    const frames = await Promise.all(
+      [files, without].map(async ({ files: source }) => {
+        const { code, artifact } = await versionPages(
+          env,
+          source,
+          1,
+          fixture.app,
+          "production"
+        );
+        await stageFrame(env, artifact, code);
+        return {
+          code,
+          frame: await loadFrame({
+            artifact,
+            frameToken: await frameAccess(env, artifact),
+          }),
+        };
+      })
+    );
+    const [withChart, withoutChart] = frames;
+    const [address, sha256] = Object.entries(
+      withChart?.code.packages ?? {}
+    )[0] ?? ["", ""];
+    // The deployment's own origin, as the frame names its sources.
+    const { origin } = new URL(withChart?.frame?.page.entry ?? "https://core");
+    const url = `${origin}${pagePackagePath}/${address}.js`;
+    const sources = (frame: LoadedFrame | null | undefined) =>
+      (frame?.policy.get("script-src") ?? []).filter((source) =>
+        source.startsWith(`${origin}${pagePackagePath}`)
+      );
+
+    expect({
+      policy: sources(withChart?.frame),
+      integrity: withChart?.frame?.integrity[url],
+      allowed: withChart?.frame ? allowsScript(withChart.frame, url) : false,
+      beside: withChart?.frame
+        ? allowsScript(
+            withChart.frame,
+            `https://core${pagePackagePath}x/${address}.js`
+          )
+        : true,
+      without: sources(withoutChart?.frame),
+    }).toStrictEqual({
+      policy: [`${origin}${pagePackagePath}/`],
+      integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
+      allowed: true,
+      beside: false,
+      without: [],
+    });
+  });
+
+  it("are refused at a page's start past what a page starts with, naming the package, and load on demand once lazy", async () => {
+    const heavy = named("heavy");
+    await publish({
+      name: heavy,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js": `export const tiles = ${JSON.stringify(noise(1_200_000))};\nexport const Tiles = () => tiles.length;`,
+      },
+    });
+    const atStart = withFiles(pageOnlyFiles(heavy), {});
+    const onDemand = withFiles(pageOnlyFiles(heavy), {
+      "src/components/tiles-view.tsx": `import { Tiles } from ${JSON.stringify(heavy)};
+
+export default function TilesView() {
+  return <p>{Tiles()}</p>;
+}
+`,
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
+
+const TilesView = lazy(() => import("../components/tiles-view"));
+
+export const Route = createFileRoute("/")({
+  component: () => (
+    <Suspense fallback={<p>Loading</p>}>
+      <TilesView />
+    </Suspense>
+  ),
+});
+`,
+    });
+    const fixture = await appWith(atStart, "Charts");
+    await approved(fixture, [heavy]);
+
+    const refusal = await versionPages(
+      env,
+      atStart.files,
+      1,
+      fixture.app,
+      "production"
+    ).then(
+      () => {},
+      (error: unknown) => error
+    );
+    const failed =
+      typeof refusal === "object" && refusal !== null ? refusal : {};
+    const said = JSON.stringify("details" in failed ? failed.details : null);
+    const lazily = await versionPages(
+      env,
+      onDemand.files,
+      1,
+      fixture.app,
+      "production"
+    );
+
+    expect({
+      refused: "code" in failed ? failed.code : undefined,
+      named: said.includes(`${heavy}@1.0.0`),
+      howTo: said.includes("lazy(() => import("),
+      lazy: lazily.code.lazyPackages.length,
+      loads: Object.keys(lazily.code.packages).length,
+    }).toStrictEqual({
+      refused: "page.build_failed",
+      named: true,
+      howTo: true,
+      lazy: 1,
+      loads: 1,
     });
   });
 
@@ -616,6 +805,8 @@ export default appTest(schema, {
     const request = await approved(fixture, [page, server]);
     await seal(fixture);
     await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    const [address] = filesOf(await buildPages(env, files.files, fixture.app));
+    const before = await routed(`${pagePackagePath}/${address}.js`);
     await reportToOsv(server, "1.0.0", "MAL-2026-50001");
     await rescannedUntil(request.id, rescanDue());
 
@@ -626,10 +817,18 @@ export default appTest(schema, {
       { n: 21 }
     );
     const pages = await buildPages(env, files.files, fixture.app);
+    const after = await routed(`${pagePackagePath}/${address}.js`);
 
-    expect({ called, rebuilt: pages.ok }).toMatchObject({
+    expect({
+      called,
+      rebuilt: pages.ok,
+      served: [before.status, after.status],
+      kept: after.headers.get("cache-control"),
+    }).toMatchObject({
       called: { ok: false, error: { code: "dependency.revoked" } },
       rebuilt: false,
+      served: [200, 404],
+      kept: "no-store",
     });
   });
 });

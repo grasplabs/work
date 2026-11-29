@@ -56,9 +56,10 @@ describe("a build task's CPU on-prem", () => {
     const compiled = asked.length;
     // A lock with nothing to build: the builder answers why, after the
     // call this asks the sandbox host to start.
-    const answer = await runBuilder(
+    const { answer } = await runBuilder(
       watched,
       "app:cpu-test",
+      ["build", "buildRead"],
       {
         lockfileVersion: 2,
         registry: npmRegistryOrigin,

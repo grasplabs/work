@@ -2129,6 +2129,13 @@
       "when": 1795935321458,
       "tag": "0303_dependency_scan_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 304,
+      "version": "6",
+      "when": 1795945540306,
+      "tag": "0304_package_files",
+      "breakpoints": true
     }
   ]
 }

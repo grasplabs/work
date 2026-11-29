@@ -62,6 +62,12 @@ export const pageModulePath = "/page-modules";
 export const pageKitPath = "/_kit";
 
 /**
+ * Where core serves the files of an organisation's npm packages a page's
+ * frame loads, each by its package's key and its name in it.
+ */
+export const pagePackagePath = "/_pkg";
+
+/**
  * The levels Cap'n Web counts around a value a page sends, through its
  * bridge to a page or over a browser's connection to core. Measured
  * with capnweb 0.12.0, which refuses a message once a level's depth

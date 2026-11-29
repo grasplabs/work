@@ -135,6 +135,19 @@ describe("the package builder on the on-prem sandbox", () => {
     }).toStrictEqual({ holdsExport: true, pastOneChunk: true });
   }, 60_000);
 
+  it("builds a page's files of a package on the sandbox host and puts back each one it wrote, whole and in order", async () => {
+    const outcome = await call("package=built", "/prebuild");
+
+    expect(outcome).toMatchObject({ status: "ok" });
+
+    const [built] = builtModulesSchema.parse(outcome.value);
+
+    expect({
+      holdsExport: built?.holdsExport,
+      pastOneChunk: (built?.bytes ?? 0) > 1024 * 1024,
+    }).toStrictEqual({ holdsExport: true, pastOneChunk: true });
+  }, 60_000);
+
   it("takes no more of the modules written back than they may be", async () => {
     const outcome = await call("builder=overwrite");
 
