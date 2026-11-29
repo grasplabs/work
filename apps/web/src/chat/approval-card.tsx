@@ -204,10 +204,11 @@ const CallRow = ({
           </ItemDescription>
         ) : null}
         <FailureLine
+          pausedBy={pausedBy}
           {...(waiting
             ? {}
             : {
-                onClose: () => {
+                onDismiss: () => {
                   onDismiss(call.id);
                 },
               })}
@@ -334,6 +335,8 @@ export const ApprovalCard = ({
         alone
         call={only}
         ids={idsOf(only)}
+        // Its own: what one call opened never stays open on the next.
+        key={only.id}
         onDecide={onDecide}
         onDismiss={onDismiss}
         pausedBy={pausedBy}

@@ -6298,6 +6298,7 @@ msgctxt "a skill proposed to you"
 msgid "Dismiss"
 msgstr "Verwerfen"
 
+#: src/chat/failure-line.tsx
 #: src/frame/ui-words.tsx
 msgctxt "close a notice"
 msgid "Dismiss"

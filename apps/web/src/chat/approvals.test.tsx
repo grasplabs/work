@@ -55,6 +55,17 @@ const settled = async (): Promise<void> => {
   });
 };
 
+/** `ms` pass on the page's clock, as the fake timers keep it. */
+const later = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await settled();
+};
+
+/** Longer than the pause every answer in the chat holds after a change (answer-pause.tsx). */
+const pauseMs = 1500;
+
 /** A call connect holds for the person in chat `chat-1`. */
 const action = (over: Partial<PendingAction>): PendingAction => ({
   id: "pending-1",
@@ -204,9 +215,12 @@ type Answer = (
  * the write, which then no longer waits. `hold` changes what connect holds
  * of the calls, `holdApps` the App writes core holds; `refuse` makes
  * connect's list, or core's App writes, refused with `why` until it is
- * called with none; `end` ends the step; `run` starts or ends the chat's
- * turn; `changed` says what waits changed, as core's `ChatUpdate.held`
- * does.
+ * called with none; `end` ends the step, `hold` with `later` set holds it
+ * only from `begin` on; `stall` keeps core's step from answering until the
+ * function it returns is called; `appDecline` answers a decline of an App
+ * write; `run` starts or ends the chat's turn; `changed` says what waits
+ * changed, as core's `ChatUpdate.held` does. Shown, it waits out the pause
+ * its arrival holds, as a person reading it does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -216,12 +230,16 @@ const shown = async (
     apps = [],
     reasons = {},
     appFailure,
+    appDecline,
+    later: holdsLater = false,
   }: {
     answer?: Answer;
     running?: boolean;
     apps?: HeldAppCall[];
     reasons?: Readonly<Record<string, string>>;
     appFailure?: string;
+    appDecline?: () => Promise<void>;
+    later?: boolean;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -229,7 +247,8 @@ const shown = async (
   const carriedOn: string[] = [];
   let appsHeld = apps;
   let held = actions;
-  let ended = false;
+  let ended = holdsLater;
+  let stalled: Promise<boolean> | undefined;
   const refusing: { actions?: string; apps?: string } = {};
   // How many times the page read what connect holds.
   let lists = 0;
@@ -253,7 +272,10 @@ const shown = async (
   };
   const session = {
     chats: {
-      heldStep: async () => await Promise.resolve(ended ? null : step),
+      heldStep: async () => {
+        await stalled;
+        return ended ? null : step;
+      },
       heldCalls: async () => {
         await Promise.resolve();
         if (refusing.apps !== undefined) {
@@ -267,6 +289,15 @@ const shown = async (
         if (appFailure !== undefined) {
           throw new Error(appFailure);
         }
+      },
+      declineHeldCall: async (_chatId: string, id: string) => {
+        await (
+          appDecline ??
+          (async () => {
+            await Promise.resolve();
+          })
+        )();
+        appsHeld = appsHeld.filter((call) => call.id !== id);
       },
       connectionRequests: async () => await Promise.resolve([]),
       packageRequests: async () => await Promise.resolve([]),
@@ -325,6 +356,7 @@ const shown = async (
     await router.load();
   });
   await settled();
+  await later(pauseMs);
   return {
     decides,
     carriedOn,
@@ -341,6 +373,17 @@ const shown = async (
     },
     end: () => {
       ended = true;
+    },
+    begin: () => {
+      ended = false;
+    },
+    stall: () => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      stalled = promise;
+      return () => {
+        stalled = undefined;
+        resolve(true);
+      };
     },
     /** The chat's turn starts (`true`) or ends. */
     run: async (on: boolean) => {
@@ -422,17 +465,6 @@ const answersOf = (): string[] =>
   [...document.querySelectorAll("button")]
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((label) => /^(?:Decline|Approve): /u.test(label));
-
-/** `ms` pass on the page's clock, as the fake timers keep it. */
-const later = async (ms: number): Promise<void> => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-  await settled();
-};
-
-/** Longer than the pause every answer in the chat holds after a change (answer-pause.tsx). */
-const pauseMs = 1500;
 
 /** Presses `name` at once, as the second press of a double click does. */
 const pressAtOnce = async (name: string | RegExp): Promise<void> => {
@@ -922,14 +954,7 @@ describe("a step's held calls", () => {
       carriedOn: [...page.carriedOn],
     };
     // Nothing of the step's call can be answered: only dismissed.
-    const stepReason = [...document.querySelectorAll("button")].find(
-      (each) => each.getAttribute("aria-label") === "Dismiss"
-    );
-    await act(async () => {
-      stepReason?.click();
-      await Promise.resolve();
-    });
-    await settled();
+    await press("Dismiss");
     const dismissed = reasons();
     await page.run(true);
     await page.run(false);
@@ -1325,6 +1350,125 @@ describe("a step's held calls", () => {
         "Decline: Open a web page on example.com",
         "Approve: Open a web page on example.com",
       ],
+    });
+  });
+
+  it("hold every answer a moment when the card first comes, however long after the chat's other answers were read", async () => {
+    const page = await shown([issue], { later: true });
+    const release = page.stall();
+    page.begin();
+    await page.changed();
+    // The chat's other answers were read, and their pause is over, before
+    // core's step answers.
+    await later(pauseMs);
+    release();
+    await settled();
+    const arrived = approves().map(({ usable }) => usable);
+    await later(pauseMs);
+
+    expect({
+      arrived,
+      after: approves().map(({ usable }) => usable),
+    }).toStrictEqual({
+      arrived: [false],
+      after: [true],
+    });
+  });
+
+  it("hold a reason's Dismiss a moment too when the card changes, so a press meant for the row above drops no reason unseen", async () => {
+    const tasks: HeldAppCall = {
+      ...note,
+      id: "held-2",
+      appName: "Tasks",
+      expiresAt: tomorrow(),
+    };
+    const failed = "The App couldn't make that change.";
+    await shown([], {
+      apps: [tasks, { ...note, expiresAt: tomorrow() }],
+      appFailure: failed,
+    });
+    await press("Approve: Make a change in this App, 2 of 2");
+    await press("Approve: Make a change in this App, 1 of 2");
+    const dismiss = button("Dismiss");
+    const held =
+      dismiss.getAttribute("aria-disabled") ?? String(dismiss.disabled);
+    await pressAtOnce("Dismiss");
+    const kept = pageText().split(failed).length - 1;
+    await press("Dismiss");
+
+    expect({
+      held,
+      kept,
+      after: pageText().split(failed).length - 1,
+    }).toStrictEqual({
+      held: "true",
+      kept: 2,
+      after: 1,
+    });
+  });
+
+  it("keep a call whose decision core hasn't answered when the turn ends, and the reason core's answer brings", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const page = await shown([issue], { answer: async () => await promise });
+    await press("Approve: Create issue");
+    page.end();
+    await page.changed();
+    await page.run(false);
+    const meanwhile = document
+      .querySelector("output")
+      ?.getAttribute("aria-label");
+    resolve([
+      { id: issue.id, outcome: "refused", reason: "This step has ended." },
+    ]);
+    await settled();
+
+    expect({
+      meanwhile,
+      reason: pageText().includes("This step has ended."),
+    }).toStrictEqual({ meanwhile: "Create issue: Approved", reason: true });
+  });
+
+  it("keep an App write whose decline core hasn't answered when the turn ends, and why it didn't go through", async () => {
+    const { promise, reject } = Promise.withResolvers<undefined>();
+    const page = await shown([], {
+      apps: [{ ...note, expiresAt: tomorrow() }],
+      appDecline: async () => {
+        await promise;
+      },
+    });
+    await press("Decline: Make a change in this App");
+    page.holdApps([]);
+    page.end();
+    await page.changed();
+    await page.run(false);
+    const meanwhile = document
+      .querySelector("output")
+      ?.getAttribute("aria-label");
+    reject(new Error("Grasp can't be reached right now."));
+    await settled();
+
+    expect({
+      meanwhile,
+      reason: pageText().includes("Grasp can't be reached right now."),
+    }).toStrictEqual({
+      meanwhile: "Make a change in this App: Declined",
+      reason: true,
+    });
+  });
+
+  it("open a lone call's Details closed, whatever the one before it had open", async () => {
+    const page = await shown([issue]);
+    await press("Details: Create issue, 2 more");
+    const before = exactShown() !== undefined;
+    const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
+    page.step.step = "call-2";
+    page.step.calls = [{ id: next.id, state: "waiting", reason: null }];
+    page.hold([next]);
+    await page.changed();
+
+    expect({ before, after: exactShown() }).toStrictEqual({
+      before: true,
+      after: undefined,
     });
   });
 });

@@ -674,20 +674,32 @@ const usePresses = () => {
         failures.delete(id);
       });
     },
-    /** The calls whose reason was told in the turn that runs or ran last. */
+    /**
+     * The calls whose reason was told in the turn that runs or ran last,
+     * and those whose press core hasn't answered yet: its answer may bring
+     * one.
+     */
     lasting: (): ReadonlySet<string> =>
-      new Set(
-        [...presses.failures]
+      new Set([
+        ...[...presses.failures]
           .filter(([, { turn }]) => turn === presses.turn)
-          .map(([id]) => id)
-      ),
+          .map(([id]) => id),
+        ...[...presses.choices]
+          .filter(([, { answered }]) => answered === undefined)
+          .map(([id]) => id),
+      ]),
     begin: () => {
       setPresses((was) => ({ ...was, turn: was.turn + 1 }));
     },
-    /** The turn ended with nothing waiting: only its own reasons stay. */
+    /**
+     * The turn ended with nothing waiting: only its own reasons stay, and
+     * the presses core hasn't answered yet.
+     */
     settle: () => {
       setPresses((was) => ({
-        choices: new Map(),
+        choices: new Map(
+          [...was.choices].filter(([, { answered }]) => answered === undefined)
+        ),
         failures: new Map(
           [...was.failures].filter(([, { turn }]) => turn === was.turn)
         ),
@@ -1029,6 +1041,10 @@ const Approvals = ({
       })
     );
     setCarrying((was) => new Set([...was].filter((id) => !approving.has(id))));
+    presses.answered(
+      decisions.map(({ id }) => id),
+      begun.current
+    );
     presses.rollBack(
       answers.flatMap(({ id, answer }) =>
         "failed" in answer ? [{ id, reason: answer.failed }] : []
@@ -1052,31 +1068,35 @@ const Approvals = ({
   );
   // A card stays while a decision of it didn't go through, nothing waiting
   // on it and the turn over too, so its person sees why (`usePresses`).
+  // So does one whose decision core hasn't answered yet: its answer may
+  // bring a reason.
+  const inFlight = (id: string): boolean =>
+    presses.choices.has(id) && presses.choices.get(id)?.answered === undefined;
   const shows = (calls: readonly CardCall[]): boolean =>
     calls.length > 0 &&
-    (!settled || calls.some(({ failure }) => failure !== undefined));
+    (!settled ||
+      calls.some(({ id, failure }) => failure !== undefined || inFlight(id)));
   const showsStep = shows(stepCalls);
   const showsApps = shows(appCalls);
-  // Every change of shape after the first calls arrived may move an answer
-  // under the pointer: every answer in the chat holds a moment, before the
-  // page is drawn again.
+  // Every change of shape may move an answer under the pointer, the card's
+  // first coming too (it pushes down what stands under it): every answer
+  // in the chat holds a moment, before the page is drawn again. Only the
+  // first drawing, before anything was read, holds nothing.
   const shape = [
     showsStep ? shapeOf(stepCalls) : "",
     stepRefused === undefined ? "" : "refused",
     showsApps ? shapeOf(appCalls) : "",
     appsRefused === undefined ? "" : "refused",
   ].join("|");
-  const arrived = useRef(false);
+  const drawnAs = useRef(shape);
   const holdAnswers = useEffectEvent(() => {
     pause.hold();
   });
   useLayoutEffect(() => {
-    if (arrived.current) {
+    if (drawnAs.current !== shape) {
       holdAnswers();
     }
-    if (shape !== "|||") {
-      arrived.current = true;
-    }
+    drawnAs.current = shape;
   }, [shape]);
   const pausedBy = pause.held ? pauseId : undefined;
   return (
