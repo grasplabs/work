@@ -8,7 +8,6 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
-import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import {
   createRegistry,
   Harness,
@@ -25,12 +24,12 @@ import { preamble, withheldResult } from "../src/agent.ts";
 import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
 import {
   chatAgent,
-  needsRebase,
+  mustWithhold,
   noticeKind,
   questionContent,
   questionKind,
-  rebase,
-  tooLargeResult,
+  withhold,
+  withheldSummary,
 } from "../src/chat-agent.ts";
 import type { ChatAgent } from "../src/chat-agent.ts";
 import { returnedText } from "./agent-chat.ts";
@@ -138,8 +137,8 @@ const openChat = async (
   const requests: Message[][] = [];
   const summaries: Message[][] = [];
   const queue: FauxResponseStep[] = [];
-  // A compaction's summary held until released, so a restart can cut
-  // short what waits on it.
+  // A compaction's summary held until released, so the chat can withhold
+  // while it is made.
   let held:
     | { asked: (value: boolean) => void; released: Promise<boolean> }
     | undefined;
@@ -289,34 +288,33 @@ const openChat = async (
     opened.harness.resume();
     await opened.root.waitForIdle(context);
   };
-  /** The chat's conversation, rebased as the Workspace does once it is idle. */
-  const rebased = async (room = 150_000): Promise<void> => {
-    await rebase(opened.root, revoked, room, context);
+  /** The chat's context withholding what is revoked, as its object does once it is idle. */
+  const withheld = async (): Promise<void> => {
+    await withhold(opened.harness, opened.root, revoked, context);
   };
-  /** A rebase a restart cuts short while pi summarizes what it appended. */
-  const rebaseCutShort = async (room: number): Promise<void> => {
+  /** A compaction asked for now, its summary held until `release`d. */
+  const compactHeld = async () => {
     const asked = Promise.withResolvers<boolean>();
     const released = Promise.withResolvers<boolean>();
     held = { asked: asked.resolve, released: released.promise };
-    const rebasing = rebase(opened.root, revoked, room, context).catch(
-      () => "cut short"
-    );
+    await opened.root.compact(undefined, context);
     await asked.promise;
     held = undefined;
-    const restarted = restart([]);
-    released.resolve(true);
-    await restarted;
-    await rebasing;
+    return {
+      release: () => {
+        released.resolve(true);
+      },
+    };
   };
-  /** Whether the chat's context must be rebased before its next turn. */
-  const mustRebase = async (): Promise<boolean> =>
-    await needsRebase(opened.root, revoked, context);
+  /** Whether the chat's context must withhold more before its next turn. */
+  const mustWithholdMore = async (): Promise<boolean> =>
+    await mustWithhold(opened.root, revoked, context);
   return {
     ask,
     steer,
-    rebased,
-    rebaseCutShort,
-    mustRebase,
+    withheld,
+    compactHeld,
+    mustWithholdMore,
     submit,
     next,
     reply,
@@ -328,16 +326,6 @@ const openChat = async (
     stopped,
   };
 };
-
-/** What a request holds of the chat, as pi estimates it, its system prompt aside. */
-const sizeOf = (messages: readonly Message[]): number =>
-  messages
-    .filter(({ role }) => role !== "system")
-    .reduce((sum, message) => sum + estimateMessageTokens(message), 0);
-
-/** What a whole request holds, as pi estimates it, its system prompt included. */
-const wholeSizeOf = (messages: readonly Message[]): number =>
-  messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
 
 /** The text of every tool result `messages` hold, in order. */
 const resultsIn = (messages: readonly Message[]): string[] =>
@@ -573,16 +561,16 @@ describe("what a chat can no longer read", () => {
     ]);
   });
 
-  it("keeps the chat's context once rebased, the revoked run's result and what was written after it as a note", async () => {
+  it("keeps the chat's context once withheld, the revoked run's result and what was written after it as a note, and what came before as it was", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
       chat.reply(call("executeCode", { code: readsSecret })),
       chat.reply(says("It says secret")),
     ]);
     chat.revoked.add("run-1");
-    const before = await chat.mustRebase();
-    await chat.rebased();
-    expect({ before, after: await chat.mustRebase() }).toStrictEqual({
+    const before = await chat.mustWithholdMore();
+    await chat.withheld();
+    expect({ before, after: await chat.mustWithholdMore() }).toStrictEqual({
       before: true,
       after: false,
     });
@@ -590,6 +578,9 @@ describe("what a chat can no longer read", () => {
     const request = chat.requests.at(-1) ?? [];
     expect(JSON.stringify(request)).not.toContain("secret");
     expect(resultsIn(request)).toStrictEqual([withheldResult]);
+    // The system prompt, the question and the call before the result go
+    // as they went: only what the result gave changed.
+    expect(request.slice(0, 3)).toStrictEqual(chat.requests[1]?.slice(0, 3));
     expect(
       request
         .filter(({ role }) => role === "user")
@@ -597,99 +588,7 @@ describe("what a chat can no longer read", () => {
     ).toStrictEqual(["Read", "Again?"]);
   });
 
-  it("keeps a result too large for the room as a note once rebased, so no summary takes more than the room", async () => {
-    const chat = await openChat();
-    const huge = "z".repeat(20_000);
-    await chat.ask("Small", [chat.reply(says("a".repeat(4000)))]);
-    await chat.ask("Read", [
-      chat.reply(
-        call("executeCode", {
-          // Built in the run, so only its result holds it.
-          code: 'export default async () => "z".repeat(20_000);',
-        })
-      ),
-      chat.reply(says("Read it")),
-    ]);
-    // A room of 2,000 tokens: the result alone is about 5,000.
-    await chat.rebased(2000);
-    await chat.ask("Again?", [chat.reply(says("ok"))]);
-    const sent = JSON.stringify(chat.requests.at(-1));
-    expect({
-      kept: sent.includes(huge.slice(0, 1000)),
-      noted: resultsIn(chat.requests.at(-1) ?? []).includes(tooLargeResult),
-      summarized: chat.summaries.map((summary) =>
-        JSON.stringify(summary).includes(huge.slice(0, 1000))
-      ),
-    }).toStrictEqual({
-      kept: false,
-      noted: true,
-      summarized: chat.summaries.map(() => false),
-    });
-  });
-
-  it("rebases a history whose next entry fits the room alone but not with what pi kept, every summary within the room and the next request within the window", async () => {
-    const chat = await openChat(
-      {},
-      { contextWindow: 4000, settings: compacting }
-    );
-    // Two answers of about 1,950 tokens each: each fits the room of 2,000
-    // on its own, but not with what is left once pi compacted what
-    // precedes it.
-    for (const turn of [1, 2]) {
-      // oxlint-disable-next-line no-await-in-loop -- one turn after another
-      await chat.ask(`Turn ${turn}`, [chat.reply(says("a".repeat(6800)))]);
-    }
-    const before = chat.summaries.length;
-    await chat.rebased(2000);
-    await chat.ask("Again?", [chat.reply(says("ok"))]);
-    const summaries = chat.summaries.slice(before).map(sizeOf);
-    const asked = sizeOf(chat.requests.at(-1) ?? []);
-    // Each summary takes at most the room; the next question's request
-    // fits the window, the room and pi's reserve for its answer.
-    expect({ summaries, fits: asked <= 4000 }).toStrictEqual({
-      summaries: summaries.map((size) => Math.min(size, 2000)),
-      fits: true,
-    });
-  });
-
-  it("rebases a prefix just under its room followed by one large tool result, every request, the summarizer's included, within the window", async () => {
-    const chat = await openChat(
-      {},
-      { contextWindow: 6000, settings: compacting }
-    );
-    // A prefix just under the room of 2,000 tokens.
-    await chat.ask("Small", [chat.reply(says("a".repeat(7200)))]);
-    // Then one result of about 1,500 tokens: within the room on its own,
-    // past it with the prefix.
-    await chat.ask("Read", [
-      chat.reply(
-        call("executeCode", {
-          // Built in the run, so only its result holds it.
-          code: 'export default async () => "z".repeat(6_000);',
-        })
-      ),
-      chat.reply(says("Read it")),
-    ]);
-    const before = chat.requests.length;
-    const summarized = chat.summaries.length;
-    await chat.rebased(2000);
-    await chat.ask("Again?", [chat.reply(says("ok"))]);
-    const summaries = chat.summaries.slice(summarized).map(wholeSizeOf);
-    const requests = chat.requests.slice(before).map(wholeSizeOf);
-    // The rebase compacted the prefix before it appended the result: its
-    // summary took at most the room, and no request passed the window.
-    expect({
-      compacted: summaries.length > 0,
-      summaries,
-      requests,
-    }).toStrictEqual({
-      compacted: true,
-      summaries: summaries.map((size) => Math.min(size, 2000)),
-      requests: requests.map((size) => Math.min(size, 6000)),
-    });
-  });
-
-  it("withholds what the model wrote after a withheld result once rebased, past a notice steered in mid-turn", async () => {
+  it("withholds what the model wrote after a withheld result, past a notice steered in mid-turn", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
       async (request) => {
@@ -703,12 +602,12 @@ describe("what a chat can no longer read", () => {
       "Build job 1 ended."
     );
     chat.revoked.add("run-1");
-    await chat.rebased();
+    await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
   });
 
-  it("withholds a revoked recall a question carried, and what was written after it, once rebased", async () => {
+  it("withholds a revoked recall a question carried, and what was written after it, once withheld", async () => {
     const chat = await openChat();
     await chat.ask(
       questionContent("Find it", [], {
@@ -718,7 +617,7 @@ describe("what a chat can no longer read", () => {
       [chat.reply(says("It says secret"))]
     );
     chat.revoked.add("recall-1");
-    await chat.rebased();
+    await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     const request = JSON.stringify(chat.requests.at(-1));
     expect(request).not.toContain("secret");
@@ -840,7 +739,7 @@ describe("compaction", () => {
     expect(JSON.stringify(chat.requests.slice(2))).not.toContain(secretWord);
   });
 
-  it("sends no summary made before a revocation once rebased, and summarizes again from what may be read, even once a restart cut the rebase short and access came back before it was done again", async () => {
+  it("replaces a summary made before a revocation by a note, and summarizes again from what may be read, after a restart and once access came back", async () => {
     const chat = await openChat(
       {},
       { contextWindow: 4000, settings: compacting }
@@ -853,39 +752,61 @@ describe("compaction", () => {
     expect(JSON.stringify(chat.requests.at(-1))).toContain(
       `summary saw ${secretWord}`
     );
-    const mark = () => ({
+    const revoked = {
       requests: chat.requests.length,
       summaries: chat.summaries.length,
-    });
-    /** What went to the model, its summarizer included, since `from`. */
-    const sentSince = (from: ReturnType<typeof mark>): string =>
-      JSON.stringify([
-        ...chat.requests.slice(from.requests),
-        ...chat.summaries.slice(from.summaries),
-      ]);
+    };
     chat.revoked.add("run-1");
-    const revoked = mark();
-    await chat.rebaseCutShort(2000);
-    const whileRevoked = sentSince(revoked);
-    // Access comes back before the rebase is done again, and goes again
-    // after: what the cut-short rebase left out stays out.
+    await chat.withheld();
+    await chat.restart([]);
+    // Access comes back, and goes again later: what was withheld stays out.
     chat.revoked.delete("run-1");
-    await chat.rebased(2000);
-    chat.revoked.add("run-1");
-    const revokedAgain = mark();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
-    const afterwards = sentSince(revokedAgain);
+    const next = JSON.stringify(chat.requests.at(-1));
+    await fillUntilCompacted(chat);
+    chat.revoked.add("run-1");
+    await chat.ask("And now?", [chat.reply(says("Withheld"))]);
+    // What went to the model since, its summarizer included.
+    const sent = JSON.stringify([
+      ...chat.requests.slice(revoked.requests),
+      ...chat.summaries.slice(revoked.summaries),
+    ]);
     expect({
-      whileRevoked: whileRevoked.includes(secretWord),
-      afterwards: afterwards.includes(secretWord),
+      secret: sent.includes(secretWord),
+      note: next.includes(withheldSummary),
       summarizedAgain: chat.summaries.length > revoked.summaries,
-      summary: afterwards.includes("summary saw nothing"),
+      summary: JSON.stringify(chat.requests.at(-1)).includes(
+        "summary saw nothing"
+      ),
     }).toStrictEqual({
-      whileRevoked: false,
-      afterwards: false,
+      secret: false,
+      note: true,
       summarizedAgain: true,
       summary: true,
     });
+  });
+
+  it("stops a summary under way as it withholds, so none made from what is withheld lands", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
+    const summary = await chat.compactHeld();
+    chat.revoked.add("run-1");
+    const withholding = chat.withheld();
+    summary.release();
+    await withholding;
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      summarized: chat.summaries.map((asked) =>
+        JSON.stringify(asked).includes(secretWord)
+      ),
+      secret: sent.includes(secretWord),
+      summary: sent.includes("summary saw"),
+    }).toStrictEqual({ summarized: [true], secret: false, summary: false });
   });
 });
 

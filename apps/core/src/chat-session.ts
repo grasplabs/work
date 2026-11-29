@@ -1673,7 +1673,7 @@ export class ChatSession extends DurableObject<Env> {
    * (`#maskedRuns`) and sent again once a later check clears them. Asked
    * again each time: an erasure is never undone, so a repeat replaces
    * nothing more. pi's own entries keep the originals at rest, which the
-   * model's context no longer holds (chat-agent.ts `rebase`).
+   * model's context no longer holds (chat-agent.ts `withhold`).
    */
   async #replaceErased(
     sources?: readonly string[]

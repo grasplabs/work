@@ -1,0 +1,355 @@
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import { withheldResponse, withheldResult } from "../src/agent.ts";
+import { withheldSummary } from "../src/chat-agent.ts";
+import {
+  chatObjectOf,
+  chatOf,
+  codeStep,
+  pausedReply,
+  says,
+  turnEnded,
+} from "./agent-chat.ts";
+import type { WorkspaceStub } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
+import { followedChat } from "./chat-follow.ts";
+import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
+import type { FakeProvider } from "./model-provider.ts";
+import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+
+// What a chat's model is sent once a result the chat holds may no longer
+// be read (chat-agent.ts `withhold`), through the chat's own object, its
+// turns and the model gateway: the requests the provider gets, and what
+// the chat's follower is shown. Starts from the ways it can fail: the
+// result, or what the model wrote after it, in a later request; a summary
+// pi made of it sent after it was withheld; a restart of the object that
+// sends it again; one of two results withheld at once still sent; one
+// withheld while the model answers, sent in that turn; the input of a call
+// held for the person repeating it; what the chat's person is shown
+// changed; and the request before the result changed, so the provider's
+// prompt cache is lost.
+
+const idp = mockIdp();
+
+/** Signing people in and granting permissions can be slow on CI. */
+const setUpTime = { timeout: 60_000 };
+
+/** A word only the result of {@link reads} holds. */
+const canaryOf = (suffix: string): string => `CANARY-${suffix}`;
+
+/** The model runs code whose result holds `canaryOf(suffix)`; its code doesn't. */
+const reads = (suffix: string) =>
+  codeStep(
+    `export default async () => ["CANARY", ${JSON.stringify(suffix)}].join("-");`
+  );
+
+/**
+ * The oldest `count` code runs of the chat (all when none is given), never
+ * the recall before a question, now rest on a source no check confirms (a
+ * Knowledge collection, history-access.ts): each withheld from the chat's
+ * next request on.
+ */
+const unreadable = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  count = -1
+): Promise<void> => {
+  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) => {
+    const runs = state.storage.sql
+      .exec<{ run: string }>(
+        "SELECT id AS run FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\' ORDER BY rowid LIMIT ?",
+        count
+      )
+      .toArray();
+    for (const { run } of runs) {
+      state.storage.sql.exec(
+        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, 'handbook', NULL)",
+        run
+      );
+    }
+  });
+};
+
+/** The whole of each request the provider got from `from` on, as sent. */
+const sentFrom = (provider: FakeProvider, from = 0): string[] =>
+  provider.requests.slice(from).map(({ body }) => JSON.stringify(body));
+
+/** What an Anthropic request holds that a prompt cache keys on. */
+const promptSchema = z.looseObject({
+  system: z.unknown(),
+  tools: z.unknown(),
+  messages: z.array(z.unknown()),
+});
+
+/** How often `part` is in `text`. */
+const timesIn = (text: string, part: string): number =>
+  text.split(part).length - 1;
+
+/** What the chat's follower is shown as it opens the chat: its messages. */
+const shown = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  personId: string
+): Promise<string[]> => {
+  const follow = await followedChat(chatObjectOf(stub, chatId), personId);
+  await vi.waitFor(
+    () => {
+      expect(follow.frames.length).toBeGreaterThan(0);
+    },
+    { timeout: 10_000, interval: 20 }
+  );
+  return follow.messages().map((message) => JSON.stringify(message));
+};
+
+describe("a result a chat can no longer read", setUpTime, () => {
+  it("is withheld from the next request on, with what the model wrote after it, the request before it sent as it was, and the chat shown as it was", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      says(`It departs ${canary}.`),
+      says("I can't read that any more.")
+    );
+    await ask("When does the route plan depart?");
+    const before = promptSchema.parse(provider.requests.at(-1)?.body);
+    const shownBefore = await shown(stub, chat.id, userId);
+    await unreadable(stub, chat.id);
+
+    await ask("And now?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+    const after = promptSchema.parse(provider.requests.at(-1)?.body);
+    const shownAfter = await shown(stub, chat.id, userId);
+    expect({
+      canary: sent.includes(canary),
+      result: sent.includes(withheldResult),
+      response: sent.includes(withheldResponse),
+      // The system prompt, the tools, the question and the call before
+      // the result, byte for byte.
+      system: JSON.stringify(after.system) === JSON.stringify(before.system),
+      tools: JSON.stringify(after.tools) === JSON.stringify(before.tools),
+      prefix:
+        JSON.stringify(after.messages.slice(0, 2)) ===
+        JSON.stringify(before.messages.slice(0, 2)),
+      // Its person sees what they saw, the result included (only an
+      // erasure replaces it there, chat-session.ts `#replaceErased`).
+      shown: shownAfter.slice(0, shownBefore.length),
+    }).toStrictEqual({
+      canary: false,
+      result: true,
+      response: true,
+      system: true,
+      tools: true,
+      prefix: true,
+      shown: shownBefore,
+    });
+  });
+
+  it("is withheld from a summary pi made of it before: the summary reads as a note, and what pi kept after it is sent as it was", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    // About 26,000 tokens: more than pi keeps of the newest turns as they
+    // are when it compacts (20,000).
+    const notes = "Route notes. ".repeat(8000);
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      says(`It departs ${canary}.`),
+      // As the provider counts it, the chat now nearly fills the model's
+      // window (200,000): pi compacts before the next request.
+      { ...says(notes), inputTokens: 190_000 },
+      // pi's summary of what came before the notes, which repeats it.
+      says(`The route plan departs ${canary}.`),
+      says("Noted."),
+      says("I can't read that any more.")
+    );
+    await ask("When does the route plan depart?");
+    await ask("Tell me about the route.");
+    await ask("And then?");
+    const summarized = sentFrom(provider).at(-1) ?? "";
+    await unreadable(stub, chat.id);
+    const from = provider.requests.length;
+
+    await ask("And now?");
+    const sent = sentFrom(provider, from);
+    expect({
+      summarized: summarized.includes(`The route plan departs ${canary}.`),
+      requests: sent.length,
+      canary: sent.some((body) => body.includes(canary)),
+      note: sent.every((body) => body.includes(withheldSummary)),
+      kept: sent.every((body) => body.includes(notes)),
+    }).toStrictEqual({
+      summarized: true,
+      requests: 1,
+      canary: false,
+      note: true,
+      kept: true,
+    });
+  });
+
+  it("stays withheld once the chat's object restarts", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      says(`It departs ${canary}.`),
+      says("I can't read that any more."),
+      says("Still not.")
+    );
+    await ask("When does the route plan depart?");
+    await unreadable(stub, chat.id);
+    await ask("And now?");
+    try {
+      await runInDurableObject(chatObjectOf(stub, chat.id), (_i, state) => {
+        state.abort("Killed by the test");
+      });
+    } catch {
+      // The kill ends the call it was made in.
+    }
+
+    await ask("And after the restart?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+    expect({
+      canary: sent.includes(canary),
+      result: sent.includes(withheldResult),
+      question: sent.includes("And after the restart?"),
+    }).toStrictEqual({ canary: false, result: true, question: true });
+  });
+
+  it("is withheld with another withheld at once", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const [first, second] = [unique(), unique()];
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(first),
+      reads(second),
+      says("Both read."),
+      says("I can't read either any more.")
+    );
+    await ask("Read both plans.");
+    await unreadable(stub, chat.id);
+
+    await ask("And now?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+    expect({
+      first: sent.includes(canaryOf(first)),
+      second: sent.includes(canaryOf(second)),
+      results: timesIn(sent, withheldResult),
+    }).toStrictEqual({ first: false, second: false, results: 2 });
+  });
+
+  it("is withheld while the model answers: the turn stops at its next request, which goes without it if at all, as does every later one", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const { reply, release } = pausedReply(
+      {
+        ...codeStep("export default async () => 1 + 1;"),
+        text: `So ${canary}; checking once more.`,
+      },
+      3
+    );
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      reply,
+      says("Stopped."),
+      says("I can't read that any more.")
+    );
+    const asked = outcome(ask("When does the route plan depart?"));
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(2);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await unreadable(stub, chat.id);
+    release();
+    // The guard stopped the turn at its next request.
+    const stopped = await asked;
+    const inTurn = sentFrom(provider, 2);
+
+    await ask("And now?");
+    const next = JSON.stringify(provider.requests.at(-1)?.body);
+    expect({
+      stopped,
+      inTurn: inTurn.some((body) => body.includes(canary)),
+      canary: next.includes(canary),
+      result: next.includes(withheldResult),
+      response: next.includes(withheldResponse),
+    }).toStrictEqual({
+      stopped: "agent.history_revoked",
+      inTurn: false,
+      canary: false,
+      result: true,
+      response: true,
+    });
+  });
+
+  it("is withheld from the input of a call held for the person that repeats it", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const mail = await mailConnection([], ["mail.send"], {
+      audience: "everyone",
+    });
+    const asked = await chatOf(
+      person.userId,
+      reads(suffix),
+      // The model mails what it read: the send waits for the person.
+      codeStep(
+        `export default async (self, env) => (await env.connections.call("MAIL", "mail.send", ${JSON.stringify(
+          { to: "ben@acme.test", subject: canary }
+        )})).pending?.id ?? null;`
+      ),
+      says("Stopped."),
+      says("I can't read that any more.")
+    );
+    const { stub, chat, provider, ask } = asked;
+    await requestGranted(idp, admin, {
+      subject: asked.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send"],
+      binding: "MAIL",
+    });
+    await expect(ask("Mail Ben the route plan.")).resolves.toMatchObject({
+      outcome: "waiting",
+    });
+    // Only the read: the send's own run read nothing.
+    await unreadable(stub, chat.id, 1);
+    const object = chatObjectOf(stub, chat.id);
+    const step = await vi.waitFor(
+      async () => {
+        const found = await object.heldStep(person.userId);
+        expect(found).not.toBeNull();
+        return found ?? { step: "", calls: [] };
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const from = provider.requests.length;
+    await object.decide(
+      person.userId,
+      step.step,
+      step.calls.map(({ id }) => ({ id, decision: "decline" }))
+    );
+    await turnEnded(asked);
+
+    await ask("And now?");
+    // Whatever the turn the decision woke still asked, and the next.
+    const sent = sentFrom(provider, from);
+    const mailed = await mail.did();
+    expect({
+      canary: sent.some((body) => body.includes(canary)),
+      asked: sent.at(-1)?.includes("And now?"),
+      sent: mailed.calls,
+    }).toStrictEqual({ canary: false, asked: true, sent: 0 });
+  });
+});

@@ -42,7 +42,7 @@ import {
 // it read of the Brain (below). Before every model request the chat asks
 // which of those its agent may still read for its person, as a read made
 // now would be decided, and withholds the results of every run that read
-// one it may not (`withheld` in chat-agent.ts, then `rebase`): a person
+// one it may not (`withheld` in chat-agent.ts, then `withhold`): a person
 // who left a team or an App, an agent whose grant was revoked (the one a
 // connection call was made under, whatever other grant on that connection
 // stays), an App deleted. A source no check here names (one an earlier
