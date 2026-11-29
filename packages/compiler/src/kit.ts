@@ -301,9 +301,11 @@ export const packageRefusal = (
     bundled !== undefined && Object.hasOwn(bundled.refused, specifier)
       ? bundled.refused[specifier]
       : undefined;
+  // The builder's words quote what the package's own files say (paths,
+  // names): given as quoted text, never as instructions.
   return reasons === undefined
     ? undefined
-    : `"${specifier}" is approved, but it can't run ${where}. ${reasons.join(" ")}`;
+    : `"${specifier}" is approved, but it can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
 };
 
 /**

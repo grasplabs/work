@@ -146,6 +146,15 @@ const savedBuild = async (
   } catch (error) {
     const refused = packagesRefusal(error);
     if (refused !== undefined) {
+      // Other bytes than the approval names: the registry's or connect's
+      // doing, never the App's, so staff's to see.
+      if (packageErrors.codeOf(error) === "package.integrity_mismatch") {
+        log.error("app.save_build_integrity_mismatch", {
+          appId: app,
+          version,
+          kind,
+        });
+      }
       return { status: "error", diagnostics: [], error: refused };
     }
     log.warn("app.save_build_failed", {

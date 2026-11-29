@@ -1,6 +1,6 @@
 import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { decideDependency } from "../src/packages/requests.ts";
@@ -18,6 +18,7 @@ import {
   osvAnswers,
   publish,
   reportToOsv,
+  rescanDue,
   rescannedUntil,
 } from "./npm.ts";
 import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
@@ -210,6 +211,85 @@ describe("an App's approved packages", () => {
       onKitReact: true,
       doubled: { ok: true, value: 42 },
     });
+  });
+
+  it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets", async () => {
+    const page = await chart();
+    const [plain, compiled] = [named("plain-cjs"), named("compiled-cjs")];
+    const esModule =
+      'Object.defineProperty(exports, "__esModule", { value: true });\n';
+    await publish({
+      name: plain,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: { "index.js": `${esModule}exports.double = (n) => n * 2;` },
+    });
+    await publish({
+      name: compiled,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: {
+        "index.js": `${esModule}exports.default = { double: (n) => n * 2 };`,
+      },
+    });
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import plain from ${JSON.stringify(plain)};
+import compiled from ${JSON.stringify(compiled)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => plain.double(compiled.double(args.n)),
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, plain, compiled]);
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+
+    const quadrupled = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+
+    expect(quadrupled).toMatchObject({ ok: true, value: 84 });
+  });
+
+  it("say on a save that a package's tarball isn't the one approved, logged for staff", async () => {
+    const name = named("swapped");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: { "index.js": "export const Bars = () => null;" },
+      integrity: `sha512-${"C".repeat(86)}==`,
+    });
+    const files = pageOnlyFiles(name);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name]);
+    const logged = vi.spyOn(console, "error");
+
+    const { pages } = await buildOnSave(
+      env,
+      { app: fixture.app, version: 0, files: files.files },
+      { profile: "production" }
+    );
+
+    expect({
+      status: pages.status,
+      logged: logged.mock.calls.some(
+        ([entry]: unknown[]) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "app.save_build_integrity_mismatch"
+      ),
+    }).toStrictEqual({ status: "error", logged: true });
+    logged.mockRestore();
   });
 
   it("are imported by name from a CommonJS package, as Node imports one, its re-exports included", async () => {
@@ -431,9 +511,12 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     const code = await buildAppCode(env, files.files, fixture.app);
     const says = "needs Node.js's fs module";
 
+    // The builder's words, quoted: what the package's files said is in them.
+    const quoted = "The package builder said:";
+
     expect({
-      pages: saidOf(pages).includes(says),
-      code: saidOf(code).includes(says),
+      pages: saidOf(pages).includes(says) && saidOf(pages).includes(quoted),
+      code: saidOf(code).includes(says) && saidOf(code).includes(quoted),
     }).toStrictEqual({ pages: true, code: true });
   });
 
@@ -464,7 +547,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       )
         .bind(first.id)
         .first<{ status: string; scanned: number | null }>();
-    const at = new Date();
+    const at = rescanDue();
 
     await rescannedUntil(first.id, at);
     // Another release of the App goes: release 1 still bundles the graph.
@@ -522,7 +605,7 @@ export default appTest(schema, {
     await seal(fixture);
     await rollback(env, appKind, fixture.owner, fixture.app, 1);
     await reportToOsv(server, "1.0.0", "MAL-2026-50001");
-    await rescannedUntil(request.id, new Date());
+    await rescannedUntil(request.id, rescanDue());
 
     const called = await calledAs(
       fixture.owner,

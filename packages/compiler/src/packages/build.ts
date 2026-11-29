@@ -291,17 +291,19 @@ const unpack = async (
     ) {
       return false;
     }
-    if (!isCode(path)) {
+    // Every name is held, the code's and the rest's: each counts too.
+    budget.code -= path.length;
+    if (isCode(path)) {
+      budget.code -= header.size;
+    } else {
       others.add(path);
-      return false;
     }
-    budget.code -= header.size;
     if (budget.code < 0) {
       throw new RefusedError(
         `The packages hold more than ${megabytes(packageLimits.codeBytes)} of JavaScript and JSON, more than a build holds.`
       );
     }
-    return true;
+    return isCode(path);
   };
   let entries: Awaited<ReturnType<typeof unpackTar>>;
   try {
@@ -606,7 +608,9 @@ const lockPlugin = (
       exported(pkg, subpath, conditions),
       specifier,
       kind,
-      pkg.manifest.exports !== undefined,
+      // One replacement a resolution: a map that leads back to itself
+      // ends at the file it names.
+      mapped || pkg.manifest.exports !== undefined,
       `${who} imports ${specifier}, which ${key} doesn't export.`
     );
   };
@@ -795,7 +799,9 @@ const commonJsNames = (
  * What stands in for `entry` when its module is CommonJS: an ES module
  * exporting each name Node's lexer finds, as Node gives an ES module
  * that imports a CommonJS one (nodejs.org/api/esm.html, "CommonJS
- * namespaces"), its `module.exports` as the default. A page or an App's
+ * namespaces"). Its default is `module.exports.default` where it sets
+ * one (a module compiled from an ES module's), else `module.exports`,
+ * so either kind's default import works. A page or an App's
  * server imports a package by name from a module of its own, which a
  * CommonJS module's `export default` alone would leave without them.
  * Undefined for an ES module, which is built as it is.
@@ -816,10 +822,10 @@ const commonJsEntry = (
   }
   const named = [...names].filter((name) => name !== "default").toSorted();
   return [
-    `import * as entry from ${JSON.stringify(entry)};`,
-    "export default entry.default;",
+    `const entry = require(${JSON.stringify(entry)});`,
+    "export default entry?.default ?? entry;",
     ...named.map(
-      (name, at) => `const e${at} = entry[${JSON.stringify(name)}];`
+      (name, at) => `const e${at} = entry?.[${JSON.stringify(name)}];`
     ),
     `export { ${named.map((name, at) => `e${at} as ${JSON.stringify(name)}`).join(", ")} };`,
   ].join("\n");
