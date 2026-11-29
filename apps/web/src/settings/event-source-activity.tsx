@@ -411,14 +411,18 @@ export const SourceActivity = ({ source }: { source: EventSource }) => {
 
   /** Reads the refusals and the newest deliveries afresh. */
   const read = async (): Promise<void> => {
-    const answered = await run(async (session) => {
-      const { sources } = session.workflowResources;
-      const [refusals, page] = await Promise.all([
-        sources.refusals(source.id),
-        sources.deliveries(source.id),
-      ]);
-      return { refusals, ...page };
-    });
+    const answered = await run(
+      async (session) => {
+        const { sources } = session.workflowResources;
+        const [refusals, page] = await Promise.all([
+          sources.refusals(source.id),
+          sources.deliveries(source.id),
+        ]);
+        return { refusals, ...page };
+      },
+      undefined,
+      { repeatable: true }
+    );
     if (answered !== undefined) {
       setReceived(answered);
     }
@@ -427,7 +431,9 @@ export const SourceActivity = ({ source }: { source: EventSource }) => {
   const more = async (from: string): Promise<void> => {
     const page: EventSourceDeliveryPage | undefined = await run(
       async (session) =>
-        await session.workflowResources.sources.deliveries(source.id, from)
+        await session.workflowResources.sources.deliveries(source.id, from),
+      undefined,
+      { repeatable: true }
     );
     if (page !== undefined) {
       setReceived((before) =>
@@ -445,7 +451,12 @@ export const SourceActivity = ({ source }: { source: EventSource }) => {
   const show = async (delivery: EventSourceDelivery): Promise<void> => {
     const answered = await run(
       async (session) =>
-        await session.workflowResources.sources.delivery(source.id, delivery.id)
+        await session.workflowResources.sources.delivery(
+          source.id,
+          delivery.id
+        ),
+      undefined,
+      { repeatable: true }
     );
     if (answered !== undefined) {
       setPayload(

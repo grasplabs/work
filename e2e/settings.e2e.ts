@@ -148,11 +148,15 @@ test("what a page reads when the tab's connection to core drops is read again on
   await name.press("Enter");
   await expect.poll(nameSaved.stalled).toBe(1);
   await nameSaved.drop();
+  // One sentence: the row's own, that it didn't save, would contradict it.
   await expect(
     page.getByText(
       "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
     )
-  ).toBeVisible();
+  ).toHaveCount(1);
+  await expect(
+    page.getByText("Could not save. Your name is kept.")
+  ).toHaveCount(0);
   expect(nameSaved.made()).toBe(1);
   await page.reload();
   await expect(name).toHaveValue(renamed);

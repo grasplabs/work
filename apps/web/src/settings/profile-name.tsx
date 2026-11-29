@@ -17,7 +17,7 @@ const nameMaxLength = 100;
 /** The person's own name, as a setting's row. */
 export const ProfileName = ({ name }: { name: string }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, dropped, failure, run } = useCoreAction();
   const [draft, setDraft] = useState<string | null>(null);
   // How its last save stands, said in the row (Setting row's `state`).
   const [state, setState] = useState<SettingRowState>("idle");
@@ -58,6 +58,7 @@ export const ProfileName = ({ name }: { name: string }) => {
     <SettingRow
       {...(failure === undefined ? {} : { error: failure })}
       failed={t`Could not save. Your name is kept.`}
+      dropped={dropped}
       help={t`How Grasp and your colleagues see you`}
       label={t`Name`}
       onRetry={() => {

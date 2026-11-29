@@ -26,6 +26,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDateTime } from "../format.ts";
@@ -170,7 +171,9 @@ export const ItemTest = ({
       try {
         const read = await core.withSession(
           async (session) =>
-            await session.workflowResources.itemTest(workflow, testId)
+            await session.workflowResources.itemTest(workflow, testId),
+          undefined,
+          { repeatable: true }
         );
         if (stopped) {
           return;
@@ -226,7 +229,7 @@ export const ItemTest = ({
         )
       );
     } catch (error) {
-      setFailure(failureText(error));
+      setFailure(changeFailureText(error));
     }
     setBusy(false);
   };

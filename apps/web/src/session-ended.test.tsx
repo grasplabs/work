@@ -62,7 +62,7 @@ const settled = async (): Promise<void> => {
  */
 const tab = (signedIn: boolean) => {
   let revoked = !signedIn;
-  let drop: (() => void) | undefined;
+  let drop: ((error: unknown) => void) | undefined;
   const ended: string[] = [];
   const core = new CoreConnection({
     onSessionEnded: () => {
@@ -82,7 +82,7 @@ const tab = (signedIn: boolean) => {
           }
           return session;
         },
-        onRpcBroken: (onBroken: () => void) => {
+        onRpcBroken: (onBroken: (error: unknown) => void) => {
           drop = onBroken;
         },
       }).api;
@@ -96,7 +96,7 @@ const tab = (signedIn: boolean) => {
     ended,
     revoke: () => {
       revoked = true;
-      drop?.();
+      drop?.(new Error("Peer closed WebSocket: 4401"));
     },
   };
 };

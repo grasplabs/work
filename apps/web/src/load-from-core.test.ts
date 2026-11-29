@@ -18,8 +18,8 @@ import { coreStandIn } from "./test-core.ts";
 /**
  * A stand-in core whose page read ends as `read` does on each connection
  * (`read` gets which, from 0). `drops` breaks that connection under the
- * read, as a shed does: heard first, then the read fails with the socket's
- * own words, as Cap'n Web fails what was on its way.
+ * read, as a shed does: heard first, then the read fails with the same
+ * error, the socket's own words, as Cap'n Web fails what was on its way.
  */
 const tabWhoseRead = (
   read: (connection: number) => Promise<unknown>,
@@ -33,15 +33,16 @@ const tabWhoseRead = (
     connect: () => {
       const connection = made;
       made += 1;
-      let broken: (() => void) | undefined;
+      let broken: ((error: unknown) => void) | undefined;
       const session = {
         whoami: async () => await Promise.resolve({ userId: "one" }),
         chats: {
           list: async () => {
             if (drops(connection)) {
               await Promise.resolve();
-              broken?.();
-              throw new Error("Peer closed WebSocket: 0");
+              const closed = new Error("Peer closed WebSocket: 0");
+              broken?.(closed);
+              throw closed;
             }
             return await read(connection);
           },

@@ -1,10 +1,10 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { formatList } from "../format.ts";
 
@@ -98,7 +98,7 @@ export const publishFailureText = (error: unknown): string => {
     );
   }
   const known = code === undefined ? undefined : refusals[code];
-  return known === undefined ? failureText(error) : i18n._(known);
+  return known === undefined ? changeFailureText(error) : i18n._(known);
 };
 
 /** Whether core refused because the draft moved since it was read. */

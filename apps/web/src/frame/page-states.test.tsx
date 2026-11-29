@@ -332,7 +332,7 @@ type Attempt = "answers" | "down";
  * core's answer.
  */
 const tabOnCore = (attempts: Attempt[], refusal?: string) => {
-  const breaks: (() => void)[] = [];
+  const breaks: ((error: unknown) => void)[] = [];
   const reads = { apps: 0, work: 0 };
   let connections = 0;
   let back: (() => void) | undefined;
@@ -354,9 +354,11 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
           throw Object.assign(new Error("Refused."), { code: refusal });
         }
         if (connection <= 2) {
-          // The socket drops: what was on its way fails without a code.
-          breaks[connection - 1]?.();
-          throw new Error("Peer closed WebSocket: 1006");
+          // The socket drops: what was on its way fails with the error
+          // the break was told, without a code.
+          const closed = new Error("Peer closed WebSocket: 1006");
+          breaks[connection - 1]?.(closed);
+          throw closed;
         }
         return answer;
       };
@@ -390,7 +392,7 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
           }
           return session;
         },
-        onRpcBroken: (onBroken: () => void) => {
+        onRpcBroken: (onBroken: (error: unknown) => void) => {
           breaks.push(onBroken);
         },
       }).api;
@@ -407,7 +409,7 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
   };
   /** The first connection drops, with nothing on its way. */
   const drop = (): void => {
-    breaks[0]?.();
+    breaks[0]?.(new Error("Peer closed WebSocket: 1006"));
   };
   return { core, reads, online, drop, connections: () => connections };
 };
@@ -521,6 +523,9 @@ describe("a page that found Grasp out of reach", () => {
   it("reads a part it reads itself again too, once Grasp answers, rather than the page", async () => {
     const { core, reads, online } = tabOnCore(["answers"]);
     await workPage(core);
+    // Its read dropped, it waits out the reconnect's pause to read again,
+    // which the page coming back cuts short; that read drops too.
+    await online();
     const dropped = {
       unreachable: document.body.textContent?.includes("can't be reached"),
       reads: reads.work,

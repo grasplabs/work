@@ -164,7 +164,9 @@ export const FileItemDialog = ({ project }: { project: Project }) => {
   const read = async (): Promise<void> => {
     setCandidates(undefined);
     const listed = await run(
-      async (session) => await session.projects.itemCandidates(project.id)
+      async (session) => await session.projects.itemCandidates(project.id),
+      undefined,
+      { repeatable: true }
     );
     setCandidates(listed ?? []);
   };

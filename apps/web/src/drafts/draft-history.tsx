@@ -1,7 +1,6 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppRelease, FileDiff } from "@grasp-os/shared/apps";
 import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
-import { failureText } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -66,6 +65,7 @@ import {
 } from "../apps/release-controls.tsx";
 import type { ReleaseAction } from "../apps/release-controls.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { readPeople } from "../directory.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatList, formatSince } from "../format.ts";
@@ -161,7 +161,7 @@ export const useDraftChange = (
       setFailure(
         isConflict(done.error)
           ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : failureText(done.error)
+          : changeFailureText(done.error)
       );
       return;
     }
@@ -844,14 +844,18 @@ const VersionsView = ({
   // The draft is read as the move is asked for: the dialog says whether it
   // discards changes, and the roll back goes over that revision.
   const askMove = (wanted: Move): void => {
-    void run(async (session) => {
-      const draft = await session.drafts.get(subject);
-      setMove({
-        ...wanted,
-        revision: draft.revision,
-        discards: hasChanges(draft),
-      });
-    });
+    void run(
+      async (session) => {
+        const draft = await session.drafts.get(subject);
+        setMove({
+          ...wanted,
+          revision: draft.revision,
+          discards: hasChanges(draft),
+        });
+      },
+      undefined,
+      { repeatable: true }
+    );
   };
   const confirm = async ({ version, revision }: AskedMove): Promise<void> => {
     setMove(null);

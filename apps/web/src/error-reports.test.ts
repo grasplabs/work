@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { CoreDroppedError } from "./core-dropped-error.ts";
+import { CoreTimeoutError, timeoutMs } from "./core.ts";
 import { isFileGone, isPageFault } from "./error-reports.ts";
 
 // A page's script file that a new release took away, as each browser says
@@ -35,5 +37,17 @@ describe("a page's file gone after a release", () => {
       false,
       true,
     ]);
+  });
+});
+
+describe("what isn't the page's fault to report", () => {
+  it("leaves out core out of reach and a connection that dropped under a call, and keeps the page's own", () => {
+    expect([
+      isPageFault(new CoreTimeoutError(timeoutMs)),
+      isPageFault(
+        new CoreDroppedError(new Error("Peer closed WebSocket: 1006"))
+      ),
+      isPageFault(new TypeError("Cannot read properties of undefined")),
+    ]).toStrictEqual([false, false, true]);
   });
 });

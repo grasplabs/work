@@ -27,6 +27,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCore } from "../use-core.ts";
 import { SectionCard } from "./section-card.tsx";
@@ -191,7 +192,7 @@ export const DefinitionEditor = ({
       setOutcome(
         draftErrors.codeOf(error) === "draft.conflict"
           ? { kind: "conflict" }
-          : { kind: "failed", reason: failureText(error) }
+          : { kind: "failed", reason: changeFailureText(error) }
       );
     }
     setBusy(false);
@@ -204,7 +205,9 @@ export const DefinitionEditor = ({
     setReplacing(replace);
     try {
       const latest = await core.withSession(
-        async (session) => await session.workflowResources.draft(workflow)
+        async (session) => await session.workflowResources.draft(workflow),
+        undefined,
+        { repeatable: true }
       );
       took(latest);
       if (replace) {

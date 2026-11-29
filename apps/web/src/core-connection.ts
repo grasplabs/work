@@ -136,22 +136,22 @@ export interface Repeat {
 
 /**
  * `attempt`, and, when it is `repeatable` and its connection dropped under
- * it (`CoreDroppedError`), once more; dropped there too, it says Grasp
- * can't be reached. Each attempt waits for a connection of its own.
+ * it (`CoreDroppedError`), once more (`again`); dropped there too, it says
+ * Grasp can't be reached. Each attempt waits for a connection of its own.
  */
 export const onceMoreIfDropped = async <T>(
-  attempt: () => Promise<T>,
+  attempt: (again: boolean) => Promise<T>,
   { repeatable = false }: Repeat
 ): Promise<T> => {
   try {
-    return await attempt();
+    return await attempt(false);
   } catch (error) {
     if (!repeatable || !(error instanceof CoreDroppedError)) {
       throw error;
     }
   }
   try {
-    return await attempt();
+    return await attempt(true);
   } catch (error) {
     throw error instanceof CoreDroppedError
       ? new CoreTimeoutError(timeoutMs)
@@ -285,6 +285,11 @@ export class CoreConnection {
   #person: Identity | undefined;
   /** The open connection; none while connecting. */
   #live: RpcStub<CoreApi> | undefined;
+  /**
+   * What each connection that broke failed with, as Cap'n Web told it: what
+   * every call on it is failed with (`#droppedUnder`).
+   */
+  readonly #brokenWith = new WeakMap<RpcStub<CoreApi>, { error: unknown }>();
   #connected: Promise<Connected> | undefined;
   /** Cuts the current reconnect wait short, while there is one. */
   #wake: (() => void) | undefined;
@@ -387,7 +392,9 @@ export class CoreConnection {
    * and a drop there too says Grasp can't be reached. Each try waits for
    * its connection as long as `signal` allows, or a few seconds of its
    * own: a first try that took long (a question's files going up) leaves
-   * the next its own wait.
+   * the next its own wait. The second waits out the reconnect's pause, as
+   * an App frame does (`Waiting`), never cutting it short: when core
+   * restarts, every tab with a read on its way would come back at once.
    */
   async withSession<T>(
     run: (session: Session) => Promise<T>,
@@ -395,17 +402,21 @@ export class CoreConnection {
     repeat: Repeat = {}
   ): Promise<T> {
     return await onceMoreIfDropped(
-      async () => await this.#withSessionOnce(run, signal ?? deadline()),
+      async (again) =>
+        await this.#withSessionOnce(run, signal ?? deadline(), {
+          patient: again,
+        }),
       repeat
     );
   }
 
-  /** `withSession`, on one connection. */
+  /** `withSession`, on one connection, waited for as `waiting` says. */
   async #withSessionOnce<T>(
     run: (session: Session) => Promise<T>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    waiting: Waiting
   ): Promise<T> {
-    const { api, session } = await this.#signedIn(signal, {});
+    const { api, session } = await this.#signedIn(signal, waiting);
     try {
       return await run(session);
     } catch (error) {
@@ -423,15 +434,21 @@ export class CoreConnection {
   /**
    * What a call on `api` that failed with `error` fails with: core's
    * answer, or the page's own failure, as it is; the connection dropping
-   * under it (its error carries no code, and `api` broke or was let go of
-   * as dead) as `CoreDroppedError`, never the socket's own words; and, the
-   * connection closed for good meanwhile, the ending's own error.
-   * `onRpcBroken` hears a break before the calls on it are failed
-   * (Cap'n Web aborts a session so), so `api` is no longer the open one by
-   * the time its call fails.
+   * under it as `CoreDroppedError`, never the socket's own words; and, the
+   * connection closed for good meanwhile, the ending's own error. A drop
+   * only when the failure is the connection's own: Cap'n Web fails every
+   * call on a session that broke (or was let go of as dead, `keepAlive`)
+   * with the very error it tells `onRpcBroken`, before it fails them
+   * (`#brokenWith`). Anything else `run` throws meanwhile, the page's own
+   * fault, stays as it is.
    */
   #droppedUnder(api: RpcStub<CoreApi>, error: unknown): unknown {
-    if (!isConnectionFailure(error) || this.#live === api) {
+    const broken = this.#brokenWith.get(api);
+    if (
+      broken === undefined ||
+      error !== broken.error ||
+      !isConnectionFailure(error)
+    ) {
       return error;
     }
     if (this.#closed) {
@@ -708,7 +725,10 @@ export class CoreConnection {
       this.#live = api;
       this.#setReach("reachable");
       // Registered after the answer, it still hears of a break before it.
-      api.onRpcBroken(() => {
+      api.onRpcBroken((reason) => {
+        if (!this.#brokenWith.has(api)) {
+          this.#brokenWith.set(api, { error: reason });
+        }
         this.#lost(api);
       });
       for (const onAnswered of this.#answered) {
@@ -873,7 +893,8 @@ const signedInAs = async (
   try {
     return await core.withSession(
       async (session) => await session.whoami(),
-      signal
+      signal,
+      { repeatable: true }
     );
   } catch (error) {
     if (authErrors.codeOf(error) === "auth.unauthenticated") {

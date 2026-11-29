@@ -6,7 +6,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { notLoaded } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 
 // Where Stephen's card in a chat app sends someone to connect their own
 // Microsoft 365 (core's channels/connect-own.ts). The link carries nothing
@@ -51,19 +52,23 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
   component: ConnectMicrosoft,
   // Started as the page loads, once: a reload starts a new flow, as the
   // last one is spent or expires on its own.
-  loader: async ({ context: { core } }) => {
-    const page = await loadFromCore(
-      core,
-      async (session) =>
-        await session.connections.start({
-          provider: "microsoft",
-          scope: "personal",
-          returnTo: "/connectors",
-        })
-    );
-    if (page.state === "ready") {
-      window.location.assign(page.data.url);
+  // Not a read, so not one of the page's reads (`loadFromCore`), which are
+  // made again when their connection drops: each start is a sign-in flow
+  // of its own.
+  loader: async ({ context: { core } }): Promise<Loaded<{ url: string }>> => {
+    try {
+      const started = await core.withSession(
+        async (session) =>
+          await session.connections.start({
+            provider: "microsoft",
+            scope: "personal",
+            returnTo: "/connectors",
+          })
+      );
+      window.location.assign(started.url);
+      return { state: "ready", data: started };
+    } catch (error) {
+      return notLoaded(error);
     }
-    return page;
   },
 });

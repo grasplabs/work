@@ -244,6 +244,7 @@ export const SettingRow = ({
   status = "idle",
   onRetry,
   failed,
+  dropped = false,
   children,
 }: {
   /** The setting's name, in sentence case. */
@@ -262,10 +263,18 @@ export const SettingRow = ({
   onRetry?: () => void;
   /** Said when the save failed, in place of "Your choice is kept": what is kept. */
   failed?: string;
+  /**
+   * The save's connection dropped before core answered (`useCoreAction`'s
+   * `dropped`): it may have gone through, so `error`, which says so, is
+   * the row's one sentence, in place of its own that it didn't save.
+   */
+  dropped?: boolean;
   /** The control, labelled by the row's name through the Field. */
   children: ReactNode;
 }) => {
   const { t } = useLingui();
+  // A save that may have gone through says only that, in its status.
+  const unconfirmed = dropped && status === "failed" ? error : undefined;
   const row = (
     <Field orientation="responsive">
       <FieldContent>
@@ -287,19 +296,18 @@ export const SettingRow = ({
           {...(onRetry === undefined ? {} : { onRetry })}
         />
       )}
-      {error === undefined ? null : (
+      {error === undefined || unconfirmed !== undefined ? null : (
         <Alert style={styles.across} variant="destructive">
           {error}
         </Alert>
       )}
     </Field>
   );
-  return failed === undefined ? (
+  const statusError = unconfirmed ?? failed;
+  return statusError === undefined ? (
     row
   ) : (
-    <OwnWords
-      words={({ field }) => ({ field: { ...field, statusError: failed } })}
-    >
+    <OwnWords words={({ field }) => ({ field: { ...field, statusError } })}>
       {row}
     </OwnWords>
   );

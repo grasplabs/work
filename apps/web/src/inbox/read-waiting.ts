@@ -108,11 +108,21 @@ export const readWaiting = async (
       accounts,
     };
   });
-  // Marked read as shown; one that couldn't be stays unread, and shows all the same.
+  // Marked read as shown; one that couldn't be stays unread, and shows all
+  // the same. A change, not a read, so not one of the page's reads: but
+  // the same twice (read is read), so made again when its connection drops.
   if (marking && notifications.state === "ready") {
-    await loadFromCore(core, async (session) => {
-      await markShownRead(session, notifications.data.page.notifications);
-    });
+    try {
+      await core.withSession(
+        async (session) => {
+          await markShownRead(session, notifications.data.page.notifications);
+        },
+        undefined,
+        { repeatable: true }
+      );
+    } catch {
+      // Unread still: it shows all the same, and is marked when next shown.
+    }
   }
   const asked = partOf(feed, "requests", (read) =>
     ofKind(read, "permissionRequest").map(({ request }) => request)

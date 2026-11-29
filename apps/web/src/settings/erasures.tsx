@@ -276,7 +276,9 @@ const EraseDialog = ({
     const load = async (): Promise<void> => {
       try {
         const fresh = await core.withSession(
-          async (session) => await session.members.erasure(userId)
+          async (session) => await session.members.erasure(userId),
+          undefined,
+          { repeatable: true }
         );
         if (current) {
           setPreview(fresh);
@@ -300,7 +302,9 @@ const EraseDialog = ({
     const follow = async (): Promise<void> => {
       try {
         const fresh = await core.withSession(
-          async (session) => await session.members.erasure(userId)
+          async (session) => await session.members.erasure(userId),
+          undefined,
+          { repeatable: true }
         );
         setLost(undefined);
         setErasure(fresh.erasure);
@@ -338,7 +342,9 @@ const EraseDialog = ({
     // followed rather than shown as failed.
     try {
       const fresh = await core.withSession(
-        async (session) => await session.members.erasure(userId)
+        async (session) => await session.members.erasure(userId),
+        undefined,
+        { repeatable: true }
       );
       if (fresh.erasure !== null) {
         setFailure(undefined);
@@ -663,7 +669,9 @@ export const useRemovedPeople = (page: RemovedPeoplePage) => {
   const more = current?.more ?? page.more;
   const showMore = async (): Promise<void> => {
     const next = await run(
-      async (session) => await session.members.removed(cursorAfter(people))
+      async (session) => await session.members.removed(cursorAfter(people)),
+      undefined,
+      { repeatable: true }
     );
     if (next !== undefined) {
       setPaged({

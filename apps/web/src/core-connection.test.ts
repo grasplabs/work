@@ -25,10 +25,14 @@ import {
   signOut,
 } from "./core-connection.ts";
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
+import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
+
+/** The socket's own words when it closes under what was on its way. */
+const socketClosed = "Peer closed WebSocket: 1006";
 
 // The tab's one connection to core (spec 11.2), shared by the shell and
 // every App frame, with a stand-in for core: what each new connection
@@ -104,7 +108,7 @@ const tab = (answers: Answer[]) => {
       if (answer === undefined) {
         throw new Error("No answer scripted.");
       }
-      let broken: (() => void) | undefined;
+      let broken: ((error: unknown) => void) | undefined;
       let silent = false;
       const held: (() => void)[] = [];
       const session = {
@@ -127,12 +131,12 @@ const tab = (answers: Answer[]) => {
         answer,
         disposed: false,
         break: () => {
-          broken?.();
+          broken?.(new Error(socketClosed));
         },
         endSession: () => {
           // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
           signedOut.add(stub);
-          broken?.();
+          broken?.(new Error(socketClosed));
         },
         silence: () => {
           silent = true;
@@ -176,7 +180,7 @@ const tab = (answers: Answer[]) => {
           asked.push("signInOptions");
           return await Promise.resolve([]);
         },
-        onRpcBroken: (onBroken: () => void) => {
+        onRpcBroken: (onBroken: (error: unknown) => void) => {
           broken = onBroken;
         },
         [Symbol.dispose]: () => {
@@ -958,9 +962,6 @@ describe("who the shell knows is signed in", () => {
 // that ended under the call reported as a drop; the page's own failure
 // taken for one.
 
-/** The socket's own words when it closes under what was on its way. */
-const socketClosed = "Peer closed WebSocket: 1006";
-
 /** One end of a socket in memory: what it was sent, read in order. */
 const socketEnd = () => {
   const inbox: string[] = [];
@@ -1030,7 +1031,7 @@ const socketPair = () => {
  * the person's session ended, closes the connection as signed out (close
  * code 4401) under it.
  */
-type Outcome = "answers" | "drops" | "drops late" | "ends";
+type Outcome = "answers" | "drops" | "drops late" | "ends" | "hangs";
 
 /** How long a call that drops late runs first: past a wait's few seconds. */
 const lateMs = 3 * timeoutMs;
@@ -1091,6 +1092,8 @@ class CoreOnConnection extends RpcTarget {
 const tabOverSockets = (outcomes: Outcome[]) => {
   const took: string[] = [];
   const signedOut = new WeakSet<object>();
+  /** What the page hears of coming back, and of going offline. */
+  const pageEvents: { back?: () => void; offline?: () => void } = {};
   let ended = false;
   let made = 0;
   const core = new CoreConnection({
@@ -1108,6 +1111,10 @@ const tabOverSockets = (outcomes: Outcome[]) => {
         if (outcome === "answers") {
           return await Promise.resolve(`${call} answered on ${index}`);
         }
+        if (outcome === "hangs") {
+          // As a socket the network died under: nothing comes back.
+          return await Promise.withResolvers<never>().promise;
+        }
         if (outcome === "ends") {
           signedOut.add(page);
         }
@@ -1121,12 +1128,20 @@ const tabOverSockets = (outcomes: Outcome[]) => {
       new RpcSession(socket.core, new CoreOnConnection(take));
       return page;
     },
-    watchPage: () => {
-      // The page never comes back here.
+    watchPage: (onBack, onOffline) => {
+      pageEvents.back = onBack;
+      pageEvents.offline = onOffline;
     },
     signedOut: (api) => signedOut.has(api),
   });
-  return { core, took, ended: () => ended };
+  return {
+    core,
+    took,
+    ended: () => ended,
+    goOffline: () => {
+      pageEvents.offline?.();
+    },
+  };
 };
 
 /** How `promise` ends: its answer, or what it was refused with. */
@@ -1138,6 +1153,8 @@ const outcomeOf = async (promise: Promise<unknown>) => {
       refused: error instanceof Error ? error.name : "not an error",
       message: error instanceof Error ? error.message : String(error),
       code: authErrors.codeOf(error),
+      // What a change that failed so says (`useCoreAction`).
+      asChange: changeFailureText(error),
     };
   }
 };
@@ -1179,6 +1196,7 @@ describe("a call on its way when the tab's connection drops", () => {
         refused: "CoreTimeoutError",
         message: "Grasp can't be reached right now. Try again in a moment.",
         code: undefined,
+        asChange: "Grasp can't be reached right now. Try again in a moment.",
       },
       took: ["chats.list on 0", "chats.list on 1"],
     });
@@ -1204,9 +1222,10 @@ describe("a call on its way when the tab's connection drops", () => {
     expect({ failed, again, took }).toStrictEqual({
       failed: {
         refused: "CoreDroppedError",
-        message:
-          "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.",
+        message: "Grasp can't be reached right now. Try again in a moment.",
         code: undefined,
+        asChange:
+          "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.",
       },
       again: { answer: undefined },
       took: ["setName Ada on 0", "setName Ada on 1"],
@@ -1233,6 +1252,48 @@ describe("a call on its way when the tab's connection drops", () => {
     });
   });
 
+  it("reads again on the next connection when the page lets go of one gone silent, as going offline does", async () => {
+    const { core, took, goOffline } = tabOverSockets(["hangs", "answers"]);
+
+    const reading = outcomeOf(
+      readWithin(core, async (session) => await session.chats.list())
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    goOffline();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: { answer: "chats.list answered on 1" },
+      took: ["chats.list on 0", "chats.list on 1"],
+    });
+  });
+
+  it("sends a dropped read no more once the page that wanted it was left while it waits to read again", async () => {
+    const { core, took } = tabOverSockets(["drops", "answers"]);
+    const left = new AbortController();
+
+    const reading = outcomeOf(
+      readWithin(
+        core,
+        async (session) => await session.chats.list(),
+        left.signal
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    left.abort(new Error("The page was left."));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect({ read: await reading, took }).toStrictEqual({
+      read: {
+        refused: "Error",
+        message: "The page was left.",
+        code: undefined,
+        asChange: "The page was left.",
+      },
+      took: ["chats.list on 0"],
+    });
+  });
+
   it("refuses a call as signed out, not dropped, when core closed the connection under it because the session ended", async () => {
     const { core, took, ended } = tabOverSockets(["ends"]);
 
@@ -1248,27 +1309,53 @@ describe("a call on its way when the tab's connection drops", () => {
         refused: "Error",
         message: "Sign in to continue.",
         code: "auth.unauthenticated",
+        asChange: "Sign in to continue.",
       },
       took: ["setName Ada on 0"],
       ended: true,
     });
   });
 
-  it("leaves the page's own failure as it is while the connection holds", async () => {
-    const { core } = tabOverSockets(["answers"]);
+  it("leaves the page's own failure as it is, while the connection holds and when it dropped meanwhile", async () => {
     const own = new TypeError("The page read its answer wrong.");
+    const holding = tabOverSockets(["answers"]);
+    const dropping = tabOverSockets(["drops", "answers"]);
 
-    const failing = outcomeOf(
-      core.withSession(async (session) => {
+    const whileHolding = outcomeOf(
+      holding.core.withSession(async (session) => {
         await session.chats.list();
         throw own;
       })
     );
+    // The page catches the drop itself and fails on its own account: its
+    // own error, not the connection's, so no drop, made once.
+    const whileDropped = outcomeOf(
+      dropping.core.withSession(
+        async (session) => {
+          await session.chats.list().catch(() => {
+            throw own;
+          });
+        },
+        undefined,
+        { repeatable: true }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(1000);
 
-    await expect(failing).resolves.toStrictEqual({
+    const theirs = {
       refused: "TypeError",
       message: own.message,
       code: undefined,
+      asChange: own.message,
+    };
+    expect({
+      whileHolding: await whileHolding,
+      whileDropped: await whileDropped,
+      took: dropping.took,
+    }).toStrictEqual({
+      whileHolding: theirs,
+      whileDropped: theirs,
+      took: ["chats.list on 0"],
     });
   });
 });

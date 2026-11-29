@@ -1,5 +1,4 @@
 import type { App } from "@grasp-os/shared/apps";
-import { failureText } from "@grasp-os/shared/errors";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -26,6 +25,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
 // Resetting an App's data, in its settings: an admin of the organization
@@ -57,7 +57,7 @@ export const ResetAppData = ({ app }: { app: App }) => {
     }
   );
   const failure =
-    reset.error === undefined ? undefined : failureText(reset.error);
+    reset.error === undefined ? undefined : changeFailureText(reset.error);
   return (
     <Dialog
       onOpenChange={(next) => {

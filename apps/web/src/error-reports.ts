@@ -7,6 +7,7 @@ import type { ErrorReport } from "@grasp-os/shared/error-reports";
 import { messageOf } from "@grasp-os/shared/errors";
 import { requestIdHeader } from "@grasp-os/shared/http";
 
+import { CoreDroppedError } from "./core-dropped-error.ts";
 import { CoreTimeoutError } from "./core.ts";
 
 /** The build this page runs, set when it was built. */
@@ -31,8 +32,9 @@ export const isFileGone = (error: unknown): boolean =>
  * Whether `error` is a fault of the page's own, worth core's logs: not an
  * answer core gave (any error with a code, where an unplanned one is in
  * core's logs already under its request ID), not core being out of
- * reach, which the page says to the person and isn't a fault, and not a
- * file a new release took away, which loading Grasp anew mends.
+ * reach or the connection to it dropping under a call (the platform ends
+ * it at times), which the page says to the person and isn't a fault, and
+ * not a file a new release took away, which loading Grasp anew mends.
  */
 export const isPageFault = (error: unknown): boolean => {
   const coded =
@@ -40,7 +42,12 @@ export const isPageFault = (error: unknown): boolean => {
     error !== null &&
     "code" in error &&
     typeof error.code === "string";
-  return !(coded || error instanceof CoreTimeoutError || isFileGone(error));
+  return !(
+    coded ||
+    error instanceof CoreTimeoutError ||
+    error instanceof CoreDroppedError ||
+    isFileGone(error)
+  );
 };
 
 /**

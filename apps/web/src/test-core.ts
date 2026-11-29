@@ -19,8 +19,11 @@ interface CoreStandIn {
   ping: () => Promise<string>;
   /** How people sign in here (`coreStatus`). */
   signInOptions: () => Promise<unknown[]>;
-  /** Hears the socket break. */
-  onRpcBroken: (onBroken: () => void) => void;
+  /**
+   * Hears the socket break, with the error every call on it then fails
+   * with, as Cap'n Web tells it.
+   */
+  onRpcBroken: (onBroken: (error: unknown) => void) => void;
   [Symbol.dispose]: () => void;
 }
 

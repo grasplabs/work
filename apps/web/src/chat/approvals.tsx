@@ -30,6 +30,7 @@ import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
@@ -140,20 +141,24 @@ const readWaiting = async (
   chatId: string
 ): Promise<Read> => {
   try {
-    return await core.withSession(async (session) => {
-      const [step, calls] = await Promise.all([
-        gotOf(session.chats.heldStep(chatId)),
-        gotOf(heldCallsOf(session, chatId)),
-      ]);
-      const actions =
-        "found" in step
-          ? await actionsOf(
-              session,
-              new Set(step.found?.calls.map(({ id }) => id))
-            )
-          : undefined;
-      return { step, actions, calls };
-    });
+    return await core.withSession(
+      async (session) => {
+        const [step, calls] = await Promise.all([
+          gotOf(session.chats.heldStep(chatId)),
+          gotOf(heldCallsOf(session, chatId)),
+        ]);
+        const actions =
+          "found" in step
+            ? await actionsOf(
+                session,
+                new Set(step.found?.calls.map(({ id }) => id))
+              )
+            : undefined;
+        return { step, actions, calls };
+      },
+      undefined,
+      { repeatable: true }
+    );
   } catch (error) {
     const refused = { refused: failureText(error) };
     return { step: refused, actions: undefined, calls: refused };
@@ -171,7 +176,7 @@ const decided = async <T,>(
   try {
     return { done: await core.withSession(work) };
   } catch (error) {
-    return { failed: failureText(error) };
+    return { failed: changeFailureText(error) };
   }
 };
 
