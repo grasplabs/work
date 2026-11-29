@@ -14,7 +14,9 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n as pageI18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -73,9 +75,11 @@ const styles = stylex.create({
     gap: space[2],
     minWidth: 0,
   },
-  mark: { display: "flex", flexShrink: 0 },
+  // Its mark's own room, which the name gives up before the two overlap.
+  marked: { minWidth: size.iconSm },
+  mark: { display: "flex", flexShrink: 0, [iconVars.size]: size.iconSm },
   // Where the workspace's bar is narrow (item-shell.tsx), the status's
-  // words give way to its spinner, said to a screen reader still.
+  // words give way to its mark, said to a screen reader still.
   words: {
     flexShrink: 1,
     minWidth: 0,
@@ -178,8 +182,8 @@ const runs = (state: PageState): boolean =>
 
 /**
  * What a frame is doing (`status`), in a bar beside the page, never over
- * it: a spinner while its preview works on what it shows, and a few
- * words. Always there, empty while it does nothing, so a screen reader
+ * it: a mark (a spinner while its preview works on what it shows) and a
+ * few words. Always there, empty while it does nothing, so a screen reader
  * hears each change; it takes only room the bar has free, so nothing
  * moves as it comes and goes.
  */
@@ -190,12 +194,14 @@ export const FrameStatusLine = ({
 }) => {
   const words = useStatusWords(status);
   return (
-    <output {...stylex.props(styles.status)}>
-      {status === "fixing" || status === "behind" ? (
+    <output
+      {...stylex.props(styles.status, status !== undefined && styles.marked)}
+    >
+      {status === undefined ? null : (
         <span {...stylex.props(styles.mark)}>
-          <Spinner />
+          {status === "updated" ? <Icon icon={InfoIcon} /> : <Spinner />}
         </span>
-      ) : null}
+      )}
       {words === undefined ? null : (
         <span {...stylex.props(styles.words)}>
           <Text as="span" size="xs" color="muted">

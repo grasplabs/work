@@ -1541,6 +1541,58 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("keeps the very frame, with what the App holds, as the preview's width changes: it never opens the App again", async () => {
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    const { router } = await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-resized",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    await startFrame();
+    const frame = document.querySelector("iframe");
+    const kept: Record<string, boolean> = {};
+    // How the App's region is drawn at each width: a guard that each
+    // switch took.
+    const drawn = new Set<string>();
+    // As the width control writes it: into the address.
+    for (const width of ["tablet", "phone", "desktop"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one width after the other
+      await act(async () => {
+        router.history.push(`/apps/invoice-desk?width=${width}`);
+        await router.load();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      kept[width] =
+        frame !== null && document.querySelector("iframe") === frame;
+      drawn.add(
+        document.querySelector('section[aria-label="Invoices, your version"]')
+          ?.className ?? ""
+      );
+    }
+
+    expect({ kept, drawn: drawn.size, opens: core.asked.length }).toStrictEqual(
+      {
+        kept: { tablet: true, phone: true, desktop: true },
+        drawn: 3,
+        opens: 1,
+      }
+    );
+  });
+
   it("keeps the frame open on the page it shows when the chat's next write changes that page, rather than starting it afresh", async () => {
     const fake = fakeApps();
     const core = new PreviewingCore(undefined, deskOfVersion1);

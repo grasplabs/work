@@ -8,6 +8,8 @@ import type {
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 
+import { reconnectDelay, wait } from "../core.ts";
+
 // The page's side of the App's preview taking its draft's writes in the
 // frame it has open (spec 19.2.1): each time core says the draft is
 // at a newer revision, the page asks core for the previewed page at
@@ -40,7 +42,12 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 // preview-reports.ts), never the person as a stack trace. While a newer
 // revision is on its way (core builds each change as it comes, and
 // answers once it is built), the frame keeps showing the one it has and
-// the page says it is behind.
+// the page says it is behind. A build core stopped at a bound
+// (`page.build_slow`: its compile stopped at a CPU, memory or time limit,
+// as right after a release, or it missed the wait) is asked for again a
+// few times, after a pause that grows, the page still behind; one that
+// keeps stopping shows as a problem being fixed until the draft's next
+// write or the next open.
 
 /**
  * What the preview shows besides the page: whether a problem is being
@@ -67,20 +74,30 @@ export interface PreviewUpdatesHost {
   moved: (at: PreviewAt) => void;
 }
 
+/** The code `error` carries, if any. */
+const codeOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null
+    ? Reflect.get(error, "code")
+    : undefined;
+
 /**
  * Whether `error` says the draft's code doesn't build: its pages
  * (`page.build_failed`), or its server code (`draftSealFailures`).
  */
 const unbuilt = (error: unknown): boolean => {
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
+  const code = codeOf(error);
   return (
     code === "page.build_failed" ||
     (typeof code === "string" && draftSealFailures.has(code))
   );
 };
+
+/**
+ * How many times a build core stopped at a bound (`page.build_slow`) is
+ * asked for again before the page says a problem is being fixed: each
+ * build is a whole compile, so a few, each after a longer pause.
+ */
+const slowBuildRetries = 3;
 
 /** What the frame's receiver answers each version with. */
 type FrameReceiver = (load: PreviewLoad) => Promise<PreviewApplied>;
@@ -304,23 +321,38 @@ export class PreviewUpdates {
    * once, for every preview that asks for it.
    */
   async #ask(revision: number): Promise<PreviewRefresh | undefined> {
-    let answered: PreviewUpdate;
-    try {
-      // Asked for another build of what it shows, it names no version of
-      // the App it shows, so core answers the build, never `unchanged`.
-      answered = await this.#host.fetch(
-        revision,
-        this.#rebuilt ? undefined : this.#applied.appVersion
-      );
-    } catch (error) {
-      // Its code doesn't build, its pages' or its server code's: the
-      // frame keeps what it shows.
-      if (unbuilt(error)) {
-        this.#say("fixing");
+    let answered: PreviewUpdate | undefined;
+    for (let retried = 0; answered === undefined; retried += 1) {
+      try {
+        // Asked for another build of what it shows, it names no version of
+        // the App it shows, so core answers the build, never `unchanged`.
+        // oxlint-disable-next-line no-await-in-loop -- one ask at a time
+        answered = await this.#host.fetch(
+          revision,
+          this.#rebuilt ? undefined : this.#applied.appVersion
+        );
+      } catch (error) {
+        const slow = codeOf(error) === "page.build_slow";
+        if (slow && retried < slowBuildRetries) {
+          // Stopped at a bound: asked again after a pause that grows,
+          // what the page says left as it is. A revision the chat named
+          // meanwhile is asked for in its place.
+          // oxlint-disable-next-line no-await-in-loop -- waiting longer between asks
+          await wait(reconnectDelay(retried + 1));
+          if (this.#closed || this.#wanted > this.#asked) {
+            return undefined;
+          }
+          continue;
+        }
+        // Its code doesn't build, its pages' or its server code's, or
+        // core kept stopping on it: the frame keeps what it shows.
+        if (slow || unbuilt(error)) {
+          this.#say("fixing");
+        }
+        // Anything else (the draft moved past it, core out of reach) is
+        // asked for at the chat's next revision, which it says.
+        return undefined;
       }
-      // Anything else (the draft moved past it, core out of reach) is
-      // asked for at the chat's next revision, which it says.
-      return undefined;
     }
     // Only the App the frame was opened for.
     if (answered.app !== this.#app || "unchanged" in answered) {

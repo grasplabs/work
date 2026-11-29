@@ -9,7 +9,7 @@ import type {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PreviewUpdates } from "./preview-updates.ts";
 import type { PreviewHealth } from "./preview-updates.ts";
@@ -152,6 +152,11 @@ const revisionsOf = (handed: Handed[]): number[] =>
   handed.map(({ revision }) => revision);
 
 describe("a preview taking its draft's writes in the frame it has open", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("hands the frame each newer revision, loading only the modules a write changed, its calls following", async () => {
     const { updates, seen, toFrame } = following([answered(refreshAt(2))]);
     updates.follow(toFrame);
@@ -272,6 +277,87 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     }).toStrictEqual({
       showing: [undefined],
       callsAt: { appVersion: 1 },
+    });
+  });
+
+  it("opened behind on a build core stopped at a bound, asks for it again after a pause, still behind, and takes it once it builds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // The jitter's draw, fixed: each pause half its ceiling.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const startedAt = Date.now();
+    const askedAt: number[] = [];
+    const { updates, seen, toFrame } = following(
+      [
+        async () => {
+          askedAt.push(Date.now() - startedAt);
+          return await Promise.reject(pageErrors.create("page.build_slow"));
+        },
+        async () => {
+          askedAt.push(Date.now() - startedAt);
+          return await answered(refreshAt(1, { desk: "desk-rebuilt" }))();
+        },
+      ],
+      undefined,
+      { behind: true }
+    );
+    updates.follow(toFrame);
+    await vi.advanceTimersByTimeAsync(999);
+    const whileStopped = updates.health;
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect({
+      whileStopped,
+      askedAt,
+      handed: seen.handed,
+      health: seen.health,
+    }).toStrictEqual({
+      whileStopped: "behind",
+      // At once, then after half of 2 s.
+      askedAt: [0, 1000],
+      handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
+      health: ["working"],
+    });
+  });
+
+  it("says a problem is being fixed once core keeps stopping on the build after a few asks, each after a longer pause, then asks nothing more until the draft's next write", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const startedAt = Date.now();
+    const askedAt: number[] = [];
+    const stopped = async (): Promise<PreviewUpdate> => {
+      askedAt.push(Date.now() - startedAt);
+      return await Promise.reject(pageErrors.create("page.build_slow"));
+    };
+    const { updates, seen, toFrame } = following(
+      [stopped, stopped, stopped, stopped, answered(refreshAt(2))],
+      undefined,
+      { behind: true }
+    );
+    updates.follow(toFrame);
+    const said: PreviewHealth[] = [];
+    for (let at = 0; at < 60_000; at += 500) {
+      said.push(updates.health);
+      // oxlint-disable-next-line no-await-in-loop -- one step of the clock after the other
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    const asks = seen.asked;
+    updates.revise(2);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({
+      // Never nothing: behind while it asks again, then being fixed.
+      said: [...new Set(said)],
+      askedAt,
+      asks,
+      health: seen.health,
+      handed: revisionsOf(seen.handed),
+    }).toStrictEqual({
+      said: ["behind", "fixing"],
+      // At once, then after half of 2, 4 and 8 s; none in the minute after.
+      askedAt: [0, 1000, 3000, 7000],
+      asks: 4,
+      health: ["fixing", "working"],
+      handed: [2],
     });
   });
 
