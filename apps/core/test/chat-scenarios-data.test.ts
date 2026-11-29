@@ -59,7 +59,7 @@ const word = () =>
 /**
  * A chat of `person`'s whose code read `marker` from a source everyone may
  * read, and showed it: `erase` erases that source for good, as its
- * producer's deletion does.
+ * producer's deletion does; `withdraw` takes the person's access to it.
  */
 const chatThatRead = async (
   person: Person,
@@ -98,6 +98,15 @@ const chatThatRead = async (
         reason: "deleted",
       });
     },
+    /** Narrows the source to a team the person isn't in. */
+    withdraw: async () => {
+      await addSource(env, {
+        source,
+        change: crypto.randomUUID(),
+        text: `${topic} ${marker}`,
+        readers: { kind: "team", teamId: crypto.randomUUID() },
+      });
+    },
   };
 };
 
@@ -109,7 +118,7 @@ const shows = (tab: Tab, text: string): boolean =>
 const resultIn = (tab: Tab): string | undefined =>
   tab.shown().find(({ role }) => role === "result")?.text;
 
-describe("what a chat read, once erased", slow, () => {
+describe("what a chat read, once erased or no longer readable", slow, () => {
   it("is shown by no tab, found by no search and sent to no model after, the tab open meanwhile included once the chat is opened again", async () => {
     const ann = await member(idp);
     const chat = await chatThatRead(ann, says("Ok."));
@@ -149,6 +158,25 @@ describe("what a chat read, once erased", slow, () => {
       listed: [{ id: chat.chatId, running: false }],
       sentAfter: false,
     });
+  });
+
+  it("is shown on to its person once their access to it is withdrawn, as they read it while they could, but sent to no model again", async () => {
+    const ann = await member(idp);
+    const chat = await chatThatRead(ann, says("Ok."));
+
+    await chat.withdraw();
+    const asked = chat.provider.requests.length;
+    await ask(ann.api.chats, chat.chatId, "And what else?");
+    await answered(chat.tab, "And what else?");
+    const opened = await openTabElsewhere(ann, chat.chatId);
+    await settled(opened);
+
+    expect({
+      shown: [shows(chat.tab, chat.marker), shows(opened, chat.marker)],
+      sentAfter: sentText(chat.provider.requests.slice(asked)).includes(
+        chat.marker
+      ),
+    }).toStrictEqual({ shown: [true, true], sentAfter: false });
   });
 
   it("is taken from a tab that was slow to take its updates when it landed, the tab ending as one opened after", async () => {
