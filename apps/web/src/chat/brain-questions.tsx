@@ -1,6 +1,5 @@
 import type { Gap } from "@grasp-os/shared/brain";
 import { brainGapTextMaxLength } from "@grasp-os/shared/brain-records";
-import { failureText } from "@grasp-os/shared/errors";
 import { isMemberAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
@@ -13,6 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { PauseNote, useAnswersPause } from "../answer-pause.tsx";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
 import { FailureLine } from "./failure-line.tsx";
@@ -219,7 +219,7 @@ export const BrainQuestions = ({
     try {
       await core.withSession(action);
     } catch (error) {
-      setFailure(failureText(error));
+      setFailure(changeFailureText(error));
       setBusy(false);
       return false;
     }

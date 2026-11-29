@@ -212,8 +212,12 @@ export const useNewLine = (
       id: string
     ): Promise<{ before: number | null; upTo: number | undefined }> => {
       const upTo = view.messages.at(-1)?.id;
+      // A change, but the same twice: read up to `upTo` once or twice is
+      // read up to `upTo`. So it is made again when its connection drops.
       const before = await core.withSession(
-        async (session) => await session.chats.markRead(id, upTo)
+        async (session) => await session.chats.markRead(id, upTo),
+        undefined,
+        { repeatable: true }
       );
       return { before, upTo };
     }

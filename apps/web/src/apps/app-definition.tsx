@@ -50,7 +50,9 @@ export const ExportDefinition = ({
   const save = useAction(
     async () => {
       const definition = await core.withSession(
-        async (session) => await session.apps.definition(app.id)
+        async (session) => await session.apps.definition(app.id),
+        undefined,
+        { repeatable: true }
       );
       downloadText(
         fileName(app.name, definition.app.version),

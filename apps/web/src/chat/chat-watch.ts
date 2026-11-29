@@ -143,7 +143,9 @@ export const readOlder = async (chatId: string): Promise<void> => {
     changed(watch, { ...watch.state, readingOlder: true, olderFailed: false });
     try {
       const page = await watch.core.withSession(
-        async (session) => await session.chats.history(chatId, before)
+        async (session) => await session.chats.history(chatId, before),
+        undefined,
+        { repeatable: true }
       );
       changed(watch, {
         ...watch.state,
@@ -186,7 +188,9 @@ export const readWhole = async (
       const upTo = before;
       // oxlint-disable-next-line no-await-in-loop -- a page at a time, each before the last
       const page = await watch.core.withSession(
-        async (session) => await session.chats.history(chatId, upTo)
+        async (session) => await session.chats.history(chatId, upTo),
+        undefined,
+        { repeatable: true }
       );
       const earlier = page.messages.filter(({ id }) => id < upTo);
       pages.push(earlier);

@@ -44,7 +44,9 @@ const readBuilds = async (
           session.apps.list(),
           session.workflowResources.list(),
           session.chats.worked(chatId),
-        ])
+        ]),
+      undefined,
+      { repeatable: true }
     );
     return { state: "ready", data: { apps, workflows, worked } };
   } catch (error) {

@@ -49,10 +49,33 @@ const isNotFound = (error: unknown): boolean =>
   notFoundCodes.has(error.code);
 
 /**
+ * What a page that couldn't get its data from core shows, by why: the
+ * connection dropped under it (twice, for a read), as much as one that
+ * never came, is core out of reach, and the socket's own words are no
+ * reason to show; a thing core doesn't have is missing; any other
+ * refusal carries core's reason.
+ */
+export const notLoaded = (
+  error: unknown
+): Exclude<Loaded<never>, { state: "ready" }> => {
+  if (error instanceof CoreTimeoutError || isConnectionFailure(error)) {
+    return { state: "offline" };
+  }
+  if (isNotFound(error)) {
+    const requestId = requestIdOf(error);
+    return requestId === undefined
+      ? { state: "missing" }
+      : { state: "missing", requestId };
+  }
+  return { state: "refused", message: failureText(error) };
+};
+
+/**
  * Reads a page's data with `read`, on the signed-in person's session over
- * the tab's connection, within a few seconds (`readWithin`): a read that
- * hangs, waits that long for a connection, or loses its connection on the
- * way, counts as core being out of reach, a read of something core doesn't have (renamed or removed) as
+ * the tab's connection, within a few seconds (`readWithin`): one that
+ * loses its connection on the way is read again on the next; a read that
+ * hangs, waits that long for a connection, or loses the next one too,
+ * counts as core being out of reach, a read of something core doesn't have (renamed or removed) as
  * missing, and any other refusal carries core's reason. Given `left`, the
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with
@@ -73,19 +96,7 @@ export const loadFromCore = async <T,>(
     );
     return { state: "ready", data };
   } catch (error) {
-    // The connection dropped under the read, as much as one that never
-    // came: core is out of reach, and the socket's own words are no reason
-    // to show.
-    if (error instanceof CoreTimeoutError || isConnectionFailure(error)) {
-      return { state: "offline" };
-    }
-    if (isNotFound(error)) {
-      const requestId = requestIdOf(error);
-      return requestId === undefined
-        ? { state: "missing" }
-        : { state: "missing", requestId };
-    }
-    return { state: "refused", message: failureText(error) };
+    return notLoaded(error);
   }
 };
 

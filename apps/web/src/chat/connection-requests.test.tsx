@@ -14,6 +14,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { useAnswersPause } from "../answer-pause.tsx";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { ConnectionRequests } from "./connection-requests.tsx";
 
 // The connections a chat's agent asked to use, against core's chats as
@@ -61,15 +62,29 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The chat's connection requests, `asked`, against a core that refuses decisions when `refuse` says so. */
-const shown = async (asked: ChatConnectionRequest[], refuse = false) => {
+/**
+ * The chat's connection requests, `asked`, against a core that refuses
+ * decisions when `refuse` says so, and whose connection drops under the
+ * first read of them when `dropsFirstRead` does.
+ */
+const shown = async (
+  asked: ChatConnectionRequest[],
+  refuse = false,
+  dropsFirstRead = false
+) => {
   const decided: string[] = [];
+  let reads = 0;
   const session = {
     chats: {
-      connectionRequests: async (): Promise<ChatConnectionRequest[]> =>
-        await Promise.resolve(
+      connectionRequests: async (): Promise<ChatConnectionRequest[]> => {
+        reads += 1;
+        if (dropsFirstRead && reads === 1) {
+          throw droppedUnder();
+        }
+        return await Promise.resolve(
           asked.filter(({ id }) => !decided.some((each) => each.endsWith(id)))
-        ),
+        );
+      },
       grantConnection: async (_chat: string, id: string): Promise<void> => {
         await Promise.resolve();
         if (refuse) {
@@ -86,11 +101,7 @@ const shown = async (asked: ChatConnectionRequest[], refuse = false) => {
       },
     },
   };
-  const core = {
-    withSession: async <T,>(
-      action: (reached: typeof session) => Promise<T>
-    ): Promise<T> => await action(session),
-  };
+  const core = { withSession: withSessionOn(session) };
   const router = createRouter({
     routeTree: createRootRoute({
       component: Requests,
@@ -110,7 +121,7 @@ const shown = async (asked: ChatConnectionRequest[], refuse = false) => {
     await router.load();
   });
   await settled();
-  return { decided };
+  return { decided, reads: () => reads };
 };
 
 /** The name a screen reader gives each button: its label, else its words. */
@@ -180,6 +191,16 @@ describe("the chat's connection requests", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+  });
+
+  it("reads the requests again when the connection drops under the first read, and shows them, saying nothing of it", async () => {
+    const { reads } = await shown([own], false, true);
+
+    expect({
+      reads: reads(),
+      unreachable: document.body.textContent.includes("can't be reached"),
+      shown: document.body.textContent.includes("Gmail"),
+    }).toStrictEqual({ reads: 2, unreachable: false, shown: true });
   });
 
   it("names each Grant and Deny for the connection it decides, so two requests read apart", async () => {

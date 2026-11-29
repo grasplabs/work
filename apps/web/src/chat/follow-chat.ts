@@ -327,6 +327,9 @@ export const follow = (
         }
       })();
     };
+    // Not marked safe twice: a follow is a subscription, and a dropped one
+    // is followed again by this loop's own tries (`retrying`), after its
+    // pause, from where the view got to, which a repeat would skip.
     const attempt = async () =>
       await core.withSession(
         async (session) => await watch(session, ended),

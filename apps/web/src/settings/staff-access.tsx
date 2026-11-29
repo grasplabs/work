@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type { GateView } from "@grasp-os/shared/onboarding-gate";
 import {
   AlertDialog,
@@ -23,6 +22,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
@@ -64,7 +64,7 @@ const EndStaffAccess = ({
       );
     } catch (error) {
       // Core's reason, with its reference to quote.
-      onFailure(failureText(error));
+      onFailure(changeFailureText(error));
       throw error;
     }
   };

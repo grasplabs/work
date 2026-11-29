@@ -120,7 +120,9 @@ const useSaidSearch = () => {
       void (async () => {
         try {
           const hits = await core.withSession(
-            async (session) => await session.chats.search(query)
+            async (session) => await session.chats.search(query),
+            undefined,
+            { repeatable: true }
           );
           if (latest.current === query) {
             setFound({ query, hits });
@@ -154,7 +156,9 @@ const useListed = () => {
     void (async () => {
       try {
         const chats = await core.withSession(
-          async (session) => await session.chats.list({ archived: true })
+          async (session) => await session.chats.list({ archived: true }),
+          undefined,
+          { repeatable: true }
         );
         if (asked === latest.current) {
           setArchivedChats(chats);

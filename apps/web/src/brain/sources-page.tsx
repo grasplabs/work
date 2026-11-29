@@ -20,7 +20,6 @@ import {
   brainUploadErrors,
   firstLineOf,
 } from "@grasp-os/shared/brain-sources";
-import { failureText } from "@grasp-os/shared/errors";
 import {
   uploadErrors,
   uploadMaxBytes,
@@ -114,6 +113,7 @@ import type { ReactNode } from "react";
 
 import { brands } from "../connections/brands.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatBytes, formatDate, formatDay, formatList } from "../format.ts";
@@ -195,7 +195,7 @@ const changeIn = async <T,>(
     const code = brainUploadErrors.codeOf(error);
     return {
       state: "refused",
-      message: failureText(error),
+      message: changeFailureText(error),
       ...(code === undefined ? {} : { code }),
     };
   }

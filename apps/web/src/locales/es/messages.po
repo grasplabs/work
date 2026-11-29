@@ -2833,7 +2833,7 @@ msgid "Amounts, counts and scores"
 msgstr "Importes, cantidades y puntuaciones"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Amsterdam"
 msgstr "Ámsterdam"
 
@@ -3777,7 +3777,7 @@ msgid "At the end of the search, the arrow toward the line's end stars or unstar
 msgstr "Al final de la búsqueda, la flecha hacia el final de la línea marca o desmarca como favorito el modelo resaltado"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Athens"
 msgstr "Atenas"
 
@@ -3895,7 +3895,7 @@ msgid "Before you make this change"
 msgstr "Antes de hacer este cambio"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Berlin"
 msgstr "Berlín"
 
@@ -4000,7 +4000,7 @@ msgid "Brought changes from a connected system into the Brain"
 msgstr "Llevó al Brain los cambios de un sistema conectado"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Brussels"
 msgstr "Bruselas"
 
@@ -5331,7 +5331,7 @@ msgid "Conversations"
 msgstr "Conversaciones"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Copenhagen"
 msgstr "Copenhague"
 
@@ -6604,7 +6604,7 @@ msgid "Dropped an event no workflow could take"
 msgstr "Descartó un evento que ningún flujo de trabajo pudo recibir"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Dublin"
 msgstr "Dublín"
 
@@ -7800,7 +7800,7 @@ msgstr "Por ejemplo Vender y cobrar"
 msgid "For example: read new hires and prepare their first day"
 msgstr "Por ejemplo: leer las nuevas incorporaciones y preparar su primer día"
 
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "For schedules and the times Grasp shows"
 msgstr "Para las programaciones y las horas que muestra Grasp"
 
@@ -8192,6 +8192,7 @@ msgid "Grasp can be reached"
 msgstr "Grasp está disponible"
 
 #: src/chat/global-chat.tsx
+#: src/core-dropped-error.ts
 #: src/core.ts
 #: src/interview/api.ts
 #: src/load-from-core.tsx
@@ -8501,7 +8502,7 @@ msgid "Help desk"
 msgstr "Mesa de ayuda"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Helsinki"
 msgstr "Helsinki"
 
@@ -10298,7 +10299,7 @@ msgid "Links to send"
 msgstr "Enlaces para enviar"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Lisbon"
 msgstr "Lisboa"
 
@@ -10450,7 +10451,7 @@ msgid "Logo removed"
 msgstr "Logotipo eliminado"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "London"
 msgstr "Londres"
 
@@ -10538,7 +10539,7 @@ msgid "Made on {date}."
 msgstr "Creada el {date}."
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Madrid"
 msgstr "Madrid"
 
@@ -11754,7 +11755,7 @@ msgstr "Ningún equipo"
 msgid "No teams yet."
 msgstr "Aún no hay equipos."
 
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "No time zone by that name"
 msgstr "Ninguna zona horaria con ese nombre"
 
@@ -13209,7 +13210,7 @@ msgid "Origin"
 msgstr "Origen"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Oslo"
 msgstr "Oslo"
 
@@ -13414,7 +13415,7 @@ msgid "Parameters"
 msgstr "Parámetros"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Paris"
 msgstr "París"
 
@@ -13828,7 +13829,7 @@ msgid "Position"
 msgstr "Posición"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Prague"
 msgstr "Praga"
 
@@ -15144,7 +15145,7 @@ msgid "Roles"
 msgstr "Roles"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Rome"
 msgstr "Roma"
 
@@ -15701,7 +15702,7 @@ msgstr "Buscar en el cerebro"
 msgid "Search the web"
 msgstr "Buscar en internet"
 
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Search time zones"
 msgstr "Buscar zonas horarias"
 
@@ -16298,7 +16299,7 @@ msgstr "Mostrar el contenido de {type}"
 msgid "Show the preview"
 msgstr "Mostrar la vista previa"
 
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Show the time zones"
 msgstr "Mostrar las zonas horarias"
 
@@ -17033,7 +17034,7 @@ msgid "Still working"
 msgstr "Todavía en curso"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Stockholm"
 msgstr "Estocolmo"
 
@@ -17905,6 +17906,10 @@ msgstr "La visión de la empresa"
 #: src/inbox/items.ts
 msgid "The connection stopped working. Workflows that use it wait until someone signs in again."
 msgstr "La conexión ha dejado de funcionar. Los flujos que la usan esperan hasta que alguien vuelva a iniciar sesión."
+
+#: src/core-dropped-error.ts
+msgid "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
+msgstr "La conexión con Grasp se cortó antes de confirmarse. Puede que se haya hecho igualmente: compruébalo antes de volver a intentarlo."
 
 #: src/connections/http-connections.tsx
 msgid "The credential needs a header name (letters, digits and dashes) and a secret of at least {shortest} plain ASCII characters, on one line."
@@ -18883,7 +18888,7 @@ msgstr "Pérdida de tiempo"
 msgid "Time wasters"
 msgstr "Pérdidas de tiempo"
 
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Time zone"
@@ -19549,7 +19554,7 @@ msgid "Using {tool}"
 msgstr "Usando {tool}"
 
 #. A time zone
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "UTC"
 msgstr "UTC"
 
@@ -19678,7 +19683,7 @@ msgid "Very good"
 msgstr "Muy bien"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Vienna"
 msgstr "Viena"
 
@@ -19904,7 +19909,7 @@ msgid "Warning"
 msgstr "Advertencia"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Warsaw"
 msgstr "Varsovia"
 
@@ -21745,6 +21750,6 @@ msgid "Zoom to fit"
 msgstr "Ajustar al tamaño"
 
 #. A time zone, by its city
-#: src/routes/_shell.settings.workspace.tsx
+#: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zúrich"

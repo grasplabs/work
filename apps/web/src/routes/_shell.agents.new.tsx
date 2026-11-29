@@ -169,7 +169,9 @@ export const Route = createFileRoute("/_shell/agents/new")({
     const readOwnOn = async (): Promise<boolean> => {
       try {
         const setting = await core.withSession(
-          async (session) => await session.orgSettings.ownAgents()
+          async (session) => await session.orgSettings.ownAgents(),
+          undefined,
+          { repeatable: true }
         );
         return setting.on;
       } catch {
@@ -204,16 +206,30 @@ export const Route = createFileRoute("/_shell/agents/new")({
     );
     const [agents, own, connections, catalog, reach] = await Promise.allSettled(
       [
-        core.withSession(async (session) => await session.connections.agents()),
         core.withSession(
-          async (session) => await session.connections.ownAgents()
-        ),
-        core.withSession(async (session) => await session.connections.list()),
-        core.withSession(
-          async (session) => await session.connections.catalog()
+          async (session) => await session.connections.agents(),
+          undefined,
+          { repeatable: true }
         ),
         core.withSession(
-          async (session) => await session.connections.stephenReach()
+          async (session) => await session.connections.ownAgents(),
+          undefined,
+          { repeatable: true }
+        ),
+        core.withSession(
+          async (session) => await session.connections.list(),
+          undefined,
+          { repeatable: true }
+        ),
+        core.withSession(
+          async (session) => await session.connections.catalog(),
+          undefined,
+          { repeatable: true }
+        ),
+        core.withSession(
+          async (session) => await session.connections.stephenReach(),
+          undefined,
+          { repeatable: true }
         ),
       ]
     );

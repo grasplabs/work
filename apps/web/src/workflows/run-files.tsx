@@ -88,7 +88,9 @@ export const RunFilesReader = ({
       try {
         const listed = await core.withSession(
           async (session) =>
-            await session.workflowResources.runFiles(workflow, run)
+            await session.workflowResources.runFiles(workflow, run),
+          undefined,
+          { repeatable: true }
         );
         if (!stopped) {
           told({ files: listed, failure: undefined });

@@ -1,9 +1,9 @@
-import { failureText } from "@grasp-os/shared/errors";
 import type {
   InstructionFileText,
   InstructionsApi,
 } from "@grasp-os/shared/instruction-files";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { workOutQuietly } from "./agent-apps-card.tsx";
 
@@ -61,7 +61,7 @@ export const saveFirstInstructions = async (
     keepUnsaved(agentId, {
       text: instructions,
       change,
-      failure: failureText(error),
+      failure: changeFailureText(error),
     });
     return false;
   }

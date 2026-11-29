@@ -768,7 +768,9 @@ const readDirectoryRoster = async (
 > => {
   try {
     const { people, suite } = await core.withSession(
-      async (session) => await session.onboarding.readDirectory()
+      async (session) => await session.onboarding.readDirectory(),
+      undefined,
+      { repeatable: true }
     );
     return {
       roster: withSaved(directoryListOf(people, noTeam).roster, saved),

@@ -12,12 +12,9 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError, isConnectionFailure, timeoutMs } from "../core.ts";
 import type { Session } from "../core.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
-import { useCore } from "../use-core.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import {
@@ -92,39 +89,6 @@ const attachedFiles = new Map<
   string,
   { chatId: string; key: string; fileId?: string }
 >();
-
-/** Whether `error` is the connection breaking, not core's answer nor the browser's. */
-const broke = (error: unknown): boolean =>
-  isConnectionFailure(error) && !(error instanceof DOMException);
-
-/**
- * `asking`, asked once more on the next connection when the one it went
- * on broke, or was let go of as dead (`CoreConnection.keepAlive`), which
- * may have been wrong: with the same key, core takes it once either way,
- * so a reconnect costs the person nothing. Broken again, it says Grasp
- * can't be reached: a socket's own words ("Peer closed WebSocket") are
- * nobody's to read. A file the browser couldn't read (moved since it was
- * added) says so itself.
- */
-const reaching =
-  <T>(
-    core: Pick<CoreConnection, "withSession">,
-    asking: (session: Session) => Promise<T>
-  ) =>
-  async (session: Session): Promise<T> => {
-    try {
-      return await asking(session);
-    } catch (error) {
-      if (!broke(error)) {
-        throw error;
-      }
-    }
-    try {
-      return await core.withSession(asking);
-    } catch (error) {
-      throw broke(error) ? new CoreTimeoutError(timeoutMs) : error;
-    }
-  };
 
 /** Where each of the box's files went, by its ID in the box. */
 type Attached = typeof attachedFiles;
@@ -322,7 +286,6 @@ export const useAsk = (
   { onChat, subject, make, agentId, draft: drafting }: AskOptions = noOptions
 ) => {
   const { identity } = useRouteContext({ from: "/_shell" });
-  const core = useCore();
   const { busy, failure, run } = useCoreAction();
   const holdHeartbeat = useHoldHeartbeat();
   const holdAlive = useHoldAlive();
@@ -598,16 +561,21 @@ export const useAsk = (
     // Checked for as long as it is on its way, whatever box shows it then:
     // Chat's start goes as the chat's page opens.
     const letGo = holdAlive();
+    // Asked once more on the next connection when the one it went on
+    // broke: with the same keys, core takes the question, its chat and its
+    // files once either way. A file the browser couldn't read (moved since
+    // it was added) says so itself.
     const sent = await run(
-      reaching(core, async (session) => {
+      async (session) => {
         await asking(session);
         return true;
-      }),
+      },
       fromBox
         ? (reason) => {
             why = reason;
           }
-        : undefined
+        : undefined,
+      { repeatable: true }
     );
     letGo();
     sending.current = false;

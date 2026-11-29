@@ -152,7 +152,9 @@ export const useFollowedRun = (
       try {
         const read = await core.withSession(
           async (session) =>
-            await session.workflowResources.run(workflow, opened.id)
+            await session.workflowResources.run(workflow, opened.id),
+          undefined,
+          { repeatable: true }
         );
         if (stopped) {
           return;
@@ -189,7 +191,9 @@ export const useFollowedRun = (
     const readRole = async (): Promise<void> => {
       try {
         const read = await core.withSession(
-          async (session) => await session.workflowResources.get(workflow)
+          async (session) => await session.workflowResources.get(workflow),
+          undefined,
+          { repeatable: true }
         );
         if (!stopped) {
           setBuilder(read.role === "builder");

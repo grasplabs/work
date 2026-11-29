@@ -287,7 +287,9 @@ const PickerBody = ({
     setShown({ state: "loading" });
     try {
       const places = await core.withSession(
-        async (session) => await session.onboarding.listDocumentPlaces()
+        async (session) => await session.onboarding.listDocumentPlaces(),
+        undefined,
+        { repeatable: true }
       );
       if (read === reads.current) {
         setShown({ state: "places", places });
@@ -315,7 +317,9 @@ const PickerBody = ({
             folder: at.trail.at(-1)?.id ?? null,
             query: at.query,
             cursor,
-          })
+          }),
+        undefined,
+        { repeatable: true }
       );
       if (read === reads.current) {
         setShown((now) => ({

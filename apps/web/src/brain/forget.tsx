@@ -30,6 +30,7 @@ import { useRouteContext, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import { useBrainData } from "./brain-data.ts";
@@ -222,7 +223,7 @@ export const useForget = (
           async (session) => await session.brain.forget(target)
         );
       } catch (error) {
-        setGoing({ target, left: 0, failure: failureText(error) });
+        setGoing({ target, left: 0, failure: changeFailureText(error) });
         return;
       }
       setGoing(null);
@@ -264,7 +265,9 @@ export const useForget = (
     try {
       said = {
         preview: await core.withSession(
-          async (session) => await session.brain.forgetPreview(target)
+          async (session) => await session.brain.forgetPreview(target),
+          undefined,
+          { repeatable: true }
         ),
       };
     } catch (error) {
