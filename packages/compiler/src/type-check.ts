@@ -26,7 +26,10 @@ import {
   parseReply,
   runTsc,
 } from "@tsrs/wasm/core";
-import type { Diagnostic as TscDiagnostic } from "@tsrs/wasm/core";
+import type {
+  HostFileSystem,
+  Diagnostic as TscDiagnostic,
+} from "@tsrs/wasm/core";
 
 import { generatedModules, serverSdkImports, testExpect } from "./app-code.ts";
 import type { Diagnostic } from "./diagnostic.ts";
@@ -228,6 +231,86 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
 /** What tsrs is run with: lazy declaration parsing alone (see above). */
 const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
 
+/** A path as tsrs's `memoryFileSystem` keys it: absolute, with no `.`, `..` or empty segment. */
+const normalized = (path: string): string => {
+  const parts: string[] = [];
+  for (const part of path.replaceAll("\\", "/").split("/")) {
+    if (part === "..") {
+      parts.pop();
+    } else if (part !== "" && part !== ".") {
+      parts.push(part);
+    }
+  }
+  return `/${parts.join("/")}`;
+};
+
+const encoder = new TextEncoder();
+
+/**
+ * The files a check reads: the App's (and its tsconfig) in tsrs's
+ * `memoryFileSystem`, and the kit's (`kit`, by path) through an index of
+ * their directories, made at each check, answered as `memoryFileSystem`
+ * answers them, in the same order. Its own looks at every file for each
+ * directory it is asked about, and encodes every file before the run:
+ * over the kit's 1,500 files, that took about a quarter of a large App's
+ * check. The kit's files are encoded once each, as they are read.
+ */
+const checkFileSystem = (
+  kit: Readonly<Record<string, string>>,
+  app: Readonly<Record<string, string>>
+): HostFileSystem => {
+  const files = new Map<string, string>();
+  const directories = new Map<string, Map<string, "f" | "d">>();
+  for (const [path, text] of Object.entries(kit)) {
+    const at = normalized(path);
+    files.set(at, text);
+    const names = at.split("/").slice(1);
+    let directory = "/";
+    for (const [index, name] of names.entries()) {
+      const entries =
+        directories.get(directory) ?? new Map<string, "f" | "d">();
+      directories.set(directory, entries);
+      entries.set(name, index === names.length - 1 ? "f" : "d");
+      directory = `${directory === "/" ? "" : directory}/${name}`;
+    }
+  }
+  const own = memoryFileSystem(app);
+  const encoded = new Map<string, Uint8Array>();
+  const bytesOf = (at: string, text: string): Uint8Array => {
+    const bytes = encoded.get(at) ?? encoder.encode(text);
+    encoded.set(at, bytes);
+    return bytes;
+  };
+  const entriesOf = (at: string): ["f" | "d", string][] =>
+    [...(directories.get(at) ?? [])].map(([name, kind]) => [kind, name]);
+  return {
+    ...own,
+    readFile: (path) => {
+      const at = normalized(path);
+      const text = files.get(at);
+      return text === undefined ? own.readFile(path) : bytesOf(at, text);
+    },
+    stat: (path) => {
+      const at = normalized(path);
+      const text = files.get(at);
+      if (text !== undefined) {
+        return { kind: "f", size: bytesOf(at, text).length, mtimeNs: 0n };
+      }
+      return at !== "/" && directories.has(at)
+        ? { kind: "d", size: 0, mtimeNs: 0n }
+        : own.stat(path);
+    },
+    // The root holds both, the kit's first, as its files came first.
+    readDir: (path) => {
+      const at = normalized(path);
+      if (at === "/") {
+        return [...entriesOf(at), ...own.readDir(path)];
+      }
+      return directories.has(at) ? entriesOf(at) : own.readDir(path);
+    },
+  };
+};
+
 /** A refusal of the check as a whole: never a pass. */
 const stopped = (message: string): Diagnostic[] => [
   { rule: "check", severity: "error", message },
@@ -355,10 +438,12 @@ export const typeCheck = (
     );
   }
   const root = allowed === undefined ? kitRoot : hiddenKitRoot;
-  const memory: Record<string, string> = {};
+  const kitFiles: Record<string, string> = {};
   for (const [path, text] of Object.entries(kit.files)) {
-    memory[`${root}${path.slice(kitRoot.length)}`] = text;
+    kitFiles[`${root}${path.slice(kitRoot.length)}`] = text;
   }
+  /** The App's files and its tsconfig. */
+  const memory: Record<string, string> = {};
   const paths: Record<string, unknown> = {};
   if (allowed !== undefined) {
     for (const name of allowed) {
@@ -395,7 +480,7 @@ export const typeCheck = (
   const { exitCode, reply } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
-    memoryFileSystem(memory),
+    checkFileSystem(kitFiles, memory),
     {
       env: tsrsEnvironment,
       stderr: (chunk) => {
