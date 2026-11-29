@@ -28,6 +28,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadFromCore } from "../load-from-core.tsx";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
@@ -178,9 +179,7 @@ const opened = async (
     summary,
   };
   const core = {
-    withSession: async <T,>(
-      action: (session: { chats: typeof chats }) => Promise<T>
-    ): Promise<T> => await action({ chats }),
+    withSession: withSessionOn({ chats }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -496,7 +495,7 @@ describe("a chat's own page", () => {
       undefined,
       undefined,
       // Core took it; the socket broke before its answer came back.
-      [new Error("Peer closed WebSocket: 1006")]
+      [droppedUnder()]
     );
     await act(async () => {
       seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);

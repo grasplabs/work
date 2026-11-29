@@ -9,38 +9,71 @@ import { loadFromCore, notLoadedText } from "./load-from-core.tsx";
 import { coreStandIn } from "./test-core.ts";
 
 // What a page says when its read from core fails, over the tab's real
-// connection to a stand-in core: a read the connection drops under is core
-// out of reach, as one that never got a connection is, and never shows
-// the socket's own words; what core answers stays core's reason; a thing
-// core has none of for the person is missing.
+// connection to a stand-in core: a read the connection drops under is read
+// again on the next; one the next drops under too is core out of reach, as
+// one that never got a connection is, and never shows the socket's own
+// words; what core answers stays core's reason; a thing core has none of
+// for the person is missing.
 
-/** A stand-in core whose page read ends as `read` does. */
-const tabWhoseRead = (read: () => Promise<unknown>): CoreConnection =>
-  new CoreConnection({
+/**
+ * A stand-in core whose page read ends as `read` does on each connection
+ * (`read` gets which, from 0). `drops` breaks that connection under the
+ * read, as a shed does: heard first, then the read fails with the socket's
+ * own words, as Cap'n Web fails what was on its way.
+ */
+const tabWhoseRead = (
+  read: (connection: number) => Promise<unknown>,
+  drops: (connection: number) => boolean = () => false
+): CoreConnection => {
+  let made = 0;
+  return new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
     },
     connect: () => {
+      const connection = made;
+      made += 1;
+      let broken: (() => void) | undefined;
       const session = {
         whoami: async () => await Promise.resolve({ userId: "one" }),
-        chats: { list: read },
+        chats: {
+          list: async () => {
+            if (drops(connection)) {
+              await Promise.resolve();
+              broken?.();
+              throw new Error("Peer closed WebSocket: 0");
+            }
+            return await read(connection);
+          },
+        },
       };
       return coreStandIn({
         authenticate: async () => await Promise.resolve(session),
+        onRpcBroken: (onBroken) => {
+          broken = onBroken;
+        },
       }).api;
     },
     watchPage: () => {
       // The page never comes back here.
     },
   });
+};
 
 /** What the page says of a read that ends as `read` does. */
-const shown = async (read: () => Promise<unknown>) => {
+const shown = async (
+  read: (connection: number) => Promise<unknown>,
+  drops?: (connection: number) => boolean
+) => {
   const page = await loadFromCore(
-    tabWhoseRead(read),
+    tabWhoseRead(read, drops),
     async (session) => await session.chats.list()
   );
-  return { state: page.state, text: notLoadedText(page, i18n) };
+  return {
+    state: page.state,
+    text: notLoadedText(page, i18n),
+    data: page.state === "ready" ? page.data : undefined,
+  };
 };
 
 describe("a page's read from core", () => {
@@ -48,16 +81,29 @@ describe("a page's read from core", () => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
-  it("says core can't be reached when the connection drops under it, never the socket's words", async () => {
-    const dropped = await shown(async () => {
-      // As Cap'n Web rejects what was on its way when the socket closes.
-      await Promise.resolve();
-      throw new Error("Peer closed WebSocket: 0");
+  it("reads again on the next connection when the one it went on drops under it, and shows what it read there", async () => {
+    const read = await shown(
+      async (connection) => await Promise.resolve(`chats on ${connection}`),
+      (connection) => connection === 0
+    );
+
+    expect(read).toStrictEqual({
+      state: "ready",
+      text: undefined,
+      data: "chats on 1",
     });
+  });
+
+  it("says core can't be reached when the next connection drops under it too, never the socket's words", async () => {
+    const dropped = await shown(
+      async () => await Promise.resolve("never"),
+      () => true
+    );
 
     expect(dropped).toStrictEqual({
       state: "offline",
       text: "Grasp can't be reached right now. Try again in a moment.",
+      data: undefined,
     });
   });
 

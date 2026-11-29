@@ -17906,6 +17906,10 @@ msgstr "La vision de l’entreprise"
 msgid "The connection stopped working. Workflows that use it wait until someone signs in again."
 msgstr "La connexion ne fonctionne plus. Les workflows qui l’utilisent attendent qu’une personne se reconnecte."
 
+#: src/core.ts
+msgid "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
+msgstr "La connexion à Grasp a été coupée avant la confirmation. L'action a peut-être abouti : vérifiez avant de réessayer."
+
 #: src/connections/http-connections.tsx
 msgid "The credential needs a header name (letters, digits and dashes) and a secret of at least {shortest} plain ASCII characters, on one line."
 msgstr "L'identifiant a besoin d'un nom d'en-tête (lettres, chiffres et tirets) et d'un secret d'au moins {shortest} caractères ASCII simples, sur une seule ligne."

@@ -50,9 +50,10 @@ const isNotFound = (error: unknown): boolean =>
 
 /**
  * Reads a page's data with `read`, on the signed-in person's session over
- * the tab's connection, within a few seconds (`readWithin`): a read that
- * hangs, waits that long for a connection, or loses its connection on the
- * way, counts as core being out of reach, a read of something core doesn't have (renamed or removed) as
+ * the tab's connection, within a few seconds (`readWithin`): one that
+ * loses its connection on the way is read again on the next; a read that
+ * hangs, waits that long for a connection, or loses the next one too,
+ * counts as core being out of reach, a read of something core doesn't have (renamed or removed) as
  * missing, and any other refusal carries core's reason. Given `left`, the
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with

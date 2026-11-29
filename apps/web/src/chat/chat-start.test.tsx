@@ -27,9 +27,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
@@ -197,13 +199,15 @@ const shown = async (
   };
   const core = {
     withSession: async <T,>(
-      action: (session: { chats: typeof chats }) => Promise<T>
+      action: (session: { chats: typeof chats }) => Promise<T>,
+      signal?: AbortSignal,
+      repeat?: Repeat
     ): Promise<T> => {
       // No connection came in time: what the tab's connection says then.
       if (offline) {
         throw new CoreTimeoutError(timeoutMs);
       }
-      return await action({ chats });
+      return await withSessionOn({ chats })(action, signal, repeat);
     },
     get reach() {
       return reached.reach;
@@ -623,7 +627,7 @@ describe("Chat's page from Make something", () => {
   it("asks again on the next connection when the one a question went on broke, saying nothing, and core takes it once", async () => {
     const { asked, keys } = await shown(undefined, undefined, {
       // Let go of as dead (maybe wrongly) while it went.
-      sends: [new Error("Peer closed WebSocket: 1006")],
+      sends: [droppedUnder()],
     });
 
     await act(async () => {
@@ -652,10 +656,7 @@ describe("Chat's page from Make something", () => {
       // The socket broke on the way, and again on the next: its own words
       // are nobody's to read.
       // Before the chat is made, so the box stays.
-      creates: [
-        new Error("Peer closed WebSocket: 1006"),
-        new Error("Peer closed WebSocket: 1006"),
-      ],
+      creates: [droppedUnder(), droppedUnder()],
     });
 
     await act(async () => {
@@ -755,10 +756,7 @@ describe("Chat's page from Make something", () => {
 
   it("sends a question that failed as a new one once its words were changed, even back to the same words", async () => {
     const { keys } = await shown(undefined, undefined, {
-      creates: [
-        new Error("Peer closed WebSocket: 1006"),
-        new Error("Peer closed WebSocket: 1006"),
-      ],
+      creates: [droppedUnder(), droppedUnder()],
     });
     // The box's words, each time all of them anew.
     const write = async (words: string) => {

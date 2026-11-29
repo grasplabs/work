@@ -313,21 +313,23 @@ describe("where a page can't stand", () => {
   });
 });
 
-// A page whose read found Grasp out of reach, as after a blip: it reads
-// again by itself once a connection to core answers, and says it can't be
-// reached only while none does. Core stands in as the tab's connections,
-// each scripted: the first drops under the page's read, as a socket does,
+// A page whose read found Grasp out of reach: it reads again by itself
+// once a connection to core answers, and says it can't be reached only
+// while none does. Core stands in as the tab's connections, each scripted:
+// the first two drop under the page's read, as a socket does (one drop
+// alone the read gets past, read again on the next: core-connection.ts),
 // and the next ones answer, or fail, as the test says. The page coming
 // back online cuts the pause before each attempt short, so the test, not
 // a clock, says when the tab tries again.
 
-/** How each connection after the first does: answers, or fails as core down does. */
+/** How each connection after the first two does: answers, or fails as core down does. */
 type Attempt = "answers" | "down";
 
 /**
- * A tab on a stand-in core, its connections after the first doing as
- * `attempts` says. On the first, every read drops the connection, or, given
- * `refusal`, is refused with that code, core's answer.
+ * A tab on a stand-in core, its connections after the first two doing as
+ * `attempts` says. On the first two, every read drops the connection; or,
+ * given `refusal`, every read on the first is refused with that code,
+ * core's answer.
  */
 const tabOnCore = (attempts: Attempt[], refusal?: string) => {
   const breaks: (() => void)[] = [];
@@ -344,16 +346,16 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
     connect: () => {
       connections += 1;
       const connection = connections;
-      const attempt = connection === 1 ? "answers" : attempts[connection - 2];
-      /** `answer`, unless this is the first connection. */
+      const attempt = connection <= 2 ? "answers" : attempts[connection - 3];
+      /** `answer`, unless this is one of the first two connections. */
       const read = async <T,>(answer: T): Promise<T> => {
         await Promise.resolve();
         if (connection === 1 && refusal !== undefined) {
           throw Object.assign(new Error("Refused."), { code: refusal });
         }
-        if (connection === 1) {
+        if (connection <= 2) {
           // The socket drops: what was on its way fails without a code.
-          breaks[0]?.();
+          breaks[connection - 1]?.();
           throw new Error("Peer closed WebSocket: 1006");
         }
         return answer;
@@ -510,9 +512,9 @@ describe("a page that found Grasp out of reach", () => {
       stillDown,
       back: { heading: heading(), reads: reads.apps },
     }).toStrictEqual({
-      dropped: { heading: "This page didn't load", reads: 1 },
-      stillDown: { heading: "This page didn't load", reads: 1 },
-      back: { heading: "Invoices", reads: 2 },
+      dropped: { heading: "This page didn't load", reads: 2 },
+      stillDown: { heading: "This page didn't load", reads: 2 },
+      back: { heading: "Invoices", reads: 3 },
     });
   });
 
@@ -533,8 +535,8 @@ describe("a page that found Grasp out of reach", () => {
         reads: reads.work,
       },
     }).toStrictEqual({
-      dropped: { unreachable: true, reads: 1 },
-      back: { shown: true, reads: 2 },
+      dropped: { unreachable: true, reads: 2 },
+      back: { shown: true, reads: 3 },
     });
   });
 

@@ -277,8 +277,9 @@ const sessionApi = (
    * ended meanwhile. Only its answer is withheld: what it wrote has
    * committed. A reading that can't be made then (the database away
    * a moment) closes the connection as unverified, and the answer goes
-   * nowhere: the page never makes a call twice that was on its way when
-   * the connection dropped (core-connection.ts), so a write the call made
+   * nowhere: of the calls on their way when the connection dropped, the
+   * page makes again only those safe twice, a read or a change keyed to be
+   * taken once (core-connection.ts `repeatable`), so a write the call made
    * is never repeated by a retry, and the page, connected again, reads what
    * it wrote. Answering it an error instead would invite that retry.
    */
@@ -504,9 +505,14 @@ export const serveRpc = (
 };
 
 /**
- * Opens a Cap'n Web session over WebSocket. The session lives in this Worker
- * invocation for as long as the socket is open; hibernation applies once RPC
- * is routed to a Durable Object.
+ * Opens a Cap'n Web session over WebSocket. The session lives in this
+ * stateless Worker invocation for as long as the socket is open, where
+ * Cap'n Web means it to end: it keeps its state in memory and has no
+ * hibernation (capnweb issue #36), and the objects behind it are reached
+ * over Workers RPC and hibernate on their own (socket-watchers.ts). The
+ * platform may end such a long invocation at any moment (`loadShed`), so
+ * the page connects again and makes again what is safe twice
+ * (apps/web core-connection.ts).
  *
  * The session cookie is checked when the connection opens, and again
  * before a call or a push once that reading is a few seconds old, or at
