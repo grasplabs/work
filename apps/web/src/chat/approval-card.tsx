@@ -135,12 +135,14 @@ const CallRow = ({
   onDismiss,
   alone,
   ids,
+  pausedBy,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   onDismiss: (id: string) => void;
   alone: boolean;
   ids: CallIds;
+  pausedBy: string | undefined;
 }) => {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -215,12 +217,17 @@ const CallRow = ({
       </ItemContent>
       <ItemActions>
         {waiting ? (
-          <Answers call={call} heldId={ids.held} onDecide={onDecide} />
+          <Answers
+            call={call}
+            heldId={ids.held}
+            onDecide={onDecide}
+            pausedBy={pausedBy}
+          />
         ) : (
           <Status id={ids.status} name={nameOf(call)} state={call.state} />
         )}
       </ItemActions>
-      {open && waiting ? (
+      {open && waiting && call.exact !== undefined ? (
         <ItemFooter>
           <DetailsPanel call={call} id={detailsId} values />
         </ItemFooter>
@@ -236,12 +243,14 @@ const Call = ({
   onDismiss,
   alone,
   ids,
+  pausedBy,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   onDismiss: (id: string) => void;
   alone: boolean;
   ids: CallIds;
+  pausedBy: string | undefined;
 }) =>
   call.draft !== undefined && isWaiting(call) ? (
     <DraftView
@@ -249,6 +258,7 @@ const Call = ({
       call={call}
       draft={call.draft}
       onDecide={onDecide}
+      pausedBy={pausedBy}
     />
   ) : (
     <CallRow
@@ -257,6 +267,7 @@ const Call = ({
       ids={ids}
       onDecide={onDecide}
       onDismiss={onDismiss}
+      pausedBy={pausedBy}
     />
   );
 
@@ -266,17 +277,21 @@ const Call = ({
  * each answer as it is pressed; the card shows what it is then given.
  * `onDismiss` is told a call's failure the person dismissed. Two calls
  * of one sentence are named by their place too, so no two controls share
- * a name. Nothing over the rows comes or goes as a call changes, so no
- * control moves under the pointer.
+ * a name. Nothing over the rows comes or goes as a call changes, and
+ * while the chat's answers pause (`pausedBy`, the line that says so, as
+ * after a change that may have moved one under the pointer), none can be
+ * pressed.
  */
 export const ApprovalCard = ({
   calls: given,
   onDecide: decide,
   onDismiss,
+  pausedBy,
 }: {
   calls: readonly CardCall[];
   onDecide: (decisions: CallDecision[]) => void;
   onDismiss: (id: string) => void;
+  pausedBy: string | undefined;
 }) => {
   const { t } = useLingui();
   const prefix = useId();
@@ -321,6 +336,7 @@ export const ApprovalCard = ({
         ids={idsOf(only)}
         onDecide={onDecide}
         onDismiss={onDismiss}
+        pausedBy={pausedBy}
       />
     );
   }
@@ -329,6 +345,11 @@ export const ApprovalCard = ({
   // Approve all is for what can be approved, all of it: while one can only
   // be declined, each is approved by itself, and that row says why.
   const withheld = waiting.find((call) => call.withheld !== undefined);
+  const off = withheld !== undefined || pausedBy !== undefined;
+  const why = [
+    withheld === undefined ? undefined : idsOf(withheld).held,
+    pausedBy,
+  ].filter((id) => id !== undefined);
   let title = t`Asked for your OK`;
   if (count === 1) {
     title = t`Waiting for your OK`;
@@ -342,13 +363,13 @@ export const ApprovalCard = ({
         {count > 1 ? (
           <CardAction>
             <Button
-              aria-describedby={
-                withheld === undefined ? undefined : idsOf(withheld).held
-              }
-              disabled={withheld !== undefined}
-              focusableWhenDisabled={withheld !== undefined}
+              aria-describedby={why.length === 0 ? undefined : why.join(" ")}
+              disabled={off}
+              focusableWhenDisabled={off}
               onClick={() => {
-                onDecide(waiting.map(({ id }) => ({ id, approve: true })));
+                if (!off) {
+                  onDecide(waiting.map(({ id }) => ({ id, approve: true })));
+                }
               }}
               size="sm"
               variant="success"
@@ -368,6 +389,7 @@ export const ApprovalCard = ({
               key={call.id}
               onDecide={onDecide}
               onDismiss={onDismiss}
+              pausedBy={pausedBy}
             />
           ))}
         </ItemGroup>

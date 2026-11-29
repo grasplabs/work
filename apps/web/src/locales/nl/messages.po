@@ -2888,6 +2888,11 @@ msgstr "Het woord van een agent"
 msgid "An amount in a currency"
 msgstr "Een bedrag in een valuta"
 
+#: src/chat/approvals.tsx
+msgctxt "a held write's App, unnamed"
+msgid "An App"
+msgstr "Een App"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "An App"
@@ -6310,6 +6315,10 @@ msgstr "Een kans afgewezen"
 msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Dither"
+
+#: src/chat/approvals.tsx
+msgid "Do something outside Grasp"
+msgstr "Iets buiten Grasp doen"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Do this later"
@@ -12982,6 +12991,10 @@ msgstr "{tool} openen"
 #: src/link-confirmation.tsx
 msgid "Open a link outside Grasp?"
 msgstr "Een link buiten Grasp openen?"
+
+#: src/chat/approvals.tsx
+msgid "Open a web page"
+msgstr "Een webpagina openen"
 
 #: src/frame/panels/head.tsx
 msgid "Open as a page"

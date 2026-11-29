@@ -310,24 +310,28 @@ const useKind = (draft: HeldDraft) => {
 
 /**
  * A waiting call as the thing it makes: alone on a card of its own, or
- * one row of a card of several (`alone` false).
+ * one row of a card of several (`alone` false). While the chat's answers
+ * pause (`pausedBy`, the line that says so), neither answer can be pressed.
  */
 export const DraftView = ({
   call,
   draft,
   onDecide,
   alone,
+  pausedBy,
 }: {
   call: CardCall;
   draft: HeldDraft;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
+  pausedBy: string | undefined;
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const { icon, head, make } = useKind(draft);
   const what = nameOf(call);
+  const paused = pausedBy !== undefined;
   const frame = (
     <div {...stylex.props(styles.frame)}>
       <p {...stylex.props(styles.head)}>
@@ -345,9 +349,14 @@ export const DraftView = ({
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
       <div {...stylex.props(styles.foot)}>
         <Button
+          aria-describedby={pausedBy}
           aria-label={t`Decline: ${what}`}
+          disabled={paused}
+          focusableWhenDisabled={paused}
           onClick={() => {
-            onDecide([{ id: call.id, approve: false }]);
+            if (!paused) {
+              onDecide([{ id: call.id, approve: false }]);
+            }
           }}
           size="sm"
           variant="ghost"
@@ -370,9 +379,14 @@ export const DraftView = ({
           </Text>
         )}
         <Button
+          aria-describedby={pausedBy}
           aria-label={t`${make}: ${what}`}
+          disabled={paused}
+          focusableWhenDisabled={paused}
           onClick={() => {
-            onDecide([{ id: call.id, approve: true }]);
+            if (!paused) {
+              onDecide([{ id: call.id, approve: true }]);
+            }
           }}
           size="sm"
           variant="success"

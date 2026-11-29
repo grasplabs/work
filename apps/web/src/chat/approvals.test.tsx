@@ -23,7 +23,14 @@ import {
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { WaitingForYou } from "./waiting-for-you.tsx";
 
@@ -195,8 +202,11 @@ type Answer = (
  * `reasons`: why a call waits again, refused as it ran, as core's code.
  * `appFailure`: why core's confirmation of an App write fails once it took
  * the write, which then no longer waits. `hold` changes what connect holds
- * of the calls; `end` ends the step; `run` starts or ends the chat's turn;
- * `changed` says what waits changed, as core's `ChatUpdate.held` does.
+ * of the calls, `holdApps` the App writes core holds; `refuse` makes
+ * connect's list, or core's App writes, refused with `why` until it is
+ * called with none; `end` ends the step; `run` starts or ends the chat's
+ * turn; `changed` says what waits changed, as core's `ChatUpdate.held`
+ * does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -220,6 +230,7 @@ const shown = async (
   let appsHeld = apps;
   let held = actions;
   let ended = false;
+  const refusing: { actions?: string; apps?: string } = {};
   // How many times the page read what connect holds.
   let lists = 0;
   const step: ChatHeldStep = {
@@ -243,7 +254,13 @@ const shown = async (
   const session = {
     chats: {
       heldStep: async () => await Promise.resolve(ended ? null : step),
-      heldCalls: async () => await Promise.resolve(appsHeld),
+      heldCalls: async () => {
+        await Promise.resolve();
+        if (refusing.apps !== undefined) {
+          throw new Error(refusing.apps);
+        }
+        return appsHeld;
+      },
       confirmHeldCall: async (_chatId: string, id: string) => {
         await Promise.resolve();
         appsHeld = appsHeld.filter((call) => call.id !== id);
@@ -265,7 +282,11 @@ const shown = async (
     pendingActions: {
       list: async () => {
         lists += 1;
-        return await Promise.resolve(held);
+        await Promise.resolve();
+        if (refusing.actions !== undefined) {
+          throw new Error(refusing.actions);
+        }
+        return held;
       },
     },
   };
@@ -311,6 +332,12 @@ const shown = async (
     lists: () => lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
+    },
+    holdApps: (next: HeldAppCall[]) => {
+      appsHeld = next;
+    },
+    refuse: (what: "actions" | "apps", why?: string) => {
+      refusing[what] = why;
     },
     end: () => {
       ended = true;
@@ -396,7 +423,19 @@ const answersOf = (): string[] =>
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((label) => /^(?:Decline|Approve): /u.test(label));
 
-const press = async (name: string | RegExp): Promise<void> => {
+/** `ms` pass on the page's clock, as the fake timers keep it. */
+const later = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await settled();
+};
+
+/** Longer than the pause every answer in the chat holds after a change (answer-pause.tsx). */
+const pauseMs = 1500;
+
+/** Presses `name` at once, as the second press of a double click does. */
+const pressAtOnce = async (name: string | RegExp): Promise<void> => {
   await act(async () => {
     button(name).click();
     await Promise.resolve();
@@ -404,17 +443,39 @@ const press = async (name: string | RegExp): Promise<void> => {
   await settled();
 };
 
+/** Presses `name` as a person does who read what it answers: after the pause. */
+const press = async (name: string | RegExp): Promise<void> => {
+  await later(pauseMs);
+  await pressAtOnce(name);
+};
+
+/** Where each call acts, as its mark is named. */
+const marks = (): (string | null)[] =>
+  [...document.querySelectorAll("[data-slot=item-media] [role=img]")].map(
+    (each) => each.getAttribute("aria-label")
+  );
+
+/** A time a day from now, ISO 8601. */
+const tomorrow = (): string =>
+  new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
 /** The exact input Details shows, as its block draws it. */
 const exactShown = (): string | undefined =>
   document.querySelector("pre")?.textContent ?? undefined;
 
 describe("a step's held calls", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.replaceChildren();
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.useRealTimers();
   });
 
   it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
@@ -700,30 +761,24 @@ describe("a step's held calls", () => {
   });
 
   it("read a call's input again while it couldn't be checked, and once it is, let it be approved", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const unchecked = action({
-        id: "pending-7",
-        withheld: "unchecked",
-        input: "",
-        inputHash: "",
-      });
-      const { hold } = await shown([issue, unchecked]);
-      const before = button("Approve all").getAttribute("aria-disabled");
-      hold([issue, action({ id: "pending-7" })]);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      await settled();
+    const unchecked = action({
+      id: "pending-7",
+      withheld: "unchecked",
+      input: "",
+      inputHash: "",
+    });
+    const { hold } = await shown([issue, unchecked]);
+    const before = button("Approve all").getAttribute("aria-disabled");
+    hold([issue, action({ id: "pending-7" })]);
+    await later(60_000);
+    // Its row changed: every answer holds a moment.
+    await later(pauseMs);
 
-      expect({
-        before,
-        after: button("Approve all").getAttribute("aria-disabled"),
-        approves: approves().filter(({ usable }) => usable).length,
-      }).toStrictEqual({ before: "true", after: null, approves: 2 });
-    } finally {
-      vi.useRealTimers();
-    }
+    expect({
+      before,
+      after: button("Approve all").getAttribute("aria-disabled"),
+      approves: approves().filter(({ usable }) => usable).length,
+    }).toStrictEqual({ before: "true", after: null, approves: 2 });
   });
 
   it("drop all of a call's input at once when core says it changed and connect withholds it since", async () => {
@@ -767,8 +822,10 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("put a call core refused back to waiting, with core's reason", async () => {
-    await shown([issue], {
+  it("put a call core refused back to waiting, with core's reason, which a read's older reason for it doesn't replace", async () => {
+    const { changed } = await shown([issue], {
+      // It waited again once already, refused as it ran.
+      reasons: { [issue.id]: "permission.denied" },
       answer: async () =>
         await Promise.resolve([
           {
@@ -779,11 +836,15 @@ describe("a step's held calls", () => {
         ]),
     });
     await press("Approve: Create issue");
+    await changed();
 
     expect({
       reason: pageText().includes("It waited past its day."),
+      older: pageText().includes(
+        "This App or agent has no permission to do that."
+      ),
       approve: button("Approve: Create issue").textContent,
-    }).toStrictEqual({ reason: true, approve: "Approve" });
+    }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
   });
 
   it("show a call core refused as it ran waiting again, with core's reason", async () => {
@@ -877,7 +938,9 @@ describe("a step's held calls", () => {
       turnOver: {
         reasons: [true, true],
         answers: [],
-        where: ["Linear", "Notes"],
+        // Neither listed any more: the App's name goes with the rest of
+        // what it held, the connection is the chat's.
+        where: ["Linear", "An App"],
         carriedOn: [],
       },
       dismissed: [true, false],
@@ -913,88 +976,68 @@ describe("a step's held calls", () => {
   });
 
   it("keep a row's Decline and Approve in their places while its input can't be checked, once it is, and while it can only be declined", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
-      const { hold, changed } = await shown([unchecked]);
-      const before = answersOf();
-      hold([issue]);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      await settled();
-      const checked = answersOf();
-      hold([{ ...issue, input: "", withheld: "revoked" }]);
-      await changed();
+    const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
+    const { hold, changed } = await shown([unchecked]);
+    const before = answersOf();
+    hold([issue]);
+    await later(60_000);
+    const checked = answersOf();
+    hold([{ ...issue, input: "", withheld: "revoked" }]);
+    await changed();
 
-      expect({ before, checked, revoked: answersOf() }).toStrictEqual({
-        before: ["Decline: Create issue", "Approve: Create issue"],
-        checked: ["Decline: Create issue", "Approve: Create issue"],
-        revoked: ["Decline: Create issue", "Approve: Create issue"],
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+    expect({ before, checked, revoked: answersOf() }).toStrictEqual({
+      before: ["Decline: Create issue", "Approve: Create issue"],
+      checked: ["Decline: Create issue", "Approve: Create issue"],
+      revoked: ["Decline: Create issue", "Approve: Create issue"],
+    });
   });
 
   it("read again only while a call can't be checked and the tab is seen, and never once it is gone", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const later = async (): Promise<void> => {
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(60_000);
-        });
-        await settled();
-      };
-      const checked = await shown([issue]);
-      const before = checked.lists();
-      await later();
-      const whileChecked = checked.lists() - before;
-      act(() => {
-        root?.unmount();
-      });
-      root = undefined;
-      document.body.replaceChildren();
+    const checked = await shown([issue]);
+    const before = checked.lists();
+    await later(60_000);
+    const whileChecked = checked.lists() - before;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
 
-      const unchecked = await shown([
-        { ...issue, input: "", withheld: "unchecked" },
-      ]);
-      // Hidden: no read until it is seen again.
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "hidden",
-      });
-      const atHide = unchecked.lists();
-      await later();
-      const whileHidden = unchecked.lists() - atHide;
-      Reflect.deleteProperty(document, "visibilityState");
-      act(() => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      await settled();
-      const onShow = unchecked.lists() - atHide;
-      act(() => {
-        root?.unmount();
-      });
-      root = undefined;
-      const atUnmount = unchecked.lists();
-      await later();
+    const unchecked = await shown([
+      { ...issue, input: "", withheld: "unchecked" },
+    ]);
+    // Hidden: no read until it is seen again.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    const atHide = unchecked.lists();
+    await later(60_000);
+    const whileHidden = unchecked.lists() - atHide;
+    Reflect.deleteProperty(document, "visibilityState");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settled();
+    const onShow = unchecked.lists() - atHide;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    const atUnmount = unchecked.lists();
+    await later(60_000);
 
-      expect({
-        whileChecked,
-        whileHidden,
-        onShow,
-        afterUnmount: unchecked.lists() - atUnmount,
-      }).toStrictEqual({
-        whileChecked: 0,
-        whileHidden: 0,
-        onShow: 1,
-        afterUnmount: 0,
-      });
-    } finally {
-      Reflect.deleteProperty(document, "visibilityState");
-      vi.useRealTimers();
-    }
+    expect({
+      whileChecked,
+      whileHidden,
+      onShow,
+      afterUnmount: unchecked.lists() - atUnmount,
+    }).toStrictEqual({
+      whileChecked: 0,
+      whileHidden: 0,
+      onShow: 1,
+      afterUnmount: 0,
+    });
   });
 
   it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
@@ -1026,6 +1069,262 @@ describe("a step's held calls", () => {
       refused: { focus: "Ask Grasp", back: "Approve" },
       elsewhere: "Ask Grasp",
       reshaped: "Ask Grasp",
+    });
+  });
+
+  it("take a call that waits again with core's reason as pressed at once, its reason gone and nothing left to press until core answers, then back with the reason once core refuses it again", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const { decides, step, changed } = await shown([issue, visit], {
+      reasons: { [issue.id]: "permission.denied" },
+      answer: async () => await promise,
+    });
+    const reason = "This App or agent has no permission to do that.";
+    const before = {
+      reason: pageText().includes(reason),
+      approve: approves().find(({ name }) => name === "Approve: Create issue")
+        ?.usable,
+    };
+    await press("Approve: Create issue");
+    const pressed = {
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      reason: pageText().includes(reason),
+      answers: answersOf().filter((name) => name.endsWith("Create issue")),
+    };
+    // Core says what waits changed before it answers: that read is older
+    // than the press, which stands.
+    await changed();
+    const meanwhile = answersOf().filter((name) =>
+      name.endsWith("Create issue")
+    );
+    const [first] = step.calls;
+    if (first !== undefined) {
+      first.state = "decided";
+    }
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+    // Refused as it ran, again: it waits with core's reason.
+    if (first !== undefined) {
+      first.state = "waiting";
+    }
+    await changed();
+    await later(pauseMs);
+
+    expect({
+      before,
+      pressed,
+      meanwhile,
+      decides: decides.length,
+      after: {
+        reason: pageText().includes(reason),
+        approve: approves().find(({ name }) => name === "Approve: Create issue")
+          ?.usable,
+      },
+    }).toStrictEqual({
+      before: { reason: true, approve: true },
+      pressed: {
+        status: "Create issue: Approved",
+        reason: false,
+        answers: [],
+      },
+      meanwhile: [],
+      decides: 1,
+      after: { reason: true, approve: true },
+    });
+  });
+
+  it("hold every answer a moment once a press changes the card, so the second press of a double click sends nothing, and let them be pressed after", async () => {
+    const { decides } = await shown([issue, visit]);
+    await press("Approve: Create issue");
+    const next = /^Approve: Open a web page/u;
+    const held = approves().find(({ name }) =>
+      name.startsWith("Approve: Open a web page")
+    )?.usable;
+    await pressAtOnce(next);
+    const sent = decides.length;
+    await press(next);
+
+    expect({ held, sent, after: decides.length }).toStrictEqual({
+      held: false,
+      sent: 1,
+      after: 2,
+    });
+  });
+
+  it("drop an App write a read no longer lists, its App's name and request with it, while another waits", async () => {
+    const notes = { ...note, expiresAt: tomorrow() };
+    const tasks: HeldAppCall = {
+      ...notes,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    const { holdApps, changed } = await shown([], { apps: [notes, tasks] });
+    const before = [
+      marks().includes("Notes"),
+      pageText().includes("Invoice sent"),
+    ];
+    // An erasure withdrew it.
+    holdApps([tasks]);
+    await changed();
+
+    expect({
+      before,
+      after: [marks().includes("Notes"), pageText().includes("Invoice sent")],
+      waits: answersOf(),
+    }).toStrictEqual({
+      before: [true, true],
+      after: [false, false],
+      waits: [
+        "Decline: Make a change in this App",
+        "Approve: Make a change in this App",
+      ],
+    });
+  });
+
+  it("show nothing of the App writes while their read is refused, only that they can't be shown, read them again a moment later, and show them once a read lists them", async () => {
+    const { refuse, changed } = await shown([], {
+      apps: [{ ...note, expiresAt: tomorrow() }],
+    });
+    const content = (): boolean[] => [
+      marks().includes("Notes"),
+      pageText().includes("Invoice sent"),
+    ];
+    const neutral = (): boolean =>
+      pageText().includes(
+        "The writes to Apps waiting here can't be shown right now."
+      );
+    const before = content();
+    refuse("apps", "This chat can't be checked against an erasure right now.");
+    await changed();
+    const refused = {
+      content: content(),
+      neutral: neutral(),
+      answers: answersOf(),
+    };
+    await later(6000);
+    const stillRefused = content();
+    refuse("apps");
+    await later(6000);
+
+    expect({
+      before,
+      refused,
+      stillRefused,
+      after: { content: content(), neutral: neutral() },
+    }).toStrictEqual({
+      before: [true, true],
+      refused: { content: [false, false], neutral: true, answers: [] },
+      stillRefused: [false, false],
+      after: { content: [true, true], neutral: false },
+    });
+  });
+
+  it("drop a step's call that connect no longer returns, saying it can only be declined", async () => {
+    const { hold, changed } = await shown([issue]);
+    const before = pageText().includes("Send the invoice");
+    hold([]);
+    await changed();
+
+    expect({
+      before,
+      after: pageText().includes("Send the invoice"),
+      withheld: pageText().includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      details: [...document.querySelectorAll("button")].some((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Details")
+      ),
+      approves: approves().map(({ usable }) => usable),
+    }).toStrictEqual({
+      before: true,
+      after: false,
+      withheld: true,
+      details: false,
+      approves: [false],
+    });
+  });
+
+  it("show nothing of a step's calls while connect's read is refused, say they can't be shown now, and show them again once a read returns them", async () => {
+    const { refuse, changed, decides } = await shown([email]);
+    const content = (): boolean =>
+      ["ben@acme.test", "Invoice INV-7"].some((words) =>
+        pageText().includes(words)
+      );
+    const before = content();
+    refuse("actions", "Grasp can't be reached right now.");
+    await changed();
+    const refused = {
+      content: content(),
+      unshown: pageText().includes(
+        "Its details can't be shown right now, so it can only be declined."
+      ),
+      answers: answersOf(),
+      approves: approves().map(({ usable }) => usable),
+    };
+    refuse("actions");
+    await later(6000);
+    const after = content();
+    await press("Send: Send an email");
+
+    expect({ before, refused, after, decides }).toStrictEqual({
+      before: true,
+      refused: {
+        content: false,
+        unshown: true,
+        answers: ["Decline: Send an email", "Approve: Send an email"],
+        approves: [false],
+      },
+      after: true,
+      decides: [
+        [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
+      ],
+    });
+  });
+
+  it("show a call connect let lapse as expired, nothing of what it held, while the step hasn't gone on", async () => {
+    const lapsing = { ...issue, endsAt: "2026-11-15T23:00:00.000Z" };
+    const { hold, changed } = await shown([lapsing]);
+    hold([]);
+    await changed();
+
+    expect({
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      input: pageText().includes("Send the invoice"),
+      answers: answersOf(),
+    }).toStrictEqual({
+      status: "Create issue: Expired",
+      input: false,
+      answers: [],
+    });
+  });
+
+  it("keep why a decision didn't go through on its call when the next step takes the card's place", async () => {
+    const page = await shown([issue], {
+      answer: async () => {
+        await Promise.resolve();
+        throw new Error("This step has ended.");
+      },
+    });
+    await press("Approve: Create issue");
+    page.step.step = "call-2";
+    page.step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    page.hold([visit]);
+    await page.changed();
+
+    expect({
+      reason: pageText().split("This step has ended.").length - 1,
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      input: pageText().includes("Send the invoice"),
+      answers: answersOf(),
+    }).toStrictEqual({
+      reason: 1,
+      status: "Create issue: Not done",
+      input: false,
+      answers: [
+        "Decline: Open a web page on example.com",
+        "Approve: Open a web page on example.com",
+      ],
     });
   });
 });

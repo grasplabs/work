@@ -461,28 +461,40 @@ export const DetailsPanel = ({
  * Decline and Approve for one call; Approve by its own words, as a draft
  * names it. Both always stand, in the same places: while its input is
  * withheld Approve is out of use, described by why (`heldId`), so neither
- * moves under the pointer once the input shows.
+ * moves under the pointer once the input shows; while the chat's answers
+ * pause (`pausedBy`, the line that says so), neither can be pressed.
  */
 export const Answers = ({
   call,
   onDecide,
   heldId,
+  pausedBy,
   approve,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   heldId: string;
+  pausedBy: string | undefined;
   approve?: string;
 }) => {
   const { t } = useLingui();
   const what = nameOf(call);
   const held = call.withheld !== undefined;
+  const paused = pausedBy !== undefined;
+  const why = [held ? heldId : undefined, pausedBy].filter(
+    (id) => id !== undefined
+  );
   return (
     <>
       <Button
+        aria-describedby={pausedBy}
         aria-label={t`Decline: ${what}`}
+        disabled={paused}
+        focusableWhenDisabled={paused}
         onClick={() => {
-          onDecide([{ id: call.id, approve: false }]);
+          if (!paused) {
+            onDecide([{ id: call.id, approve: false }]);
+          }
         }}
         size="sm"
         variant="outline"
@@ -490,12 +502,12 @@ export const Answers = ({
         {t`Decline`}
       </Button>
       <Button
-        aria-describedby={held ? heldId : undefined}
+        aria-describedby={why.length === 0 ? undefined : why.join(" ")}
         aria-label={t`Approve: ${what}`}
-        disabled={held}
-        focusableWhenDisabled={held}
+        disabled={held || paused}
+        focusableWhenDisabled={held || paused}
         onClick={() => {
-          if (!held) {
+          if (!held && !paused) {
             onDecide([{ id: call.id, approve: true }]);
           }
         }}

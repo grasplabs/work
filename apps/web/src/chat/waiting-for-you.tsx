@@ -7,11 +7,12 @@ import type { SourceName } from "./sources.tsx";
 // What waits on the person under the chat's last answer: the calls held
 // for their OK, on one card each (approvals.tsx), then the connections and
 // the packages the agent asked for, each a card with its answers, one
-// under the other. A held call that is decided changes in place, so
-// nothing moves under the pointer. A connection or packages answered take
-// their card away, and every card under it moves up into its place: so
-// after each, and each time those lists are read again, their answers
-// hold for a moment (answer-pause.tsx), as the Inbox's next item does.
+// under the other. A held call that is decided changes in place. A
+// connection or packages answered take their card away, and every card
+// under it moves up into its place: so after each, each time those lists
+// are read again, and each time a held call's card changes shape, every
+// answer holds for a moment (answer-pause.tsx), as the Inbox's next item
+// does.
 // The second press of a double click, meant for the card answered, never
 // grants a connection or approves packages the person never read.
 
@@ -41,6 +42,7 @@ export const WaitingForYou = ({
       <ChatApprovals
         chatId={chatId}
         onConfirmed={onConfirmed}
+        pause={pause}
         running={running}
         sourceNames={sourceNames}
         version={version}
