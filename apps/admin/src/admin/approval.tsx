@@ -34,7 +34,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useState } from "react";
 
 import { releaseTitle } from "../releases/version.ts";
 import type { ApprovalView, Caution } from "../rollout/approval-views.ts";
@@ -143,34 +143,16 @@ const waitsWords = (view: ApprovalView, now: Date): string =>
  */
 const ApprovalDialog = ({
   view,
-  children,
+  decide,
+  busy,
 }: {
   view: ApprovalView;
-  /** What the release holds, when there's more to say than its note. */
-  children?: ReactNode;
+  decide: (decision: "approve" | "decline") => void;
+  busy: boolean;
 }) => {
-  const router = useRouter();
-  const { busy, failure, run } = useRolloutAction();
   const now = new Date();
   const title = askedWords(view.asked, view.organization ?? "");
   const note = releaseTitle(view.notes);
-  const decide = (decision: "approve" | "decline") => {
-    void run(
-      async () =>
-        await thenRefresh(
-          async () =>
-            await (
-              decision === "approve" ? approveRequestFn : declineRequestFn
-            )({
-              // The request this dialog shows: one changed since is refused.
-              data: { requestId: view.id, subject: view.subject },
-            }),
-          async () => {
-            await router.invalidate({ sync: true });
-          }
-        )
-    );
-  };
   return (
     <DialogContent>
       <DialogHeader>
@@ -193,9 +175,7 @@ const ApprovalDialog = ({
             <Text size="sm" weight="medium">
               What’s in it
             </Text>
-            {children ?? (
-              <Text size="sm">{note === "" ? view.releaseId : note}</Text>
-            )}
+            <Text size="sm">{note === "" ? view.releaseId : note}</Text>
             <Link asChild variant="plain">
               <RouterLink
                 params={{ releaseId: view.releaseId }}
@@ -219,7 +199,6 @@ const ApprovalDialog = ({
         <Text color="muted" size="sm">
           {`If nobody decides, it lapses ${whenWords(view.lapsesAt, now)} and nothing changes.`}
         </Text>
-        <Failure failure={failure} />
       </DialogBody>
       <DialogFooter>
         {view.yours ? (
@@ -264,32 +243,56 @@ const ApprovalDialog = ({
 /**
  * A change that waits for a second staff member, as a row: what it is,
  * who asked and who it waits for, and Review, which opens the dialog.
+ * The dialog closes on a decision; a refusal shows under the row.
  */
-export const ApprovalRow = ({
-  view,
-  children,
-}: {
-  view: ApprovalView;
-  /** What the release holds, for the dialog. */
-  children?: ReactNode;
-}) => {
+export const ApprovalRow = ({ view }: { view: ApprovalView }) => {
+  const router = useRouter();
+  const { busy, failure, run } = useRolloutAction();
+  const [open, setOpen] = useState(false);
   const now = new Date();
+  const decide = (decision: "approve" | "decline") => {
+    setOpen(false);
+    void run(
+      async () =>
+        await thenRefresh(
+          async () =>
+            await (
+              decision === "approve" ? approveRequestFn : declineRequestFn
+            )({
+              // The request this dialog shows: one changed since is refused.
+              data: { requestId: view.id, subject: view.subject },
+            }),
+          async () => {
+            await router.invalidate({ sync: true });
+          }
+        )
+    );
+  };
   return (
-    <Item size="sm" variant="outline">
-      <ItemContent>
-        <ItemTitle>{askedWords(view.asked, view.organization ?? "")}</ItemTitle>
-        <ItemDescription>{waitsWords(view, now)}</ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button size="sm" variant={view.yours ? "outline" : "default"}>
-              Review
-            </Button>
-          </DialogTrigger>
-          <ApprovalDialog view={view}>{children}</ApprovalDialog>
-        </Dialog>
-      </ItemActions>
-    </Item>
+    <div {...stylex.props(styles.part)}>
+      <Item size="sm" variant="outline">
+        <ItemContent>
+          <ItemTitle>
+            {askedWords(view.asked, view.organization ?? "")}
+          </ItemTitle>
+          <ItemDescription>{waitsWords(view, now)}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Dialog onOpenChange={setOpen} open={open}>
+            <DialogTrigger asChild>
+              <Button
+                disabled={busy}
+                size="sm"
+                variant={view.yours ? "outline" : "default"}
+              >
+                Review
+              </Button>
+            </DialogTrigger>
+            <ApprovalDialog busy={busy} decide={decide} view={view} />
+          </Dialog>
+        </ItemActions>
+      </Item>
+      <Failure failure={failure} />
+    </div>
   );
 };
