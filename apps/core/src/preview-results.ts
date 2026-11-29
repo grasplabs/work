@@ -77,6 +77,8 @@ export class PreviewResults {
   #failed: Failed | undefined;
   /** How often what decides a build changed under the same revision (`drop`). */
   #generation = 0;
+  /** The generation the build under way began at (`begin`), if it began one. */
+  #begun: number | undefined;
   #discarded = false;
 
   constructor(storage: SyncKvStorage) {
@@ -89,8 +91,13 @@ export class PreviewResults {
     return kept?.format === previewResultFormat ? kept : undefined;
   }
 
-  /** Which `drop` a build starting now builds after: what it keeps or fails is said of it. */
-  get generation(): number {
+  /**
+   * Which `drop` a build starting now builds after: what it keeps or fails
+   * is said of it. Its asks are answered once it ended unless a `drop`
+   * came while it ran (`prepare`).
+   */
+  begin(): number {
+    this.#begun = this.#generation;
     return this.#generation;
   }
 
@@ -189,13 +196,13 @@ export class PreviewResults {
         do {
           this.#again = false;
           asked = this.#asking.splice(0);
-          const generation = this.#generation;
+          this.#begun = undefined;
           // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
           const said = await once();
           // A build that what decides it changed under (`drop`) kept
           // nothing: the next build, which that change asked for, answers
           // its asks too.
-          if (generation === this.#generation) {
+          if (this.#begun === undefined || this.#begun === this.#generation) {
             for (const answer of asked.splice(0)) {
               answer(said);
             }

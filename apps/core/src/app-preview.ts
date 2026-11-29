@@ -316,7 +316,7 @@ export class AppPreview extends DurableObject<Env> {
     // What decides the build as it starts, before it reads the App's
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
-    const { generation } = this.#results;
+    const generation = this.#results.begin();
     const line: StageFields = { appId: this.#app, revision };
     try {
       // Its compiler's and type checker's stages, noted as they run.
