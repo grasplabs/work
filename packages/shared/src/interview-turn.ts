@@ -7,6 +7,7 @@ import {
   interviewLineSchema,
   interviewPhases,
   interviewSecretSchema,
+  openKeySchema,
   voiceTags,
 } from "./interview-links.ts";
 import { interviewerSchema, interviewLocaleSchema } from "./onboarding.ts";
@@ -84,6 +85,13 @@ export const interviewTurnRequestSchema = z.strictObject({
   facts: z
     .array(interviewFactSchema.pick({ id: true, tag: true, text: true }))
     .max(interviewLimits.facts),
+  /**
+   * Where in `lines` what was not written down yet starts: the notes of a
+   * part are written from the person's lines from there on.
+   */
+  since: z.int().min(0).max(interviewLimits.lines).default(0),
+  /** What Stephen marked their answers as having given so far (`StephenTurn.covered`). */
+  covered: z.array(openKeySchema).max(interviewLimits.covered).default([]),
   phase: z.enum(interviewPhases),
   /** Minutes since they pressed start. */
   minutes: z.number().min(0).max(240),
@@ -100,8 +108,20 @@ export interface StephenTurn {
   say: string;
   tone: VoiceTag | null;
   phase: InterviewPhase;
-  /** What he wrote down from what was just said. */
-  facts: { tag: FactTag; text: string; record: string; quote: string }[];
+  /**
+   * What was written down. In an answer's turn, a part at a time, when
+   * `noted`: from the person's lines from `since` on, each with the line
+   * among the turn's lines that it quotes (`at`). In the read-back and
+   * when they are back to add something, from what was just said, and
+   * `at` is missing.
+   */
+  facts: {
+    tag: FactTag;
+    text: string;
+    record: string;
+    quote: string;
+    at?: number;
+  }[];
   /** Facts from before that what was just said puts right: a new text, or none to take it out. */
   changes: { id: string; text: string | null; record: string | null }[];
   wants: InterviewWants;
@@ -109,6 +129,10 @@ export interface StephenTurn {
   more: boolean;
   /** They agreed to the lines read back. */
   approved: boolean;
+  /** What of what was still open their answer gave, by key (`openKeySchema`). */
+  covered?: string[];
+  /** The person's lines from `since` on were written down in this turn (`facts`, `changes`). */
+  noted?: boolean;
 }
 
 /** His line, known before the rest of his turn: what he says and how. */
@@ -127,12 +151,15 @@ export interface EarlyNext {
  * A turn as it comes back, a line of JSON at a time: the first sentence of
  * his line while the rest is still being written (`earlyOpening`); his
  * line as soon as it is written; where the interview goes from there
- * (`earlyNext`); then the whole turn; or that it failed, and how.
+ * (`earlyNext`); that what was said since `since` is being written down
+ * (`noting`), so the next turn doesn't ask for it again; then the whole
+ * turn; or that it failed, and how.
  */
 export type TurnEvent =
   | { opening: EarlyLine }
   | { line: EarlyLine }
   | { next: EarlyNext }
+  | { noting: true }
   | { turn: StephenTurn }
   | { error: string; status: number };
 
@@ -270,6 +297,7 @@ export const mistakesIn = (line: string): LineMistake[] => {
  * that way than in JSON. In the order they are written.
  */
 const plain = {
+  covered: "COVERED",
   tone: "TONE",
   say: "SAY",
   phase: "PART",
@@ -282,7 +310,8 @@ const plain = {
  * What the model that says his line is told last: the plain lines it
  * answers in, and that what he writes down is asked of another.
  */
-export const onlyLine = `Answer with your line only, in exactly these six lines and nothing else:
+export const onlyLine = `Answer with your line only, in exactly these seven lines and nothing else:
+COVERED: the keys in [brackets] of what is still open that their last answer gave, comma separated, or none; ask for none of those again
 TONE: how you say it: one of your tones, or none
 SAY: what you say now, all of it on this one line; nothing after the colon when you say nothing
 PART: the part of the interview your line belongs to
@@ -385,6 +414,10 @@ export const plainLine = (lines: string): Record<string, unknown> => ({
   wants: named(lines, plain.wants)?.toLowerCase(),
   more: yes.test(named(lines, plain.more) ?? ""),
   approved: yes.test(named(lines, plain.approved) ?? ""),
+  covered: (named(lines, plain.covered) ?? "")
+    .toLowerCase()
+    .split(/[\s,[\]]+/u)
+    .filter((key) => key !== "none" && openKeySchema.safeParse(key).success),
 });
 
 /**
@@ -537,14 +570,134 @@ export interface TurnSaid {
    * The person's answers, oldest first; the last is what they just said.
    * A fact's words may come from any of the last three (`quoteAnswers`):
    * when they talked on, what the answer before held was not written down
-   * yet, and comes with this turn.
+   * yet, and comes with this turn. With `whole`, from any of them.
    */
   answers: readonly SaidAnswer[];
   /** The ids of the facts so far. */
   known: readonly string[];
   /** The part the interview was in, which it stays in when the model names none. */
   phase: InterviewPhase;
+  /**
+   * The notes are of a part (core's `writePart`): `answers` are the ones
+   * not written down yet, each fact's words may stand in any of them, and
+   * the fact says which (`at`), so its mark goes on that line.
+   */
+  whole?: boolean;
 }
+
+/** Where the facts of a turn may come from, as `checkedFacts` reads them. */
+interface FactSources {
+  /** The answer, by its place in the answers, whose words a quote stands in: the latest; -1 when none. */
+  saidAt: (quote: string) => number;
+  /** The example they shared without saying anything: the latest answer it may be of; -1 when none. */
+  sharedAt: number;
+  /** The answer a fact's mark goes on, for the answer its words stand in. */
+  markedIn: (at: number) => number;
+  answers: readonly SaidAnswer[];
+  whole: boolean;
+}
+
+/** An answer with no words: what is left of a file shared without saying anything. */
+const wordless = ({ text }: SaidAnswer): boolean => text.trim() === "";
+
+/** Where the facts of a turn may come from: the last few answers, or with `whole`, any. */
+const sourcesOf = (
+  answers: readonly SaidAnswer[],
+  whole: boolean
+): FactSources => {
+  const first = whole ? 0 : Math.max(0, answers.length - quoteAnswers);
+  const last = answers.length - 1;
+  let sharedAt = -1;
+  if (whole) {
+    sharedAt = answers.findLastIndex(wordless);
+  } else if (answers.length > 0 && wordless(answers[last] ?? { text: "" })) {
+    sharedAt = last;
+  }
+  return {
+    saidAt: (quote) =>
+      answers.findLastIndex(
+        ({ text, typed }, at) =>
+          at >= first &&
+          (saidIn(text, quote) || (typed !== true && heardIn(text, quote)))
+      ),
+    sharedAt,
+    // Marked in the last answer only, but with `whole`, in the one it quotes.
+    markedIn: (at) => (whole ? at : last),
+    answers,
+    whole,
+  };
+};
+
+/** The facts the model wrote whose words were said, and how many were left out and why. */
+const checkedFacts = (
+  written: unknown,
+  { saidAt, sharedAt, markedIn, answers, whole }: FactSources
+): { facts: StephenTurn["facts"]; dropped: NotesDropped } => {
+  const dropped: NotesDropped = { unknownTag: 0, noText: 0, notSaid: 0 };
+  const facts: StephenTurn["facts"] = [];
+  for (const each of listOf(written)) {
+    const fact = asRecord(each);
+    const tag = factTags.find((known) => known === fact.tag);
+    const text = textOf(fact.text, interviewLimits.fact);
+    const quote = textOf(fact.quote, interviewLimits.fact);
+    const at = saidAt(quote);
+    const source = at === -1 && tag === "case" ? sharedAt : at;
+    if (tag === undefined) {
+      dropped.unknownTag += 1;
+    } else if (text === "") {
+      dropped.noText += 1;
+    } else if (source === -1) {
+      dropped.notSaid += 1;
+    } else {
+      // Marked only where its words stand letter for letter, in the answer the mark goes on.
+      const marked = markedIn(source);
+      const exact =
+        at === marked && spanOf(answers[marked]?.text ?? "", quote) !== null;
+      facts.push({
+        tag,
+        text,
+        record: textOf(fact.record, interviewLimits.fact) || text,
+        quote: exact ? quote : "",
+        ...(whole ? { at: source } : {}),
+      });
+    }
+  }
+  return { facts, dropped };
+};
+
+/** The changes the model wrote to facts that are there. */
+const checkedChanges = (
+  written: unknown,
+  known: readonly string[]
+): StephenTurn["changes"] =>
+  listOf(written).flatMap((each): StephenTurn["changes"] => {
+    const change = asRecord(each);
+    const id = textOf(change.id, 20);
+    if (!known.includes(id)) {
+      return [];
+    }
+    const text = textOf(change.text, interviewLimits.fact);
+    if (text === "") {
+      return [{ id, text: null, record: null }];
+    }
+    return [
+      {
+        id,
+        text,
+        record: textOf(change.record, interviewLimits.fact) || text,
+      },
+    ];
+  });
+
+/** The keys he marked covered that can be keys, each once. */
+const coveredOf = (written: unknown): string[] =>
+  [
+    ...new Set(
+      listOf(written).filter(
+        (key): key is string => openKeySchema.safeParse(key).success
+      )
+    ),
+  ].slice(0, interviewLimits.covered);
 
 /**
  * What the models gave back, checked against what was said, with how many
@@ -558,68 +711,26 @@ export interface TurnSaid {
  */
 export const checkedTurn = (
   value: unknown,
-  { answers, known, phase }: TurnSaid
+  { answers, known, phase, whole = false }: TurnSaid
 ): { turn: StephenTurn; dropped: NotesDropped } => {
   const body = asRecord(value);
   const more = body.more === true;
-  const answer = answers.at(-1)?.text ?? "";
-  const recent = answers.slice(-quoteAnswers);
-  const said = (quote: string): boolean =>
-    recent.some(
-      ({ text, typed }) =>
-        saidIn(text, quote) || (typed !== true && heardIn(text, quote))
-    );
-  const dropped: NotesDropped = { unknownTag: 0, noText: 0, notSaid: 0 };
-  const facts: StephenTurn["facts"] = [];
-  for (const each of more ? [] : listOf(body.facts)) {
-    const fact = asRecord(each);
-    const tag = factTags.find((known_) => known_ === fact.tag);
-    const text = textOf(fact.text, interviewLimits.fact);
-    const quote = textOf(fact.quote, interviewLimits.fact);
-    const shared = tag === "case" && answer.trim() === "";
-    if (tag === undefined) {
-      dropped.unknownTag += 1;
-    } else if (text === "") {
-      dropped.noText += 1;
-    } else if (said(quote) || shared) {
-      facts.push({
-        tag,
-        text,
-        record: textOf(fact.record, interviewLimits.fact) || text,
-        // Marked in the last answer only where it stands letter for letter.
-        quote: spanOf(answer, quote) === null ? "" : quote,
-      });
-    } else {
-      dropped.notSaid += 1;
-    }
-  }
+  const { facts, dropped } = checkedFacts(
+    more ? [] : body.facts,
+    sourcesOf(answers, whole)
+  );
   return {
     turn: {
       say: more ? "" : asStephenSays(textOf(body.say, 2000)),
       tone: isVoiceTag(body.tone) ? body.tone : null,
       phase: phaseOf(body.phase) ?? phase,
       facts,
-      changes: listOf(body.changes).flatMap((each) => {
-        const change = asRecord(each);
-        const id = textOf(change.id, 20);
-        if (!known.includes(id)) {
-          return [];
-        }
-        const text = textOf(change.text, interviewLimits.fact);
-        return [
-          {
-            id,
-            text: text === "" ? null : text,
-            record:
-              text === ""
-                ? null
-                : textOf(change.record, interviewLimits.fact) || text,
-          },
-        ];
-      }),
+      changes: checkedChanges(body.changes, known),
       wants: wantsOf(body.wants) ?? "answer",
       more,
       approved: body.approved === true,
+      noted: body.noted === true,
+      covered: coveredOf(body.covered),
     },
     dropped,
   };
@@ -658,6 +769,7 @@ const turnEventSchema: z.ZodType<TurnEvent> = z.union([
       wants: z.enum(interviewWants),
     }),
   }),
+  z.object({ noting: z.literal(true) }),
   z.object({
     turn: z.custom<StephenTurn>(
       (value) => typeof value === "object" && value !== null

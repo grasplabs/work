@@ -101,6 +101,9 @@ export const replayNotes = async (
   );
   let facts: InterviewFact[] = [];
   let phase: InterviewPhase = "anchor";
+  /** Where what is not written down yet starts, and what their answers covered. */
+  let since = 0;
+  const covered = new Set<string>();
   for (const [answered, at] of theirs.entries()) {
     // oxlint-disable-next-line no-await-in-loop -- each turn writes down from the notes of the one before
     const turn = await stand.turn(
@@ -119,9 +122,17 @@ export const replayNotes = async (
         phase,
         minutes: (answered + 1) * minutesPerAnswer,
         adding: false,
+        since,
+        covered: [...covered],
       },
       { lineOnly: false }
     );
+    for (const key of turn.covered ?? []) {
+      covered.add(key);
+    }
+    if (turn.noted === true) {
+      since = at + 1;
+    }
     // A bench's turn is always someone's own interview (`labWhoSchema`).
     facts = notesAfter(facts, turn, "own");
     // The read-back is not a part to be in while the conversation still goes on.
@@ -410,6 +421,8 @@ export const momentTurn = (moment: Moment): TurnAsked => {
     phase: moment.phase,
     minutes: moment.minutes,
     adding: false,
+    since: 0,
+    covered: [],
   };
 };
 

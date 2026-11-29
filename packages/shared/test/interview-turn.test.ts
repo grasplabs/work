@@ -598,6 +598,55 @@ describe("his line, written in plain lines", () => {
   });
 });
 
+describe("what an answer covered, and the notes of a part", () => {
+  it("reads the keys he marked covered, each once, and none that can't be a key", () => {
+    expect(
+      checked(
+        plainLine(
+          "COVERED: [Story], numbers, story, none?, x\nTONE: none\nSAY: Okay.\nPART: steps\nWANTS: answer\nMORE: no\nAGREED: no"
+        ),
+        context
+      ).covered
+    ).toStrictEqual(["story", "numbers"]);
+    expect(
+      checked(plainLine("COVERED: none\nSAY: Okay."), context).covered
+    ).toStrictEqual([]);
+  });
+
+  it("takes a fact's words from any answer not written down yet, and says which one it is from", () => {
+    const answers = [
+      { text: "I open the ticket in Zendesk.", typed: true },
+      { text: "" },
+      { text: "Then I check it in our sheet.", typed: true },
+    ];
+    const { turn, dropped } = checkedTurn(
+      {
+        noted: true,
+        facts: [
+          stepFrom("open the ticket in Zendesk"),
+          { ...stepFrom(""), tag: "case" },
+          stepFrom("check it in our sheet"),
+          stepFrom("something nobody said"),
+        ],
+      },
+      { answers, known: [], phase: "steps", whole: true }
+    );
+    expect({
+      facts: turn.facts.map(({ quote, at }) => [quote, at]),
+      noted: turn.noted,
+      dropped: dropped.notSaid,
+    }).toStrictEqual({
+      facts: [
+        ["open the ticket in Zendesk", 0],
+        ["", 1],
+        ["check it in our sheet", 2],
+      ],
+      noted: true,
+      dropped: 1,
+    });
+  });
+});
+
 describe("a turn as it comes in", () => {
   const line = { line: { say: "Who gets it next?", tone: null } };
   const turn = {

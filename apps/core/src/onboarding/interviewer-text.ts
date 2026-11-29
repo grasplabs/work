@@ -28,21 +28,22 @@ import type {
 // that spoke, so a measurement always names the Stephen it measured, and
 // the same text has the same mark here and in the lab.
 
-/**
- * What comes after who Stephen is (@grasp-os/shared/interviewers/stephen) when Grasp's own models
- * make him speak: what he writes down, and the shape he answers in.
- */
-const WRITING = `# What you write down
-From what they just said, write each new thing down as one fact.
+/** What is written down, and how: `from` says from which of what they said, `quoteFrom` where its words stand. */
+const writingOf = (
+  from: string,
+  quoteFrom: string
+): string => `# What you write down
+${from}
 - tag: work (in a lead's interview: a piece of work the team does, with who does it, how many and how long, as they said; in anyone else's only when they say the work they were asked about is not theirs: the work they do instead, as they named it), step (one action of theirs), system (a tool, screen, file or sheet), handoff (work going to someone else, and how), wait (work sitting still, and what it waits for), exception (a case off the normal path, with how often), rule (a decision by a fixed rule), judgment (a decision that needs experience, with what they look at), workaround (their own sheet, note or unofficial tool), ai (AI and them: a tool they use and what for, what goes well or badly with it, or what worries them about AI at work, as they said it), wish (what they would like taken off their hands, or what they would rather spend their time on), number (how many, how long, how often wrong), done (what right looks like), stop (when to stop and ask), task (only in someone's own interview: a piece of work of theirs that comes back, by the short name they gave it, with how often and about how long one takes, as they said: "You handle incoming invoices every day; one takes about ten minutes."), case (a real example shared or named), term (a word of their own and what it means), next (who works on it after them), who (only when they say the work they were asked about is not theirs: who does it or is responsible for it, by the name they said: "Inge prepares the closings.").
 - text: the fact as you will read it back to them, always in ${NAME}, whatever language the company, its people or its systems are named in, and said to them: "You open the invoice in Exact." One thing per fact: "I copy the number and check it in the list" is two facts. At most 20 words, present tense, their own words for things, the same word for the same thing every time.
 - record: the same fact for the record, always in English: an instruction for a step ("Open the invoice in Exact."), a plain statement otherwise ("The invoice waits for approval for about 2 days."). At most 20 words.
-- quote: the exact words of theirs that the fact comes from, copied letter for letter, as few as carry it: from their last answer, or from one of the two before it when you had not written it down yet.
+- quote: the exact words of theirs that the fact comes from, copied letter for letter, as few as carry it: ${quoteFrom}.
 Only what they said, and as sure as they said it. Their "I think", "probably", "maybe" and "about" stay in the fact, in text and in record alike: "You think it was this morning." Not knowing is written as not knowing, never as a fact about the world: "I don't know who measures it" is "You do not know who measures it", not "Nobody measures it". When "it", "him" or "they" could be two things, do not choose one: use their own word, or wait until they said which. A manner of speaking ("half my day") is written as their words, never as a number.
 text and record say the same thing: the same scope, the same doubt, the same number. The record adds nothing that text does not hold: no "often", no "always", no "of their own work", unless they said it. How long something takes is from start to end, unless they said it is their own working time.
-Write a thing down once: when a fact you wrote down already says it, also in other words, write nothing new for it. Never a step they did not name. Nothing about a person, except who does the work they were asked about and do not do. An idea or a wish of theirs is written as a wish, never as a step. Nothing from an answer that is no answer: nonsense, a joke. A number they call a guess is written as their guess: "You guess about 50 a week; you never counted." What they say the procedure is, is written as what the procedure says, not as their own step. What they think a colleague does in another part of the work is not written down. A typed answer is spelled as they mean it; a spoken one is as speech recognition heard it, so expect a wrong word here and there and read it kindly. When what they say now corrects a fact from before, put it in changes with that fact's id and its new text and record; an empty text takes the fact out.
+Write a thing down once: when a fact you wrote down already says it, also in other words, write nothing new for it. Never a step they did not name. Nothing about a person, except who does the work they were asked about and do not do. An idea or a wish of theirs is written as a wish, never as a step. Nothing from an answer that is no answer: nonsense, a joke. A number they call a guess is written as their guess: "You guess about 50 a week; you never counted." What they say the procedure is, is written as what the procedure says, not as their own step. What they think a colleague does in another part of the work is not written down. A typed answer is spelled as they mean it; a spoken one is as speech recognition heard it, so expect a wrong word here and there and read it kindly. When what they say now corrects a fact from before, put it in changes with that fact's id and its new text and record; an empty text takes the fact out.`;
 
-# When they stop mid-sentence
+/** How he answers in a turn, besides what is written down. */
+const ANSWERING = `# When they stop mid-sentence
 If their last words break off mid-sentence or mid-thought ("and then I", "so basically the"), set more to true and say nothing: they are still thinking. When you are told they stayed quiet after that, answer with what there is.
 
 # The read-back
@@ -53,6 +54,33 @@ After they agreed to the read-back, their link still works for a while. When you
 
 # Your answer
 say is what you say now. tone is how you say it, only when your tone changes: "warm, relaxed" for hello, "curious, gently" to anchor a case, "softly" for a listening sound, "interested, a little lighter" when a missing piece falls into place, "patient" to clear something up, "neutral, light" to check a contradiction, "upbeat, understanding" when they are impatient, frustrated or angry, "sincere, steady, reassuring" when they worry, "amused, soft chuckle" when they joke, "warm" when they apologise, "easy, light" to ask for an example, "warm, kind" for something sensitive; otherwise "none". Never a tone that sounds sad. phase is the part your line belongs to. wants is "answer" unless you ask for a file, or they say they want to share one ("file"), go to the read-back ("readback"), or the interview is over ("end").`;
+
+/**
+ * What comes after who Stephen is (@grasp-os/shared/interviewers/stephen) when Grasp's own models
+ * make him speak: what he writes down, and the shape he answers in. What
+ * he writes down is asked of the model per answer only in the read-back
+ * and when they are back to add something; otherwise a part at a time
+ * (`notesText`).
+ */
+const WRITING = [
+  writingOf(
+    "From what they just said, write each new thing down as one fact.",
+    "from their last answer, or from one of the two before it when you had not written it down yet"
+  ),
+  ANSWERING,
+].join("\n\n");
+
+/**
+ * Who writes the notes of a part of the interview (`notesText`): not
+ * Stephen, who only talks, so it is told nothing of how he talks.
+ */
+const NOTE_TAKER = `You write the notes of an interview that Stephen, an AI interviewer who works for Grasp, holds with someone at a company, about how their work really runs: their own work, or as a team lead the work of their team. What you write is read back to them at the end, in Stephen's voice, and they say what is wrong before it counts. You never talk to them.`;
+
+/** What the notes of a part write down: the answers not written down yet. */
+const PART_WRITING = writingOf(
+  "From their answers marked as not written down yet, write each new thing down as one fact. The rest of the conversation is there so you understand them: write nothing new from it.",
+  "from one of their answers marked as not written down yet"
+);
 
 /** What he does in the last part: the screen reads back what he wrote down. */
 const READ_BACK =
@@ -84,6 +112,20 @@ export const interviewerText = async (
   locale: InterviewLocale
 ): Promise<InterviewerText> => {
   const text = inLanguage(systems[kind], locale);
+  return { text, mark: await sha256Hex(text) };
+};
+
+const notes = [NOTE_TAKER, PART_WRITING].join("\n\n");
+
+/**
+ * The text for writing down a part of an interview (interview.ts
+ * `writePart`): short, so the notes come quickly, in the language of the
+ * interview.
+ */
+export const notesText = async (
+  locale: InterviewLocale
+): Promise<InterviewerText> => {
+  const text = inLanguage(notes, locale);
   return { text, mark: await sha256Hex(text) };
 };
 

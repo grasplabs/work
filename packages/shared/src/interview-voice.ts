@@ -5,6 +5,7 @@ import {
   interviewLimits,
   interviewLineSchema,
   interviewPhases,
+  openKeySchema,
   interviewSecretSchema,
 } from "./interview-links.ts";
 import type { StephenTurn } from "./interview-turn.ts";
@@ -40,6 +41,8 @@ const standing = {
   facts: z
     .array(interviewFactSchema.pick({ id: true, tag: true, text: true }))
     .max(interviewLimits.facts),
+  /** What Stephen's answers were marked as having given so far (`openKeySchema`). */
+  covered: z.array(openKeySchema).max(interviewLimits.covered).default([]),
   phase: z.enum(interviewPhases),
   /** Minutes since they pressed start. */
   minutes: z.number().min(0).max(240),

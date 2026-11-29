@@ -169,6 +169,93 @@ describe("a line they remove", () => {
   });
 });
 
+describe("the notes of a part", () => {
+  const conversation = withLine(
+    withLine(said, { from: "stephen", text: "And then?" }),
+    { from: "person", text: "Then I book it.", typed: true }
+  );
+  const part = turn({
+    noted: true,
+    covered: ["story"],
+    facts: [
+      {
+        tag: "system",
+        text: "You open the invoice in Exact.",
+        record: "Open the invoice in Exact.",
+        quote: "open the invoice in Exact",
+        at: 1,
+      },
+      {
+        tag: "step",
+        text: "You book it.",
+        record: "Book it.",
+        quote: "book it",
+        at: 3,
+      },
+    ],
+  });
+
+  it("marks each quote on the line it is from, keeps that line with what was written, and says how far it is written down", () => {
+    const after = afterTurn(conversation, part, {
+      answered: 3,
+      kind: "own",
+      noted: 4,
+    });
+    expect({
+      marks: after.lines.map(({ marks }) => marks ?? []),
+      from: after.facts.map(({ line }) => line),
+      covered: after.covered,
+      notedTo: after.notedTo,
+    }).toStrictEqual({
+      marks: [
+        [],
+        [{ quote: "open the invoice in Exact", tag: "system" }],
+        [],
+        [{ quote: "book it", tag: "step" }],
+      ],
+      from: [1, 3],
+      covered: ["story"],
+      notedTo: 4,
+    });
+  });
+
+  it("is taken out with the line it was written from, and writes nothing from a line removed meanwhile", () => {
+    const written = afterTurn(conversation, part, {
+      answered: 3,
+      kind: "own",
+      noted: 4,
+    });
+    const removed = withoutLine(written, 3);
+    const late = afterTurn(withoutLine(conversation, 3), part, {
+      answered: 3,
+      kind: "own",
+      noted: 4,
+    });
+    expect({
+      out: removed.facts.map(
+        ({ text, out }) => `${text} ${out === true ? "out" : "in"}`
+      ),
+      late: late.facts.map(({ text }) => text),
+    }).toStrictEqual({
+      out: ["You open the invoice in Exact. in", "You book it. out"],
+      late: ["You open the invoice in Exact."],
+    });
+  });
+
+  it("adds what each answer covered to what was, each once", () => {
+    const first = afterTurn(said, turn({ covered: ["tasks", "wish"] }), {
+      answered: 1,
+      kind: "own",
+    });
+    expect(
+      afterTurn(first, turn({ covered: ["wish", "story"] }), {
+        answered: 1,
+        kind: "own",
+      }).covered
+    ).toStrictEqual(["tasks", "wish", "story"]);
+  });
+});
+
 describe("a statement erased", () => {
   it("numbers what is written down next past the highest id held, gaps and all", () => {
     const held = {

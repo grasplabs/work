@@ -219,6 +219,14 @@ let sayingCount = 0;
 /** His line being said while the rest of it is still being written. */
 let underway: Saying | null = null;
 let noting = 0;
+/**
+ * How many of the conversation's lines are being written down by a turn
+ * still under way (`noting`): the next turn's notes start after them.
+ */
+let notingTo = 0;
+/** How many turns are still writing down what was said, and what waits for them. */
+let writing = 0;
+const afterWriting: (() => void)[] = [];
 /** The waits the floor set, by name. */
 const waits = new Map<Wait, number>();
 /** How he says the line on screen, and whether it asked something. */
@@ -569,11 +577,18 @@ const requestOf = (
     return null;
   }
   const now = progressNow();
+  // What is written down already, or being written down, as a place in the lines sent.
+  const written = Math.max(notingTo, now.notedTo ?? 0);
+  const since = lines
+    .slice(0, written)
+    .filter(({ removed }) => removed !== true).length;
   return {
     ...link,
     event,
     locale: told.locale,
     interviewer: now.interviewer ?? "stephen",
+    since,
+    covered: now.covered ?? [],
     // A line they removed is said to no one again, the model included.
     lines: lines
       .filter(({ removed }) => removed !== true)
@@ -610,8 +625,9 @@ const theirs = (
     ? null
     : {
         text: said.text,
+        // The notes of a part mark the lines they quote, in the conversation.
         marks: (turn?.facts ?? [])
-          .filter(({ quote }) => quote !== "")
+          .filter(({ quote, at }) => quote !== "" && at === undefined)
           .map(({ quote, tag }) => ({ quote, tag })),
         waiting: false,
       };
@@ -779,6 +795,32 @@ const onward = (): void => {
   listen(true);
 };
 
+/** What waits for the notes under way goes on once none are, or after a while. */
+const whenWritten = (go: () => void): void => {
+  if (writing === 0) {
+    go();
+    return;
+  }
+  let gone = false;
+  const once = (): void => {
+    if (!gone) {
+      gone = true;
+      go();
+    }
+  };
+  afterWriting.push(once);
+  window.setTimeout(once, quietMs);
+};
+
+/** What he does once his line is said, but the read-back only once the notes of a part still being written are in. */
+const onwardWritten = (): void => {
+  if (isReading(progressNow())) {
+    whenWritten(onward);
+    return;
+  }
+  onward();
+};
+
 /** They say yes to the part of the read-back on screen: with the button, or in words. */
 export const agreeToPart = (inWords?: string): void => {
   if (!on || words === null || !isReading(progressNow())) {
@@ -861,7 +903,88 @@ interface Turn {
   answered: number;
   /** The first sentence of his line, said while the rest of it is owed. */
   opening: EarlyLine | null;
+  /** Where each line sent stands in the conversation; what they just said is where it will be. */
+  sent: number[];
+  /** How many of the conversation's lines the turn sent: what its notes cover. */
+  upTo: number;
+  /** It is writing down what was said (`noting`). */
+  noting: boolean;
 }
+
+/** A turn writes down what was said from where the last notes stopped. */
+const startsNoting = (known: Turn): void => {
+  if (known.noting) {
+    return;
+  }
+  known.noting = true;
+  writing += 1;
+  notingTo = Math.max(notingTo, known.upTo);
+};
+
+/**
+ * A turn that was writing down what was said is over: what waits for the
+ * notes goes on, right after its own are kept. Notes that never came, or
+ * that nobody keeps, are written down again with the next part.
+ */
+const doneNoting = (known: Turn, kept: boolean): void => {
+  if (!known.noting) {
+    return;
+  }
+  known.noting = false;
+  writing = Math.max(0, writing - 1);
+  if (!kept && notingTo === known.upTo) {
+    notingTo = progressNow().notedTo ?? 0;
+  }
+  if (writing === 0) {
+    const waiting = afterWriting.splice(0);
+    window.setTimeout(() => {
+      for (const go of waiting) {
+        go();
+      }
+    }, 0);
+  }
+};
+
+/** Where the lines a turn sends stand in the conversation, and how many of its lines that covers. */
+const sentOf = (
+  lines: readonly InterviewLine[],
+  said: InterviewLine | undefined
+): Pick<Turn, "sent" | "upTo"> => ({
+  sent: [
+    ...lines.flatMap(({ removed }, place) => (removed === true ? [] : [place])),
+    // What they just said goes in the conversation once his line begins (`conversed`).
+    ...(said === undefined ? [] : [-1]),
+  ],
+  upTo: lines.length + (said === undefined ? 0 : 1),
+});
+
+/** Whether what a turn wrote down is kept: it was, and he spoke, or nothing came after it. */
+const notesKept = (
+  answered: StephenTurn | TurnFailed,
+  mine: Pending
+): boolean =>
+  !turnFailed(answered) &&
+  answered.noted === true &&
+  (mine.spoke || (pending === mine && on));
+
+/** A turn as the conversation keeps it: each fact at the line it quotes, by its place in the conversation. */
+const placed = (
+  turn: StephenTurn,
+  { sent, answered }: Pick<Turn, "sent" | "answered">
+): StephenTurn => ({
+  ...turn,
+  facts: turn.facts.flatMap((fact) => {
+    if (fact.at === undefined) {
+      return [fact];
+    }
+    const at = sent[fact.at];
+    if (at === undefined) {
+      return [];
+    }
+    // What they just said is where it went in the conversation.
+    return [{ ...fact, at: at === -1 ? answered : at }];
+  }),
+});
 
 /** Where the interview goes after a turn whose line is out: a later turn, the read-back, or an answer still coming decides it. */
 const whereOf = (
@@ -901,15 +1024,13 @@ const notesLost = (
   const { leads } = mine;
   if (mine.waits && leads !== null) {
     update((progress) => steered(progress, leads));
-    onward();
+    onwardWritten();
   }
 };
 
 /** The rest of a turn whose line is out: what he wrote down, and where the interview goes. */
-const taken = (
-  turn: StephenTurn | TurnFailed,
-  { mine, order, inRead, part, said, answered }: Turn
-): void => {
+const taken = (turn: StephenTurn | TurnFailed, known: Turn): void => {
+  const { mine, order, inRead, part, said, answered } = known;
   const decided = order !== turns || progressNow().person === "completed";
   const answering = floor.parts.length > 0 || floor.talking;
   if (turnFailed(turn)) {
@@ -920,8 +1041,13 @@ const taken = (
   update((progress) =>
     afterTurn(
       progress,
-      { ...turn, ...where },
-      { answered, kind: kindNow(), ...(inRead ? { pin: part } : {}) }
+      { ...placed(turn, known), ...where },
+      {
+        answered,
+        kind: kindNow(),
+        ...(inRead ? { pin: part } : {}),
+        ...(turn.noted === true ? { noted: known.upTo } : {}),
+      }
     )
   );
   if (!on || decided) {
@@ -937,7 +1063,8 @@ const taken = (
   fade();
   const reads = turn.wants === "readback" || turn.wants === "end";
   if (reads && !inRead && (state.doing === "listening" || mine.waits)) {
-    onward();
+    // The read-back waits for the notes of a part still being written.
+    onwardWritten();
   } else if (mine.waits) {
     // He waited to read back, and it isn't that after all: he listens.
     listen(true);
@@ -962,7 +1089,8 @@ const earlyOf = (
     : (): void => {
         const { wants } = progressNow();
         if (mine.leads === null || wants === "readback" || wants === "end") {
-          onward();
+          // The read-back waits for the notes of a part still being written.
+          onwardWritten();
           return;
         }
         // He said he will read back: what he wrote down from this turn may still be on its way, and he waits for it without listening.
@@ -1024,6 +1152,8 @@ const earlyOf = (
           rounded(known, line);
         }
       });
+    } else if ("noting" in early) {
+      startsNoting(known);
     } else if ("next" in early) {
       ({ next } = early);
       if (early.next.wants === "readback" || early.next.wants === "end") {
@@ -1060,11 +1190,17 @@ const answer = (turn: StephenTurn, known: Turn, after: () => void): void => {
   if (turn.say !== "") {
     hisLine(turn);
   }
+  const kept = placed(turn, { sent: known.sent, answered });
   update((progress) =>
     afterTurn(
       progress,
-      inRead ? { ...turn, phase: "readback", wants: staysIn(turn) } : turn,
-      { answered, kind: kindNow(), ...(inRead ? { pin: part } : {}) }
+      inRead ? { ...kept, phase: "readback", wants: staysIn(kept) } : kept,
+      {
+        answered,
+        kind: kindNow(),
+        ...(inRead ? { pin: part } : {}),
+        ...(turn.noted === true ? { noted: known.upTo } : {}),
+      }
     )
   );
   set({ said: theirs(said, turn) });
@@ -1133,6 +1269,8 @@ const ask = async (
     said,
     answered: -1,
     opening: null,
+    ...sentOf(now.lines, said),
+    noting: false,
   };
   // Spoken, he looks as if he listens a moment longer: the floor says when he thinks.
   const looksListening =
@@ -1142,6 +1280,7 @@ const ask = async (
   }
   const { after, onEvent } = earlyOf(known);
   const answered = await reach(request, mine.giving, onEvent);
+  doneNoting(known, notesKept(answered, mine));
   if (mine.spoke) {
     // Begun with its first sentence, his line came only with the whole turn, or never: he says what there is.
     const { opening } = known;
@@ -1489,6 +1628,9 @@ export const startLoop = (): void => {
   drop();
   state = idle;
   troubled = 0;
+  notingTo = 0;
+  writing = 0;
+  afterWriting.length = 0;
   window.addEventListener("online", tryAgain);
   unmeasure = onFirstSound((at) => {
     meter.voice(at);
