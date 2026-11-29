@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
-import { iconsModuleCode, pageIconsModule, rewriteImports } from "./imports.ts";
+import {
+  iconsModuleCode,
+  pageIconsModule,
+  rewriteImports,
+  rewritePackageImports,
+} from "./imports.ts";
 import { iconFactory, kitModuleName, packageModuleName } from "./kit.ts";
 import type { Kit } from "./kit.ts";
 import { startOxc } from "./oxc.ts";
@@ -102,5 +107,40 @@ describe("a page's imports", () => {
       ].join("\n"),
       again: true,
     });
+  });
+
+  it("point an approved package at React's modules of the kit alone, never at its lucide-react", () => {
+    const withModules: Kit = {
+      ...kit,
+      moduleImports: {
+        [kitModuleName("react")]: ["kit~react.js"],
+        [kitModuleName(iconFactory)]: ["kit~base.js"],
+      },
+    };
+    const imported = {
+      app: new Set<string>(),
+      kit: new Set<string>(),
+      icons: new Set<string>(),
+    };
+
+    const react = rewritePackageImports(
+      'import { useState } from "react";\nexport const use = useState;\n',
+      withModules,
+      imported
+    );
+
+    expect({
+      react: react.includes(JSON.stringify(kitModuleName("react"))),
+      kit: [...imported.kit],
+    }).toStrictEqual({ react: true, kit: [kitModuleName("react")] });
+    expect(() =>
+      rewritePackageImports(
+        'import { createLucideIcon } from "lucide-react";\nexport const make = createLucideIcon;\n',
+        withModules,
+        imported
+      )
+    ).toThrow(
+      "An approved package imports lucide-react, which neither it nor the kit has."
+    );
   });
 });

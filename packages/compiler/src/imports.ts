@@ -7,6 +7,7 @@ import {
   appModuleName,
   iconFactory,
   kitModuleName,
+  kitPeers,
   ownEntry,
   packageModuleIn,
   packageRefusal,
@@ -550,8 +551,13 @@ export const rewritePackageImports = (
   imported: ModuleImports
 ): string =>
   pointImports(code, (specifier) => {
+    // React's alone, as the package builder leaves only those out: any
+    // other of the kit's modules (its `createLucideIcon` as
+    // `lucide-react`) is no package's whole.
     const module =
-      specifier === undefined ? undefined : kitModuleName(specifier);
+      specifier !== undefined && kitPeers.includes(specifier)
+        ? kitModuleName(specifier)
+        : undefined;
     if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
       throw new Error(
         `An approved package imports ${String(specifier)}, which neither it nor the kit has.`

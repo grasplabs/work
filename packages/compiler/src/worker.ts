@@ -572,16 +572,20 @@ const addPackageModules = (
 
 /**
  * Adds the build's icons module (`pageIcons`) to its `modules` and
- * `imports`, holding every icon its modules (`records`) import, when they
- * import any: one module for every page, made afresh by every build, as
- * the route tree is.
+ * `imports`, holding every icon the modules its route tree (`entry`)
+ * reaches import, when they import any: one module for every page, made
+ * afresh by every build, as the route tree is. A file no page reaches
+ * draws nothing, so its icons stay out.
  */
 const addIconsModule = (
-  records: readonly ModuleRecord[],
+  entry: string,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
 ): void => {
-  const icons = records.flatMap((record) => record.icons);
+  const icons = closureOf(
+    [entry],
+    (name) => imports.get(name)?.app ?? []
+  ).flatMap((name) => [...(imports.get(name)?.icons ?? [])]);
   if (icons.length > 0) {
     modules[pageIconsModule] = iconsModuleCode(icons, kit);
     imports.set(pageIconsModule, {
@@ -845,12 +849,12 @@ export const buildPagesIncrementally = async (
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
-  addIconsModule(records, modules, imports);
+  const entry = appModuleName(routeTreePath);
+  addIconsModule(entry, modules, imports);
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
   const css = await buildCss(candidates, kitModules);
-  const entry = appModuleName(routeTreePath);
   return done(
     {
       ok: true,

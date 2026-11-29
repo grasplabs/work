@@ -186,8 +186,17 @@ describe("page builds", { timeout: 60_000 }, () => {
     expect(built.css).toContain("--primary:");
   });
 
-  it("names only the kit modules the App needs, and holds the icons it draws in one module of its own", async () => {
-    const built = await buildPages(env, sampleApp, "app-test");
+  it("names only the kit modules the App needs, and holds the icons its pages draw in one module of its own", async () => {
+    const built = await buildPages(
+      env,
+      {
+        ...sampleApp,
+        // No route reaches it: its icon stays out.
+        "src/components/unused.tsx":
+          'import { HouseIcon } from "lucide-react";\nexport const Unused = () => <HouseIcon />;\n',
+      },
+      "app-test"
+    );
     if (!built.ok) {
       throw new Error(JSON.stringify(built.diagnostics, null, 2));
     }
