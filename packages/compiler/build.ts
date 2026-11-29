@@ -327,10 +327,10 @@ const sdkEntries = (extra: readonly string[] = []): Entry[] =>
 /**
  * Where an icon's entry is built from: a copy of its module (`iconCopies`).
  * The kit's own components import the module itself, which goes in their
- * file; a page's icon is then a file of its own that imports only what
- * draws an icon, never one of the components' files (which import it
- * back: the circle `kitChunks` keeps out). A few hundred bytes twice, for
- * the score of icons the kit's components draw.
+ * file; a page's icon is then a file of its own, importing what draws an
+ * icon from the file listed first that has it (`kitChunks`), which never
+ * imports an icon's file back. A few hundred bytes twice, for the score
+ * of icons the kit's components draw.
  */
 const iconCopyPrefix = "\0kit-icon:";
 
@@ -678,6 +678,23 @@ const candidatesByEntry = (
   return candidates;
 };
 
+/**
+ * Fails a preview kit whose own file imports another at once: that one,
+ * React's merged module among them, would run before Refresh hooks into
+ * React, and React DOM would never tell it what it renders (`kitChunks`).
+ */
+const previewFirst = (staticImports: Record<string, string[]>): void => {
+  const imported = (staticImports["kit~preview.js"] ?? []).filter(
+    // The bundler's own helpers, which load nothing.
+    (file) => !file.startsWith("kit~rolldown-runtime-")
+  );
+  if (imported.length > 0) {
+    throw new Error(
+      `The preview kit's own file imports ${imported.join(", ")}, which would run before React Fast Refresh hooks into React.`
+    );
+  }
+};
+
 /** An `@grasp-os/app-kit` component's specifier. */
 const component = (name: string): string =>
   `@grasp-os/app-kit/components/${name}`;
@@ -713,11 +730,13 @@ const component = (name: string): string =>
  * `Tooltip` are its own, is never with the kit's.
  */
 const kitChunks: Readonly<Record<string, readonly string[]>> = {
+  // The preview kit's own (its `runPage` is the runtime's with React Fast
+  // Refresh), first: Refresh must hook into React before React DOM loads,
+  // so its file imports none of the others, which import from it what
+  // they share (`previewFirst`). The page runtime it loads by `import()`.
+  preview: [previewRuntime, previewRefresh],
   react: reactSpecifiers,
   runtime: [pageRuntime, routerSpecifier, pageSdk],
-  // The preview kit's own, whose `runPage` is the runtime's with React
-  // Fast Refresh.
-  preview: [previewRuntime, previewRefresh],
   base: [
     "@grasp-os/app-kit/lib/utils",
     "@grasp-os/app-kit/hooks/use-mobile",
@@ -1071,6 +1090,7 @@ const buildKitModules = async (
     }
   }
   assertSinglePackages(built.sources);
+  previewFirst(built.staticImports);
   return {
     code: built.code,
     imports,
