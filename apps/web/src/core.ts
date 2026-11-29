@@ -114,12 +114,25 @@ export const unlessAborted = async <T>(
   }
 };
 
-/** Resolves after `ms`. */
-export const wait = async (ms: number): Promise<void> => {
-  // oxlint-disable-next-line promise/avoid-new -- setTimeout has no promise form in browsers
-  await new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+/** Resolves after `ms`, or as soon as `signal` aborts. */
+export const wait = async (ms: number, signal?: AbortSignal): Promise<void> => {
+  if (signal?.aborted === true) {
+    return;
+  }
+  const { promise, resolve } = Promise.withResolvers<null>();
+  const timer = setTimeout(() => {
+    resolve(null);
+  }, ms);
+  const over = (): void => {
+    clearTimeout(timer);
+    resolve(null);
+  };
+  signal?.addEventListener("abort", over, { once: true });
+  try {
+    await promise;
+  } finally {
+    signal?.removeEventListener("abort", over);
+  }
 };
 
 /** The ceiling of the pause before connecting again, at first and at most. */

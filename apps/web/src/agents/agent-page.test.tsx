@@ -43,7 +43,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { faceOf, lookOf } from "./figure/look.ts";
-import { ManualAgent } from "./manual-agent.tsx";
+import { ManualAgent, readyFor } from "./manual-agent.tsx";
 import { NewAgent } from "./new-agent.tsx";
 import type { CatalogApp } from "./setup/model.ts";
 import { agentTabOf } from "./tabs.tsx";
@@ -1774,6 +1774,39 @@ describe("an agent's page", () => {
     await setUpByHand("Claire");
     await press(button("Make agent"));
     expect(asked).toContainEqual(["work out", "agent-1"]);
+  });
+
+  it("leaves someone who goes elsewhere while a new agent set up by hand stands ready where they went", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    const router = await shown(fake, "new-guided");
+    await setUpByHand("Claire");
+    await press(button("Make agent"));
+    const ready = document.body.textContent.includes("Claire is ready");
+    await act(async () => {
+      await router.navigate({
+        to: "/agents/$agent",
+        params: { agent: stephen.id },
+      });
+    });
+    // Past the time "ready" stands before its page opens.
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      setTimeout(() => {
+        resolve(true);
+      }, readyFor);
+      await promise;
+    });
+    await settled();
+    expect({
+      ready,
+      made: asked[0]?.[0],
+      at: router.state.location.pathname,
+    }).toStrictEqual({
+      ready: true,
+      made: "make",
+      at: `/agents/${stephen.id}`,
+    });
   });
 
   it("makes an agent set up by hand anew from the answers changed after a save failed, never keeping the first try's", async () => {
