@@ -5,11 +5,13 @@ import { appCodeImport, pageImportError, typeImportError } from "./app-code.ts";
 import { isTypeOnlyFile, routeTreePath } from "./inputs.ts";
 import {
   appModuleName,
+  iconFactory,
   kitModuleName,
   ownEntry,
   packageModuleIn,
   packageRefusal,
   pageDataModel,
+  pageIcons,
   pageReferences,
   pageRootNames,
   routerSpecifier,
@@ -120,39 +122,67 @@ const identifierOf = (node: Node | undefined): string => {
   return name;
 };
 
+/** The module of a build that holds the icons its pages import (`pageIcons`). */
+export const pageIconsModule = appModuleName(pageIcons.path);
+
 /**
  * An import or re-export of lucide-react icons by name (`statement`, as
- * oxc's transform printed it), as one statement per icon from its own
- * module (`moduleOf`): `import local from "icon"`, or `export { default
- * as exported } from "icon"`. Read with oxc's parser.
+ * oxc's transform printed it), as the same from the build's icons module
+ * (`pageIconsModule`), each icon handed to `use`: `import { InboxIcon as
+ * Inbox } from "lucide-react"` imports `InboxIcon as Inbox` from it.
+ * Read with oxc's parser.
  */
-const iconStatements = (
+const iconStatement = (
   statement: string,
-  moduleOf: (icon: string) => string
+  use: (icon: string) => void
 ): string => {
   const [read] = children(parsed("icons.js", statement)?.program, "body");
   if (read === undefined) {
     throw new TypeError(iconsByName);
   }
-  return children(read, "specifiers")
-    .map((each) => {
-      if (each.type === "ExportSpecifier") {
-        const exported = identifierOf(child(each, "exported"));
-        const module = JSON.stringify(
-          moduleOf(identifierOf(child(each, "local")))
-        );
-        return `export{default as ${exported}}from${module}`;
-      }
-      if (each.type !== "ImportSpecifier") {
-        throw new TypeError(iconsByName);
-      }
+  const named = children(read, "specifiers").map((each) => {
+    if (each.type === "ExportSpecifier") {
       const local = identifierOf(child(each, "local"));
-      const module = JSON.stringify(
-        moduleOf(identifierOf(child(each, "imported")))
-      );
-      return `import ${local} from${module}`;
-    })
-    .join(";");
+      use(local);
+      return `${local} as ${identifierOf(child(each, "exported"))}`;
+    }
+    if (each.type !== "ImportSpecifier") {
+      throw new TypeError(iconsByName);
+    }
+    const imported = identifierOf(child(each, "imported"));
+    use(imported);
+    return `${imported} as ${identifierOf(child(each, "local"))}`;
+  });
+  if (named.length === 0) {
+    return "";
+  }
+  const keyword = read.type === "ExportNamedDeclaration" ? "export" : "import";
+  return `${keyword}{${named.join(",")}}from${JSON.stringify(pageIconsModule)}`;
+};
+
+/**
+ * The code of a build's icons module (`pageIcons`): each of `names` (an
+ * icon's export names, as App code imports them) made from its icon's
+ * data with the kit's `createLucideIcon`, once per icon, whatever names
+ * it goes by. In order, so the same icons are the same bytes.
+ */
+export const iconsModuleCode = (names: Iterable<string>, kit: Kit): string => {
+  const byIcon = new Map<string, string[]>();
+  for (const name of [...new Set(names)].toSorted()) {
+    const icon = ownEntry(kit.icons, name);
+    if (icon === undefined || ownEntry(kit.iconData, icon) === undefined) {
+      throw new Error(`"${name}" is not a lucide-react icon.`);
+    }
+    byIcon.set(icon, [...(byIcon.get(icon) ?? []), name]);
+  }
+  const icons = [...byIcon].toSorted(([a], [b]) => (a < b ? -1 : 1));
+  return [
+    `import{createLucideIcon as c}from${JSON.stringify(kitModuleName(iconFactory))};`,
+    ...icons.map(
+      ([icon, exported], index) =>
+        `const i${index}=c(${kit.iconData[icon] ?? ""});export{${exported.map((name) => `i${index} as ${name}`).join(",")}};`
+    ),
+  ].join("\n");
 };
 
 /** How an import may name an App file: as written, or without its extension. */
@@ -423,6 +453,8 @@ export interface ModuleImports {
   app: Set<string>;
   /** The kit's modules. */
   kit: Set<string>;
+  /** lucide-react's icons, by export name, from the build's icons module (`pageIconsModule`). */
+  icons: Set<string>;
 }
 
 /** What the React Compiler's output imports, besides what App code may. */
@@ -430,9 +462,10 @@ const compilerRuntime = "react/compiler-runtime";
 
 /**
  * Points a compiled module's imports (`code`, `file`'s) at flat module
- * names: App files by path, kit modules by specifier, and each
- * lucide-react icon at its own module, so a page loads only the icons it
- * uses. It adds the modules it points at to `imported`.
+ * names: App files by path, kit modules by specifier, and lucide-react's
+ * icons at the build's icons module (`pageIconsModule`), so a page loads
+ * only the icons it uses, in one file. It adds the modules it points at,
+ * and the icons, to `imported`.
  *
  * It reads compiled code, so it also sees the imports the React Compiler
  * and the JSX transform added, which the check of the source can't: a
@@ -451,12 +484,12 @@ export const rewriteImports = (
     imported.kit.add(module);
     return module;
   };
-  const icon = (name: string): string => {
-    const module = ownEntry(kit.icons, name);
-    if (module === undefined) {
+  const icon = (name: string): void => {
+    if (ownEntry(kit.icons, name) === undefined) {
       throw new Error(`"${name}" is not a lucide-react icon.`);
     }
-    return kitModule(module);
+    imported.icons.add(name);
+    imported.app.add(pageIconsModule);
   };
   const moduleFor = (specifier: string | undefined): string => {
     if (specifier === undefined) {
@@ -499,7 +532,7 @@ export const rewriteImports = (
   };
   return pointImports(code, moduleFor, (site) =>
     site.type === "static" && site.specifier === "lucide-react"
-      ? iconStatements(code.slice(site.importStart, site.importEnd), icon)
+      ? iconStatement(code.slice(site.importStart, site.importEnd), icon)
       : undefined
   );
 };

@@ -12,8 +12,17 @@
 export interface Kit {
   /** The specifiers App code may import, e.g. `@grasp-os/app-kit/components/button`. */
   imports: string[];
-  /** lucide-react's icons by export name, e.g. `InboxIcon`, and the module that has each. */
+  /**
+   * lucide-react's icons by export name, e.g. `InboxIcon`, each the name
+   * of its icon (`inbox`): its aliases (`Inbox`, `LucideInbox`) the same.
+   */
   icons: Record<string, string>;
+  /**
+   * Each icon's data, by its name (`icons`), as lucide-react's module of
+   * it has it (`__iconData`), in JSON: what a build's icons module draws
+   * it from (`pageIcons`).
+   */
+  iconData: Record<string, string>;
   /** The kit's stylesheet, followed by the stylesheets it imports, by import id. */
   stylesheets: Record<string, string>;
   /**
@@ -182,6 +191,24 @@ export const pageReferences = {
  * form checks a submission and a grid reads its columns with.
  */
 export const pageFunctions = { path: ".grasp/functions.ts" } as const;
+
+/**
+ * The icons of lucide-react a build's pages import, as one module of the
+ * build (`app~.grasp~icons.js`) that makes each from its data
+ * (`Kit.iconData`) with lucide-react's own `createLucideIcon`, from the
+ * kit (`iconFactory`), so they draw as the kit's components' icons do:
+ * a page loads the icons it draws in one file of a few hundred bytes
+ * each, never one file per icon, nor every icon. App code imports them
+ * from `lucide-react` by name, and the compile points that at this
+ * module (imports.ts).
+ */
+export const pageIcons = { path: ".grasp/icons.ts" } as const;
+
+/**
+ * The kit's module of lucide-react: `createLucideIcon` alone, which
+ * `pageIcons` makes its icons with. App code never imports it.
+ */
+export const iconFactory = "lucide-react";
 
 /**
  * The types of an App's tables (`Doc`, `Id`, `TableNames`), which its

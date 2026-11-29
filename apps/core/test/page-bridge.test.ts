@@ -1,4 +1,10 @@
-import { kitFiles, kitModuleName, pageRuntime } from "@grasp-os/compiler";
+import {
+  appModuleName,
+  compilerVersion,
+  kitModuleName,
+  pageIcons,
+  pageRuntime,
+} from "@grasp-os/compiler";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageKitPath } from "@grasp-os/shared/pages";
@@ -8,6 +14,7 @@ import { valueDepth } from "@grasp-os/shared/value-depth";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { appHost } from "../src/durable-objects.ts";
 import {
@@ -224,27 +231,21 @@ const sweptAt = async (ahead: number): Promise<void> => {
   }
 };
 
-/** How a kit file's flat name names an icon whose file is in words alone. */
-const iconFile = /^lucide-react~icons~(?<file>[a-z]+(?:-[a-z]+)*)\.js$/u;
-
 /**
- * The first `count` of lucide-react's icons the release's kit holds, as a
- * page imports them (`inbox` as `InboxIcon`): each a kit file of its own.
+ * The first `count` of lucide-react's icons the release's kit knows, by
+ * the name a page imports each by (`InboxIcon`).
  */
 const iconNames = async (count: number): Promise<string[]> => {
-  const { files } = await kitFiles(env.ASSETS);
-  const names = Object.keys(files).flatMap((name) => {
-    const file = iconFile.exec(name)?.groups?.file;
-    return file === undefined
-      ? []
-      : [
-          `${file
-            .split("-")
-            .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
-            .join("")}Icon`,
-        ];
-  });
-  return names.slice(0, count);
+  const response = await env.ASSETS.fetch(
+    `https://assets/_compiler/${compilerVersion}/kit.json`
+  );
+  const { icons } = z
+    .object({ icons: z.record(z.string(), z.string()) })
+    .parse(await response.json());
+  return Object.keys(icons)
+    .filter((name) => name.endsWith("Icon") && !name.startsWith("Lucide"))
+    .toSorted()
+    .slice(0, count);
 };
 
 /** A page that draws each of `icons`. */
@@ -388,9 +389,12 @@ describe("pages", { timeout: 60_000 }, () => {
     const files = [...new Set(Object.values(kitAddressesOf(large)))];
     const { origin } = new URL(large.page.entry);
     expect({
-      icons: icons.length,
-      // An icon is a file of its own: hundreds of kit files.
-      files: files.length > icons.length,
+      // Every icon in one module of the build's own, none a file.
+      icons: [
+        ...(large.modules[appModuleName(pageIcons.path)] ?? "").matchAll(
+          /i\d+ as \w+/gu
+        ),
+      ].length,
       served: files.every((address) => allowsScript(large, address)),
       // The same sources as a page of one button, and far under what
       // proxies (4 KB) and Node (16 KB) take of a header.
@@ -401,7 +405,6 @@ describe("pages", { timeout: 60_000 }, () => {
       bounded: header.length < 1024,
     }).toStrictEqual({
       icons: 400,
-      files: true,
       served: true,
       scripts: small.policy.get("script-src")?.length,
       kit: [`${origin}${pageKitPath}/`],

@@ -1,4 +1,5 @@
-import { toBase64 } from "@grasp-os/shared/encoding";
+import { appModuleName, pageIcons } from "@grasp-os/compiler";
+import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -22,12 +23,14 @@ import {
   frameObjectMaxBytes,
   stageFrame,
 } from "../src/page-frame.ts";
+import { pageArtifact } from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { rewritePages } from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  evaluateFrame,
   frameDocument,
   loadFrame,
   moduleKeyOf,
@@ -213,6 +216,62 @@ const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
       artifact,
     })
   );
+};
+
+/** A page that draws an icon. */
+const withIcon = testApp(
+  { name: "Sealed pages", tables: {} },
+  {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { InboxIcon } from "lucide-react";
+
+const Desk = () => <InboxIcon aria-hidden />;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+  }
+);
+
+/**
+ * Seals the pages of `app`'s version 1 (`withIcon`) again as the release
+ * before icons were a module of the build (`pageIcons`) sealed them: its
+ * icon a kit file of its own, named by its icon, made with the kit's
+ * `createLucideIcon`, which its page imports by default. That file is none
+ * of this release's: core serves it from where it keeps a build's kit
+ * files. Answers the file's code.
+ */
+const sealWithIconFiles = async (app: AppId): Promise<string> => {
+  const sealed = await sealedPage(env, app, 1);
+  const icons = appModuleName(pageIcons.path);
+  const { [icons]: iconsCode = "", ...modules } = sealed.code.modules;
+  const { [icons]: address, ...addresses } = sealed.code.addresses;
+  const data = /[=]c\((?<data>\{.*\})\);export/u.exec(iconsCode)?.groups?.data;
+  const iconFile = `import{createLucideIcon as e}from"kit~base.js";var t=${data ?? ""};t.node;var n=e(t);export{t as __iconData,n as default};`;
+  const file = await sha256Hex(iconFile);
+  const code = {
+    ...sealed.code,
+    modules: Object.fromEntries(
+      Object.entries(modules).map(([name, text]) => [
+        name,
+        text.replace(
+          `import{InboxIcon as InboxIcon}from"./${address ?? ""}.js"`,
+          'import InboxIcon from"lucide-react~icons~inbox.js"'
+        ),
+      ])
+    ),
+    addresses,
+    kit: { ...sealed.code.kit, "lucide-react~icons~inbox.js": file },
+    kitCode: { ...sealed.code.kitCode, [file]: iconFile },
+  };
+  await rewritePages(
+    app,
+    JSON.stringify({
+      ...sealed,
+      code,
+      artifact: await pageArtifact("production", code),
+    })
+  );
+  return iconFile;
 };
 
 /** What App `app`'s function `hello.hello` answered `by`. */
@@ -645,6 +704,32 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       version: 2,
       files: before,
       opens: true,
+      again: "draft.empty",
+    });
+  });
+
+  it("opens a page sealed with a kit file for each icon, from its own files, with nothing to publish again", async () => {
+    const { builder, app, id } = await published(withIcon);
+    const iconFile = await sealWithIconFiles(id);
+    const subject = { kind: "app", id: app } as const;
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const { revision } = await builder.api.drafts.get(subject);
+
+    expect({
+      // Its icon's file, served from where core kept it as the page
+      // opened, and no icons module of this release's.
+      icon: frame?.modules["lucide-react~icons~inbox.js"],
+      icons: Object.hasOwn(frame?.modules ?? {}, appModuleName(pageIcons.path)),
+      // Every module it loads links, the icon's too.
+      page: frame === null ? null : await evaluateFrame(frame),
+      again: await failure(
+        async () => await builder.api.drafts.publish(subject, revision)
+      ),
+    }).toStrictEqual({
+      icon: iconFile,
+      icons: false,
+      page: { routeTree: "object" },
       again: "draft.empty",
     });
   });

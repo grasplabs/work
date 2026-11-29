@@ -78,6 +78,7 @@ export {
   packageModuleName,
   packageModulePrefix,
   packageModulesFile,
+  pageIcons,
   previewRuntime,
   pageRuntime,
   serverRunner,

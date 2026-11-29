@@ -53,6 +53,7 @@ const pageCode = (
 ) => `import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@server/_generated/api";
 
@@ -181,7 +182,10 @@ const Notes = () => {
         ))}
       </ul>
       <div className="flex gap-2">
-        <Button onClick={() => void add({ note: "Call Acme" })}>Add a note</Button>
+        <Button onClick={() => void add({ note: "Call Acme" })}>
+          <PlusIcon aria-hidden />
+          Add a note
+        </Button>
         <Button
           onClick={() => {
             throw new Error("Invoice 7 has no total");

@@ -13,6 +13,7 @@ describe("records handed to a build", () => {
       code: "export {};",
       app: [],
       kit: [],
+      icons: [],
       candidates: [],
       classes: [],
     };
