@@ -91,13 +91,14 @@ const slideBrief = `Write these slides, in this order:
 5. deepDive: one slide for each of the three largest opportunities: what changes, the systems it needs, where a person keeps approving, the first step.
 6. gap: where what leadership said in the kickoff and what the company's people said (its claims and opinions) differ. If they don't differ, say what they agree on.
 7. roadmap: the first 30, 60 and 90 days: what starts when and what it needs from the company.
-8. method: how many people took part, of how many, in how many of the teams of five or more; that the figures come from what people said about how often and how long; and the footnote on the hourly cost.`;
+8. method: how many people took part, of how many, in how many of the teams of five or more; that each routine's hours are the middle of what at least three of its people said about how often and how long, for everyone who does it, with the lowest and highest beside it; and the footnote on the hourly cost.`;
 
 /** What every call is told about the rules no answer may break. */
 const rules = (language: string): string => `Rules no answer may break:
 - Write in ${language}.
 - Use only what you are given. Never invent a figure, a system, a team, a step or a quote.
 - Every figure you write must be one you were given. Never add, multiply, average or estimate figures yourself.
+- Where a routine has an hoursRange, give it beside its hours the first time you name them ("about 146 hours a week, 79 to 387").
 - Never name a person who works at the company. Leadership may be quoted only in the kickoff's own words.
 - Never name a team that isn't in the list of teams you were given.
 - A quote is copied word for word from where you say it comes from: the kickoff transcript, or one of the company's opinions.
@@ -127,6 +128,13 @@ const themesOf = (
             team: each.team,
             hoursPerWeek: hours === null ? null : mapHours(hours),
             eurosPerYear: hours === null ? null : eurosPerYear(hours),
+            hoursRange:
+              each.hoursRange === null
+                ? null
+                : {
+                    low: mapHours(each.hoursRange.low),
+                    high: mapHours(each.hoursRange.high),
+                  },
             effort: efforts.get(id) ?? "medium",
             form: each.form,
           },
@@ -217,6 +225,14 @@ const brief = (input: MapInput, analysis?: MapAnalysis): string => {
               hoursPerWeek: mapHours(each.hoursPerWeek),
               eurosPerYear: eurosPerYear(each.hoursPerWeek),
             }),
+        ...(each.hoursRange === null
+          ? {}
+          : {
+              hoursRange: {
+                low: mapHours(each.hoursRange.low),
+                high: mapHours(each.hoursRange.high),
+              },
+            }),
       }))
     )}\n</opportunities>`,
     `<claims>\n${asJson(input.claims)}\n</claims>`,
@@ -303,6 +319,7 @@ export const mapInputOf = async (
       steps: each.steps,
       casesPerWeek: each.casesPerWeek,
       hoursPerWeek: each.hoursPerWeek,
+      hoursRange: null,
       form: each.form,
       setup: each.setup,
       personApproves: each.personApproves,

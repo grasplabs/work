@@ -134,6 +134,8 @@ const mapOpportunitySchema = z.strictObject({
   team: z.string().nullable(),
   hoursPerWeek: z.number().nullable(),
   eurosPerYear: z.number().nullable(),
+  /** The lowest and highest of people's own counts, sized the same way. */
+  hoursRange: z.strictObject({ low: z.number(), high: z.number() }).nullable(),
   effort: z.enum(mapEfforts),
   form: z.enum(opportunityForms).nullable(),
 });

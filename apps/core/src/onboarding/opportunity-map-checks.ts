@@ -58,6 +58,11 @@ export interface MapInputOpportunity {
   steps: string[];
   casesPerWeek: number | null;
   hoursPerWeek: number | null;
+  /**
+   * The spread behind `hoursPerWeek`: the lowest and the highest of
+   * people's own counts, sized the same way. Null with it.
+   */
+  hoursRange: { low: number; high: number } | null;
   form: OpportunityForm | null;
   /** Systems not yet connected. */
   setup: string[];
@@ -234,6 +239,10 @@ export const allowedNumbers = (
     if (each.hoursPerWeek !== null) {
       hoursAndEuros(each.hoursPerWeek);
       total += each.hoursPerWeek;
+    }
+    if (each.hoursRange !== null) {
+      hoursAndEuros(each.hoursRange.low);
+      hoursAndEuros(each.hoursRange.high);
     }
     if (each.casesPerWeek !== null) {
       held.push(each.casesPerWeek, Math.round(each.casesPerWeek));

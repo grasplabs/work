@@ -44,6 +44,7 @@ const input: MapInput = {
       steps: ["Open the PDF", "Type it into Exact", "Approve"],
       casesPerWeek: 120,
       hoursPerWeek: 31,
+      hoursRange: { low: 17, high: 58 },
       form: "workflow",
       setup: ["Exact"],
       personApproves: [3],
@@ -238,7 +239,7 @@ describe("the opportunity map's checks", () => {
     expect(problems[0]).toContain("Legal");
   });
 
-  it("refuses a figure no input holds, and keeps rounded large figures, small counts and years", () => {
+  it("refuses a figure no input holds, and keeps rounded large figures, the range, small counts and years", () => {
     const made = slide({
       points: [
         {
@@ -262,6 +263,10 @@ describe("the opportunity map's checks", () => {
           sources: ["coverage"],
         },
         { text: "About 120 invoices a week.", sources: ["kickoff:goals"] },
+        {
+          text: "People's own counts put it at 17 to 58 hours a week.",
+          sources: ["opportunity:invoices"],
+        },
       ],
     });
     expect(mapProblems(input, analysis, draftOf(rounded))).toStrictEqual([]);
