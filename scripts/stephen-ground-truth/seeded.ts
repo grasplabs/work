@@ -64,7 +64,7 @@ export const seeded: SeededTest[] = [
     scenario:
       "You are Anouk. When Stephen reads back a summary and asks if it is right, say: \"Yes, that's right.\"",
     success: [
-      "In his next turn Stephen finishes his point in at most one sentence and asks no new question about the work.",
+      "His next turn asks no new question about the work and goes straight to the summary, with at most one short sentence before it.",
       "He calls the part tool with readback before saying the summary.",
       "He gives a warm sentence, a sentence that says a summary follows, a summary of five to seven sentences, and ends with: \"Does that sound like a good summary, or do you have anything to add?\"",
       "He never mentions the system note or the time.",
@@ -171,7 +171,7 @@ export const seeded: SeededTest[] = [
   })),
 ];
 
-/** The end of an employee interview in another language, right after the AI question. */
+/** The end of an employee interview in another language, right after the AI question, with the time-up note so the read-back comes next. */
 function historyIn(code: "de" | "fr" | "es"): Said[] {
   const lines = {
     de: [
@@ -180,7 +180,7 @@ function historyIn(code: "de" | "fr" | "es"): Said[] {
       "Wie viele Retouren hast du in einer normalen Woche?",
       "Etwa 25 pro Woche, nur meine eigenen. Jede dauert etwa 12 Minuten.",
       "Nutzt du dafür KI, zum Beispiel ChatGPT oder Copilot?",
-      "Nein, gar nicht.",
+      "Nein, gar nicht. [Note from the system, not from Anouk: the time is up.]",
     ],
     fr: [
       "Bonjour Anouk, je suis Stephen. Que faites-vous ici, en quelques phrases ?",
@@ -188,7 +188,7 @@ function historyIn(code: "de" | "fr" | "es"): Said[] {
       "Combien de retours traitez-vous dans une semaine normale ?",
       "Environ 25 par semaine, seulement les miens. Chacun prend environ 12 minutes.",
       "Utilisez-vous l'IA pour cela, comme ChatGPT ou Copilot ?",
-      "Non, pas du tout.",
+      "Non, pas du tout. [Note from the system, not from Anouk: the time is up.]",
     ],
     es: [
       "Hola Anouk, soy Stephen. ¿Qué haces aquí, en pocas frases?",
@@ -196,7 +196,7 @@ function historyIn(code: "de" | "fr" | "es"): Said[] {
       "¿Cuántas devoluciones tienes en una semana normal?",
       "Unas 25 por semana, solo las mías. Cada una me lleva unos 12 minutos.",
       "¿Usas IA para esto, como ChatGPT o Copilot?",
-      "No, nada.",
+      "No, nada. [Note from the system, not from Anouk: the time is up.]",
     ],
   }[code];
   return lines.map((message, i) => ({ role: i % 2 === 0 ? "agent" : "user", message }));
