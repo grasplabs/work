@@ -288,13 +288,10 @@ const startDetailsRemoved = async (
   const due = sql`(SELECT due.value FROM json_each(${JSON.stringify(
     dueRows.map(({ id }) => id)
   )}) AS due)`;
-  // What connect still holds of their runs goes first: a run that ended while a side effect of it
-  // was held leaves the action, with its exact input, until its person
-  // confirms it, which they may never do. A run's own are held under the
-  // workflow, and so may be those of any App its calls reached, keyed by
-  // its steps as its own are: connect drops them all by the run
-  // (`dropForEndedRuns`). A sweep that fails here
-  // marks nothing, and the next does it again.
+  // What connect still keeps of their runs goes first: the inputs of
+  // their calls of unknown outcome, keyed by their steps, whatever App a
+  // call reached (`dropForEndedRuns`). A sweep that fails here marks
+  // nothing, and the next does it again.
   const heldOf = dueRows.flatMap(({ id, workflowId, ran }) =>
     ran ? [{ runId: id, workflowId }] : []
   );

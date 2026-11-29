@@ -1,5 +1,4 @@
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
-import { connectErrors } from "@grasp-os/shared/connect";
 import { decidersSchema } from "@grasp-os/shared/decisions";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf, isExpectedError } from "@grasp-os/shared/errors";
@@ -210,9 +209,8 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   the mark is durable (run-object.ts, `sentCallsIn`), so no later
 //   activation, an evicted one's successor included, sends it again; a
 //   later attempt fails as the one that sent it did, and one that
-//   provably billed nothing may be sent again); a connector's is keyed in connect under its step's key,
-//   and a call connect holds for the person ends its step as held, which
-//   runs again once they decided.
+//   provably billed nothing may be sent again); a connector's is keyed in
+//   connect under its step's key.
 // - A run past what it may spend. Its model calls, its actions' included,
 //   are held to its ceiling (`maxModelCalls`) as they go out, counted in
 //   the run's object across activations (run-object.ts, `modelCallsIn`),
@@ -2963,9 +2961,6 @@ class SealedRun implements SealedRunKind {
         try {
           return await makeCall(this.#env, calling, task.id, built, effect);
         } catch (error) {
-          // Held for the person: the step waits, and runs again once they
-          // decided, connect answering what they decided under its key.
-          attempt.held ||= connectErrors.codeOf(error) === "connect.held";
           // Its connection paused, or its vendor asking to wait: the step
           // waits that long before it runs again (host.ts,
           // `throttledMarker`), a wait the isolate never hears of. It is

@@ -191,7 +191,6 @@ import {
   auditRefusedDecision,
   callOf,
   decidedCallOf,
-  dropForEndedRun,
   dropForBinding,
   dropForEndedRuns,
   dropForRemovedApp,
@@ -895,10 +894,6 @@ export default class Connect
     return outcome;
   }
 
-  async dropForEndedRun(request: unknown): Promise<void> {
-    await dropForEndedRun(this.env, request);
-  }
-
   async dropForEndedRuns(request: unknown): Promise<void> {
     await dropForEndedRuns(this.env, request);
   }
@@ -1163,13 +1158,9 @@ export default class Connect
         ? done.result
         : { ...done.result, keep: done.keep };
     }
-    // A run's step can't carry on with an answer that says "held": it ends
-    // as held, and core waits for the person's decision before running it
-    // again under the same key (workflows/host.ts), which then finds the
-    // answer, or `connect.declined`.
-    // RELEASE WINDOW (contract #2926: what a run's held call feeds goes;
-    // this answer stays for a call signed as a run's). Nothing may change
-    // the run-held path until then.
+    // Held, though no person is there for it (a turn nobody was there for,
+    // signed as a run's): such a caller can't carry on with an answer that
+    // says "held", so it fails.
     if (claims.authority.mode === "workflow") {
       throw connectErrors.create("connect.held", {
         pendingActionId: done.pending.id,

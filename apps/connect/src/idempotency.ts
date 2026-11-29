@@ -292,10 +292,9 @@ const storedOriginSchema = z.strictObject({
   context: workContextSchema,
   /**
    * Recovering it needs its person: a recovery was refused since for
-   * needing their confirmation (`requireConfirmation`), or its capability
-   * said `restricted` (call.ts `mustHold`, the retired restricted mode,
-   * GRA-1940), as a core before the retirement, or a release behind in
-   * the window, signs it.
+   * needing their confirmation (`requireConfirmation`). Written false with
+   * the call. Its stored name is from the retired restricted mode
+   * (GRA-1940), which also set it; a row it set still needs its person.
    */
   restricted: z.boolean(),
   /**
@@ -314,7 +313,7 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,
-    restricted: claims.restricted === true,
+    restricted: false,
     ...(claims.origin.binding === undefined
       ? {}
       : { binding: claims.origin.binding }),

@@ -115,8 +115,8 @@ interface __BaseEnv_Env {
    */
   WORKFLOW_BUILD_READ_MS?: string;
   /**
-   * Tests only: a shorter wait between a run's checks of a held side
-   * effect (src/workflows/host.ts).
+   * Tests only: a shorter first wait before a run tries a step again
+   * (src/workflows/host.ts).
    */
   WORKFLOW_OFF_WAIT_MS?: string;
   /**
@@ -124,11 +124,6 @@ interface __BaseEnv_Env {
    * one cheaply (src/workflows/quotas.ts, `quotaLimits`): JSON, partial.
    */
   TEST_QUOTA_LIMITS?: unknown;
-  /**
-   * Tests only: a shorter deadline for a run waiting on an unknown outcome
-   * its person hasn't resolved (src/workflows/host.ts).
-   */
-  WORKFLOW_UNKNOWN_HOLD_MS?: string;
   /**
    * Tests only: a shorter hold for a run waiting for a working AI provider
    * key (src/workflows/host.ts).

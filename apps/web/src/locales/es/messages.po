@@ -20416,16 +20416,6 @@ msgstr "Lo que pregunta esta decisión no se puede mostrar ahora."
 msgid "What this decision asks is withheld, so you can only reject it."
 msgstr "Lo que pregunta esta decisión está retenido, así que solo puedes rechazarla."
 
-#: src/chat/held-writes.tsx
-#: src/inbox/item-detail.tsx
-msgid "What this would send can't be shown right now, so you can only decline it for now. Try again in a moment."
-msgstr "Ahora no se puede mostrar lo que esto enviaría, así que por ahora solo puedes rechazarlo. Inténtalo de nuevo en un momento."
-
-#: src/chat/held-writes.tsx
-#: src/inbox/item-detail.tsx
-msgid "What this would send is withheld: the run that asked for it may no longer read what it read, so you can only decline it."
-msgstr "Lo que esto enviaría está retenido: la ejecución que lo pidió ya no puede leer lo que leyó, así que solo puedes rechazarlo."
-
 #: src/agents/agent-wakes.tsx
 msgid "What to ask it each time"
 msgstr "Qué preguntarle cada vez"

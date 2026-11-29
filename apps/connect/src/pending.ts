@@ -96,12 +96,8 @@ import { heldDeletions } from "./held-deletions.ts";
 //
 // A read that would visit web addresses its person didn't type (call.ts
 // `visitsOf`) is a side effect too, held with those addresses, which its
-// card names (`visits`).
-// A workflow run's held side effect answers its call with `connect.held`;
-// core then waits before running the step again, under the same key,
-// until the person decided (workflows/host.ts): confirmed, the repeat gets
-// the stored answer; declined or dropped, its key is spent as declined,
-// and the repeat fails with `connect.declined`.
+// card names (`visits`). A workflow run's side effect is never held: its
+// code was reviewed, or it passes a decision.
 //
 // A held action is taken once: confirming and declining each delete its
 // row, in one batch with their audit event, only while it is there, so of
@@ -626,7 +622,7 @@ export const hold = async (
           inputHash: value(inputHash, "input_hash"),
           permissionId: value(permissionId, "permission_id"),
           context: value(context, "context"),
-          // False on every row: RELEASE WINDOW (contract after #2926: drop column
+          // False on every row: RELEASE WINDOW (contract, a release after one that names it nowhere: drop column
           // pending_actions.restricted). An insert from a select names
           // every column.
           restricted: value(0, "restricted"),
@@ -1110,39 +1106,10 @@ export const declineChatActions = async (
 };
 
 /**
- * Drops the held action `id` of a workflow run that has ended, which core
- * found when `person` came to confirm it: it can no longer run for the
- * run, so nothing keeps its input. Recorded as `connection.action.dropped`
- * with reason `run.ended`.
- */
-export const dropForEndedRun = async (
-  env: Env,
-  request: unknown
-): Promise<void> => {
-  const parsed = heldRequestSchema.safeParse(request);
-  if (!parsed.success) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const { person, id } = parsed.data;
-  await dropPendingActions(
-    env,
-    sql`${pendingActions.id} = ${id} AND ${pendingActions.onBehalfOf} = ${person.userId} AND ${pendingActions.mode} = 'workflow'`,
-    "run.ended",
-    person
-  );
-};
-
-/**
- * Drops every held action of the workflow runs core names, whose
- * retention is over (core's src/workflows/retention.ts): a run that ended
- * while a side effect of it was held leaves the action, with its exact
- * input, until its person comes to confirm it (`dropForEndedRun`), which
- * they may never do. A held action's idempotency key starts with its
- * run's ID (`stepIdempotencyKey`). A run's actions are its workflow's,
- * and those of every App its calls reached, however many hops on (a call
- * into another App's carries the run's key on): dropped by the run,
- * whatever their subject, so none is missed. Each is recorded as
- * `connection.action.dropped` with reason `run.ended`, by core itself.
+ * Drops what connect keeps of the calls of the workflow runs core names,
+ * whose retention is over (core's src/workflows/retention.ts): the inputs
+ * of their calls of unknown outcome. A call's idempotency key starts with
+ * its run's ID (`stepIdempotencyKey`), whatever App it reached.
  */
 export const dropForEndedRuns = async (
   env: Env,
@@ -1160,15 +1127,6 @@ export const dropForEndedRuns = async (
   // an ID (nor `;`, the next character), so `abc` never takes `abcd`.
   const keyed = JSON.stringify(
     parsed.data.runs.map(({ runId }) => encodeURIComponent(runId))
-  );
-  await dropPendingActions(
-    env,
-    sql`${pendingActions.mode} = 'workflow' AND ${pendingActions.id} IN (SELECT held.id FROM json_each(${keyed}) AS run
-      JOIN ${pendingActions} AS held
-        ON held.idempotency_key >= run.value || ':'
-          AND held.idempotency_key < run.value || ';')`,
-    "run.ended",
-    null
   );
   // Its calls of unknown outcome stay obligations of their person (the
   // effect may have happened), but nothing keeps their inputs past the

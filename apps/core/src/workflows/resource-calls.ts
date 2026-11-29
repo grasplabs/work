@@ -701,12 +701,6 @@ const callConnector = async (
   // When the tool answered, before anything else is awaited: the Brain
   // keeps the read made last (connection-capture.ts `Read`).
   const readAt = new Date();
-  if (result.pending !== undefined) {
-    // Connect answers a workflow's held side effect with `connect.held`,
-    // whose decision the run waits for (host.ts), never with a held
-    // answer: never a success.
-    throw workflowResourceErrors.create("workflow.call_denied");
-  }
   let output: unknown;
   try {
     output = JSON.parse(result.output);

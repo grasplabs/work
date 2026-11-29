@@ -41,7 +41,7 @@ export const chats = sqliteTable(
       .notNull()
       .default(sql`0`),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column chats.restricted). Restricted
+     * RELEASE WINDOW (contract, a release after one that names it nowhere: drop column chats.restricted). Restricted
      * mode is retired (GRA-1940): nothing reads it, and a chat gets its
      * default. A core a release behind still reads it while a deploy
      * rolls out.

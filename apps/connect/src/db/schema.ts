@@ -443,8 +443,7 @@ export const idempotentCalls = sqliteTable(
      * a resolution of it, and connect compares the resolution with. Its
      * `restricted` says a recovery of the call needs its person: a
      * recovery was refused since for needing their confirmation
-     * (`requireConfirmation`), or its capability said `restricted`
-     * (idempotency.ts `keptOf`).
+     * (`requireConfirmation`).
      */
     origin: text(),
     /**
@@ -530,7 +529,7 @@ export const pendingActions = sqliteTable(
     permissionId: text("permission_id"),
     context: text().notNull(),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column pending_actions.restricted).
+     * RELEASE WINDOW (contract, a release after one that names it nowhere: drop column pending_actions.restricted).
      * Restricted mode is retired (GRA-1940): nothing reads it, and every
      * row is written false. A connect a release behind still writes and
      * reads it while a deploy rolls out.
