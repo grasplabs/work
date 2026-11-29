@@ -591,30 +591,37 @@ const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
  * Adds each approved entry's module (`packageShims`) to a pages build's
  * `modules` and `imports`: what it imports of the kit (React's modules,
  * which the frame's import map names) is what the files it reaches do.
+ * Answers a file that imports a module the kit doesn't have, which no
+ * frame could resolve.
  */
 const addPackageShims = (
   shims: ReadonlyMap<string, string>,
   approved: PackageFiles | undefined,
   modules: Record<string, string>,
   imports: Map<string, ModuleImports>
-): void => {
+): Diagnostic[] => {
+  const missing = new Set<string>();
   for (const [entry, address] of Object.entries(approved?.entries ?? {})) {
     const name = packageModuleName(entry, approved?.graphHash);
     const code = shims.get(name);
+    const files = closureOfFiles([address], approved?.files ?? {});
+    const reached = files.flatMap((file) => approved?.files[file]?.kit ?? []);
+    for (const module of reached) {
+      if (!Object.hasOwn(kit.moduleImports, module)) {
+        missing.add(`${entry} imports ${module}, which the kit doesn't have.`);
+      }
+    }
     if (code !== undefined) {
       modules[name] = code;
       imports.set(name, {
         app: new Set(),
         lazy: new Set(),
-        kit: new Set(
-          closureOfFiles([address], approved?.files ?? {}).flatMap(
-            (file) => approved?.files[file]?.kit ?? []
-          )
-        ),
+        kit: new Set(reached),
         icons: new Set(),
       });
     }
   }
+  return [...missing].map((message) => problem("imports", message));
 };
 
 /**
@@ -899,7 +906,7 @@ export const buildPagesIncrementally = async (
         { found: errors, unparsed, untyped }
       )
     : undefined;
-  addPackageShims(packages, approved, modules, imports);
+  errors.push(...addPackageShims(packages, approved, modules, imports));
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }

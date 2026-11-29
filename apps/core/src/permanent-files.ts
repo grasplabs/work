@@ -9,7 +9,9 @@ const permanentMaxAge = 365 * 24 * 60 * 60;
  * anyone's data. A file core doesn't serve (`undefined`) is a 404 no
  * cache keeps, so a lost or refused file is asked for again.
  */
-export const permanentFileResponse = (code?: ArrayBuffer): Response =>
+export const permanentFileResponse = (
+  code?: ArrayBuffer | ReadableStream
+): Response =>
   code === undefined
     ? new Response("Not found", {
         status: 404,

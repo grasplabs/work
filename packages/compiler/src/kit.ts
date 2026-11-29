@@ -324,18 +324,30 @@ export const packageModulesFile = ".grasp/package-modules.json";
  */
 export const packageFilesFile = ".grasp/package-files.json";
 
-/** The approved packages `text` (`packageFilesFile`) hands a page build; none for a build without. */
+/**
+ * The approved packages `text` (`packageFilesFile`) hands a page build;
+ * none for a build without. Core writes it, so text out of its shape is
+ * core's error, thrown, never read as no packages.
+ */
 export const packageFilesOf = (
   text: string | undefined
 ): PackageFiles | undefined => {
   if (text === undefined) {
     return undefined;
   }
+  let value: unknown;
   try {
-    return packageFilesSchema.parse(JSON.parse(text));
+    value = JSON.parse(text);
   } catch {
-    return undefined;
+    value = undefined;
   }
+  const parsed = packageFilesSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      `What core handed the build as its approved packages (${packageFilesFile}) is not in its shape.`
+    );
+  }
+  return parsed.data;
 };
 
 /**

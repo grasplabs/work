@@ -1,11 +1,12 @@
 import {
+  closureOfFiles,
   kitModuleName,
   kitPeers,
   packageBuilderVersion,
 } from "@grasp-os/compiler";
 import type { PrebuildPlan } from "@grasp-os/compiler";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
-import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
@@ -28,6 +29,7 @@ import {
   packageFiles,
   packageKeys,
 } from "../db/core/schema.ts";
+import { derivedHmacKey } from "../derived-keys.ts";
 import { permanentFileResponse } from "../permanent-files.ts";
 import { inForce, latestApproval } from "./approvals.ts";
 import { builtBy, fromApprovedGraph } from "./build.ts";
@@ -69,25 +71,36 @@ import type { PackageBuildEnv } from "./build.ts";
 //   bundled anyway (app-load-design.md, decision D6).
 
 /** What building a page's package files reads of core's env. */
-export type PrebuiltEnv = PackageBuildEnv & Pick<Env, "ASSETS">;
+export type PrebuiltEnv = PackageBuildEnv &
+  Pick<Env, "ASSETS"> & { FILES: Pick<R2Bucket, "get" | "put"> };
+
+const encoder = new TextEncoder();
 
 /** React's own packages, which a page's files link to the kit's React and never hold. */
 const reactPackages = new Set(["react", "react-dom"]);
 
+/** What the organisation's key for package build keys is for (`packageKeysOf`). */
+const packageKeyPurpose = "grasp-os package build key";
+
 /**
  * The key each package version of `lock` is built under for a page, by
- * `name@version`: a hash of the builder's version, the kit's React it
- * links to, the package, and every package it depends on, directly or
- * not, each with its integrity and the exact versions it depends on.
- * What a file links is another package's file under that package's key,
- * which is one of these, so its bytes are fixed by its own key: the same
- * package version over the same dependencies is the same key in every
- * graph, and so built once.
+ * `name@version`: core's MAC, under a key of the organisation's own, over
+ * the builder's version, the kit's React it links to, the package, and
+ * every package it depends on, directly or not, each with its integrity
+ * and the exact versions it depends on. What a file links is another
+ * package's file under that package's key, which is one of these, so its
+ * bytes are fixed by its own key: the same package version over the same
+ * dependencies is the same key in every graph of the organisation, and
+ * so built once. Another organisation's key for it is another, which
+ * nobody outside can work out: whether an organisation has a package
+ * version can't be read from its public addresses.
  */
 export const packageKeysOf = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
   lock: GraspLock,
   builder: string
 ): Promise<Record<string, string>> => {
+  const secret = await derivedHmacKey(env, packageKeyPurpose, ["sign"]);
   const keyed = await Promise.all(
     Object.keys(lock.packages).map(async (key) => {
       const reached = new Set<string>();
@@ -107,17 +120,19 @@ export const packageKeysOf = async (
         const locked = lock.packages[each];
         return [each, locked?.integrity ?? null, locked?.dependencies ?? {}];
       });
-      return [
-        key,
-        await sha256Hex(
+      const mac = await crypto.subtle.sign(
+        "HMAC",
+        secret,
+        encoder.encode(
           canonicalJson({
             builder,
             kit: kitPeers.map((peer) => kitModuleName(peer)),
             package: key,
             closure,
           })
-        ),
-      ] as const;
+        )
+      );
+      return [key, toHex(new Uint8Array(mac))] as const;
     })
   );
   return Object.fromEntries(keyed);
@@ -174,7 +189,64 @@ const keptFiles = async (
   return new Map(rows.flat().map((row) => [`${row.key}/${row.name}`, row]));
 };
 
-const encoder = new TextEncoder();
+/** The files bucket, as a build reads it. */
+interface BucketEnv {
+  FILES: Pick<R2Bucket, "get">;
+}
+
+/** Whether the bucket still holds `row`'s file, its bytes left unread. */
+const inBucket = async (
+  env: BucketEnv,
+  { key, name, sha256 }: FileRow
+): Promise<boolean> => {
+  const kept = await env.FILES.get(fileObject(key, name, sha256));
+  await kept?.body.cancel();
+  return kept !== null;
+};
+
+/**
+ * Of `rows`, those whose files the bucket still holds and every file each
+ * imports, at once or on demand, too: what a build may take as built.
+ * One lost from the bucket, and every file that imports it, is built
+ * again, the same bytes, which puts the lost one back.
+ */
+const wholeFiles = async (
+  env: BucketEnv,
+  rows: ReadonlyMap<string, FileRow>
+): Promise<Map<string, FileRow>> => {
+  const checked = await Promise.all(
+    [...rows].map(
+      async ([address, row]) =>
+        [address, row, await inBucket(env, row)] as const
+    )
+  );
+  const present = new Map(
+    checked.flatMap(([address, row, there]) =>
+      there ? [[address, row] as const] : []
+    )
+  );
+  const files = Object.fromEntries(present);
+  return new Map(
+    [...present].filter(([address]) =>
+      closureOfFiles([address], files).every((each) => present.has(each))
+    )
+  );
+};
+
+/** Most rows of `package_files` one statement inserts: D1 binds at most 100 values, 11 a row. */
+const fileRowsPerStatement = 9;
+
+/** Most rows of `package_keys` one statement inserts, 2 values a row. */
+const keyRowsPerStatement = 50;
+
+/** `items` in runs of at most `size`. */
+const inRuns = <T>(items: readonly T[], size: number): T[][] => {
+  const runs: T[][] = [];
+  for (let at = 0; at < items.length; at += size) {
+    runs.push(items.slice(at, at + size));
+  }
+  return runs;
+};
 
 /**
  * What a page build is handed of the files `entries` are: each of them
@@ -224,10 +296,14 @@ const prebuildGraph = async (
   lock: GraspLock
 ): Promise<PackageFiles> => {
   const keys = await packageKeysOf(
+    env,
     lock,
     await packageBuilderVersion(env.ASSETS)
   );
-  const before = await keptFiles(env, Object.values(keys));
+  const before = await wholeFiles(
+    env,
+    await keptFiles(env, Object.values(keys))
+  );
   const plan: PrebuildPlan = { keys, built: [...before.keys()] };
   const { answer, written } = await builtBy(
     env,
@@ -280,7 +356,9 @@ const prebuildGraph = async (
           ],
         });
       }
+      // The bucket checks the bytes against their hash as it takes them.
       await env.FILES.put(fileObject(key, name, sha256), bytes, {
+        sha256,
         httpMetadata: { contentType: "text/javascript; charset=utf-8" },
       });
       return {
@@ -300,15 +378,17 @@ const prebuildGraph = async (
   );
   // The rows once the files are in the bucket, all at once: a row is
   // never there without its file, nor a file's imports without theirs.
-  // Two builds of one file write the same bytes; the first row stays.
+  // Two builds of one file write the same bytes (a build is a function of
+  // its key); the first row stays.
   const db = drizzle(env.DB);
   const [first, ...rest] = [
-    ...made.map((row) =>
-      db.insert(packageFiles).values(row).onConflictDoNothing()
+    ...inRuns(made, fileRowsPerStatement).map((run) =>
+      db.insert(packageFiles).values(run).onConflictDoNothing()
     ),
-    ...Object.values(keys).map((key) =>
-      db.insert(packageKeys).values({ key, graphHash }).onConflictDoNothing()
-    ),
+    ...inRuns(
+      Object.values(keys).map((key) => ({ key, graphHash })),
+      keyRowsPerStatement
+    ).map((run) => db.insert(packageKeys).values(run).onConflictDoNothing()),
   ];
   if (first !== undefined) {
     await db.batch([first, ...rest]);
@@ -324,22 +404,32 @@ const prebuildGraph = async (
 };
 
 /**
- * Whether every file `text` (`PackageFiles`) names is still kept: one
- * refused as it was served (`prebuiltFileResponse`) is built again.
+ * Whether every file `text` (`PackageFiles`) names is still kept, its row
+ * and its bytes: one lost is built again (`wholeFiles`).
  */
 const allKept = async (
-  env: Pick<Env, "DB">,
-  text: string
+  env: Pick<Env, "DB"> & BucketEnv,
+  text: string,
+  graphHash: string
 ): Promise<boolean> => {
-  const parsed = packageFilesSchema.safeParse(JSON.parse(text));
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = undefined;
+  }
+  const parsed = packageFilesSchema.safeParse(value);
   if (!parsed.success) {
+    // Only core writes it: built again, and staff's to see.
+    log.error("packages.description_unreadable", { graphHash });
     return false;
   }
   const addresses = Object.keys(parsed.data.files);
   const rows = await keptFiles(env, [
     ...new Set(addresses.map((address) => keyOf(address))),
   ]);
-  return addresses.every((address) => rows.has(address));
+  const whole = await wholeFiles(env, rows);
+  return addresses.every((address) => whole.has(address));
 };
 
 /**
@@ -368,7 +458,7 @@ export const appPackageFiles = async (
     async (lock) => {
       const key = await cacheKeyOf("package-files", [graphHash]);
       const kept = await readCache(env, key);
-      if (kept !== undefined && (await allKept(env, kept))) {
+      if (kept !== undefined && (await allKept(env, kept, graphHash))) {
         return kept;
       }
       const text = JSON.stringify(
@@ -414,14 +504,23 @@ const servedSha256 = async (
   return row?.sha256;
 };
 
+/** The files this isolate found to hold the bytes their name's hash names, by where they are kept. */
+const verified = new Set<string>();
+
+/** Most files `verified` holds before it starts again. */
+const verifiedMax = 10_000;
+
 /**
  * A page's file of a package, as a frame imports it (`/_pkg/<key>/<name>.js`),
  * or null when the path isn't under theirs: only while a graph in force
- * stands behind its key, and only the bytes whose SHA-256 its row names
- * (other bytes are logged and deleted, with the row, so the next build
- * of a page that loads it builds it again). Public and kept for a year, as
+ * stands behind its key (checked at every request), and only the bytes
+ * whose SHA-256 its row names, which the bucket checked as it took them
+ * and this isolate checks once per file. Public and kept for a year, as
  * the kit's files are (`permanentFileResponse`); every other path under
- * theirs is a 404 no cache keeps.
+ * theirs is a 404 no cache keeps. A request never deletes: a file a
+ * sealed version names stays named, and only a build puts one back
+ * (`wholeFiles`). What a request costs anyone: one D1 read, one bucket
+ * read, and a hash of the file once per isolate.
  */
 export const prebuiltFileResponse = async (
   env: Pick<Env, "DB" | "FILES">,
@@ -440,25 +539,21 @@ export const prebuiltFileResponse = async (
   }
   const object = fileObject(key, name, sha256);
   const kept = await env.FILES.get(object);
-  const bytes = kept === null ? undefined : await kept.arrayBuffer();
-  if (
-    bytes !== undefined &&
-    (await sha256HexOfBytes(new Uint8Array(bytes))) === sha256
-  ) {
-    return permanentFileResponse(bytes);
+  if (kept === null) {
+    log.error("packages.file_lost", { key, name });
+    return permanentFileResponse();
   }
-  // Lost, or not the bytes core kept: gone, row and all, so the next
-  // build of a page that loads it builds it again (`allKept`).
-  log.error("packages.file_corrupt", {
-    key,
-    name,
-    kept: bytes === undefined ? "missing" : "other bytes",
-  });
-  await Promise.all([
-    env.FILES.delete(object),
-    drizzle(env.DB)
-      .delete(packageFiles)
-      .where(and(eq(packageFiles.key, key), eq(packageFiles.name, name))),
-  ]);
-  return permanentFileResponse();
+  if (verified.has(object)) {
+    return permanentFileResponse(kept.body);
+  }
+  const bytes = await kept.arrayBuffer();
+  if ((await sha256HexOfBytes(new Uint8Array(bytes))) !== sha256) {
+    log.error("packages.file_corrupt", { key, name });
+    return permanentFileResponse();
+  }
+  if (verified.size >= verifiedMax) {
+    verified.clear();
+  }
+  verified.add(object);
+  return permanentFileResponse(bytes);
 };

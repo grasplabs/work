@@ -1,20 +1,38 @@
-import { kitModuleName } from "@grasp-os/compiler";
+import {
+  kitModuleName,
+  packageFilesFile,
+  packageModuleName,
+  startAppCompiler,
+} from "@grasp-os/compiler";
 import type { PageBuild } from "@grasp-os/compiler";
 import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import { graspLockSchema } from "@grasp-os/shared/packages";
 import { pagePackagePath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import { sealedPage } from "../src/app-releases.ts";
 import { appKind } from "../src/apps.ts";
+import { buildPackages } from "../src/packages/build.ts";
+import { packageKeysOf } from "../src/packages/prebuilt.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { frameAccess, stageFrame } from "../src/page-frame.ts";
-import { buildAppCode, buildPages, versionPages } from "../src/pages.ts";
+import {
+  buildAppCode,
+  buildPages,
+  pageArtifact,
+  versionPages,
+} from "../src/pages.ts";
 import { rollback } from "../src/publish.ts";
+import { callStub } from "../src/sandboxed.ts";
 import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
+import { rewritePages } from "./app-releases-harness.ts";
 import { commitDefined } from "./apps.ts";
 import {
   named,
@@ -199,6 +217,47 @@ const noise = (length: number): string => {
   return text.slice(0, length);
 };
 
+/** A chart that draws with a package of its own, `dot`, which it imports by name. */
+const dottedChart = async (): Promise<{ page: string; dot: string }> => {
+  const dot = named("dot");
+  await publish({
+    name: dot,
+    version: "1.0.0",
+    manifest: { type: "module", main: "index.js", license: "MIT" },
+    files: { "index.js": 'export const dot = "dot";' },
+  });
+  const page = named("dotted");
+  await publish({
+    name: page,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      main: "index.js",
+      license: "MIT",
+      dependencies: { [dot]: "^1.0.0" },
+    },
+    files: {
+      "index.js": `import { dot } from ${JSON.stringify(dot)};\nexport const Bars = () => dot;`,
+    },
+  });
+  return { page, dot };
+};
+
+/** Where `pkg`'s one kept file is: its address, and its object in the bucket. */
+const keptFileOf = async (
+  pkg: string
+): Promise<{ address: string; object: string }> => {
+  const row = await env.DB.prepare(
+    "SELECT key, name, sha256 FROM package_files WHERE package = ?"
+  )
+    .bind(pkg)
+    .first<{ key: string; name: string; sha256: string }>();
+  return {
+    address: `${row?.key ?? ""}/${row?.name ?? ""}`,
+    object: `pkg-files/${row?.key ?? ""}/${row?.name ?? ""}/${row?.sha256 ?? ""}.js`,
+  };
+};
+
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from its package version's own file on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
@@ -331,7 +390,219 @@ export const Route = createFileRoute("/")({ component: () => <p>No chart</p> });
     });
   });
 
-  it("are refused at a page's start past what a page starts with, naming the package, and load on demand once lazy", async () => {
+  it("put a file lost from the bucket back at the next build, though a file that imports it is still kept", async () => {
+    const { page, dot } = await dottedChart();
+    const files = pageOnlyFiles(page);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page]);
+    await buildPages(env, files.files, fixture.app);
+    const lost = await keptFileOf(`${dot}@1.0.0`);
+    await env.FILES.delete(lost.object);
+
+    const gone = await routed(`${pagePackagePath}/${lost.address}.js`);
+    const rebuilt = await buildPages(env, files.files, fixture.app);
+    const back = await routed(`${pagePackagePath}/${lost.address}.js`);
+    const code = await back.text();
+
+    expect({
+      gone: gone.status,
+      rebuilt: rebuilt.ok,
+      back: back.status,
+      code: code.includes('"dot"'),
+    }).toStrictEqual({ gone: 404, rebuilt: true, back: 200, code: true });
+  });
+
+  it("serve a file only as the bytes core kept, and never delete it as it is asked for", async () => {
+    const page = await chart();
+    const files = pageOnlyFiles(page);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page]);
+    await buildPages(env, files.files, fixture.app);
+    const kept = await keptFileOf(`${page}@1.0.0`);
+    await env.FILES.put(kept.object, "globalThis.planted = true;");
+
+    const served = await routed(`${pagePackagePath}/${kept.address}.js`);
+    const still = await env.FILES.get(kept.object);
+    const row = await keptFileOf(`${page}@1.0.0`);
+
+    expect({
+      status: served.status,
+      cache: served.headers.get("cache-control"),
+      left: (await still?.text()) === "globalThis.planted = true;",
+      row: row.address,
+    }).toStrictEqual({
+      status: 404,
+      cache: "no-store",
+      left: true,
+      row: kept.address,
+    });
+  });
+
+  it("keep two files of one package version apart whatever their paths, for every App that loads either", async () => {
+    const pkg = named("paths");
+    await publish({
+      name: pkg,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { "./a": "./dist/@x.js", "./b": "./dist/_x.js" },
+      },
+      files: {
+        "dist/@x.js": 'export const which = "at";',
+        "dist/_x.js": 'export const which = "under";',
+      },
+    });
+    const pageOf = (subpath: string) =>
+      withFiles(pageOnlyFiles(pkg), {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { which } from ${JSON.stringify(`${pkg}/${subpath}`)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{which}</p> });
+`,
+      });
+    const served = [];
+    for (const subpath of ["a", "b"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one App after the other
+      const fixture = await appWith(pageOf(subpath), "Charts");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await approved(fixture, [pkg], [`${pkg}/${subpath}`]);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const built = await buildPages(env, pageOf(subpath).files, fixture.app);
+      const [address] = filesOf(built);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const response = await routed(`${pagePackagePath}/${address}.js`);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      served.push({ address, code: await response.text() });
+    }
+    const [at, under] = served;
+
+    expect({
+      apart: at?.address !== under?.address,
+      at: at?.code.includes('"at"'),
+      under: under?.code.includes('"under"'),
+    }).toStrictEqual({ apart: true, at: true, under: true });
+  });
+
+  it("are kept under keys of the organisation's own, the same for each build of it and none another's", async () => {
+    const { page } = await dottedChart();
+    const fixture = await appWith(pageOnlyFiles(page), "Charts");
+    const request = await approved(fixture, [page]);
+    const stored = await env.DB.prepare(
+      "SELECT snapshot FROM dependency_requests WHERE id = ?"
+    )
+      .bind(request.id)
+      .first<{ snapshot: string }>();
+    const { lock } = z
+      .object({ lock: graspLockSchema })
+      .parse(JSON.parse(stored?.snapshot ?? "{}"));
+    const other = {
+      ...env,
+      BETTER_AUTH_SECRET: "another organisation's secret",
+    };
+
+    const [ours, again, theirs] = await Promise.all([
+      packageKeysOf(env, lock, "builder"),
+      packageKeysOf(env, lock, "builder"),
+      packageKeysOf(other, lock, "builder"),
+    ]);
+
+    expect({
+      stable: JSON.stringify(ours) === JSON.stringify(again),
+      shared: Object.keys(ours).some((key) => ours[key] === theirs[key]),
+    }).toStrictEqual({ stable: true, shared: false });
+  });
+
+  it("refuse a build handed package files that import a module of the kit's it doesn't have, or a description out of its shape", async () => {
+    const files = withFiles(pageOnlyFiles("fake-package"), {});
+    const address = `${"a".repeat(64)}/index.js`;
+    const described = {
+      graphHash: "b".repeat(64),
+      entries: { "fake-package": address },
+      files: {
+        [address]: {
+          package: "fake-package@1.0.0",
+          sha256: "c".repeat(64),
+          gzip: 10,
+          imports: [],
+          lazy: [],
+          kit: ["react-dom~server.js"],
+          default: false,
+        },
+      },
+      refused: {},
+    };
+
+    // Straight to the compiler: core hands a build only what it built.
+    const compiler = startAppCompiler(env.LOADER, env.ASSETS, "app-test");
+    const missing = JSON.stringify(
+      await callStub(compiler, "build", [
+        "pages",
+        { ...files.files, [packageFilesFile]: JSON.stringify(described) },
+      ])
+    );
+    const garbled = await outcome(
+      callStub(compiler, "build", [
+        "pages",
+        { ...files.files, [packageFilesFile]: "{}" },
+      ])
+    );
+
+    expect({
+      missing: missing.includes("which the kit doesn't have"),
+      garbled: garbled.includes("is not in its shape"),
+    }).toStrictEqual({ missing: true, garbled: true });
+  });
+
+  it("open a version sealed while its packages were bundled into its pages' own modules, as it was sealed", async () => {
+    const page = await chart();
+    const files = pageOnlyFiles(page);
+    const fixture = await appWith(files, "Charts");
+    const request = await approved(fixture, [page]);
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    const id = appIdSchema.parse(fixture.app);
+    const { code } = await sealedPage(env, id, 1);
+    // The page module as a release before sealed it: the package's code
+    // bundled in, on the kit's React by its flat name.
+    const { modules } = await buildPackages(
+      env,
+      { type: "system" },
+      { type: "app", id: fixture.app },
+      request.graphHash,
+      "browser"
+    );
+    const shim = packageModuleName(page, request.graphHash);
+    const bundled = (modules[page] ?? "").replaceAll('"react"', '"react.js"');
+    const {
+      packages: _files,
+      lazyPackages: _lazy,
+      ...before
+    } = { ...code, modules: { ...code.modules, [shim]: bundled } };
+    const artifact = await pageArtifact("production", {
+      ...before,
+      packages: {},
+      lazyPackages: [],
+    });
+    await rewritePages(id, JSON.stringify({ code: before, artifact }));
+
+    const opened = await sealedPage(env, id, 1);
+    await stageFrame(env, opened.artifact, opened.code);
+    const frame = await loadFrame({
+      artifact: opened.artifact,
+      frameToken: await frameAccess(env, opened.artifact),
+    });
+
+    expect({
+      artifact: opened.artifact,
+      bundled: frame?.modules[shim]?.includes("aria-label"),
+      packages: (frame?.policy.get("script-src") ?? []).some((source) =>
+        source.includes(pagePackagePath)
+      ),
+    }).toStrictEqual({ artifact, bundled: true, packages: false });
+  });
+
+  it("load at a page's start however large, beside the kit's largest, in a preview and once published", async () => {
     const heavy = named("heavy");
     await publish({
       name: heavy,
@@ -341,64 +612,53 @@ export const Route = createFileRoute("/")({ component: () => <p>No chart</p> });
         "index.js": `export const tiles = ${JSON.stringify(noise(1_200_000))};\nexport const Tiles = () => tiles.length;`,
       },
     });
-    const atStart = withFiles(pageOnlyFiles(heavy), {});
-    const onDemand = withFiles(pageOnlyFiles(heavy), {
-      "src/components/tiles-view.tsx": `import { Tiles } from ${JSON.stringify(heavy)};
-
-export default function TilesView() {
-  return <p>{Tiles()}</p>;
-}
-`,
+    const files = withFiles(pageOnlyFiles(heavy), {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
-
-const TilesView = lazy(() => import("../components/tiles-view"));
+import { Markdown } from "@grasp-os/app-kit/components/markdown";
+import { Tiles } from ${JSON.stringify(heavy)};
 
 export const Route = createFileRoute("/")({
   component: () => (
-    <Suspense fallback={<p>Loading</p>}>
-      <TilesView />
-    </Suspense>
+    <main>
+      <Markdown>{"# Tiles"}</Markdown>
+      <p>{Tiles()}</p>
+    </main>
   ),
 });
 `,
     });
-    const fixture = await appWith(atStart, "Charts");
+    const fixture = await appWith(files, "Charts");
     await approved(fixture, [heavy]);
 
-    const refusal = await versionPages(
-      env,
-      atStart.files,
-      1,
-      fixture.app,
-      "production"
-    ).then(
-      () => {},
-      (error: unknown) => error
+    const [preview, production] = await Promise.all(
+      (["preview", "production"] as const).map(
+        async (profile) =>
+          await outcome(versionPages(env, files.files, 1, fixture.app, profile))
+      )
     );
-    const failed =
-      typeof refusal === "object" && refusal !== null ? refusal : {};
-    const said = JSON.stringify("details" in failed ? failed.details : null);
-    const lazily = await versionPages(
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    const { code, artifact } = await sealedPage(
       env,
-      onDemand.files,
-      1,
-      fixture.app,
-      "production"
+      appIdSchema.parse(fixture.app),
+      1
     );
+    await stageFrame(env, artifact, code);
+    const frame = await loadFrame({
+      artifact,
+      frameToken: await frameAccess(env, artifact),
+    });
 
     expect({
-      refused: "code" in failed ? failed.code : undefined,
-      named: said.includes(`${heavy}@1.0.0`),
-      howTo: said.includes("lazy(() => import("),
-      lazy: lazily.code.lazyPackages.length,
-      loads: Object.keys(lazily.code.packages).length,
+      preview,
+      production,
+      atStart: Object.keys(code.packages).length - code.lazyPackages.length,
+      opens: frame?.status,
     }).toStrictEqual({
-      refused: "page.build_failed",
-      named: true,
-      howTo: true,
-      lazy: 1,
-      loads: 1,
+      preview: "ok",
+      production: "ok",
+      atStart: 1,
+      opens: 200,
     });
   });
 

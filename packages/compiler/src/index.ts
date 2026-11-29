@@ -74,6 +74,7 @@ export {
 } from "./inputs.ts";
 export {
   appModuleName,
+  closureOfFiles,
   graphsOfModules,
   kitModuleName,
   kitPeers,

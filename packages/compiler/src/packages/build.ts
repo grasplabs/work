@@ -1112,17 +1112,32 @@ export interface PrebuildPlan {
  */
 export const prebuildMaxFiles = 100;
 
+/** The characters a file's name escapes: all but letters, digits, `.` and `-`. */
+const escaped = /[^A-Za-z0-9.-]/gu;
+
+/** Longest name of a file in its package's build. */
+const prebuiltNameMax = 200;
+
 /**
- * A file's name in its package's build: its path, each `/` a `~` and
- * anything but letters, digits, `.`, `_` and `-` a `_`, at most 200
- * characters. Two files of one package with one name are refused.
+ * A file's name in its package's build: its path, each `/` a `~`, and
+ * every character but letters, digits, `.` and `-` escaped as `_` and its
+ * code point in hex, then `_` (`@` as `_40_`, `_` as `_5f_`). So two
+ * paths never share a name, in any build of the key, and a path's name is
+ * the same in every one; undefined for one whose name is longer than
+ * `prebuiltNameMax`, which is never built.
  */
-const prebuiltName = (file: string): string =>
-  file
+export const prebuiltName = (file: string): string | undefined => {
+  const name = file
     .split("/")
-    .map((segment) => segment.replaceAll(/[^A-Za-z0-9._-]/gu, "_"))
-    .join("~")
-    .slice(0, 200);
+    .map((segment) =>
+      segment.replaceAll(
+        escaped,
+        (character) => `_${(character.codePointAt(0) ?? 0).toString(16)}_`
+      )
+    )
+    .join("~");
+  return name.length > prebuiltNameMax ? undefined : name;
+};
 
 /**
  * The file each entry of `lock` is, by address, and the files to build
@@ -1242,11 +1257,10 @@ export const prebuildLock = async (
     return { ok: false, refusals: [packages.refusal] };
   }
   const { resolve, rootOf } = lockPlugin(lock, packages, "browser", false);
-  const named = new Map<string, string>();
   /**
    * Where `at` is kept, its package's key and its name in it; undefined
    * for a package without a key (none but the lock's), and an error for
-   * a second file of its package under one name.
+   * a file whose name would be too long.
    */
   const addressOf = ({ key, file }: Located): string | undefined => {
     const packageKey = Object.hasOwn(plan.keys, key)
@@ -1255,15 +1269,13 @@ export const prebuildLock = async (
     if (packageKey === undefined) {
       return undefined;
     }
-    const address = `${packageKey}/${prebuiltName(file)}`;
-    const was = named.get(address) ?? `${key}/${file}`;
-    if (was !== `${key}/${file}`) {
+    const name = prebuiltName(file);
+    if (name === undefined) {
       throw new Error(
-        `${key} has two files a page would load at one address: ${was} and ${file}.`
+        `${key}'s file ${file} has a path too long for a page to load it.`
       );
     }
-    named.set(address, was);
-    return address;
+    return `${packageKey}/${name}`;
   };
   const {
     entries,

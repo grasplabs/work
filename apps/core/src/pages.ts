@@ -60,7 +60,7 @@ import { appPackageModules } from "./packages/build.ts";
 import { appPackageFiles } from "./packages/prebuilt.ts";
 import type { PrebuiltEnv } from "./packages/prebuilt.ts";
 import type { FrameCode } from "./page-frame.ts";
-import { pageStartProblems } from "./page-start.ts";
+import { pageStart } from "./page-start.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import type { PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
@@ -1061,14 +1061,8 @@ export const versionPages = async (
     lazyPackages: closure.lazyPackages,
     css: build.css,
   };
-  // What a page starts with is held to its budget, as a page builds.
-  const tooMuch = await pageStartProblems(code, build);
-  if (tooMuch.length > 0) {
-    throw pageErrors.create(
-      "page.build_failed",
-      buildFailed(version, { ok: false, diagnostics: tooMuch })
-    );
-  }
+  // What a page starts with, for its build's line (`build.gate`).
+  noteStages(await pageStart(code, build));
   // Which code a frame runs, in core's words: what an admin approves,
   // what the frame's document runs and nothing else (page-frame.ts),
   // and what the page expects the frame to say back once the pages have
