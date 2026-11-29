@@ -18,6 +18,13 @@
 -- contract: delete rows held_app_calls: release 26.11.960 removed the last use
 -- contract: delete rows chat_request_keys: release 26.11.960 removed the last use
 -- contract: delete rows brain_capture_intents: release 26.11.960 removed the last use
+-- The tables of a chat's own drafts (empty since 0048, as nothing writes
+-- them) still name their chats: emptied again before those go.
+-- contract: delete rows chat_draft_files: release 26.11.414 removed the last use
+-- contract: delete rows chat_draft_version_files: release 26.11.414 removed the last use
+-- contract: delete rows chat_draft_contents: release 26.11.414 removed the last use
+-- contract: delete rows chat_draft_versions: release 26.11.414 removed the last use
+-- contract: delete rows chat_drafts: release 26.11.414 removed the last use
 -- contract: delete rows chats: release 26.11.960 removed the last use
 CREATE TABLE `chat_search_rows` (
 	`rowid` integer PRIMARY KEY NOT NULL,
@@ -41,4 +48,9 @@ DELETE FROM `chat_build_jobs`;--> statement-breakpoint
 DELETE FROM `held_app_calls`;--> statement-breakpoint
 DELETE FROM `chat_request_keys`;--> statement-breakpoint
 DELETE FROM `brain_capture_intents`;--> statement-breakpoint
+DELETE FROM `chat_draft_files`;--> statement-breakpoint
+DELETE FROM `chat_draft_version_files`;--> statement-breakpoint
+DELETE FROM `chat_draft_contents`;--> statement-breakpoint
+DELETE FROM `chat_draft_versions`;--> statement-breakpoint
+DELETE FROM `chat_drafts`;--> statement-breakpoint
 DELETE FROM `chats`;
