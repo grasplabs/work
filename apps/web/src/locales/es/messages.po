@@ -1090,7 +1090,6 @@ msgid "{name} isn't ready yet"
 msgstr "{name} aún no está listo"
 
 #: src/connections/app-logo.tsx
-#: src/connections/provider-mark.tsx
 msgid "{name} logo"
 msgstr "Logotipo de {name}"
 
@@ -3859,6 +3858,7 @@ msgid "Bayer grid"
 msgstr "Bayer en cuadrícula"
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Bcc"
 msgstr "CCO"
 
@@ -4228,6 +4228,7 @@ msgid "Caution"
 msgstr "Precaución"
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Cc"
 msgstr "CC"
 
@@ -5806,10 +5807,14 @@ msgid "Decline: {what}"
 msgstr "Rechazar: {what}"
 
 #: src/brain/skills-page.tsx
-#: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
 msgid "Declined"
 msgstr "Rechazada"
+
+#: src/chat/approval-parts.tsx
+msgctxt "how a held call stands"
+msgid "Declined"
+msgstr "Rechazado"
 
 #: src/activity/audit-words.ts
 msgid "Declined a write to an App"
@@ -17105,6 +17110,7 @@ msgid "Stopped."
 msgstr "Detenido."
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Subject"
 msgstr "Asunto"
 
@@ -18880,9 +18886,13 @@ msgid "Tip"
 msgstr "Consejo"
 
 #: src/apps/app-access-requests.tsx
-#: src/chat/draft-card.tsx
 msgid "To"
 msgstr "Hasta"
+
+#: src/chat/draft-card.tsx
+msgctxt "an email's field"
+msgid "To"
+msgstr "Para"
 
 #: src/routes/staff.tsx
 msgid "To act in this workspace, ask its admin to add you as a user, and sign in as one."
@@ -20593,6 +20603,11 @@ msgstr "Cuándo, como expresión cron"
 #: src/interview/words.ts
 msgid "Where"
 msgstr "Dónde"
+
+#: src/chat/draft-card.tsx
+msgctxt "an event's place"
+msgid "Where"
+msgstr "Lugar"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Where does the work get written down?"

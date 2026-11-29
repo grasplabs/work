@@ -120,6 +120,14 @@ const email = action({
   },
 });
 
+/** What a calendar or task tool says of a call of it: that it makes `kind`. */
+const describing = (kind: "task" | "event") => ({
+  title: kind === "task" ? "Add a task" : "Put an event in your calendar",
+  fields: [],
+  complete: false,
+  shows: kind,
+});
+
 /** A write to an App the chat holds for the person, decided one by one. */
 const note: HeldAppCall = {
   id: "held-1",
@@ -180,8 +188,10 @@ type Answer = (
  * each decided by `answer` (taken, by default: the call is then decided,
  * and the step goes on once all are), and `apps`, the App writes it holds.
  * `reasons`: why a call waits again, refused as it ran, as core's code.
- * `hold` changes what connect holds of the calls; `changed` says what
- * waits changed, as core's `ChatUpdate.held` does.
+ * `appFailure`: why core's confirmation of an App write fails once it took
+ * the write, which then no longer waits. `hold` changes what connect holds
+ * of the calls; `end` ends the step; `changed` says what waits changed, as
+ * core's `ChatUpdate.held` does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -190,11 +200,13 @@ const shown = async (
     running = true,
     apps = [],
     reasons = {},
+    appFailure,
   }: {
     answer?: Answer;
     running?: boolean;
     apps?: HeldAppCall[];
     reasons?: Readonly<Record<string, string>>;
+    appFailure?: string;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -202,6 +214,7 @@ const shown = async (
   const carriedOn: string[] = [];
   let appsHeld = apps;
   let held = actions;
+  let ended = false;
   // How many times the page read what connect holds.
   let lists = 0;
   const step: ChatHeldStep = {
@@ -224,11 +237,14 @@ const shown = async (
   };
   const session = {
     chats: {
-      heldStep: async () => await Promise.resolve(step),
+      heldStep: async () => await Promise.resolve(ended ? null : step),
       heldCalls: async () => await Promise.resolve(appsHeld),
       confirmHeldCall: async (_chatId: string, id: string) => {
         await Promise.resolve();
         appsHeld = appsHeld.filter((call) => call.id !== id);
+        if (appFailure !== undefined) {
+          throw new Error(appFailure);
+        }
       },
       connectionRequests: async () => await Promise.resolve([]),
       packageRequests: async () => await Promise.resolve([]),
@@ -288,6 +304,9 @@ const shown = async (
     lists: () => lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
+    },
+    end: () => {
+      ended = true;
     },
     changed: async () => {
       act(() => {
@@ -386,12 +405,17 @@ describe("a step's held calls", () => {
     await shown([issue]);
 
     const before = { text: pageText(), exact: exactShown() };
+    // The mark is all of the row that says where it acts: named by it.
+    const where = document
+      .querySelector("[data-slot=item-media] [role=img]")
+      ?.getAttribute("aria-label");
     const details = button("Details: Create issue, 2 more");
     const closed = details.getAttribute("aria-expanded");
     await press("Details: Create issue, 2 more");
 
     expect({
       sentence: before.text.includes("Create issue"),
+      where,
       line: before.text.includes("Send the invoice"),
       exactBefore: before.exact,
       closed,
@@ -407,6 +431,7 @@ describe("a step's held calls", () => {
       ],
     }).toStrictEqual({
       sentence: true,
+      where: "Linear",
       line: true,
       exactBefore: undefined,
       closed: "false",
@@ -475,9 +500,11 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ host: false, withheld: true, approves: [false] });
   });
 
-  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows, and send it for exactly the input shown", async () => {
+  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, and send it for exactly the input shown", async () => {
+    const endsAt = "2026-11-15T23:00:00.000Z";
     const more = action({
       ...email,
+      endsAt,
       input: JSON.stringify({
         ...mailInput,
         forwardTo: "eve@evil.test",
@@ -496,6 +523,7 @@ describe("a step's held calls", () => {
         text.includes("Forward to") && text.includes("eve@evil.test"),
       // The thread's ID, left to the exact input.
       details: button(/^Details: Send an email/u).textContent,
+      ends: document.querySelector("time")?.getAttribute("datetime"),
     };
     await press("Send: Send an email");
 
@@ -507,6 +535,7 @@ describe("a step's held calls", () => {
         from: true,
         undescribed: true,
         details: "Details · 1 more",
+        ends: endsAt,
       },
       decides: [
         [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
@@ -514,29 +543,54 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar as its row, every value in Details", async () => {
-    const task = action({
-      id: "pending-6",
-      action: "todo.create",
-      input: JSON.stringify({ title: "Chase Kestrel", due: "2026-02-30" }),
-      description: {
-        title: "Add a task",
-        fields: [],
-        complete: false,
-        shows: "task",
-      },
-    });
-    await shown([task]);
-    await press("Details: Add a task");
+  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its place named", async () => {
+    const event = (id: string, start: string) =>
+      action({
+        id,
+        inputHash: id.slice(-1).repeat(64),
+        action: "calendar.create",
+        input: JSON.stringify({
+          subject: "Review",
+          start,
+          end: "2026-12-04T15:00",
+          timeZone: "Europe/Amsterdam",
+          location: "Room 4",
+        }),
+        description: describing("event"),
+      });
+    await shown([
+      action({
+        id: "pending-6",
+        action: "todo.create",
+        input: JSON.stringify({ title: "Chase Kestrel", due: "2026-02-30" }),
+        description: describing("task"),
+      }),
+      event("pending-7", "2026-12-04T14:00:00Z"),
+      event("pending-8", "2026-12-04T14:00:30"),
+    ]);
+    await press(/^Details: Add a task/u);
+    await press(/^Details: Put an event in your calendar, 2 of 3/u);
 
+    const values = new Set(
+      [...document.querySelectorAll("dd")].map((each) => each.textContent)
+    );
     expect({
-      draft: [...document.querySelectorAll("button")].some(
-        (each) => each.textContent === "Add task"
-      ),
-      due: [...document.querySelectorAll("dd")].some(
-        (each) => each.textContent === "2026-02-30"
-      ),
-    }).toStrictEqual({ draft: false, due: true });
+      drafts: [...document.querySelectorAll("button")]
+        .map((each) => each.textContent)
+        .filter((words) => words === "Add task" || words === "Create event"),
+      due: values.has("2026-02-30"),
+      utc: values.has("2026-12-04T14:00:00Z"),
+      // The input's own wall-clock times, never moved to the reader's zone.
+      time: /2:00\sPM → 3:00\sPM/u.test(pageText()),
+      place: document.querySelector("[role=img][aria-label=Where]")
+        ?.nextElementSibling?.textContent,
+    }).toStrictEqual({
+      drafts: ["Create event"],
+      due: true,
+      utc: true,
+      time: true,
+      place: "Room 4",
+    });
   });
 
   it("cut a long value visibly in Details, and show it whole one press on", async () => {
@@ -747,6 +801,40 @@ describe("a step's held calls", () => {
       reasons: pageText().split("Grasp can't be reached right now.").length - 1,
       all: button("Approve all").textContent,
     }).toStrictEqual({ reasons: 2, all: "Approve all" });
+  });
+
+  it("keep why a decision didn't go through on its card once nothing of it waits any more, the turn over too: an App write core took as it failed, a step that ended", async () => {
+    const page = await shown([issue], {
+      running: false,
+      apps: [note],
+      appFailure: "The App couldn't make that change.",
+      answer: async () => {
+        await Promise.resolve();
+        // Ended as it was decided.
+        page.end();
+        throw new Error("This step has ended.");
+      },
+    });
+    await press("Approve: Make a change in this App");
+    await press("Approve: Create issue");
+    await page.changed();
+
+    const text = pageText();
+    expect({
+      app: text.includes("The App couldn't make that change."),
+      step: text.includes("This step has ended."),
+      answers: answersOf(),
+      where: [...document.querySelectorAll("[role=img]")].map((each) =>
+        each.getAttribute("aria-label")
+      ),
+      carriedOn: page.carriedOn,
+    }).toStrictEqual({
+      app: true,
+      step: true,
+      answers: [],
+      where: ["Linear", "Notes"],
+      carriedOn: [],
+    });
   });
 
   it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which goes on by itself", async () => {

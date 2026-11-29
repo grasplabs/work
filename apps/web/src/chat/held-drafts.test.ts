@@ -41,14 +41,14 @@ describe(draftOf, () => {
     });
   });
 
-  it("shows an event by its own wall-clock times and zone, and a task by its due day", () => {
+  it("shows an event by its own wall-clock times and zone, with seconds or without, and a task by its due day", () => {
     expect([
       draftOf(
         held("event", {
           mailbox: "sanne@noordkade.test",
           subject: "Review",
           start: "2026-12-04T14:00",
-          end: "2026-12-04T14:30",
+          end: "2026-12-04T14:30:15",
           timeZone: "Europe/Amsterdam",
         })
       ),
@@ -63,8 +63,9 @@ describe(draftOf, () => {
       {
         kind: "event",
         title: "Review",
-        start: "2026-12-04T14:00",
-        end: "2026-12-04T14:30",
+        // As those instants on a UTC clock: in UTC, the input's own digits.
+        start: new Date(Date.UTC(2026, 11, 4, 14, 0)),
+        end: new Date(Date.UTC(2026, 11, 4, 14, 30, 15)),
         timeZone: "Europe/Amsterdam",
         location: undefined,
         notes: undefined,
@@ -80,7 +81,7 @@ describe(draftOf, () => {
     ]);
   });
 
-  it("makes no draft of a call whose tool doesn't say what it makes, or whose input doesn't read as that, a day or time not on the calendar too", () => {
+  it("makes no draft of a call whose tool doesn't say what it makes, or whose input doesn't read as that: a day or time not on the calendar, or a time in a shape the calendar tools don't take (in UTC, with an offset, with a fraction of a second) too", () => {
     const event = (start: string) =>
       draftOf(held("event", { subject: "S", start, end: "2026-12-04T15:00" }));
     const task = (due: string) => draftOf(held("task", { title: "T", due }));
@@ -93,9 +94,17 @@ describe(draftOf, () => {
       draftOf({ description: held("task", {}).description, input: "not json" }),
       event("2026-12-04T25:00"),
       event("2026-02-30T10:00"),
+      event("2026-12-04T14:00:00Z"),
+      event("2026-12-04T14:00+01:00"),
+      event("2026-12-04T14:00:00.000"),
+      event("2026-12-04"),
       task("2026-13-01"),
       task("2026-02-30"),
     ]).toStrictEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
       undefined,

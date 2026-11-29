@@ -98,8 +98,8 @@ const styles = stylex.create({
 
 /** How a call stands, as the card shows it. */
 export type CallState =
-  /** Waiting for the person; `reason`: why a decision of it didn't go through. */
-  | { is: "waiting"; reason?: string }
+  /** Waiting for the person. */
+  | { is: "waiting" }
   /** Approved; it runs once the step's other calls are decided. */
   | { is: "approved" }
   /** Approved, and being carried out. */
@@ -142,6 +142,11 @@ export interface CardCall {
   technical: string;
   withheld?: InputWithheld;
   state: CallState;
+  /**
+   * Why a decision of it didn't go through, in core's words: shown however
+   * it stands since, until it is decided again or its card goes.
+   */
+  failure?: string;
 }
 
 /** How a call's controls name it, for a screen reader and a voice command. */
@@ -330,7 +335,7 @@ export const Status = ({
     words = t`In progress`;
     badge = <Badge loading>{words}</Badge>;
   } else if (state.is === "declined") {
-    words = t`Declined`;
+    words = t({ message: "Declined", context: "how a held call stands" });
     badge = <Badge icon={XIcon}>{words}</Badge>;
   } else if (state.is === "expired") {
     words = t`Expired`;

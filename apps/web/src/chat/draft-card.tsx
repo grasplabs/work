@@ -22,6 +22,7 @@ import { formatDay } from "../format.ts";
 import {
   DetailsPanel,
   DetailsToggle,
+  EndsAt,
   nameOf,
   PrivateLine,
   SummaryList,
@@ -34,7 +35,8 @@ import type { HeldDraft } from "./held-drafts.ts";
 // (Grasp UI's EmailDraft, EventDraft and TaskDraft): one shell for the
 // three kinds, its kind's mark and name or title at its head, what it
 // holds in the middle, and Decline and Details at the foot's start with
-// the action that makes it (Send, Create event, Add task) at its end.
+// the action that makes it (Send, Create event, Add task) at its end,
+// quietly beside it when it ends unanswered, as a row says it.
 // Each value is the input's own, read only: editing in place waits until
 // core takes a held call's input changed (each value is drawn by one part
 // here, so a field can take its place). What the draft has no place for
@@ -131,15 +133,15 @@ const styles = stylex.create({
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
   },
+  // The foot's end: the action, and when it ends unanswered before it.
   main: { marginInlineStart: "auto" },
 });
 
-/** A wall-clock time as the input writes it, in its own frame: never converted. */
-const wall = (time: string): Date =>
-  new Date(`${time.length === 16 ? `${time}:00` : time}Z`);
-
-/** An event's time, as the page's language writes it: its day, then from and to. */
-const whenOf = (start: string, end: string): string => {
+/**
+ * An event's time, as the page's language writes it: its day, then from
+ * and to, each in UTC, the frame its wall-clock times are in (held-drafts.ts).
+ */
+const whenOf = (from: Date, to: Date): string => {
   const day = new Intl.DateTimeFormat(i18n.locale, {
     weekday: "short",
     day: "numeric",
@@ -150,18 +152,34 @@ const whenOf = (start: string, end: string): string => {
     timeStyle: "short",
     timeZone: "UTC",
   });
-  const from = wall(start);
-  const to = wall(end);
-  const sameDay = start.slice(0, 10) === end.slice(0, 10);
+  const sameDay =
+    from.toISOString().slice(0, 10) === to.toISOString().slice(0, 10);
   return sameDay
     ? `${day.format(from)} · ${time.format(from)} → ${time.format(to)}`
     : `${day.format(from)} ${time.format(from)} → ${day.format(to)} ${time.format(to)}`;
 };
 
-/** One of an event's or a task's lines, its mark beside it. */
-const Line = ({ icon, children }: { icon: IconData; children: ReactNode }) => (
+/**
+ * One of an event's or a task's lines, its mark beside it: named by
+ * `label` where its words alone don't say what they are (a place), else
+ * hidden from a screen reader.
+ */
+const Line = ({
+  icon,
+  label,
+  children,
+}: {
+  icon: IconData;
+  label?: string;
+  children: ReactNode;
+}) => (
   <li {...stylex.props(styles.line)}>
-    <span aria-hidden="true" {...stylex.props(styles.lineMark)}>
+    <span
+      {...(label === undefined
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": label })}
+      {...stylex.props(styles.lineMark)}
+    >
       <Icon icon={icon} />
     </span>
     <span>{children}</span>
@@ -191,11 +209,22 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
     return (
       <>
         <dl {...stylex.props(styles.fields)}>
-          <People name={t`To`} people={draft.to} />
-          <People name={t`Cc`} people={draft.cc} />
-          <People name={t`Bcc`} people={draft.bcc} />
+          <People
+            name={t({ message: "To", context: "an email's field" })}
+            people={draft.to}
+          />
+          <People
+            name={t({ message: "Cc", context: "an email's field" })}
+            people={draft.cc}
+          />
+          <People
+            name={t({ message: "Bcc", context: "an email's field" })}
+            people={draft.bcc}
+          />
           <div {...stylex.props(styles.field)}>
-            <dt {...stylex.props(styles.name)}>{t`Subject`}</dt>
+            <dt {...stylex.props(styles.name)}>
+              {t({ message: "Subject", context: "an email's field" })}
+            </dt>
             <dd {...stylex.props(styles.value)}>{draft.subject}</dd>
           </div>
         </dl>
@@ -216,7 +245,12 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
           )}
         </Line>
         {draft.location === undefined ? null : (
-          <Line icon={MapPinIcon}>{draft.location}</Line>
+          <Line
+            icon={MapPinIcon}
+            label={t({ message: "Where", context: "an event's place" })}
+          >
+            {draft.location}
+          </Line>
         )}
         {draft.notes === undefined ? null : (
           <li {...stylex.props(styles.line)}>
@@ -277,7 +311,6 @@ export const DraftView = ({
   const detailsId = useId();
   const { icon, head, make } = useKind(draft);
   const what = nameOf(call);
-  const reason = call.state.is === "waiting" ? call.state.reason : undefined;
   const frame = (
     <div {...stylex.props(styles.frame)}>
       <p {...stylex.props(styles.head)}>
@@ -291,7 +324,7 @@ export const DraftView = ({
         <SummaryList summary={call.summary} />
       )}
       {call.private ? <PrivateLine /> : null}
-      <FailureLine>{reason}</FailureLine>
+      <FailureLine>{call.failure}</FailureLine>
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
       <div {...stylex.props(styles.foot)}>
         <Button
@@ -313,13 +346,18 @@ export const DraftView = ({
           }}
           open={open}
         />
+        {call.endsAt === undefined ? null : (
+          <Text as="span" color="muted" size="sm" style={styles.main}>
+            <EndsAt at={call.endsAt} />
+          </Text>
+        )}
         <Button
           aria-label={t`${make}: ${what}`}
           onClick={() => {
             onDecide([{ id: call.id, approve: true }]);
           }}
           size="sm"
-          style={styles.main}
+          {...(call.endsAt === undefined ? { style: styles.main } : {})}
           variant="success"
         >
           {make}

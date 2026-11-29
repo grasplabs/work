@@ -191,10 +191,14 @@ const useWords = () => {
 
 type Words = ReturnType<typeof useWords>;
 
-/** A call the step holds, as the card shows it, standing as `state`. */
+/**
+ * A call the step holds, as the card shows it, standing as `state`;
+ * `failure`: why a decision of it didn't go through.
+ */
 const connectCall = (
   action: PendingAction,
   state: CallState,
+  failure: string | undefined,
   sourceNames: ReadonlyMap<string, SourceName>,
   words: Words
 ): CardCall => {
@@ -229,6 +233,7 @@ const connectCall = (
       : { withheld: action.withheld }),
     technical: shownVisibly(action.action),
     state,
+    ...(failure === undefined ? {} : { failure }),
   };
 };
 
@@ -246,10 +251,14 @@ const argsOf = (request: string): string => {
   }
 };
 
-/** A write to an App the chat holds, as the card shows it, standing as `state`. */
+/**
+ * A write to an App the chat holds, as the card shows it, standing as
+ * `state`; `failure`: why a decision of it didn't go through.
+ */
 const appCall = (
   call: HeldAppCall,
   state: CallState,
+  failure: string | undefined,
   words: Words
 ): CardCall => {
   const what = words.app(call.kind);
@@ -265,6 +274,7 @@ const appCall = (
     exact: call.request,
     technical: shownVisibly(call.function),
     state,
+    ...(failure === undefined ? {} : { failure }),
   };
 };
 
@@ -281,7 +291,6 @@ const stepState = (
   id: string,
   step: ChatHeldStep | null,
   choice: Choice | undefined,
-  failure: string | undefined,
   endsAt: string | undefined
 ): CallState => {
   const held = step?.calls.find((call) => call.id === id);
@@ -301,8 +310,7 @@ const stepState = (
     held.state === "waiting" &&
     (choice === undefined || held.reason !== null)
   ) {
-    const reason = held.reason === null ? failure : reasonText(held.reason);
-    return reason === undefined ? { is: "waiting" } : { is: "waiting", reason };
+    return { is: "waiting" };
   }
   if (choice === "approve") {
     const all = step.calls.every(({ state }) => state === "decided");
@@ -316,8 +324,7 @@ const appState = (
   call: HeldAppCall,
   waiting: boolean,
   choice: Choice | undefined,
-  running: boolean,
-  failure: string | undefined
+  running: boolean
 ): CallState => {
   if (choice === "approve") {
     return running ? { is: "running" } : { is: "done" };
@@ -326,9 +333,7 @@ const appState = (
     return { is: "declined" };
   }
   if (waiting) {
-    return failure === undefined
-      ? { is: "waiting" }
-      : { is: "waiting", reason: failure };
+    return { is: "waiting" };
   }
   return isPast(call.expiresAt) ? { is: "expired" } : { is: "decided" };
 };
@@ -645,20 +650,24 @@ const Approvals = ({
     setReads((count) => count + 1);
   };
   const ofGroup = sameStep(step, group);
-  const stepCalls = (group?.actions ?? []).map((action) =>
-    connectCall(
+  const stepCalls = (group?.actions ?? []).map((action) => {
+    // Refused as it ran, it waits again with core's reason.
+    const refusal = ofGroup?.calls.find(({ id }) => id === action.id)?.reason;
+    return connectCall(
       action,
       stepState(
         action.id,
         ofGroup,
         presses.choices.get(action.id),
-        presses.failures.get(action.id),
         action.endsAt
       ),
+      refusal === null || refusal === undefined
+        ? presses.failures.get(action.id)
+        : reasonText(refusal),
       sourceNames,
       words
-    )
-  );
+    );
+  });
   const waitingApps = new Set(read?.calls.map(({ id }) => id));
   const appCalls = apps.map((call) =>
     appCall(
@@ -667,12 +676,18 @@ const Approvals = ({
         call,
         waitingApps.has(call.id),
         presses.choices.get(call.id),
-        carrying.has(call.id),
-        presses.failures.get(call.id)
+        carrying.has(call.id)
       ),
+      presses.failures.get(call.id),
       words
     )
   );
+  // A card stays while a decision of it didn't go through, nothing waiting
+  // on it and the turn over too, so its person sees why: until the next
+  // turn ends with nothing waiting.
+  const shows = (calls: readonly CardCall[]): boolean =>
+    calls.length > 0 &&
+    (!settled || calls.some(({ failure }) => failure !== undefined));
   return (
     <>
       <FailureLine>{refused}</FailureLine>
@@ -684,22 +699,22 @@ const Approvals = ({
           reason={read.callsRefused}
         />
       )}
-      {stepCalls.length === 0 || settled ? null : (
+      {shows(stepCalls) ? (
         <ApprovalCard
           calls={stepCalls}
           onDecide={(decisions) => {
             void decideStep(decisions);
           }}
         />
-      )}
-      {appCalls.length === 0 || settled ? null : (
+      ) : null}
+      {shows(appCalls) ? (
         <ApprovalCard
           calls={appCalls}
           onDecide={(decisions) => {
             void decideApps(decisions);
           }}
         />
-      )}
+      ) : null}
     </>
   );
 };

@@ -1090,7 +1090,6 @@ msgid "{name} isn't ready yet"
 msgstr "{name} isn't ready yet"
 
 #: src/connections/app-logo.tsx
-#: src/connections/provider-mark.tsx
 msgid "{name} logo"
 msgstr "{name} logo"
 
@@ -3859,6 +3858,7 @@ msgid "Bayer grid"
 msgstr "Bayer grid"
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
 
@@ -4228,6 +4228,7 @@ msgid "Caution"
 msgstr "Caution"
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
 
@@ -5806,8 +5807,12 @@ msgid "Decline: {what}"
 msgstr "Decline: {what}"
 
 #: src/brain/skills-page.tsx
-#: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
+msgid "Declined"
+msgstr "Declined"
+
+#: src/chat/approval-parts.tsx
+msgctxt "how a held call stands"
 msgid "Declined"
 msgstr "Declined"
 
@@ -17105,6 +17110,7 @@ msgid "Stopped."
 msgstr "Stopped."
 
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "Subject"
 msgstr "Subject"
 
@@ -18880,7 +18886,11 @@ msgid "Tip"
 msgstr "Tip"
 
 #: src/apps/app-access-requests.tsx
+msgid "To"
+msgstr "To"
+
 #: src/chat/draft-card.tsx
+msgctxt "an email's field"
 msgid "To"
 msgstr "To"
 
@@ -20591,6 +20601,11 @@ msgid "When, as a cron expression"
 msgstr "When, as a cron expression"
 
 #: src/interview/words.ts
+msgid "Where"
+msgstr "Where"
+
+#: src/chat/draft-card.tsx
+msgctxt "an event's place"
 msgid "Where"
 msgstr "Where"
 

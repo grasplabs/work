@@ -9,8 +9,9 @@ import { z } from "zod";
 // an escape (`shownVisibly`); `shown` names the input's properties the
 // draft shows, so the card lists the others beside it. An input that
 // doesn't read as its kind's has no draft and keeps its row: a day or a
-// time that isn't one on the calendar too (`2026-02-30`, `T25:00`), so a
-// draft never shows a day other than the one the input holds.
+// time that isn't one on the calendar too (`2026-02-30`, `T25:00`), and a
+// time in a shape the calendar tools don't take, so a draft never shows a
+// day other than the one the input holds, and always has one to show.
 
 const texts = z.array(z.string());
 
@@ -22,13 +23,55 @@ const emailInput = z.object({
   body: z.string(),
 });
 
-/** A wall-clock time, as a calendar tool takes it: its zone beside it. */
-const wallClock = z.iso.datetime({ local: true });
+/**
+ * A wall-clock time exactly as the calendar tools take it, its zone beside
+ * it: `2026-12-04T14:30`, or with seconds, never with an offset, a `Z` or
+ * a fraction (calendar.create of Microsoft 365 and of Google Workspace;
+ * neither makes all-day events).
+ */
+const wallClockPattern =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2}))?$/u;
+
+/**
+ * The wall-clock time `text` names, as that instant on a UTC clock, so
+ * formatting it in UTC writes the input's own day and time; none for any
+ * other text, a time not on the calendar (`T25:00`, `02-30`) too.
+ */
+const wallClockOf = (text: string): Date | undefined => {
+  const groups = wallClockPattern.exec(text)?.groups;
+  if (groups === undefined) {
+    return undefined;
+  }
+  const parts = [
+    groups.year,
+    groups.month,
+    groups.day,
+    groups.hour,
+    groups.minute,
+    groups.second ?? "0",
+  ].map(Number);
+  const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] =
+    parts;
+  const at = new Date(0);
+  at.setUTCFullYear(year, month - 1, day);
+  at.setUTCHours(hour, minute, second);
+  // Setting 30 February moves it on to 2 March, and 24:00 on to the next
+  // day: a time is one only if it reads back the same.
+  const back = [
+    at.getUTCFullYear(),
+    at.getUTCMonth() + 1,
+    at.getUTCDate(),
+    at.getUTCHours(),
+    at.getUTCMinutes(),
+    at.getUTCSeconds(),
+  ];
+  return back.every((value, index) => value === parts[index]) ? at : undefined;
+};
 
 const eventInput = z.object({
   subject: z.string(),
-  start: wallClock,
-  end: wallClock,
+  start: z.string(),
+  end: z.string(),
   timeZone: z.string().optional(),
   location: z.string().optional(),
   body: z.string().optional(),
@@ -53,9 +96,12 @@ export type HeldDraft = (
   | {
       kind: "event";
       title: string;
-      /** Wall-clock times, as the input writes them, in `timeZone`. */
-      start: string;
-      end: string;
+      /**
+       * Its wall-clock times in `timeZone`, as those instants on a UTC
+       * clock: formatted in UTC, the input's own day and time.
+       */
+      start: Date;
+      end: Date;
       timeZone: string | undefined;
       location: string | undefined;
       notes: string | undefined;
@@ -120,7 +166,12 @@ export const draftOf = (
     if (!read.success) {
       return undefined;
     }
-    const { subject, start, end, timeZone, location, body } = read.data;
+    const { subject, timeZone, location, body } = read.data;
+    const start = wallClockOf(read.data.start);
+    const end = wallClockOf(read.data.end);
+    if (start === undefined || end === undefined) {
+      return undefined;
+    }
     return {
       kind: "event",
       title: shownVisibly(subject),

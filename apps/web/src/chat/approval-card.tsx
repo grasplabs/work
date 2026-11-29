@@ -142,7 +142,6 @@ const CallRow = ({
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const waiting = isWaiting(call);
-  const reason = call.state.is === "waiting" ? call.state.reason : undefined;
   return (
     <Item
       size="sm"
@@ -150,7 +149,9 @@ const CallRow = ({
       {...(alone ? { style: styles.card } : {})}
     >
       <ItemMedia align="center" style={styles.mark}>
+        {/* Named: nothing else of the row says where it acts. */}
         <ProviderMark
+          decorative={false}
           id={call.where.provider}
           logo={call.where.logo}
           name={call.where.name}
@@ -197,7 +198,7 @@ const CallRow = ({
             </span>
           </ItemDescription>
         ) : null}
-        <FailureLine>{reason}</FailureLine>
+        <FailureLine>{call.failure}</FailureLine>
       </ItemContent>
       <ItemActions>
         {waiting ? (
