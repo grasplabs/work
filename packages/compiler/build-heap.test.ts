@@ -46,17 +46,16 @@ const folders = [
 const heapMb = 128;
 
 /**
- * What a check may take, heap and WebAssembly together, in MB: above the
- * 128 MB past which Cloudflare replaces an isolate after its call (the
- * checker keeps nothing, so a replaced one costs a start), well below the
- * about 256 MB at which it ends one mid-call. Measured in November 2026,
- * with lazy declaration parsing (type-check.ts): `hello`'s pages 141 MB,
- * its server code 129 MB, an App at its limits 163 MB, nearly all of it
- * tsrs's WebAssembly memory for the kit's types, its 80 MiB shadow stack
- * included: past the 128 MB line, so each check of a page costs a fresh
- * isolate.
+ * What a check may take, heap and WebAssembly together, in MB: an
+ * isolate's documented 128 MB. Cloudflare counts a WebAssembly memory at
+ * its whole size, written or not, and replaces an isolate after every
+ * call once heap and WebAssembly reach 192 MiB (measured on Cloudflare,
+ * November 2026). Measured with tsrs.wasm's 8 MiB stack (tsrs-wasm/):
+ * `hello`'s pages 65 MB, its server code 53 MB, an App at its limits
+ * 87 MB, most of it tsrs's WebAssembly memory for the kit's types. With
+ * tsrs's own module's 80 MiB stack they were 141, 129 and 163 MB.
  */
-const checkMb = 192;
+const checkMb = 128;
 
 let release = "";
 let files = "";

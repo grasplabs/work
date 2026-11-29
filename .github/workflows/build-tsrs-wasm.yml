@@ -1,0 +1,114 @@
+# Builds tsrs.wasm, the type checker's module, from tsrs's own source with
+# tsrs's own build and a smaller stack (packages/compiler/tsrs-wasm), and
+# publishes it, with tsrs's LICENSE and NOTICE, as assets of the
+# pre-release release.ts names: by tsrs's version (the catalog's
+# @tsrs/wasm), its commit and the hash of build.sh, so a change to any is
+# a release of another name. Installs, CI and release builds download it
+# by that name and check the SHA-256 pin.json pins (wasm.ts), and never
+# build it.
+#
+# Runs on a push to any branch that changes the build or its pin, as the
+# pull request that changes them needs the release to test (a workflow
+# can be run by hand only once it is on main: then
+# `gh workflow run build-tsrs-wasm.yml --ref <branch>`). A release, once
+# there, is built again and compared byte for byte
+# (.github/actions/tsrs-wasm-build), and a mismatch fails the run.
+#
+# What a run proves is no more than its branch's copy of this file says:
+# anyone with write access can run their own, or make a release by hand.
+# What binds a pin to its build is CI's `wasm` job, part of the required
+# check: on a pull request that changes the build, its pin or the
+# catalog's @tsrs/wasm, it builds read-only, publishes nothing, and fails
+# unless the release's digest, the pin and its build are one.
+#
+# The build runs with a read-only token and no credentials on disk, as it
+# runs the build scripts and proc-macros of tsrs's whole dependency tree;
+# only the publish job, which runs nothing of the repo's or tsrs's, can
+# write, and it publishes the build's artifact.
+name: Build tsrs WASM
+
+on:
+  push:
+    paths:
+      - packages/compiler/tsrs-wasm/**
+      - .github/actions/tsrs-wasm-build/**
+      - .github/workflows/build-tsrs-wasm.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-tsrs-wasm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    # An exact image, so the host's tools stay put; the toolchain is
+    # tsrs's (rust-toolchain.toml at the pinned commit).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      release: ${{ steps.build.outputs.release }}
+      published: ${{ steps.build.outputs.published }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+      tsrs: ${{ steps.build.outputs.tsrs }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./.github/actions/tsrs-wasm-build
+      - if: steps.build.outputs.published != 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tsrs-wasm
+          path: ${{ runner.temp }}/tsrs-wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs nothing but GitHub's CLI on the build's artifact: no checkout.
+  publish:
+    name: publish
+    needs: build
+    if: needs.build.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tsrs-wasm
+          path: ${{ runner.temp }}/tsrs-wasm
+      # A pre-release, never "latest": it is a build input, not a release
+      # of Grasp. Its notes say what it was built from and what differs
+      # from tsrs's own module (Apache-2.0, section 4).
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.build.outputs.release }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          TSRS: ${{ needs.build.outputs.tsrs }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/tsrs-wasm"
+          if [ "$(sha256sum "$dir/tsrs.wasm" | cut -d ' ' -f 1)" != "$SHA256" ]; then
+            echo "::error::The artifact isn't what the build job built"
+            exit 1
+          fi
+          gh release create "$RELEASE" "$dir/tsrs.wasm" "$dir/LICENSE" "$dir/NOTICE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease --latest=false \
+            --title "$RELEASE" \
+            --notes "tsrs $VERSION (github.com/oxc-project/tsrs, Apache-2.0) as WebAssembly, the type checker's module (packages/compiler/tsrs-wasm), built by $RUN from $GITHUB_SHA.
+
+          - tsrs commit: $TSRS, built with tsrs's own tools/wasm/build.sh, Rust toolchain and Cargo.lock (target wasm32-wasip1)
+          - Changed from tsrs's own module: the shadow stack's size alone (TSRS_WASM_STACK_SIZE, packages/compiler/tsrs-wasm/build.sh); no source file is changed
+          - LICENSE and NOTICE: tsrs's, at that commit
+          - SHA-256: $SHA256"
+          echo "Published $RELEASE: tsrs.wasm, SHA-256 \`$SHA256\` (pin it in packages/compiler/tsrs-wasm/pin.json)." >> "$GITHUB_STEP_SUMMARY"

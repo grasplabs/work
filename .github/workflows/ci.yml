@@ -417,11 +417,16 @@ jobs:
   # (.github/actions/oxc-wasm-build). Whoever published the release, the
   # bytes CI and every deployment run are then the glue's. About five
   # minutes of Rust, on a rare pull request.
+  #
+  # tsrs.wasm: the same, when its build, its pin, or the catalog's
+  # @tsrs/wasm (its version) changed (.github/actions/tsrs-wasm-build):
+  # so a version bump fails until the module is built from that version's
+  # source and pinned. A few minutes of Rust.
   wasm:
     name: wasm
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
-    # oxc.wasm's build and embed.wasm's, one after the other.
+    # oxc.wasm's, tsrs.wasm's and embed.wasm's builds, one after the other.
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -434,6 +439,7 @@ jobs:
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             echo "embed=true" >> "$GITHUB_OUTPUT"
             echo "oxc=true" >> "$GITHUB_OUTPUT"
+            echo "tsrs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! git diff --quiet HEAD^1 HEAD -- packages/embed/rust packages/embed/build.sh packages/embed/src/embed.wasm packages/embed/src/wasm-sha256.ts; then
@@ -445,6 +451,12 @@ jobs:
             echo "oxc=true" >> "$GITHUB_OUTPUT"
           else
             echo "oxc.wasm's glue, build and pin are main's: nothing to prove." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if ! git diff --quiet HEAD^1 HEAD -- packages/compiler/tsrs-wasm .github/actions/tsrs-wasm-build .github/workflows/build-tsrs-wasm.yml ||
+            [ "$(git show HEAD^1:pnpm-workspace.yaml | grep '"@tsrs/wasm":')" != "$(grep '"@tsrs/wasm":' pnpm-workspace.yaml)" ]; then
+            echo "tsrs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tsrs.wasm's build, pin and version are main's: nothing to prove." >> "$GITHUB_STEP_SUMMARY"
           fi
         env:
           EVENT: ${{ github.event_name }}
@@ -460,6 +472,11 @@ jobs:
       - name: oxc.wasm's pin is its glue's build
         if: ${{ !cancelled() && steps.changed.outputs.oxc == 'true' }}
         uses: ./.github/actions/oxc-wasm-build
+        with:
+          check: true
+      - name: tsrs.wasm's pin is its version's build
+        if: ${{ !cancelled() && steps.changed.outputs.tsrs == 'true' }}
+        uses: ./.github/actions/tsrs-wasm-build
         with:
           check: true
 

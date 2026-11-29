@@ -55,8 +55,9 @@ const watched: Watched[] = [
   // build.ts (build-package-builder.ts) is watched as build.ts is; and
   // Ultracite's config, worked out as the compiler is built.
   { dir: root, only: buildModule },
-  // And oxc.wasm read by its pin.
+  // And oxc.wasm and tsrs.wasm read by their pins.
   { dir: path.join(root, "oxc-wasm"), only: oneOf("pin.json") },
+  { dir: path.join(root, "tsrs-wasm"), only: oneOf("pin.json", "build.sh") },
 ];
 
 /** How long after a watch fails it is started again. */

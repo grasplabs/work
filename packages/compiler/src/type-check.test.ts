@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-
 import { describe, expect, it } from "vite-plus/test";
 
+import { tsrsWasmModule } from "../tsrs-wasm/wasm.ts";
 import {
   diagnosticsOfRun,
   pageTarget,
@@ -17,15 +15,9 @@ import type { KitTypes, TypeTarget } from "./type-check.ts";
 // check collects, resolution alone decides. Builds hold every App file to
 // it through the checker's isolate (apps/core/test/type-check-parity.test.ts).
 
-// Made as Node makes a module; the Workers types this package is checked
-// with type the class as one only the runtime makes.
-const made: unknown = Reflect.construct(WebAssembly.Module, [
-  readFileSync(createRequire(import.meta.url).resolve("@tsrs/wasm/tsrs.wasm")),
-]);
-if (!(made instanceof WebAssembly.Module)) {
-  throw new TypeError("tsrs's WebAssembly didn't compile");
-}
-const tsrs = made;
+// The module the checker's isolate runs (tsrs-wasm/), compiled as Node
+// compiles it.
+const tsrs = await tsrsWasmModule();
 
 const kit: KitTypes = {
   files: {

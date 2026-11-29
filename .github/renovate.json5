@@ -108,6 +108,15 @@
       groupName: "github actions",
       matchManagers: ["github-actions"],
     },
+    // The type checker's tsrs.wasm is built from this package's source
+    // (packages/compiler/tsrs-wasm): CI fails on a bump until the module
+    // is built from the new version and pinned, in the same pull request.
+    {
+      matchPackageNames: ["@tsrs/wasm"],
+      prBodyNotes: [
+        "Set `tsrs` in `packages/compiler/tsrs-wasm/pin.json` to the commit of tsrs's tag for this version and push: the Build tsrs WASM workflow builds and publishes the module. Then pin the SHA-256 it prints as `sha256`. CI fails until both are done.",
+      ],
+    },
     // App code's oxlint, oxfmt and oxc-parser move only with oxc.wasm,
     // which is built from their release (packages/compiler/oxc-wasm/pin.json).
     {

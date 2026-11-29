@@ -1,5 +1,4 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -22,6 +21,7 @@ import {
   tsrsEnvironment,
 } from "./src/type-check.ts";
 import type { CompilerOptions, KitTypes } from "./src/type-check.ts";
+import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
 // The two ways the type check is faster than tsrs's defaults, each held to
 // what it replaces, over the kit's types as a release ships them
@@ -30,12 +30,7 @@ import type { CompilerOptions, KitTypes } from "./src/type-check.ts";
 // `memoryFileSystem` does, and lazy declaration parsing (`tsrsEnvironment`)
 // finds what parsing every declaration file whole finds.
 
-const tsrs: unknown = Reflect.construct(WebAssembly.Module, [
-  readFileSync(createRequire(import.meta.url).resolve("@tsrs/wasm/tsrs.wasm")),
-]);
-if (!(tsrs instanceof WebAssembly.Module)) {
-  throw new TypeError("tsrs's WebAssembly didn't compile");
-}
+const tsrs = await tsrsWasmModule();
 
 let kit: KitTypes = { files: {}, resolved: {} };
 

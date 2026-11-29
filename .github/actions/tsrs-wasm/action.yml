@@ -1,0 +1,35 @@
+# tsrs.wasm, the type checker's module, as the compiler builds it in, from
+# this repo's pre-release that packages/compiler/tsrs-wasm/release.ts
+# names, checked against the SHA-256 pin.json pins
+# (packages/compiler/tsrs-wasm/wasm.ts), as .github/actions/oxc-wasm
+# fetches oxc.wasm: through GitHub's API with the job's token, restored
+# from the Actions cache by its release first, and saved only by a job
+# that says so.
+name: tsrs.wasm
+description: Restore or download the pinned tsrs.wasm into the compiler's node_modules
+
+inputs:
+  save:
+    description: "Save tsrs.wasm when its cache missed: true or false"
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: release
+      shell: bash
+      run: echo "release=$(node packages/compiler/tsrs-wasm/release.ts)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/compiler/node_modules/.cache/tsrs-wasm
+        key: tsrs-wasm-${{ steps.release.outputs.release }}-${{ hashFiles('packages/compiler/tsrs-wasm/pin.json') }}
+    - shell: bash
+      run: node packages/compiler/tsrs-wasm/wasm.ts
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    - if: steps.cache.outputs.cache-hit != 'true' && inputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/compiler/node_modules/.cache/tsrs-wasm
+        key: tsrs-wasm-${{ steps.release.outputs.release }}-${{ hashFiles('packages/compiler/tsrs-wasm/pin.json') }}

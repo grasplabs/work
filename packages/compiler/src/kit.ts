@@ -134,7 +134,7 @@ export const compilerAssets = {
    * may import resolves among them.
    */
   types: "types.json",
-  /** tsrs's WebAssembly, the type checker's (`@tsrs/wasm`). */
+  /** tsrs's WebAssembly, the type checker's, as pinned (tsrs-wasm/). */
   tsrsWasm: "tsrs.wasm",
 } as const;
 
