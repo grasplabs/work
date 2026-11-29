@@ -8,6 +8,7 @@ import type {
   ChatReplyUsage,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { routerSecretHeader } from "@grasp-os/shared/router";
@@ -37,6 +38,7 @@ import {
   returnedText,
   setObjectEnv,
   waitingStep,
+  refusingCallsOf,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -2300,6 +2302,81 @@ describe("chats", () => {
       left: [],
       rows: { count: 0 },
       recorded: [0],
+    });
+  });
+
+  it("finish deleting only once their own object was told, carrying out nothing of theirs meanwhile", async () => {
+    const ann = await person();
+    const chat = await startedChat(ann, "Going");
+    const own = chatSession(env, {
+      workspaceId: personalWorkspaceId(ann.userId),
+      chatId: chatIdSchema.parse(chat.id),
+    });
+    const request = JSON.stringify({ title: "Gate code" });
+    const held = await own.holdAppCall(
+      ann.userId,
+      {
+        agentId: chatAgentId,
+        appId: crypto.randomUUID(),
+        function: "notes.create",
+        kind: "mutation",
+        request,
+        requestHash: await sha256Hex(request),
+      },
+      Date.now()
+    );
+    const kept = objectOf(ann);
+    // The chat's own object can't be told at the first try, and what the
+    // deletion asks of connect is counted.
+    let declines = 0;
+    const { CHAT_SESSIONS: sessions, CONNECT: connect } = env;
+    await runInDurableObject(kept, (instance) => {
+      Reflect.set(
+        envOf(instance),
+        "CHAT_SESSIONS",
+        refusingCallsOf(sessions, "markDeleting")
+      );
+      Reflect.set(envOf(instance), "CONNECT", {
+        declineChatActions: async (
+          asked: Parameters<typeof connect.declineChatActions>[0]
+        ) => {
+          declines += 1;
+          return await connect.declineChatActions(asked);
+        },
+      });
+    });
+    await ann.chats.remove(chat.id);
+    const meanwhile = {
+      declines,
+      waiting: await deletesOf(kept),
+      confirmed: await outcome(
+        own.decideHeldAppCall(
+          ann.userId,
+          "web",
+          held.id,
+          { confirm: true, requestHash: held.requestHash },
+          Date.now()
+        )
+      ),
+    };
+    await runInDurableObject(kept, (instance) => {
+      Reflect.set(envOf(instance), "CHAT_SESSIONS", sessions);
+      Reflect.set(envOf(instance), "CONNECT", connect);
+    });
+    await finishDeletesNow(kept);
+
+    expect({
+      meanwhile,
+      left: await deletesOf(kept),
+      opened: await outcome(own.firstPage(ann.userId, null)),
+    }).toStrictEqual({
+      meanwhile: {
+        declines: 0,
+        waiting: [{ chatId: chat.id, attempts: 1 }],
+        confirmed: "agent.chat_not_found",
+      },
+      left: [],
+      opened: "agent.chat_not_found",
     });
   });
 

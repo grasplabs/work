@@ -916,9 +916,11 @@ export class ChatSession extends DurableObject<Env> {
   ): Promise<HeldAppCallRow> {
     await this.#ownedBy(personId, via);
     await this.#lapseHeld(now);
-    // Never carried out with what an erasure took (`#dropErasedCopies`).
+    // Never carried out with what an erasure took (`#dropErasedCopies`),
+    // nor once its person's object no longer holds the chat.
     if (decision.confirm) {
       await this.#erasureChecked();
+      await this.#stillHeld();
     }
     this.#stillHere();
     const decided = this.ctx.storage.transactionSync(() =>
@@ -2031,6 +2033,23 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
+   * Refuses, as no such chat, once its person's object no longer holds it
+   * (being deleted, its person being erased), asked again now: before
+   * anything of the chat is carried out, as that object's word that it is
+   * going (`markDeleting`) may not have reached this one yet. Marked so
+   * from then on.
+   */
+  async #stillHeld(): Promise<void> {
+    const ref = this.#ref();
+    if (
+      (await workspace(this.env, ref.workspaceId).chatFacts(ref)) === undefined
+    ) {
+      this.markDeleting();
+      throw agentErrors.create("agent.chat_not_found");
+    }
+  }
+
+  /**
    * What the chat is; `undefined` for a chat gone, or one its person's
    * object doesn't hold. Asked of that object once, as the object first
    * serves the chat (`Workspace.chatFacts`), and kept: a call that can't
@@ -2879,9 +2898,7 @@ export class ChatSession extends DurableObject<Env> {
   /**
    * `personId`'s decisions on the calls their own chat's code step `step`
    * waits on (`ChatHarness.decide`): each taken at once, and carried out
-   * by the step once every call is decided. An approval is carried out
-   * only once what the chat read was checked against what an erasure
-   * took (pending-actions.ts `confirmHeld`), else it waits again.
+   * by the step once every call is decided.
    */
   async decide(
     personId: string,
@@ -2901,6 +2918,10 @@ export class ChatSession extends DurableObject<Env> {
       .safeParse({ step, decisions });
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_request");
+    }
+    // Nothing approved is carried out once the chat is going.
+    if (parsed.data.decisions.some(({ decision }) => decision === "approve")) {
+      await this.#stillHeld();
     }
     const decided = await this.#work(
       async (harness) =>

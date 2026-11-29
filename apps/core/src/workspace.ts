@@ -1836,7 +1836,7 @@ export class Workspace extends DurableObject<Env> {
     if (marked.length > 0) {
       await this.#healRunning(marked);
     }
-    await this.#markDeleting([chat.id], person, by, true);
+    this.#markDeleting([chat.id], person, by, true);
     await this.#armDeletes();
     await this.#tryDelete(chat.id);
   }
@@ -1883,7 +1883,7 @@ export class Workspace extends DurableObject<Env> {
     const going = conversations.flatMap(({ id }) =>
       this.#isRunning(id) ? [] : [id]
     );
-    await this.#markDeleting(going, person, by, {
+    this.#markDeleting(going, person, by, {
       actor: by,
       action: "chat.apps_deleted",
       target: { type: "person", id: personId },
@@ -1917,16 +1917,14 @@ export class Workspace extends DurableObject<Env> {
    * is told, so a reset meanwhile never deletes unrecorded.
    * Refused (`agent.busy`) while the agent of any works in it, as the
    * caller found after `#healRunning`, with nothing awaited between. Each
-   * chat's own object is told, so it refuses everything from then on, as
-   * it does once erased (chat-session.ts `markDeleting`): one it can't be
-   * told is erased all the same by the steps that follow.
+   * chat's own object is told first of the steps (`#deleteSteps`).
    */
-  async #markDeleting(
+  #markDeleting(
     ids: readonly ChatId[],
     person: ConnectionPerson,
     by: AuditActor,
     audited: true | AuditEntry
-  ): Promise<void> {
+  ): void {
     if (ids.some((id) => this.#isRunning(id))) {
       throw agentErrors.create("agent.busy");
     }
@@ -1950,20 +1948,6 @@ export class Workspace extends DurableObject<Env> {
       }
     });
     this.#listChanged();
-    await Promise.all(
-      ids.map(async (id) => {
-        try {
-          await this.#toSession(id, async (session) => {
-            await session.markDeleting();
-          });
-        } catch (error) {
-          log.warn("chat.deleting_untold", {
-            chatId: id,
-            ...errorFields(error),
-          });
-        }
-      })
-    );
   }
 
   /**
@@ -2146,7 +2130,10 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Each step of deleting chat `id` (`chatDeletes`), every one safe to
-   * repeat: erases its turns from its person's own Brain (`eraseChat`,
+   * repeat: tells its own object first, which refuses everything from
+   * then on, as it does once erased (chat-session.ts `markDeleting`), so
+   * nothing else runs, and the deletion is tried again, until it has;
+   * erases its turns from its person's own Brain (`eraseChat`,
    * which also closes the chat there, so no turn is handed over after),
    * rejects every write its agent holds (connect's `declineChatActions`,
    * each recorded there), revokes every connection granted or asked for
@@ -2179,6 +2166,9 @@ export class Workspace extends DurableObject<Env> {
       return;
     }
     const { person, actor: by, audited } = marked;
+    await this.#toSession(id, async (session) => {
+      await session.markDeleting();
+    });
     await eraseChat(this.env, person.userId, id);
     const ref = this.#refOf(id);
     const declined = await this.env.CONNECT.declineChatActions({
