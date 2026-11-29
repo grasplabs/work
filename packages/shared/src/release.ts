@@ -53,7 +53,8 @@ export const MAX_MANIFEST_BYTES = 1_900_000;
  * Most blobs a release may name: a bound on a broken manifest, a little
  * over what a manifest of {@link MAX_MANIFEST_BYTES} can name. The build
  * refuses more and the admin's import reads no release with more. Today's
- * release names about 5,000, most of them the App kit's files.
+ * release names about 1,260: 168 modules, 349 migrations and 745 static
+ * assets, the App kit's some 60 files among them.
  */
 export const MAX_BLOBS_PER_RELEASE = 6000;
 
