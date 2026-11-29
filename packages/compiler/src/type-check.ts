@@ -37,6 +37,7 @@ import type {
 
 import { generatedModules, serverSdkImports, testExpect } from "./app-code.ts";
 import type { Diagnostic } from "./diagnostic.ts";
+import { hostGeneratedFolder } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
@@ -489,10 +490,17 @@ export const typeCheck = (
       ...options,
       paths,
       // The kit's declarations are never checked (only App files'
-      // diagnostics count), and skipping them is most of a check's time:
-      // only an App with declaration files of its own, which must be
-      // checked, has the library checked with them.
-      skipLibCheck: !app.some((path) => path.endsWith(".d.ts")),
+      // diagnostics count), and skipping them is most of a check's time
+      // and lets tsrs parse them lazily: only an App with declaration
+      // files of its own, which must be checked, has the library checked
+      // with them. The host's under `.grasp/` (an approved package's
+      // `declare module` line, worker.ts `packageDeclarations`) are not
+      // the App's: with them, a check took 32 to 51 MB more memory and
+      // twice to four times the time (November 2026).
+      skipLibCheck: !app.some(
+        (path) =>
+          path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
+      ),
     },
     files: app.map((path) => `./${path}`),
   });
