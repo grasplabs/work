@@ -441,6 +441,9 @@ export class ChatSession extends DurableObject<Env> {
   /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
   #live: LiveTurn | undefined;
 
+  /** The ID of the turn that took the chat last (`#live`), ended or not. */
+  #lastTurn: string | undefined;
+
   /** Each `ask` this object answers now, by its turn's ID (`ask`). */
   readonly #asking = new Map<
     string,
@@ -3108,6 +3111,7 @@ export class ChatSession extends DurableObject<Env> {
     const live =
       taking ?? liveTurnOf(turnId, chat.agentId, false, askerOf(asker));
     this.#live = live;
+    this.#lastTurn = turnId;
     try {
       const end = await this.#work(
         async (harness) => await harness.rejoin(turnId)
@@ -3458,6 +3462,7 @@ export class ChatSession extends DurableObject<Env> {
     // Taken before the first await, so a second question waits its turn.
     const live = liveTurnOf(turnId, chat.agentId, unattended, askerOf(asker));
     this.#live = live;
+    this.#lastTurn = turnId;
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
@@ -3623,18 +3628,12 @@ export class ChatSession extends DurableObject<Env> {
 
   /**
    * Ends what the object holds of `live`, the chat's turn, however it
-   * ended: its partial answer and output dropped, and its list told it
-   * runs no more, before its asker hears it ended. What it used, the
-   * cache's share included, is in its record (turn-records.ts).
+   * ended: its partial answer and output dropped while the chat is still
+   * its own, so they never clear a next turn's, and its list told it runs
+   * no more, before its asker hears it ended. What it used, the cache's
+   * share included, is in its record (turn-records.ts).
    */
   async #endLive(live: LiveTurn): Promise<void> {
-    // Refused before it started: the chat stays with the agent it had.
-    live.unstarted?.();
-    live.underWay.resolve(false);
-    live.ended.resolve();
-    this.#live = undefined;
-    // Its asker has each memory saved for it, or it was retired, first.
-    await Promise.allSettled(live.saving);
     // A turn that stopped short of a step's result shows no output on.
     const { output } = this.#runs;
     if (output !== undefined) {
@@ -3642,6 +3641,13 @@ export class ChatSession extends DurableObject<Env> {
     }
     Object.assign(this.#shown, { partial: null, waiting: null });
     this.#watchChanged();
+    // Refused before it started: the chat stays with the agent it had.
+    live.unstarted?.();
+    live.underWay.resolve(false);
+    live.ended.resolve();
+    this.#live = undefined;
+    // Its asker has each memory saved for it, or it was retired, first.
+    await Promise.allSettled(live.saving);
     if (live.started) {
       this.#tellList();
       await this.#listing;
@@ -4055,8 +4061,10 @@ export class ChatSession extends DurableObject<Env> {
     key?: string
   ): Promise<Answer["outcome"]> {
     let underWay = false;
+    const turnId = crypto.randomUUID();
     try {
       const { end } = await this.#turn(chat, listed, question, unattended, {
+        turnId,
         started: () => {
           underWay = true;
           started?.resolve(true);
@@ -4069,8 +4077,12 @@ export class ChatSession extends DurableObject<Env> {
         started.reject(error);
         return "failed";
       }
-      this.#shown.stopped = stopReason(chat.ref.chatId, error);
-      this.#watchChanged();
+      // Shown only while no later turn took the chat, as one may have as
+      // this one ended (`#endLive`): that one's stop is the chat's now.
+      if (this.#lastTurn === turnId) {
+        this.#shown.stopped = stopReason(chat.ref.chatId, error);
+        this.#watchChanged();
+      }
       return "failed";
     }
   }

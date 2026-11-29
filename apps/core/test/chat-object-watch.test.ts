@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
@@ -9,10 +10,12 @@ import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
   model,
+  pausedReply,
   personalChatsOf,
   says,
   setObjectEnv,
   steeredObjects,
+  toolStep,
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
@@ -420,6 +423,102 @@ describe("a chat followed on its own object", () => {
           ),
         }).toStrictEqual({ unmasked: 0, withheld: true });
       } finally {
+        await restore();
+      }
+    }
+  );
+
+  it(
+    "keeps a next turn's answer streaming in while the turn before still hands its asker a memory it saved",
+    slow,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const second = pausedReply(says("Second answer, still streaming."), 6);
+      const statement = "Depot opens at nine";
+      const chats = await personalChatsOf(
+        userId,
+        toolStep("remember", {
+          about: { kind: "customer", name: "Depot" },
+          type: "fact",
+          statement,
+          quote: statement,
+        }),
+        says(JSON.stringify({ theirs: true })),
+        says("Noted."),
+        second.reply
+      );
+      const { chat } = await chats.newChat();
+      const object = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      // The asker's object takes the memory slowly: by flags, as workerd
+      // won't let one request wait on another's promise.
+      const notice = { held: true, reached: false };
+      const restore = await setObjectEnv(object, {
+        WORKSPACES: steeredObjects(env.WORKSPACES, {
+          memorySaved:
+            (own) =>
+            async (...args) => {
+              notice.reached = true;
+              while (notice.held) {
+                // oxlint-disable-next-line no-await-in-loop -- until the test says
+                await scheduler.wait(20);
+              }
+              return await own(...args);
+            },
+        }),
+      });
+      try {
+        const page = await followedChat(object, userId);
+        const ask = async (text: string) =>
+          await object.ask(
+            userId,
+            { title: "Questions", make: null },
+            { text, model },
+            { unattended: false, turnId: crypto.randomUUID(), remembers: true }
+          );
+        const first = ask(`${statement} from now on, just so you know.`);
+        await vi.waitFor(() => {
+          expect(notice.reached).toBeTruthy();
+        }, carried);
+        // The next turn, asked as soon as the first one frees the chat, its
+        // answer streaming in as the first still waits on its notice.
+        const next: { asked?: Promise<unknown>; busy: boolean } = {
+          busy: false,
+        };
+        await vi.waitFor(() => {
+          if (next.asked === undefined || next.busy) {
+            next.busy = false;
+            next.asked = ask("And now?").catch((error: unknown) => {
+              if (agentErrors.codeOf(error) !== "agent.busy") {
+                throw error;
+              }
+              next.busy = true;
+            });
+          }
+          expect(
+            page.frames.some(({ partial }) => partial !== null)
+          ).toBeTruthy();
+        }, carried);
+        notice.held = false;
+        await first;
+        // Whatever the page is sent next shows the answer still coming.
+        await object.heldChanged(userId);
+        const after = await vi.waitFor(() => {
+          const frame = page.frames.findLast(({ held }) => held > 0);
+          expect(frame).toBeDefined();
+          return frame;
+        }, carried);
+        second.release();
+        await next.asked;
+
+        expect({ streaming: after?.partial !== null }).toStrictEqual({
+          streaming: true,
+        });
+      } finally {
+        notice.held = false;
+        second.release();
         await restore();
       }
     }
