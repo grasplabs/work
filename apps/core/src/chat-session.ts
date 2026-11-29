@@ -590,12 +590,27 @@ export class ChatSession extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    // Its own tables beside pi's (db/chat/schema.ts); none for an erased
-    // object, which keeps nothing but that it is.
-    if (ctx.storage.kv.get(erasedKey) !== true) {
-      migrateOnWake(ctx, migrations);
+    // Its own tables beside pi's (db/chat/schema.ts), once it holds a
+    // chat (`#factsOrNone`); none for an erased object, which keeps
+    // nothing but that it is.
+    if (this.#host.transcript.facts !== undefined && !this.#erased()) {
+      this.#migrate();
       // No run is open as the object wakes: a restart ended each.
       this.#runs.closeInterrupted();
+    }
+  }
+
+  /** Whether its own tables are made in this object's life (`#migrate`). */
+  #migrated = false;
+
+  /**
+   * Makes the object's own tables, once a life: only for a chat its
+   * person's object holds, so a chat ID nobody made leaves nothing.
+   */
+  #migrate(): void {
+    if (!this.#migrated) {
+      migrateOnWake(this.ctx, migrations);
+      this.#migrated = true;
     }
   }
 
@@ -2068,6 +2083,7 @@ export class ChatSession extends DurableObject<Env> {
       if (held === undefined || this.#erased()) {
         return undefined;
       }
+      this.#migrate();
       transcript.keepFacts({ ...held, privateRead: false });
     }
     return transcript.facts;
@@ -2580,7 +2596,8 @@ export class ChatSession extends DurableObject<Env> {
    * serves any call. Never once the object is erased: its chat is gone.
    */
   async #harness(): Promise<ChatHarness> {
-    if (this.#erased()) {
+    // Never for a chat this object doesn't hold: pi keeps nothing of one.
+    if ((await this.#factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
     this.#opened ??= this.#open();
@@ -4114,6 +4131,8 @@ export class ChatSession extends DurableObject<Env> {
     if (this.ctx.storage.kv.get(erasedKey) === true) {
       return;
     }
+    // Its outbox is read below, made first for one that never held its chat.
+    this.#migrate();
     this.#erasing = true;
     const opened = this.#opened;
     this.#opened = undefined;

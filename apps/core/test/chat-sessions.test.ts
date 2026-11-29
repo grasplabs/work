@@ -168,13 +168,16 @@ const platformError = (message: string, marks: Record<string, boolean>) =>
 
 describe("a chat's ChatSession", () => {
   it("keeps its own tables beside pi's, and none once erased", async () => {
-    const id = personalWorkspaceId("own-tables");
-    const chatId = crypto.randomUUID();
-    const before = await tablesOf(id, chatId);
-    await chatSession(env, {
+    const { id, chat } = await chatOf(`own-tables-${crypto.randomUUID()}`);
+    const chatId = chat.id;
+    const object = chatSession(env, {
       workspaceId: id,
       chatId: chatIdSchema.parse(chatId),
-    }).erase();
+    });
+    // Made as the object first serves its chat.
+    await object.chatState();
+    const before = await tablesOf(id, chatId);
+    await object.erase();
     expect({
       before: before.toSorted(),
       after: await tablesOf(id, chatId),

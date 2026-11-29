@@ -4,6 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
@@ -186,9 +187,11 @@ describe("what a chat is, in its own object", () => {
     }
     const kept = await runInDurableObject(object, (_instance, state) => ({
       facts: state.storage.kv.get("chat") ?? null,
-      messages: state.storage.sql
-        .exec<{ count: number }>("SELECT count(*) AS count FROM messages")
-        .one().count,
+      tables: state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+        )
+        .toArray().length,
     }));
     const back = await chat.ask("Are you there now?");
     expect({
@@ -198,9 +201,33 @@ describe("what a chat is, in its own object", () => {
       state: await object.chatState(),
     }).toStrictEqual({
       away: [true, true, true],
-      kept: { facts: null, messages: 0 },
+      kept: { facts: null, tables: 0 },
       back: "Here.",
       state: { agentId: chat.agent.agentId },
+    });
+  });
+
+  it("keeps nothing for a chat its person's object never made, refusing every call", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const object = chatSession(env, {
+      workspaceId: personalWorkspaceId(userId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    });
+    const refused = [
+      await outcome(object.firstPage(userId, null)),
+      await outcome(object.files(userId)),
+    ];
+    const tables = await runInDurableObject(object, (_instance, state) =>
+      state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'"
+        )
+        .toArray()
+        .map(({ name }) => name)
+    );
+    expect({ refused, tables }).toStrictEqual({
+      refused: ["agent.chat_not_found", "agent.chat_not_found"],
+      tables: [],
     });
   });
 
