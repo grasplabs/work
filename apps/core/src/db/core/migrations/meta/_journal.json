@@ -2115,6 +2115,13 @@
       "when": 1795867343518,
       "tag": "0301_chats_by_ref_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 302,
+      "version": "6",
+      "when": 1795908615380,
+      "tag": "0302_dead_draft_tables",
+      "breakpoints": true
     }
   ]
 }

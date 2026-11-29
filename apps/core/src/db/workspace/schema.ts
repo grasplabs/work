@@ -304,9 +304,10 @@ export const memoryUses = sqliteTable(
 );
 
 // Unused since the App's one shared draft (drafts.ts) replaced each
-// chat's drafts and their previews: nothing reads or writes these, and a
-// chat's rows go with it. Kept so a roll back to the release before still
-// has them; dropped in a later release (expand, then contract).
+// chat's drafts: nothing reads or writes these, and migration 0048
+// emptied them. Kept while the release before, which deletes a chat's
+// rows here with the chat, may serve or be rolled back to; dropped in a
+// later release (expand, then contract).
 
 /**
  * A chat's drafts: one per App its agent writes to, over the version it
@@ -822,56 +823,6 @@ export const customWidgets = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.personId, table.id] })]
 );
-
-// Unused since each App's one preview (app-preview.ts) replaced each
-// chat's: nothing reads or writes these. Kept so a roll back to the
-// release before still has them; dropped in a later release (expand, then
-// contract).
-
-/**
- * Unused since a draft's preview seals the draft where it runs it
- * (draft-runs.ts): kept while a release that writes it may serve or be
- * rolled back to, and dropped in a later release.
- */
-export const previewReleases = sqliteTable(
-  "preview_releases",
-  {
-    chatId: text("chat_id").$type<ChatId>().notNull(),
-    appId: text("app_id").notNull(),
-    revision: integer().notNull(),
-    version: integer().notNull(),
-    manifest: text().notNull(),
-    manifestHash: text("manifest_hash").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.chatId, table.appId] })]
-);
-
-/** Unused, with `previewReleases`, and dropped with it. */
-export const previewReleaseArtifacts = sqliteTable(
-  "preview_release_artifacts",
-  {
-    chatId: text("chat_id").$type<ChatId>().notNull(),
-    appId: text("app_id").notNull(),
-    sha256: text().notNull(),
-    content: text().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.chatId, table.appId, table.sha256] }),
-  ]
-);
-
-/**
- * The throwaway stores a chat's previews of its drafts of an App ran on.
- * Unused since each App's one preview keeps its own (app-preview.ts):
- * nothing reads or writes it. Kept so a roll back to the release before
- * still has it; dropped in a later release (expand, then contract).
- */
-export const previewStores = sqliteTable("preview_stores", {
-  storeId: text("store_id").primaryKey(),
-  chatId: text("chat_id").$type<ChatId>().notNull(),
-  appId: text("app_id").notNull(),
-  revision: integer().notNull(),
-});
 
 /**
  * The keys the person's page gave what it asked for once (`ChatsApi.create`,

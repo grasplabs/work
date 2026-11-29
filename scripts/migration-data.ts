@@ -43,11 +43,9 @@ import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
  */
 export const skippedTables: Readonly<Record<string, readonly string[]>> = {
   "apps/core/src/db/core/migrations": [
-    // Triggers refuse rows unless the run, App, workflow or candidate they
-    // name exists in a given state.
+    // Triggers refuse rows unless the run, App or workflow they name exists
+    // in a given state.
     "accounts",
-    "app_candidate_reports",
-    "app_candidates",
     "dependency_admission_refusals",
     "dependency_build_leases",
     "dependency_locks",

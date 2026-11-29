@@ -202,13 +202,8 @@ import {
   chatBuildJobs,
   chatCodeRuns,
   chatDeletes,
-  chatDraftContents,
-  chatDraftFiles,
-  chatDraftVersionFiles,
-  chatDraftVersions,
   maxToolCallIdChars,
   chatDocuments,
-  chatDrafts,
   chatFileParts,
   chatFiles,
   chatMessages,
@@ -7129,9 +7124,6 @@ export class Workspace extends DurableObject<Env> {
         .delete(chatToolEvents)
         .where(eq(chatToolEvents.chatId, id))
         .run();
-      // What an earlier release kept of the chat's own drafts (schema.ts):
-      // rows that name it, which go with it.
-      this.#dropChatDrafts(id);
       this.#db
         .delete(chatRequestKeys)
         .where(eq(chatRequestKeys.chatId, id))
@@ -7708,28 +7700,6 @@ export class Workspace extends DurableObject<Env> {
     }
     this.#worked.set(chat.data, (this.#worked.get(chat.data) ?? 0) + 1);
     this.#changed(chat.data);
-  }
-
-  /**
-   * Deletes what an earlier release kept of chat `id`'s own drafts and
-   * their previews (schema.ts: unused since the App's one shared draft):
-   * its rows name the chat, so they go with it.
-   */
-  #dropChatDrafts(id: ChatId): void {
-    this.#db.delete(chatDraftFiles).where(eq(chatDraftFiles.chatId, id)).run();
-    this.#db
-      .delete(chatDraftVersionFiles)
-      .where(eq(chatDraftVersionFiles.chatId, id))
-      .run();
-    this.#db
-      .delete(chatDraftContents)
-      .where(eq(chatDraftContents.chatId, id))
-      .run();
-    this.#db
-      .delete(chatDraftVersions)
-      .where(eq(chatDraftVersions.chatId, id))
-      .run();
-    this.#db.delete(chatDrafts).where(eq(chatDrafts.chatId, id)).run();
   }
 
   /**
