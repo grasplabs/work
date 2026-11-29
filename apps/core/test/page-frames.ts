@@ -1,12 +1,40 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { pageFramePath } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { env, exports } from "cloudflare:workers";
 import { z } from "zod";
 
 import { frameKey } from "../src/page-frame.ts";
+import type { FrameCode } from "../src/page-frame.ts";
 
 // What a browser loads for a page's frame, through core's own routes:
 // the frame's document for a build, its policy, and each module it names.
+
+/**
+ * `modules` as a build's kit (`FrameCode`): each a file of its own, named
+ * by the hash of its code, as a build that loads no file of the release's.
+ */
+export const kitOf = async (
+  modules: Record<string, string>
+): Promise<Pick<FrameCode, "kit" | "kitCode" | "lazyKit">> => {
+  const files = await Promise.all(
+    Object.entries(modules).map(
+      async ([name, code]) => [name, await sha256Hex(code), code] as const
+    )
+  );
+  return {
+    kit: Object.fromEntries(files.map(([name, file]) => [name, file])),
+    kitCode: Object.fromEntries(files.map(([, file, code]) => [file, code])),
+    lazyKit: [],
+  };
+};
+
+/** A build's kit when it loads none of it. */
+export const noKit: Pick<FrameCode, "kit" | "kitCode" | "lazyKit"> = {
+  kit: {},
+  kitCode: {},
+  lazyKit: [],
+};
 
 /** A request to core as the router sends it, for `path`. */
 export const routed = async (
@@ -264,12 +292,25 @@ export const appModulesOf = ({
 }: Pick<LoadedFrame, "modules">): string[] =>
   Object.keys(modules).filter((name) => name.startsWith("app~"));
 
-/** The kit's modules of a frame, with their code. */
+/** The kit's modules of a frame, by the names its import map gives them, with their file's code. */
 export const kitModulesOf = ({
   modules,
 }: LoadedFrame): Record<string, string> =>
   Object.fromEntries(
     Object.entries(modules).filter(([name]) => !name.startsWith("app~"))
+  );
+
+/** The kit's file an address names (`/_kit/<file>.js`). */
+export const kitFileOf = (address: string): string =>
+  /\/_kit\/(?<file>[0-9a-f]{64})\.js$/u.exec(new URL(address).pathname)?.groups
+    ?.file ?? "";
+
+/** The addresses of the kit's files a frame's import map names, by name. */
+export const kitAddressesOf = ({
+  addresses,
+}: Pick<LoadedFrame, "addresses">): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(addresses).filter(([name]) => !name.startsWith("app~"))
   );
 
 /**

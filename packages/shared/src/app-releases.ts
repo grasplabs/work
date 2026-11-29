@@ -231,7 +231,7 @@ export const versionErrors = defineErrorFamily({
   "version.export_secret_found":
     "A file of this App or of a workflow it binds holds what looks like a secret, so it can't be exported. Remove it from that file, publish or seal again, then export.",
   "version.format_unsupported":
-    "This version was sealed in a release format this platform doesn't read. Publish a new version.",
+    "This version was sealed in a release format this platform doesn't read. Publish the App again: its draft publishes as it is, sealed on this release.",
   "version.manifest_corrupt":
     "This version's sealed manifest no longer matches its hash.",
   "version.artifact_corrupt":

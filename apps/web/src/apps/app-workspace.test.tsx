@@ -730,18 +730,24 @@ class PreviewingCore extends RpcTarget {
   readonly #refusal: string | undefined;
   readonly #bundle: PreviewBundle | undefined;
   readonly #held: Promise<unknown> | undefined;
+  readonly #pages: boolean;
   readonly #neverBuilt = Promise.withResolvers<never>().promise;
 
-  /** With `held`, the first open answers only once it settles. */
+  /**
+   * With `held`, the first open answers only once it settles; with
+   * `pages`, the live App's pages open as its preview does.
+   */
   constructor(
     refusal?: string,
     bundle?: PreviewBundle,
-    held?: Promise<unknown>
+    held?: Promise<unknown>,
+    pages = false
   ) {
     super();
     this.#refusal = refusal;
     this.#bundle = bundle;
     this.#held = held;
+    this.#pages = pages;
   }
 
   authenticate(): this {
@@ -760,6 +766,19 @@ class PreviewingCore extends RpcTarget {
 
   get preview(): this {
     return this;
+  }
+
+  /** The live App's pages, with `pages` (constructor): none otherwise. */
+  get pages(): this {
+    if (!this.#pages) {
+      throw new Error("No pages here.");
+    }
+    return this;
+  }
+
+  /** Core pushes no other version of the App here. */
+  async watchVersion(): Promise<never> {
+    return await this.#neverBuilt;
   }
 
   async open(...args: unknown[]): Promise<PreviewBundle> {
@@ -1141,6 +1160,66 @@ describe(AppWorkspace, () => {
       nothingOnlyTheirs: { teams: true, previews: 0, offered: false },
       changes: { teams: false, previews: 1, offered: true },
       definitionOnly: { teams: false, previews: 1, offered: true },
+    });
+  });
+
+  it("offers Publish again on a version published before a Grasp update once the draft is read with no changes, and publishes the revision read", async () => {
+    const seen: Record<string, unknown> = {};
+    const published: number[] = [];
+    for (const [state, draft] of [
+      // Still being read: nothing to publish yet.
+      ["reading", async () => await Promise.withResolvers<Draft>().promise],
+      // Changes only its builders see: they publish them from the bar.
+      ["changed", async () => await Promise.resolve(draftOf("invoice-desk"))],
+      [
+        "unchanged",
+        async () =>
+          await Promise.resolve({
+            ...draftOf("invoice-desk", []),
+            revision: 4,
+          }),
+      ],
+    ] as const) {
+      socketsTo(
+        new PreviewingCore(
+          "version.format_unsupported",
+          undefined,
+          undefined,
+          true
+        )
+      );
+      const { apps, published: madeLive } = fakeApps();
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        apps,
+        identityOf(false),
+        undefined,
+        undefined,
+        undefined,
+        draft,
+        async (_app, revision) => {
+          published.push(revision);
+          return await Promise.resolve(madeLive(2));
+        },
+        undefined,
+        "live"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      const again = [...document.querySelectorAll("button")].find(
+        (element) => wordsOf(element) === "Publish again"
+      );
+      seen[state] = again !== undefined;
+      if (again !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        await press(again);
+      }
+      takenDown();
+    }
+
+    expect({ seen, published }).toStrictEqual({
+      seen: { reading: false, changed: false, unchanged: true },
+      published: [4],
     });
   });
 

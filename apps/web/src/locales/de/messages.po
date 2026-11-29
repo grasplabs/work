@@ -1037,6 +1037,7 @@ msgstr "{name} ist gelöscht."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} ist eingeladen, aber noch nicht interviewt."
 
+#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} ist live"
@@ -14009,6 +14010,10 @@ msgstr "Veröffentlichen"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
+
+#: src/pages/frame-failure.tsx
+msgid "Publish again"
+msgstr "Erneut veröffentlichen"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"

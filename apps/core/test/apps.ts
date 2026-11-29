@@ -94,6 +94,7 @@ export const commitDefined = async (
     version: (parent ?? 0) + 1,
     files,
     definition: defined,
+    again: false,
   });
   return { version };
 };

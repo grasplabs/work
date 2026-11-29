@@ -3,13 +3,14 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
+  appVersions,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
@@ -277,6 +278,39 @@ export const rewrite = async (
     .update(sdkResourceBindings)
     .set({ manifestHash: hash })
     .where(eq(sdkResourceBindings.resourceId, app));
+};
+
+/**
+ * Puts `pages`, the text of sealed pages, in place of those `app`'s
+ * version 1 sealed, as someone with write access to storage could
+ * (`rewrite`), the version still published under the rewritten manifest:
+ * only what the pages hold can be refused.
+ */
+export const rewritePages = async (
+  app: AppId,
+  pages: string
+): Promise<void> => {
+  const release = await loadRelease(env, app, 1);
+  const bytes = new TextEncoder().encode(pages);
+  const sha256 = await sha256Hex(pages);
+  await putArtifact(sha256, bytes);
+  await rewrite(app, release, {
+    manifest: (manifest) => {
+      manifest.artifacts = release.manifest.artifacts.map((artifact) =>
+        artifact.path === "pages.json"
+          ? { path: artifact.path, sha256, bytes: bytes.byteLength }
+          : { ...artifact }
+      );
+    },
+  });
+  const [stored] = await drizzle(env.DB)
+    .select({ hash: sdkReleaseManifests.manifestHash })
+    .from(sdkReleaseManifests)
+    .where(eq(sdkReleaseManifests.appId, app));
+  await drizzle(env.DB)
+    .update(appVersions)
+    .set({ publishedManifestHash: stored?.hash ?? null })
+    .where(and(eq(appVersions.appId, app), eq(appVersions.version, 1)));
 };
 
 /** What loading `app`'s version 1 was refused with: its code, and the artifact it names. */

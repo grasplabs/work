@@ -83,6 +83,7 @@ export {
   pageFrameMounted,
   pageFramePath,
   pageFrameReady,
+  pageKitPath,
   pageLanguageOf,
   pageLanguages,
   pageLeaseHeader,

@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -10,10 +11,12 @@ import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
   frameDocument,
+  kitOf,
   loadFrame,
   moduleKeyOf,
   modulePartsOf,
   modulePath,
+  noKit,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -197,8 +200,12 @@ describe(
       }
       const checked = [published, preview].map((frame) => {
         const named = namedAddresses(frame);
+        // The kit's files are public: no token (kitFileResponse).
+        const tokened = named.filter(
+          (address) => !new URL(address).pathname.startsWith(`${pageKitPath}/`)
+        );
         const tokens = new Set(
-          named.map((address) => new URL(address).searchParams.get("token"))
+          tokened.map((address) => new URL(address).searchParams.get("token"))
         );
         return {
           // The App's module imports the component's, under its own token.
@@ -240,10 +247,10 @@ describe(
       const frame = await framed(await builder.api.apps.preview.open(app));
       const own = modulePartsOf(pageModuleOf(frame));
       const [expires = ""] = own.token.split(".");
-      const kitAddress = Object.values(frame.addresses).find((address) =>
-        new URL(address).pathname.startsWith("/page-modules/kit-")
+      // The App's published version's, a scope of its own.
+      const published = modulePartsOf(
+        pageModuleOf(await framed(await builder.api.pages.open(app)))
       );
-      const kit = modulePartsOf(kitAddress ?? "");
       const noToken = await routed(`/page-modules/${own.scope}/${own.hash}.js`);
       // A token for this scope, in the path as it once was.
       const inPath = await routed(
@@ -253,8 +260,8 @@ describe(
         own: await asked(own),
         noToken: noToken.status,
         forged: await asked({ ...own, token: `${expires}.AAAA` }),
-        // The kit's token, for the kit's scope alone.
-        othersToken: await asked({ ...own, token: kit.token }),
+        // The published build's token, for its scope alone.
+        othersToken: await asked({ ...own, token: published.token }),
         inPath: inPath.status,
       }).toStrictEqual({
         own: 200,
@@ -499,7 +506,9 @@ describe(
         runtime: "kit~runtime",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "b".repeat(64) },
-        kit: { "kit~runtime": "export const run = 1;\n" },
+        ...(await kitOf({
+          "kit~runtime": `export const run = "${artifact}";\n`,
+        })),
         css: "",
       };
       const puts = vi.spyOn(env.FILES, "put");
@@ -513,7 +522,7 @@ describe(
         const again = await stageFrame(env, artifact, code);
         expect({
           staged,
-          // The kit's module, the App's and the manifest, once each.
+          // The kit's file, the App's module and the manifest, once each.
           first,
           again,
           writtenAgain: puts.mock.calls.length,
@@ -526,40 +535,6 @@ describe(
       } finally {
         puts.mockRestore();
       }
-    });
-
-    it("refuses a frame one of whose kit modules is gone, and stages it again at the next open", async () => {
-      const builder = await signedInApi(idp, "builder");
-      const { app } = await deskDraft(builder);
-      const opened = await builder.api.apps.preview.open(app);
-      const frame = await framed(opened);
-      const kitAddress =
-        Object.values(frame.addresses).find((address) =>
-          modulePartsOf(address).scope.startsWith("kit-")
-        ) ?? "";
-      await env.FILES.delete(moduleKeyOf(kitAddress));
-      const refused = await loadFrame(opened);
-      const again = await builder.api.apps.preview.open(app);
-      const healed = await loadFrame(again);
-      expect({
-        refused: refused === null,
-        waited: again.cold,
-        healed: healed?.status,
-        kitModule: await asked(
-          modulePartsOf(
-            healed?.addresses[
-              Object.keys(frame.addresses).find(
-                (name) => frame.addresses[name] === kitAddress
-              ) ?? ""
-            ] ?? ""
-          )
-        ),
-      }).toStrictEqual({
-        refused: true,
-        waited: true,
-        healed: 200,
-        kitModule: 200,
-      });
     });
 
     it("deletes the code staged for an App's preview once the App is removed", async () => {
@@ -607,7 +582,8 @@ describe(
           ([address, integrity]) => frame.integrity[address] === integrity
         ),
       }).toStrictEqual({
-        addresses: Object.values(frame.addresses).toSorted(),
+        // Each file once, however many of the kit's modules it holds.
+        addresses: [...new Set(Object.values(frame.addresses))].toSorted(),
         integrity: true,
       });
     });
@@ -646,7 +622,7 @@ describe(
         runtime: "app~desk",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "f".repeat(64) },
-        kit: {},
+        ...noKit,
         css: "",
       };
       // Staged under the secret before a rotation, then again after it.

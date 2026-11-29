@@ -1,10 +1,13 @@
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { callAppFunction } from "../src/app-functions.ts";
 import {
   heldManifest,
   loadRelease,
@@ -21,12 +24,14 @@ import {
 } from "../src/page-frame.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import { rewritePages } from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
   frameDocument,
   loadFrame,
   moduleKeyOf,
+  noKit,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -160,6 +165,70 @@ const published = async (released: TestSource = files) => {
   return { builder, app: id, id: appIdSchema.parse(id) };
 };
 
+/** A page and a server function, as a builder's checks pass them. */
+const withHello = testApp(
+  { name: "Sealed pages", tables: {} },
+  {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const Desk = () => <p>Desk</p>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    "server/hello.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+
+export const hello = query({
+  args: {},
+  returns: v.string(),
+  handler: () => "hello",
+});
+`,
+  }
+);
+
+/**
+ * Seals the pages of `app`'s version 1 again as a release before the kit
+ * was files sealed them (app-releases.ts, `sealedBeforeKitFiles`): its
+ * kit's modules' code by name, and no kit files.
+ */
+const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
+  const { code, artifact } = await sealedPage(env, app, 1);
+  await rewritePages(
+    app,
+    JSON.stringify({
+      code: {
+        entry: code.entry,
+        runtime: code.runtime,
+        modules: code.modules,
+        addresses: code.addresses,
+        kit: Object.fromEntries(
+          Object.entries(code.kit).map(([name, file]) => [
+            name,
+            code.kitCode[file] ?? "",
+          ])
+        ),
+        css: code.css,
+      },
+      artifact,
+    })
+  );
+};
+
+/** What App `app`'s function `hello.hello` answered `by`. */
+const hello = async (by: Identity, app: string) => {
+  const answer = await callAppFunction(
+    env,
+    by,
+    app,
+    JSON.stringify({
+      reference: { name: "hello.hello", kind: "query" },
+      args: {},
+    })
+  );
+  return answer.result;
+};
+
 /** Where a build's frame manifest is staged in R2. */
 const manifestKey = frameKey;
 
@@ -247,19 +316,33 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     ).resolves.toBe("version.artifact_corrupt");
   });
 
-  it("names the sha384 of every module its frame loads, of the very bytes served", async () => {
+  it("names the integrity of every module and kit file its frame loads, of the very bytes served", async () => {
     const { builder, app } = await published();
     const frame = await loadFrame(await builder.api.pages.open(app));
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
 
+    // The App's modules by their sha384, the kit's files by the SHA-256
+    // their address is.
     const expected = Object.fromEntries(
       await Promise.all(
-        Object.entries(frame.addresses).map(
-          async ([name, address]) =>
-            [address, await sha384(frame.modules[name] ?? "")] as const
-        )
+        Object.entries(frame.addresses).map(async ([name, address]) => {
+          const code = frame.modules[name] ?? "";
+          return [
+            address,
+            name.startsWith("app~")
+              ? await sha384(code)
+              : `sha256-${toBase64(
+                  new Uint8Array(
+                    await crypto.subtle.digest(
+                      "SHA-256",
+                      new TextEncoder().encode(code)
+                    )
+                  )
+                )}`,
+          ] as const;
+        })
       )
     );
     expect(frame.integrity).toStrictEqual(expected);
@@ -348,7 +431,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         runtime: "app~huge",
         modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
         addresses: { "app~huge": "d".repeat(64) },
-        kit: {},
+        ...noKit,
         css: "",
       });
     });
@@ -376,7 +459,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
-      kit: {},
+      ...noKit,
       css: "",
     };
     const artifact = "b".repeat(64);
@@ -517,6 +600,53 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       read: JSON.stringify(manifest).includes("PWNED"),
       held: JSON.stringify(held ?? {}).includes("PWNED"),
     }).toStrictEqual({ rewrote: true, read: false, held: false });
+  });
+
+  it("refuses a page sealed before the kit was files as outdated, not corrupt, and still runs its server functions", async () => {
+    const { builder, app, id } = await published(withHello);
+    await sealBeforeKitFiles(id);
+
+    expect({
+      open: await failure(async () => await builder.api.pages.open(app)),
+      hello: await hello(await builder.api.whoami(), app),
+    }).toStrictEqual({
+      open: "version.format_unsupported",
+      hello: { ok: true, value: "hello" },
+    });
+  });
+
+  it("publishes the unchanged draft of an outdated version, sealing the same source, and no other unchanged draft", async () => {
+    const { builder, app, id } = await published(withHello);
+    const subject = { kind: "app", id: app } as const;
+    const publishUnchanged = async () => {
+      const { revision } = await builder.api.drafts.get(subject);
+      return await builder.api.drafts.publish(subject, revision);
+    };
+    const current = await failure(publishUnchanged);
+    await sealBeforeKitFiles(id);
+
+    const republished = await publishUnchanged();
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [before, after] = await Promise.all([
+      versionFiles(env, id, 1),
+      versionFiles(env, id, republished.version),
+    ]);
+
+    expect({
+      current,
+      version: republished.version,
+      files: after,
+      // Its frame is served, and every module it loads.
+      opens:
+        frame !== null && !Object.values(frame.modules).includes("Not found"),
+      again: await failure(publishUnchanged),
+    }).toStrictEqual({
+      current: "draft.empty",
+      version: 2,
+      files: before,
+      opens: true,
+      again: "draft.empty",
+    });
   });
 
   it("refuses to make a version current whose page doesn't build", async () => {

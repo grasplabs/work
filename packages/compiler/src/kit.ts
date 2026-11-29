@@ -1,13 +1,13 @@
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
- * release, as ES modules (`KitModules`) and as what the compiler needs to
- * check and rewrite imports and to build CSS (`Kit`).
+ * release, as a few files of ES modules (`KitFiles`) and as what the
+ * compiler needs to check and rewrite imports and to build CSS (`Kit`).
  *
  * Every module, the kit's and an App's, has a flat name such as `react.js`,
  * `@grasp-os~app-kit~components~button.js` or `app~src~routes~desk.js`, and imports
  * others by that name. Flat names are bare specifiers, so a browser page can
- * map them to `data:` URLs with an import map, and they resolve as they are
- * between modules loaded into a Worker.
+ * map them to the files that hold them with an import map, several names
+ * to one file.
  */
 export interface Kit {
   /** The specifiers App code may import, e.g. `@grasp-os/app-kit/components/button`. */
@@ -18,11 +18,15 @@ export interface Kit {
   stylesheets: Record<string, string>;
   /**
    * Tailwind class candidates in the kit's own sources, by the flat name of
-   * the module that holds each source: a build's CSS has the classes of the
-   * kit modules its App loads, not of the whole catalog.
+   * each entry that reaches them: a build's CSS has the classes of the kit
+   * modules its App loads, not of the whole catalog, nor of every module
+   * a file it loads holds.
    */
   moduleCandidates: Record<string, string[]>;
-  /** What each of the kit's modules imports, by flat name. */
+  /**
+   * What each name of the kit's imports, by flat name: an entry the file
+   * that holds it, a file the files it imports.
+   */
   moduleImports: Record<string, string[]>;
   /**
    * The kit's components (`@grasp-os/app-kit`'s modules), by specifier, each
@@ -36,19 +40,40 @@ export interface Kit {
    */
   colors: string[];
   /**
-   * What each of the preview kit's modules imports, by flat name: the kit
-   * built for a chat's preview (spec 19.2.1), with React's development
-   * builds and React Fast Refresh. Its own chunks, so its own graph.
+   * What each name of the preview kit's imports, as `moduleImports`: the
+   * kit built for a chat's preview (spec 19.2.1), with React's development
+   * builds and React Fast Refresh. Its own files, so its own graph.
    */
   previewModuleImports: Record<string, string[]>;
 }
 
-/** The kit's modules, shared by every App of a release. */
+/** Modules an isolate core runs loads, shared by every App of a release: the SDK's. */
 export interface KitModules {
-  /** Changes with every change to the kit. */
+  /** Changes with every change to them. */
   version: string;
   /** Module code by flat name. */
   modules: Record<string, string>;
+}
+
+/**
+ * The kit as pages load it, shared by every App of a release: few files,
+ * each holding many of its modules (build.ts `kitChunks`), each named by
+ * its bytes, so a name never holds other bytes, and the same for every
+ * App and organisation. A page's import map names the file of each
+ * module it imports, and of each file those import.
+ */
+export interface KitFiles {
+  /** Changes with every change to the kit. */
+  version: string;
+  /**
+   * The file each flat name is, by the SHA-256 of its bytes in hex: an
+   * entry's (`react.js`, `@grasp-os~app-kit~components~button.js`) the
+   * file that holds it, several entries to one file, and each file's own
+   * name (`kit~base.js`), as the files import each other by it.
+   */
+  files: Record<string, string>;
+  /** The files no entry reaches but through an `import()`: a page asks for one only when it imports it. */
+  lazy: string[];
 }
 
 /**
@@ -62,18 +87,20 @@ export const ownEntry = <T>(
 
 /**
  * Where a release's compiler is among core's static assets, and its files:
- * the compiler's code, what it knows of the kit (`Kit`), the kit's
- * modules (`KitModules`) and the SDK's modules the isolates core runs
- * load (`KitModules` too). The path has the compiler's version
- * in it, so a cache never serves another release's.
+ * the compiler's code, what it knows of the kit (`Kit`), the kit's files
+ * (`KitFiles`, each file's code at `kitFilePath`) and the SDK's modules
+ * the isolates core runs load (`KitModules`). The path has the compiler's
+ * version in it, so a cache never serves another release's.
  */
 export const compilerAssets = {
   directory: (version: string): string => `/_compiler/${version}`,
   source: "compiler.js",
   kit: "kit.json",
-  kitModules: "kit-modules.json",
-  /** The preview kit's modules (`KitModules`), which only previews load. */
-  kitPreviewModules: "kit-preview-modules.json",
+  kitFiles: "kit-files.json",
+  /** The preview kit's files (`KitFiles`), which only previews load. */
+  kitPreviewFiles: "kit-preview-files.json",
+  /** Where each kit file's code is, both kits' (`kitFilePath`). */
+  kitCode: "kit",
   /** The SDK's and the runtime's modules a workflow's or an App test's isolate loads (`sdkImports`). */
   workflowSdkModules: "sdk-workflow-modules.json",
   /** The SDK's and the runtime's modules an App's server isolate loads (`serverSdkImports`). */
@@ -101,6 +128,10 @@ export const compilerAssets = {
   /** tsrs's WebAssembly, the type checker's (`@tsrs/wasm`). */
   tsrsWasm: "tsrs.wasm",
 } as const;
+
+/** Where a release keeps a kit file's code (`KitFiles`), in its directory. */
+export const kitFilePath = (file: string): string =>
+  `${compilerAssets.kitCode}/${file}.js`;
 
 /**
  * The lock a build of the compiler into the assets directory `assets`

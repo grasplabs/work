@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { checkFiles } from "./agent-builds.ts";
 import type { DraftCheck } from "./agent-builds.ts";
-import { sealedEvidence, sealRelease } from "./app-releases.ts";
+import { sealedEvidence, sealedPage, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";
 import {
   activateVersion,
@@ -226,7 +226,7 @@ export const appSteps: PublishSteps = {
   // of two publishes of one draft at once, the second finds it taken as
   // it commits (`draft.conflict`), never committing a version that
   // can't go live.
-  build: async (env, by, id, { draft, files }) => {
+  build: async (env, by, id, { draft, files, outdated }) => {
     const app = appIdSchema.parse(id);
     const version = await nextVersion(env, app);
     const check = await checkFiles(env, app, draft, Object.fromEntries(files));
@@ -239,6 +239,7 @@ export const appSteps: PublishSteps = {
       version,
       files,
       definition: defined?.definition ?? null,
+      again: outdated,
     });
     await buildRelease(env, by, app, version);
     return version;
@@ -262,5 +263,19 @@ export const appSteps: PublishSteps = {
       throw new Error("A live App version has no label.");
     }
     return live.liveLabel;
+  },
+  // Its pages sealed in a format this release doesn't read, or its whole
+  // release (`version.format_unsupported`): its pages no longer open, and
+  // nothing but a new version of the same source makes them open again.
+  outdated: async (env, id, version) => {
+    try {
+      await sealedPage(env, appIdSchema.parse(id), version);
+      return false;
+    } catch (error) {
+      if (!isExpectedError(error)) {
+        throw error;
+      }
+      return error.code === "version.format_unsupported";
+    }
   },
 };

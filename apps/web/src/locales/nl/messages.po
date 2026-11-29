@@ -1037,6 +1037,7 @@ msgstr "{name} is gewist."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} is uitgenodigd, maar nog niet geïnterviewd."
 
+#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -14009,6 +14010,10 @@ msgstr "Publiceren"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "{name} publiceren"
+
+#: src/pages/frame-failure.tsx
+msgid "Publish again"
+msgstr "Opnieuw publiceren"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"

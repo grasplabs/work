@@ -1,6 +1,7 @@
-import { kitModules } from "@grasp-os/compiler";
+import { kitFileCode, kitFiles } from "@grasp-os/compiler";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
+import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildKeepMs, buildPages, sweepBuilds } from "../src/pages.ts";
@@ -59,12 +60,50 @@ export const Route = createFileRoute("/inbox")({ component: Inbox });
 `,
 };
 
-/** These of the kit's modules, by flat name. */
+/** The code of the kit's file a module of the kit's is in, by the module's flat name. */
+const kitCodeOf = async (name: string): Promise<string> => {
+  const { files } = await kitFiles(env.ASSETS);
+  const code = await kitFileCode(env.ASSETS, files[name] ?? "");
+  return code === undefined ? "" : new TextDecoder().decode(code);
+};
+
+/**
+ * These of the kit's modules, by flat name, as an isolate loads them
+ * under those names, and those the kit's files import: each file once,
+ * under its hash, and each name a module that re-exports it, as a page's
+ * import map points each name at its file.
+ */
 const kitModulesNamed = async (
   names: string[]
 ): Promise<Record<string, string>> => {
-  const { modules } = await kitModules(env.ASSETS);
-  return Object.fromEntries(names.map((name) => [name, modules[name] ?? ""]));
+  const { files } = await kitFiles(env.ASSETS);
+  const modules: Record<string, string> = {};
+  const queue = [...names];
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    const file = files[name] ?? "";
+    const own = `kit-file~${file}.js`;
+    if (!Object.hasOwn(modules, name)) {
+      // oxlint-disable-next-line no-await-in-loop -- one file after another
+      const code = modules[own] ?? (await kitCodeOf(name));
+      const [imports, exports] = parse(code);
+      modules[own] = code;
+      modules[name] = [
+        `export * from "${own}";`,
+        ...(exports.some(
+          (exported) =>
+            exported.type !== "reexport-all" && exported.name === "default"
+        )
+          ? [`export { default } from "${own}";`]
+          : []),
+      ].join("\n");
+      queue.push(
+        ...imports.flatMap(({ specifier }) =>
+          typeof specifier === "string" ? [specifier] : []
+        )
+      );
+    }
+  }
+  return modules;
 };
 
 /**
@@ -216,8 +255,8 @@ describe("page builds", { timeout: 60_000 }, () => {
   });
 
   it("keeps every component of the kit available, and loads none a page doesn't import", async () => {
-    const { modules } = await kitModules(env.ASSETS);
-    const components = Object.keys(modules).filter((name) =>
+    const { files } = await kitFiles(env.ASSETS);
+    const components = Object.keys(files).filter((name) =>
       name.startsWith("@grasp-os~app-kit~components~")
     );
     const specifiers = components.map((name) =>
@@ -358,10 +397,8 @@ export const Route = createFileRoute("/")({ component: Code });
         "@grasp-os~app-kit~hooks~use-highlighted-code.js",
       ])
     );
-    const { modules: kit } = await kitModules(env.ASSETS);
-    expect(
-      modules.some((name) => (kit[name] ?? "").includes("TypeScript"))
-    ).toBeTruthy();
+    const code = await Promise.all(modules.map(kitCodeOf));
+    expect(code.some((text) => text.includes("TypeScript"))).toBeTruthy();
   });
 
   it("builds a model's answer in Markdown with Streamdown's classes, which a page without it doesn't carry", async () => {
@@ -435,10 +472,10 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 
   it("has React DOM in the kit, for the page that renders pages", async () => {
-    const { modules } = await kitModules(env.ASSETS);
-
     await expect(
-      evaluate(modules, ["react-dom~client.js"])
+      evaluate(await kitModulesNamed(["react-dom~client.js"]), [
+        "react-dom~client.js",
+      ])
     ).resolves.toMatchObject({
       "react-dom~client.js": { createRoot: "function" },
     });
