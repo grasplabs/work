@@ -21,8 +21,9 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { RpcStub } from "capnweb";
 
-import type { CoreConnection, SessionEnded } from "../core-connection.ts";
+import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
+import type { Session } from "../core.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -38,10 +39,12 @@ import type { FrameTarget } from "./page-bridge.ts";
 import { frameGesture, openFilePort } from "./page-files.ts";
 import { openLinkPort, openOutside } from "./page-links.ts";
 import { cancelStream, followStream } from "./page-stream.ts";
+import { takeEarlyOpen } from "./preview-opens.ts";
+import type { PreviewOpening } from "./preview-opens.ts";
 import { PreviewUpdates } from "./preview-updates.ts";
 import type { PreviewHealth } from "./preview-updates.ts";
-import { ownLink, tabLink } from "./tab-link.ts";
-import type { FrameLink, Joined } from "./tab-link.ts";
+import { tabLink } from "./tab-link.ts";
+import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
 // (core's page-frame.ts) with no network, whose document core serves for
@@ -92,10 +95,11 @@ import type { FrameLink, Joined } from "./tab-link.ts";
 // a save it would send again, is left on the page or sent as the next.
 //
 // A tab's frames go over the shell's own connection (tab-link.ts, spec
-// 11.2), and each reaches its App on it through a way of its own (core's
-// `pages.frame`): bound to its App, its build and its person, decided
-// on its own build alone, and closed when the frame stops, which lets go
-// in core of everything the frame followed. The frames never see the
+// 11.2), a draft's preview as a running App's page, and each reaches its
+// App on it through a way of its own (core's `pages.frame`): bound to its
+// App, its build and its person, decided on its own build alone, and
+// closed when the frame stops, which lets go in core of everything the
+// frame followed. The frames never see the
 // connection or each other. What ends the connection for its person
 // (signed out, or someone else's session) stops every frame on it before
 // the page loads again; what stops one frame (its build's release
@@ -257,9 +261,6 @@ const forCore = (value: unknown): never =>
   // page only binds the call to the page's own App.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
-
-/** A signed-in session's API, as the page's link to core gives it. */
-type Session = Awaited<ReturnType<FrameLink["session"]>>;
 
 /** Runs `run` on the link's signed-in session. */
 const on = async <T>(
@@ -1129,11 +1130,6 @@ interface FrameSource<Bundle extends FrameCode> {
   /** How long `open` may take before the start gives up (`timed-out`). */
   openMs: number;
   /**
-   * Joins the connection the frame goes over: the tab's (`tabLink`), or
-   * one of its own, closed with the frame (`ownLink`).
-   */
-  join: (onEnded: (why: SessionEnded) => void) => Joined;
-  /**
    * What the frame's bridge reaches on the tab's `link`: `refused` stops
    * the frame (core no longer hands its build the data, or the browser's
    * session is someone else's), and `cleanups` stop what it starts.
@@ -1160,12 +1156,14 @@ interface FrameSource<Bundle extends FrameCode> {
 export type FrameStart = Omit<PreviewStart, "modules" | "cold">;
 
 /**
- * Runs what `source` opens in `frame`: loads the frame's document for the
- * build core opened, and hands the frame its bridge. Tells the page what to show with `onState`, and the
+ * Runs what `source` opens in `frame`, over the tab's connection `core`:
+ * loads the frame's document for the build core opened, and hands the
+ * frame its bridge. Tells the page what to show with `onState`, and the
  * App's name with `onOpened`. Returns a function that stops it all.
  */
 const runFrame = <Bundle extends FrameCode>(
   frame: HTMLIFrameElement,
+  core: CoreConnection,
   source: FrameSource<Bundle>,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void
@@ -1223,7 +1221,7 @@ const runFrame = <Bundle extends FrameCode>(
   // The session ending stops the frame, signed out or not, as it stops
   // every frame of the tab: nothing of the person's stays on the page, in a
   // frame or its bridge, for whoever uses the browser next.
-  const joined = source.join((why) => {
+  const joined = tabLink(core, (why) => {
     fail(
       why === "signed-out"
         ? { status: "signed-out" }
@@ -1416,6 +1414,17 @@ const runFrame = <Bundle extends FrameCode>(
   return stop;
 };
 
+/** Core's bundle of App `app`'s page, opened on `session`. */
+const openedPage = async (session: Session, app: string): Promise<PageBundle> =>
+  await session.pages.open(app);
+
+/** Core's bundle of the preview `opening` names, opened on `session`. */
+const openedPreview = async (
+  session: Session,
+  { app, point, version }: PreviewOpening
+): Promise<PreviewBundle> =>
+  await session.apps.preview.open(app, point, version);
+
 /**
  * What the page runs for the pages of `app`, for one frame: its bridge
  * reaches the App (`appTarget`), and the page checks on it while it runs.
@@ -1425,9 +1434,9 @@ export const appPage = (
   confirm: ConfirmDecision,
   confirmLink: ConfirmLink,
   opening: PageOpening
-): Omit<FrameSource<PageBundle>, "join"> => ({
+): FrameSource<PageBundle> => ({
   openMs: pageLimits.openMs,
-  open: async (session) => await session.pages.open(app),
+  open: async (session) => await openedPage(session, app),
   connect: (link, bundle, refused, cleanups, acted = () => false) => {
     const hold = holdFrame(link, bundle);
     cleanups.push(() => {
@@ -1553,10 +1562,8 @@ export const runPage = (
 ): (() => void) =>
   runFrame(
     frame,
-    {
-      ...appPage(app, confirm, confirmLink, opening),
-      join: (onEnded) => tabLink(core, onEnded),
-    },
+    core,
+    appPage(app, confirm, confirmLink, opening),
     onState,
     onOpened
   );
@@ -1573,13 +1580,6 @@ export interface DraftRevisions {
   onTestDataStale?: (() => void) | undefined;
 }
 
-/** What a preview opens: the draft as it is, its checkpoint `point`, or the App's `version`. */
-export interface PreviewOpening {
-  app: string;
-  point?: number;
-  version?: number;
-}
-
 /**
  * What the page runs for a preview of the draft of `app`, for one frame
  * (`runPreview`), and `stateOf`, which says the frame's state to
@@ -1591,7 +1591,7 @@ export const previewPage = (
   onState: (state: PageState) => void,
   revisions?: DraftRevisions
 ): {
-  source: Omit<FrameSource<PreviewBundle>, "join">;
+  source: FrameSource<PreviewBundle>;
   stateOf: (state: PageState) => void;
 } => {
   // Shown over `running` while it lasts: the frame shows the last version
@@ -1611,7 +1611,7 @@ export const previewPage = (
     stateOf,
     source: {
       open: async (session) =>
-        await session.apps.preview.open(app, point, version),
+        await openedPreview(session, { app, point, version }),
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
@@ -1727,10 +1727,14 @@ const reportStart = async (
 
 /**
  * Runs the pages of the draft of `app` in `frame`, as a preview
- * (`runFrame`), at `location`: of the draft's checkpoint `point`, or of
- * the App's version `version`, read-only. The draft as it is now takes each newer revision `revisions` names in the frame it has
- * open (preview-updates.ts); one that can't come in that way starts the
- * frame afresh, as a new version of an App does (`updated`).
+ * (`runFrame`), over the tab's connection `core`, at `location`: of the
+ * draft's checkpoint `point`, or of the App's version `version`,
+ * read-only. The draft as it is now takes each newer revision
+ * `revisions` names in the frame it has open (preview-updates.ts); one
+ * that can't come in that way starts the frame afresh, as a new version
+ * of an App does (`updated`). It starts on the open its route began as
+ * the App became known (preview-opens.ts), if one is there for it, and
+ * opens it itself otherwise.
  */
 export const runPreview = (
   frame: HTMLIFrameElement,
@@ -1747,20 +1751,27 @@ export const runPreview = (
     onState,
     revisions
   );
+  // Taken as the frame starts; its open waits for it once, then opens
+  // afresh when there was none, or it failed.
+  let early: Promise<PreviewBundle | undefined> | undefined = takeEarlyOpen(
+    core,
+    opening
+  );
   return runFrame(
     frame,
+    core,
     {
       ...source,
-      // Over the tab's connection, which outlives the frame's own: a
-      // start that failed is told once its own has closed.
+      open: async (session) => {
+        const taken = await early;
+        early = undefined;
+        return taken ?? (await source.open(session));
+      },
+      // Told on the tab's connection, not the frame's way to it, which a
+      // start that failed has let go of already.
       started: (start, bundle) => {
         void reportStart(core, opening.app, start, bundle);
       },
-      // A connection of its own: core keeps a preview's callbacks (its
-      // server calls') per connection, with no way of the frame's own to
-      // let go of them, so only closing the connection when the preview
-      // stops releases them (GRA-623).
-      join: ownLink,
     },
     stateOf,
     onOpened

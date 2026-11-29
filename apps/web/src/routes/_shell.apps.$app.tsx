@@ -1,13 +1,17 @@
+import type { ViewedApp } from "@grasp-os/shared/apps";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
+import { buildsApp } from "../apps/app-role.ts";
 import type { ReadOnlyShown, WorkspaceView } from "../apps/app-workspace.tsx";
 import type { PreviewWidth } from "../apps/preview-controls.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
+import type { CoreConnection } from "../core-connection.ts";
 import {
   backCrumb,
   projectSearchOf,
@@ -15,6 +19,8 @@ import {
 } from "../frame/item-shell.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
+import { openPreviewEarly } from "../pages/preview-opens.ts";
 
 // An App, at one address for everyone (apps/app-page.tsx): its workspace
 // for who builds it, the live App for anyone else. The live App's own
@@ -120,6 +126,34 @@ const validateSearch = (
       : undefined,
 });
 
+/**
+ * Coming to the workspace of an App the person builds, its preview opens
+ * now, beside the first render and the reads the frame waits for
+ * (pages/preview-opens.ts), unless it shows what the team sees. Only a
+ * visit opens, never the card's preload as it is pointed at.
+ */
+const openWorkspacePreview = ({
+  context: { core, identity },
+  loaderData,
+  search,
+}: {
+  context: { core: CoreConnection; identity: Identity };
+  loaderData?: Loaded<{ app: ViewedApp }> | undefined;
+  search: AppSearch;
+}): void => {
+  if (
+    loaderData?.state === "ready" &&
+    buildsApp(loaderData.data.app, identity) &&
+    !loaderData.data.app.archived &&
+    search.env === undefined
+  ) {
+    openPreviewEarly(core, {
+      app: loaderData.data.app.id,
+      ...shownOf(search),
+    });
+  }
+};
+
 export const Route = createFileRoute("/_shell/apps/$app")({
   // Grasp's chat is no part of the live App; for its builders, the App's
   // chat docks beside the workspace, about it (chat/chat-subject.ts).
@@ -134,6 +168,7 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   // is pointed at, fresh for the router's half a minute); loading the App
   // again (`invalidate`) always does.
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
+  onEnter: openWorkspacePreview,
   loader: async ({ context: { core }, params, deps: { project } }) =>
     await loadFromCore(core, async (session) => {
       const [app, contents, inProject] = await Promise.all([

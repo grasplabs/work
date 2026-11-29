@@ -1,13 +1,16 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
 import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
-import { RpcStub } from "capnweb";
+import type { CoreApi } from "@grasp-os/shared/rpc";
+import { RpcSession, RpcStub, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { CoreConnection } from "../core-connection.ts";
 import { wait } from "../core.ts";
-import { CoreLink } from "./core-link.ts";
+import { coreStandIn } from "../test-core.ts";
 import {
   appPage,
   callFunction,
@@ -22,6 +25,7 @@ import type {
   PageOpening,
   PageState,
 } from "./page-host.ts";
+import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
 // The page relaying a page's function call to core: whatever comes back
@@ -150,6 +154,46 @@ describe("a page's function call through the page", () => {
 // `delivery` answers as the test says, and as the HTTP answers to
 // streaming calls.
 
+/**
+ * The tab's connection to a stand-in core, each connection it makes
+ * signed in as Ada, with what `parts` makes for it beside: the `n`th
+ * connection made (from 1), and `broke`, which breaks it as a socket that
+ * drops does. A frame's link on it, and how many connections it made.
+ */
+const tabAsAda = (
+  parts: (n: number, broke: () => void) => Record<string, unknown>
+) => {
+  let made = 0;
+  const core = new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () => {
+      made += 1;
+      let broken: (() => void) | undefined;
+      const session = {
+        whoami: async () => await Promise.resolve({ userId: "ada" }),
+        ...parts(made, () => {
+          broken?.();
+        }),
+      };
+      return coreStandIn({
+        authenticate: async () => await Promise.resolve(session),
+        onRpcBroken: (onBroken) => {
+          broken = onBroken;
+        },
+      }).api;
+    },
+    watchPage: () => {
+      // The page never comes back here.
+    },
+  });
+  const joined = tabLink(core, () => {
+    // Never ends here.
+  });
+  return { ...joined, connections: () => made };
+};
+
 /** A link to core signed in as Ada, whose frames' `delivery` calls `present`. */
 const linkAsAda = (
   present: () => Promise<string>,
@@ -173,9 +217,8 @@ const linkAsAda = (
         await Promise.resolve();
       },
     })
-): CoreLink => {
-  const session = {
-    whoami: async () => await Promise.resolve({ userId: "ada" }),
+): FrameLink =>
+  tabAsAda(() => ({
     pages: {
       // The frame's own way to its App, for the build core leased it.
       frame: async (app: string, lease: string) =>
@@ -194,30 +237,7 @@ const linkAsAda = (
         }),
       watchVersion,
     },
-  };
-  const core = {
-    authenticate: () => session,
-    onRpcBroken: () => {
-      // Never breaks here.
-    },
-    [Symbol.dispose]: () => {
-      // Nothing to let go of.
-    },
-  };
-  // SAFETY: the page reaches only `authenticate`, `whoami`, the frame's
-  // `delivery`, `watchQuery` and `close`, `watchVersion`,
-  // `onRpcBroken` and disposal, which this stand-in has.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
-  const connection = core as unknown as ReturnType<
-    NonNullable<ConstructorParameters<typeof CoreLink>[1]>
-  >;
-  return new CoreLink(
-    () => {
-      // Never ends here.
-    },
-    () => connection
-  );
-};
+  })).link;
 
 const bundle: PageBundle = {
   app: appIdSchema.parse("notes"),
@@ -882,12 +902,12 @@ describe("a preview's frame as its draft changes", () => {
   });
 });
 
-// A preview's own connection to core dropping while the page asks core
-// for the draft's last write: Grasp's turn may end then, so nothing names
-// a newer revision afterwards, and the frame must still take that write
-// once the connection is back. Core stands in as connections signed in as
-// Ada, each answering `apps.preview.update`, the first breaking as it is
-// asked for revision 2, as a socket that drops does.
+// The tab's connection to core dropping while a preview asks core for the
+// draft's last write: Grasp's turn may end then, so nothing names a newer
+// revision afterwards, and the frame must still take that write once the
+// connection is back. Core stands in as connections signed in as Ada, each
+// answering `apps.preview.update`, the first breaking as it is asked for
+// revision 2, as a socket that drops does.
 
 /** The draft's pages at `revision`, as core answers them. */
 const pagesAt = (revision: number): PreviewRefresh => ({
@@ -898,27 +918,57 @@ const pagesAt = (revision: number): PreviewRefresh => ({
   kit: [],
 });
 
-/** Connections to core as Ada, the first dropping on its first update. */
+/** The tab's connection to core as Ada, the first dropping on its first update. */
 const droppingOnce = () => {
-  const breaks: (() => void)[] = [];
   const asked: string[] = [];
-  let opened = 0;
-  const open = () => {
-    opened += 1;
-    const connection = opened;
-    const session = {
-      whoami: async () => await Promise.resolve({ userId: "ada" }),
+  const tab = tabAsAda((connection, broke) => ({
+    apps: {
+      preview: {
+        update: async (app: string, revision: number) => {
+          asked.push(`${revision} on ${connection}`);
+          await Promise.resolve();
+          if (connection === 1) {
+            // The socket drops: what was on its way fails without a code.
+            broke();
+            throw new Error("Peer closed WebSocket: 1006");
+          }
+          return { app, refresh: pagesAt(revision) };
+        },
+      },
+    },
+    pages: {
+      watchVersion: async () =>
+        await Promise.resolve({
+          release: async () => {
+            await Promise.resolve();
+          },
+        }),
+    },
+  }));
+  return { ...tab, asked };
+};
+
+describe("a preview on the tab's connection", () => {
+  it("opens, and takes the draft's next write, on the connection the shell has, opening no other", async () => {
+    const asked: string[] = [];
+    const tab = tabAsAda((connection) => ({
       apps: {
         preview: {
+          open: async (app: string) => {
+            asked.push(`open on ${connection}`);
+            return await Promise.resolve({
+              app,
+              name: "Notes",
+              artifact: "artifact",
+              frameToken: "token",
+              lease: "lease",
+              revision: 1,
+              refresh: pagesAt(1),
+            });
+          },
           update: async (app: string, revision: number) => {
             asked.push(`${revision} on ${connection}`);
-            await Promise.resolve();
-            if (connection === 1) {
-              // The socket drops: what was on its way fails without a code.
-              breaks[0]?.();
-              throw new Error("Peer closed WebSocket: 1006");
-            }
-            return { app, refresh: pagesAt(revision) };
+            return await Promise.resolve({ app, refresh: pagesAt(revision) });
           },
         },
       },
@@ -930,26 +980,45 @@ const droppingOnce = () => {
             },
           }),
       },
-    };
-    const core = {
-      authenticate: () => session,
-      onRpcBroken: (onBroken: () => void) => {
-        breaks.push(onBroken);
+    }));
+    const revisions: DraftRevisions = { latest: 1, listener: undefined };
+    const { source } = previewPage(
+      { app: bundle.app },
+      atRoot,
+      () => {
+        // The frame's state isn't asked about here.
       },
-      [Symbol.dispose]: () => {
-        // Nothing to let go of.
+      revisions
+    );
+    const opened = await tab.link.retrying(source.open);
+    const cleanups: (() => void)[] = [];
+    const { target } = source.connect(
+      tab.link,
+      opened,
+      () => {
+        // Core never refuses the build here.
       },
-    };
-    // SAFETY: the preview reaches only `authenticate`, `whoami`,
-    // `apps.preview.update`, `pages.watchVersion`, `onRpcBroken` and
-    // disposal, which this stand-in has.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
-    return core as unknown as ReturnType<
-      NonNullable<ConstructorParameters<typeof CoreLink>[1]>
-    >;
-  };
-  return { open, asked };
-};
+      cleanups
+    );
+    const handed: string[] = [];
+    target.followUpdates?.(async ({ entry }) => {
+      handed.push(entry);
+      return await Promise.resolve("applied");
+    });
+    revisions.listener?.(2);
+    await vi.waitFor(() => {
+      expect(handed).toStrictEqual(["desk-2"]);
+    });
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    tab.leave();
+    expect({ asked, connections: tab.connections() }).toStrictEqual({
+      asked: ["open on 1", "2 on 1"],
+      connections: 1,
+    });
+  });
+});
 
 describe("a preview whose connection drops as the draft's last write comes", () => {
   afterEach(() => {
@@ -958,10 +1027,7 @@ describe("a preview whose connection drops as the draft's last write comes", () 
 
   it("takes that write once the connection is back, though nothing names a newer one", async () => {
     vi.useFakeTimers();
-    const core = droppingOnce();
-    const link = new CoreLink(() => {
-      // Never ends here.
-    }, core.open);
+    const tab = droppingOnce();
     const revisions: DraftRevisions = { latest: 1, listener: undefined };
     const opened: PreviewBundle = {
       app: bundle.app,
@@ -982,7 +1048,7 @@ describe("a preview whose connection drops as the draft's last write comes", () 
     );
     const cleanups: (() => void)[] = [];
     const { target } = source.connect(
-      link,
+      tab.link,
       opened,
       () => {
         // Core never refuses the build here.
@@ -1000,10 +1066,125 @@ describe("a preview whose connection drops as the draft's last write comes", () 
     for (const cleanup of cleanups) {
       cleanup();
     }
-    link.close();
-    expect({ asked: core.asked, handed }).toStrictEqual({
+    tab.leave();
+    // Once, on the tab's connection made again: no other connection.
+    expect({
+      asked: tab.asked,
+      handed,
+      connections: tab.connections(),
+    }).toStrictEqual({
       asked: ["2 on 1", "2 on 2"],
       handed: ["desk-2"],
+      connections: 2,
     });
+  });
+});
+
+// A preview's frame stopped while it follows its live queries again: the
+// frame leaves the tab's connection, which stays, and lets go of its way
+// to its App, while the subscription it asked for last is still on its
+// way. Core is a real Cap'n Web session over a message port, as it is
+// over the page's WebSocket: signed in as Ada, her frame following a live
+// query, answering the first subscription and never the next.
+
+/** Core, as Ada's session, as her preview's frame's way to its App. */
+class PreviewCore extends RpcTarget {
+  readonly userId = "ada";
+  watched = 0;
+  closed = false;
+
+  authenticate(): this {
+    return this;
+  }
+
+  whoami(): { userId: string } {
+    return { userId: this.userId };
+  }
+
+  get pages(): this {
+    return this;
+  }
+
+  // The frame's own way to its App (`pages.frame`).
+  frame(): this {
+    return this;
+  }
+
+  async watchQuery(): Promise<{ release: () => Promise<void> }> {
+    this.watched += 1;
+    if (this.watched > 1) {
+      return await Promise.withResolvers<never>().promise;
+    }
+    return await Promise.resolve({
+      release: async () => {
+        await Promise.resolve();
+      },
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+describe("a preview stopped as it leaves the tab's connection", () => {
+  it("lets go of what it followed without an unhandled error, the connection staying", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const preview = new PreviewCore();
+      const core = new CoreConnection({
+        onSessionEnded: () => {
+          // Nobody signs out here.
+        },
+        connect: () => {
+          const { port1, port2 } = new MessageChannel();
+          // oxlint-disable-next-line no-new -- the session serves core's side
+          new RpcSession(portTransport(port1), preview);
+          return new RpcSession<CoreApi>(portTransport(port2)).getRemoteMain();
+        },
+        watchPage: () => {
+          // The page never comes back here.
+        },
+      });
+      const joined = tabLink(core, () => {
+        // Never ends here.
+      });
+      const target = previewTarget(
+        joined.link,
+        {
+          app: appIdSchema.parse("notes"),
+          name: "Notes",
+          artifact: "artifact",
+          frameToken: "token",
+          lease: "lease",
+          revision: 1,
+        },
+        atRoot
+      );
+      using toFrame = new RpcStub(async () => {
+        await Promise.resolve();
+      });
+      await target.watchQuery("{}", toFrame);
+      // The frame takes the draft's next write: its query is followed again.
+      target.moved(2);
+      await vi.waitFor(() => {
+        expect(preview.watched).toBe(2);
+      });
+      // Stopped: it leaves the connection first, then lets go of what it held.
+      joined.leave();
+      target.close();
+      // Rejections nobody handled are told after the turns that made them.
+      await wait(0);
+      expect({ unhandled, connected: core.connected }).toStrictEqual({
+        unhandled: [],
+        connected: true,
+      });
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });
