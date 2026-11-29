@@ -92,23 +92,28 @@ export class DraftWatch extends DurableObject<Env> {
     if (kind !== "workflow" || id === "") {
       throw new Error("Only a workflow's draft object holds its draft.");
     }
-    this.#draft ??= new DraftStore(
-      this.ctx,
-      this.env,
-      { kind, id },
-      {
-        files: async (version) =>
-          await workflowKind.versionFiles(this.env, id, version),
-        definition: async (version) =>
-          await workflowKind.versionDefinition(this.env, id, version),
-      },
-      (revision) => {
-        this.revised(revision);
-      },
-      () => {
-        this.#wake();
-      }
-    );
+    if (this.#draft === undefined) {
+      this.#draft = new DraftStore(
+        this.ctx,
+        this.env,
+        { kind, id },
+        {
+          files: async (version) =>
+            await workflowKind.versionFiles(this.env, id, version),
+          definition: async (version) =>
+            await workflowKind.versionDefinition(this.env, id, version),
+        },
+        (revision) => {
+          this.revised(revision);
+        },
+        () => {
+          this.#wake();
+        }
+      );
+      // A store that opens with events held is due at once: its alarm is
+      // set now that its duties can be read.
+      this.#wake();
+    }
     return this.#draft;
   }
 

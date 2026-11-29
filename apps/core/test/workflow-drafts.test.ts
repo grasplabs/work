@@ -3,7 +3,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeFor } from "../src/alarms.ts";
 import type { DraftChange, Writer } from "../src/draft-store.ts";
@@ -771,6 +771,46 @@ describe("a workflow's draft in its own object", () => {
       delivered: true,
       after: { alarm: null, held: 0 },
     });
+  });
+
+  it("keeps its alarm set from the moment it reopens with events held, the log still out of reach", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const subject = { kind: "workflow", id: workflow.id } as const;
+    const reach = env.AUDIT_LOG;
+    Reflect.set(
+      env,
+      "AUDIT_LOG",
+      new Proxy(reach, {
+        get: (): never => {
+          throw new Error("The audit log is out of reach.");
+        },
+      })
+    );
+    try {
+      await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
+      await runInDurableObject(draftWatch(env, subject), (_object, state) => {
+        state.abort("Gone before its delivery");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+      const reopened = await runInDurableObject(
+        draftWatch(env, subject),
+        async (object, state) => {
+          const cleared = vi.spyOn(state.storage, "deleteAlarm");
+          await object.alarm();
+          return {
+            cleared: cleared.mock.calls.length,
+            armed: (await state.storage.getAlarm()) !== null,
+          };
+        }
+      );
+
+      expect(reopened).toStrictEqual({ cleared: 0, armed: true });
+    } finally {
+      Reflect.set(env, "AUDIT_LOG", reach);
+      await runDurableObjectAlarm(draftWatch(env, subject));
+    }
   });
 
   it("sets an object's one alarm for the soonest of its duties, and the next once that one is done", async () => {

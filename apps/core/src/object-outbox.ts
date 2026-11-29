@@ -44,13 +44,20 @@ export class ObjectOutbox {
   /** When the next delivery is due; null while nothing is held. */
   #dueAt: number | null = null;
 
-  /** The object's outbox, delivering at once what it holds as it opens. */
+  /**
+   * The object's outbox, delivering at once what it holds as it opens. It
+   * is due from then on, yet doesn't set the alarm here: its object is
+   * still being built and can't say its duties yet, so the alarm the
+   * change set stays as it is until the object wakes (once it holds the
+   * outbox) or the delivery ends.
+   */
   constructor(ctx: DurableObjectState, env: Env, wake: () => void) {
     this.#ctx = ctx;
     this.#env = env;
     this.#wake = wake;
     if (this.#held() > 0) {
-      this.deliverSoon();
+      this.#dueAt = Date.now() + retryMs.first;
+      this.#ctx.waitUntil(this.drain());
     }
   }
 
