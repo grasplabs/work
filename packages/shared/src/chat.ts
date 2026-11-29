@@ -1080,12 +1080,10 @@ export interface ChatPartial {
 /**
  * What a chat's answers may hold: every source the chat has read from
  * (collections and connections, by ID, and the failed run it was started
- * to fix, with its App's sources), and whether it read restricted data,
- * which puts it in restricted mode for good.
+ * to fix, with its App's sources).
  */
 export interface ChatProvenance {
   sources: string[];
-  restricted: boolean;
 }
 
 /**

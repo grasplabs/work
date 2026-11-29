@@ -113,8 +113,8 @@ export interface ConnectResult {
   keep?: true;
   /**
    * Set when connect held the call for the person it acts for to confirm
-   * (a side effect from chat, from a person using an App, or from a context
-   * that read restricted data): nothing was done yet, so `output` is the
+   * (a side effect from chat, from a person using an App, or from a turn
+   * nobody was there for): nothing was done yet, so `output` is the
    * JSON text `"null"` and `provenance` is empty. A repeat with the same
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
@@ -1848,9 +1848,9 @@ export type CatalogToolsRequest = z.input<typeof catalogToolsRequestSchema>;
 export const catalogLogoRequestSchema = catalogToolsRequestSchema;
 export type CatalogLogoRequest = CatalogToolsRequest;
 
-// Side effects held for their person (threat model R7, R12). Connect
-// holds a side effect from chat, from a person using an App, or from any
-// context that read restricted data, until the person it acts for confirms
+// Side effects held for their person (threat model R7). Connect holds a
+// side effect from chat, from a person using an App, or from a turn nobody
+// was there for, until the person it acts for confirms
 // it on a view of the exact input it will run with; confirming runs that
 // input, once; declining drops it. Core names the person from their
 // session, as for connecting accounts, and signs the confirmed call's
@@ -1939,12 +1939,12 @@ export interface PendingAction {
   /** The chat, App or run it came from. */
   context: WorkContext;
   /**
-   * Asked for by a chat, App or run that had read restricted data, or, as
-   * core lists it, from one that has read restricted data by now: what it
-   * sends out may carry that data. Show the person a warning; the
-   * confirmation and its events record it.
+   * Only as core lists it: from a chat that read what only its person may
+   * read by now (core's private-reads.ts), or from a context that can no
+   * longer be read. What it sends out may carry that: show the person a
+   * warning.
    */
-  restricted: boolean;
+  privateRead?: true;
   /**
    * The permission that allowed it; null for a read that needs no grant
    * (core's ungranted-reads.ts), held because it would visit a web address.

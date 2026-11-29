@@ -204,8 +204,6 @@ export interface RunAdmission {
   manifestHash: string;
   buildHash: string;
   principal: string;
-  /** Whether its start was decided in restricted mode: pinned with it. */
-  restricted: boolean;
   createdAt: number;
   /**
    * For a run an event's trigger started in another run's lineage, where
@@ -250,7 +248,10 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         nextStartAt: sql<null>`NULL`.as("next_start"),
         failureCode: sql<null>`NULL`.as("failure"),
         sharesFencedThrough: sql<number>`0`.as("fenced"),
-        restricted: sql<number>`${run.restricted ? 1 : 0}`.as("restricted"),
+        // False on every row: RELEASE WINDOW (contract: drop column
+        // workflow_resource_runs.restricted). An insert from a select
+        // names every column.
+        restricted: sql<number>`0`.as("restricted"),
         // NULL on every row until GRA-1589 drops the column: an insert
         // from a select names every column.
         parentRunId: sql<null>`NULL`.as("parent"),

@@ -19,7 +19,6 @@ export interface ExportedChat {
   via: ChatChannel;
   agentId: string;
   thread: string | null;
-  restricted: boolean;
   privateRead: boolean;
 }
 

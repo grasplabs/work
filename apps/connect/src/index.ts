@@ -967,7 +967,6 @@ export default class Connect
       person,
       await heldFor(this.env, person, id, "decline", via),
       "decline",
-      false,
       via
     );
   }
@@ -1025,12 +1024,11 @@ export default class Connect
         id,
         codeOf(error) ?? "internal",
         held,
-        claims?.restricted,
         via
       );
       throw error;
     }
-    await take(this.env, person, held, "confirm", claims.restricted, via);
+    await take(this.env, person, held, "confirm", via);
     try {
       return await this.#carryOutAudited(
         attachments === undefined ? call : { ...call, attachments },

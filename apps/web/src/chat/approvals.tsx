@@ -277,7 +277,7 @@ const connectCall = (
     where,
     what,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
-    private: action.restricted,
+    private: action.privateRead === true,
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),
     ...(shown

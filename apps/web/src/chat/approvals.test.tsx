@@ -77,7 +77,6 @@ const action = (over: Partial<PendingAction>): PendingAction => ({
     workspaceId: workspaceIdSchema.parse("person:someone"),
     chatId: chatIdSchema.parse("chat-1"),
   },
-  restricted: false,
   permissionId: "permission-1",
   binding: null,
   connectionId: "connection-1",
@@ -748,7 +747,7 @@ describe("a step's held calls", () => {
   });
 
   it("say the warning only for a call that could pass on what the chat read in private", async () => {
-    await shown([issue, action({ id: "pending-9", restricted: true })]);
+    await shown([issue, action({ id: "pending-9", privateRead: true })]);
 
     expect(
       pageText().split("This chat has read private information").length - 1

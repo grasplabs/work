@@ -142,11 +142,6 @@ export interface CallingRun {
   /** The catalog bindings its start froze, by alias. */
   readonly bindings: ReadonlyMap<string, FrozenCatalogBinding>;
   /**
-   * Whether it runs in restricted mode, as its start decided and its row
-   * pins (restricted.ts): what it sends an App restricts that App first.
-   */
-  readonly restricted: boolean;
-  /**
    * For a test run of a draft at one revision (candidate-runs.ts): each
    * binding the draft declares, by alias, with the catalog contract it
    * was checked against and the answer the start gave it, if any. Every
@@ -348,7 +343,6 @@ const runRowOf = async (env: Env, runId: string) =>
       version: workflowResourceRuns.version,
       principal: workflowResourceRuns.principalId,
       status: workflowResourceRuns.status,
-      restricted: workflowResourceRuns.restricted,
       rootRunId: workflowResourceRuns.rootRunId,
       accountRunId: workflowResourceRuns.accountRunId,
       invokerType: workflowStartReceipts.invokerType,
@@ -382,7 +376,6 @@ const callingRunFrom = (
     appVersion: row.originAppVersion,
   },
   bindings: frozenBindingsOf(row.bindings),
-  restricted: row.restricted,
   paused: row.status === "paused",
 });
 

@@ -8,7 +8,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind } from "../src/apps.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appCallKey } from "../src/workflows/app-calls.ts";
@@ -155,11 +154,7 @@ const callRequest = (
 });
 
 /** A run of workflow `workflowId` acting for `principal`, as its calls know it. */
-const runOf = (
-  workflowId: string,
-  principal: string,
-  restricted = false
-): CallingRun => {
+const runOf = (workflowId: string, principal: string): CallingRun => {
   const runId = crypto.randomUUID();
   return {
     runId,
@@ -170,7 +165,6 @@ const runOf = (
     principal,
     invoker: { type: "person", id: principal, appVersion: null },
     bindings: new Map(),
-    restricted,
   };
 };
 
@@ -387,7 +381,7 @@ export const create = mutation({
     await expect(titlesOf(run, app, titles)).resolves.toStrictEqual(["Once"]);
   });
 
-  it("stops at a revoked grant, and keeps restricted data from an unrestricted run", async () => {
+  it("stops at a revoked grant", async () => {
     const source = notes();
     const { builder, app, workflow } = await setUp(source);
     const create = await idOf(app, "notes.create");
@@ -401,26 +395,15 @@ export const create = mutation({
       builder,
       callRequest(workflow.id, app, await idOf(app, "notes.titles"))
     );
-    const restrictedRun = runOf(workflow.id, builder.userId, true);
     const run = runOf(workflow.id, builder.userId);
 
-    // A restricted run's query keeps none of what it sends: the App stays
-    // as it was.
-    await titlesOf(restrictedRun, app, await idOf(app, "notes.titles"));
-    await expect(appHost(env, app).isRestricted()).resolves.toBeFalsy();
-    // A restricted run's mutation restricts the App before its arguments
-    // reach it; from then on the App answers an unrestricted run nothing.
     await expect(
-      outcome(called(restrictedRun, app, create, { title: "Secret" }))
+      outcome(called(run, app, create, { title: "Before" }))
     ).resolves.toBe("ok");
-    await expect(appHost(env, app).isRestricted()).resolves.toBeTruthy();
-    await expect(
-      outcome(called(run, app, create, { title: "x" }))
-    ).resolves.toBe("permission.restricted");
     const admin = await signedInApi(idp, "admin");
     await admin.api.permissions.revoke(grant);
     await expect(
-      outcome(called(restrictedRun, app, create, { title: "x" }))
+      outcome(called(run, app, create, { title: "After" }))
     ).resolves.toBe("workflow.call_denied");
   });
 

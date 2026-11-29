@@ -6,7 +6,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
@@ -17,7 +16,7 @@ import {
   rememberAs,
 } from "../src/brain-next.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { appHost, inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -814,31 +813,6 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "carries restricted mode both ways on a confirmed write, as on the agent's own: a restricted chat restricts the App, a restricted App the chat",
-    slow,
-    async () => {
-      const fromChat = await heldNote();
-      await fromChat.chats.stub.restrictChat(fromChat.chat.id);
-      const fromApp = await heldNote();
-      await appHost(env, fromApp.app).restrict();
-
-      expect({
-        fromChat: await confirmedAsShown(fromChat),
-        appRestricted: await appHost(env, fromChat.app).isRestricted(),
-        fromApp: await confirmedAsShown(fromApp),
-        chatRestricted: await fromApp.chats.stub.isChatRestricted(
-          fromApp.chat.id
-        ),
-      }).toStrictEqual({
-        fromChat: "ok",
-        appRestricted: true,
-        fromApp: "ok",
-        chatRestricted: true,
-      });
-    }
-  );
-
-  it(
     "takes exactly one of a confirm and a decline sent at once, and runs the write at most once",
     slow,
     async () => {
@@ -1120,52 +1094,6 @@ describe("what a chat writes for others once it used something only its person m
         held: notes.held.function,
         after: await notes.titles(),
       }).toStrictEqual({ held: "notes.create", after: [] });
-    }
-  );
-
-  it(
-    "records a confirmed write as done when it ran, though restricting the chat after it failed",
-    slow,
-    async () => {
-      const notes = await heldNote({ path: "notes.holdThenCreate" });
-      const { builder, chats, chat, app, release, title, titles } = notes;
-      const confirming = confirmedAsShown(notes);
-      // Running: the App says it started.
-      await vi.waitFor(
-        async () => {
-          await expect(titles()).resolves.toContain("started");
-        },
-        { timeout: 20_000, interval: 100 }
-      );
-      // Restricting the chat after the call now fails: the App is
-      // restricted, and the chat names another agent than the hold.
-      await appHost(env, app).restrict();
-      await runInDurableObject(chats.stub, (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE chats SET agent_id = ? WHERE id = ?",
-          crypto.randomUUID(),
-          chat.id
-        );
-      });
-      await callAppFunction(
-        env,
-        { userId: builder.userId, role: "builder", teams: [] },
-        app,
-        callOf(release, "notes.create", { title: "go" })
-      );
-      const confirmed = await confirming;
-      const [ended] = await eventsOf("chat.app_call.ended", chat.id, 1);
-      const after = await titles();
-
-      expect({
-        confirmed,
-        ran: after.includes(title),
-        ended: ended?.detail.outcome,
-      }).toStrictEqual({
-        confirmed: "permission.context_invalid",
-        ran: true,
-        ended: "ok",
-      });
     }
   );
 

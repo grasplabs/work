@@ -7,7 +7,6 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appHost } from "../src/durable-objects.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
@@ -25,7 +24,7 @@ import { routed, signedInApi } from "./sign-in.ts";
 // which build, and the record of each opened. From the threat model on
 // GRA-762: adversarial URLs (userinfo, Unicode names and punycode, ports,
 // trailing dots, schemes, private networks, redirects through an allowed
-// origin), a revoked permission or build, a restricted App, another site
+// origin), a revoked permission or build, another site
 // or another person asking, and what the record keeps.
 
 const idp = mockIdp();
@@ -275,7 +274,6 @@ describe("an App's external links", { timeout: 120_000 }, () => {
             origin: "https://help.example.com",
             version,
             intent: "activation",
-            restricted: false,
           },
         },
       ],
@@ -487,36 +485,7 @@ describe("an App's external links", { timeout: 120_000 }, () => {
       checked: { url, origin: "https://help.example.com", confirm: true },
       clicked: "link.confirmation_required",
       confirmed: url,
-      recorded: [
-        expect.objectContaining({ intent: "confirmation", restricted: false }),
-      ],
-    });
-  });
-
-  it("opens a restricted App's links only once the person confirmed each", async () => {
-    const { app, page } = await openedApp();
-    await appHost(env, appIdSchema.parse(app)).restrict();
-    const url = "https://help.example.com/";
-
-    const checked = await page.channel.check("links", url);
-    const clicked = await outcomeOf(
-      page.channel.open("links", url, "activation")
-    );
-    const confirmed = await page.channel.open("links", url, "confirmation");
-
-    const recorded = await linksOpened(app);
-    expect({
-      confirm: checked.confirm,
-      clicked,
-      confirmed: confirmed.url,
-      recorded: recorded.map(({ detail }) => detail),
-    }).toStrictEqual({
-      confirm: true,
-      clicked: "link.confirmation_required",
-      confirmed: url,
-      recorded: [
-        expect.objectContaining({ intent: "confirmation", restricted: true }),
-      ],
+      recorded: [expect.objectContaining({ intent: "confirmation" })],
     });
   });
 

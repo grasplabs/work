@@ -51,7 +51,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 //
 // Not yet shown for a JSON run (GRA-1584): its mail that waited for its
 // person to confirm it joining its run's lineage once confirmed. A
-// trigger's JSON run is never restricted, so its mail never waits.
+// trigger's JSON run's mail never waits.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

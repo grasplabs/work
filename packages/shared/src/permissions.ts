@@ -673,8 +673,8 @@ export const authoritySchema = z
 export type Authority = z.infer<typeof authoritySchema>;
 
 /**
- * Where an App, agent or independent workflow works, and keeps its
- * restricted mode: a chat, an App, or a run of an independent workflow
+ * Where an App, agent or independent workflow works: a chat, an App, or a
+ * run of an independent workflow
  * (`workflowRun`, core's workflows/resource-calls.ts). The host sets it,
  * like the authority.
  */
@@ -700,8 +700,6 @@ export const permissionErrors = defineErrorFamily({
   "permission.denied": "This App or agent has no permission to do that.",
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
-  "permission.restricted":
-    "This chat, App or run has read restricted data, so it can no longer act on or fetch from outside systems.",
   "permission.person_inactive":
     "The person this acts for no longer has access to this deployment.",
   "permission.invalid": "That isn't a valid permission request.",

@@ -410,22 +410,4 @@ describe("a chat's instructions", setUpTime, () => {
       }))
     );
   });
-
-  it("label each answer with what the chat read, and whether it read restricted data", async () => {
-    const person = await signedInApi(idp, "user");
-    const { stub, chat, ask } = await chatOf(
-      person.userId,
-      says("Hi."),
-      says("Still here.")
-    );
-
-    const plain = await ask("Hi.");
-    await stub.restrictChat(chat.id);
-    const restricted = await ask("And now?");
-
-    expect({
-      plain: plain.provenance.restricted,
-      restricted: restricted.provenance.restricted,
-    }).toStrictEqual({ plain: false, restricted: true });
-  });
 });

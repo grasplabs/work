@@ -24,7 +24,7 @@ import { workspace } from "./durable-objects.ts";
 // An API that reaches a person's data acts as the chat's agent on behalf
 // of the chat's person (`chatAuthority`), under the agent's permissions
 // and never past what the person may do themselves, checked again on every
-// call, with the chat as its context: where restricted mode is kept. Every
+// call, with the chat as its context. Every
 // call is recorded in the audit log, by what serves it or as `agent.call`
 // (`auditAgentCall`), and shown in the chat as it ended, a line under the
 // code step that made it (`recordToolCall`, `ChatToolEvent`). What it read

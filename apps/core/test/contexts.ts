@@ -3,6 +3,7 @@ import { authoritySchema } from "@grasp-os/shared/permissions";
 import type {
   Authority,
   PermissionSubjectInput,
+  WorkContext,
 } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 
@@ -10,7 +11,6 @@ import { bindingsFor } from "../src/bindings.ts";
 import type { ConnectionBinding } from "../src/bindings.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import type { WorkContext } from "../src/restricted.ts";
 
 /**
  * A new chat in the workspace of `agent`, where it works: an agent works

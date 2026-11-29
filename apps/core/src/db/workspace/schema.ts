@@ -40,7 +40,12 @@ export const chats = sqliteTable(
     lastAt: integer("last_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`0`),
-    /** It read restricted data, and is in restricted mode for good. */
+    /**
+     * RELEASE WINDOW (contract: drop column chats.restricted). Restricted
+     * mode is retired (GRA-1940): nothing reads it, and a chat gets its
+     * default. A core a release behind still reads it while a deploy
+     * rolls out.
+     */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * It handed its model or its code something only its person may read
@@ -454,8 +459,8 @@ export const chatDraftContents = sqliteTable(
 
 /**
  * Audit events of changes to this object's chats (made, renamed, deleted,
- * started to fix a failed run, restricted from the start),
- * each stored in the same transaction as its change, until the object has
+ * started to fix a failed run), each stored in the same transaction as its
+ * change, until the object has
  * delivered it to the audit log (`drainObjectOutbox` in audit-outbox.ts).
  */
 export const auditOutbox = sqliteTable("audit_outbox", {

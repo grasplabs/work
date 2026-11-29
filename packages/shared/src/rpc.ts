@@ -240,7 +240,7 @@ export interface SessionApi {
   /**
    * Side effects the person's agents, Apps and runs asked for, held until
    * the person confirms or declines them: from chat, from a person using
-   * an App, and from any of them once it read restricted data.
+   * an App, and from a turn nobody was there for.
    */
   readonly pendingActions: PendingActionsApi;
   /**

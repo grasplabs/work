@@ -80,7 +80,7 @@ import {
   permissionActionSchema,
   permissionErrors,
 } from "@grasp-os/shared/permissions";
-import type { Authority } from "@grasp-os/shared/permissions";
+import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { redact } from "@grasp-os/shared/redact";
 import type { Role } from "@grasp-os/shared/roles";
 import { canBuild, roleSchema } from "@grasp-os/shared/roles";
@@ -245,7 +245,6 @@ import {
   personalWorkspaceId,
   personOfWorkspace,
 } from "./personal-workspace.ts";
-import type { WorkContext } from "./restricted.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 import { outsideReadOf } from "./ungranted-reads.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -589,12 +588,10 @@ const turnQuestion = (
 
 /**
  * What an answer may hold, as the person sees it labelled: everything the
- * chat has read from, and whether it read
- * restricted data, so the answer may carry sensitive content.
+ * chat has read from.
  */
 export interface AnswerProvenance {
   sources: string[];
-  restricted: boolean;
 }
 
 /** A turn's result, labelled with what it may hold. */
@@ -1263,15 +1260,12 @@ const turnRowsPerRead = 20;
 
 /**
  * Whether `chat`'s turns go to its person's own Brain (GRA-1805): a chat
- * whose turns answer them alone (`answersAlone`), not restricted. Whether
- * its person asked the turn there and then is the turn's own (its
- * capture's `attended`).
+ * whose turns answer them alone (`answersAlone`). Whether its person
+ * asked the turn there and then is the turn's own (its capture's
+ * `attended`).
  */
-const handsTurnsOver = ({
-  thread,
-  restricted,
-}: Pick<Chat, "thread" | "restricted">): boolean =>
-  answersAlone({ thread }, false) && !restricted;
+const handsTurnsOver = ({ thread }: Pick<Chat, "thread">): boolean =>
+  answersAlone({ thread }, false);
 
 /**
  * A chat not being deleted (`chatDeletes`): one that is is gone for every
@@ -1367,7 +1361,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Bumped whenever a chat's sources or restricted mode change, so a
+   * Bumped whenever a chat's sources change, so a
    * watcher reads them again only then. In memory: a watcher starts with
    * none, so it reads them first.
    */
@@ -1718,9 +1712,9 @@ export class Workspace extends DurableObject<Env> {
    *
    * Made to fix a failed run (`fix`), it starts with the run's report
    * attached (`attachments`), audited as `workflow.run.fix_asked`, and
-   * with what the report may hold data from as its sources; restricted
-   * from the start, audited so, when the run's App is. All in the same
-   * transaction: no turn can read the report before the chat carries it.
+   * with what the report may hold data from as its sources. All in the
+   * same transaction: no turn can read the report before the chat carries
+   * it.
    *
    * Made through a chat platform (`via`, its adapter's name), it is that
    * platform's chat for good, and its agent's audit events name it; Grasp's
@@ -2434,7 +2428,6 @@ export class Workspace extends DurableObject<Env> {
         personId: chats.personId,
         via: chats.via,
         thread: chats.thread,
-        restricted: chats.restricted,
       })
       .from(chats)
       .where(eq(chats.id, chatId))
@@ -2487,9 +2480,9 @@ export class Workspace extends DurableObject<Env> {
    * under way: the hand-over is tried again later, as that may yet fail,
    * and finds the chat gone once it is done. Skipped, with
    * why, otherwise: `deleted` once the chat is gone or someone else's, or the message isn't one of its answers;
-   * `restricted` once it is no longer one whose turns go to the Brain
-   * (`handsTurnsOver`: restricted since, say); `no_text` for a turn with
-   * no words of theirs before its answer (files alone).
+   * `no_text` for a turn with no words of theirs before its answer (files
+   * alone). Only a turn of a chat whose turns go to the Brain was noted
+   * (`handsTurnsOver`), and what decides that never changes.
    */
   turnForBrain(
     chatId: string,
@@ -2498,7 +2491,7 @@ export class Workspace extends DurableObject<Env> {
   ):
     | { kind: "question"; question: string }
     | { kind: "deleting" }
-    | { kind: "skipped"; reason: "restricted" | "deleted" | "no_text" } {
+    | { kind: "skipped"; reason: "deleted" | "no_text" } {
     const deleted = { kind: "skipped", reason: "deleted" } as const;
     const id = chatIdSchema.safeParse(chatId);
     if (!id.success) {
@@ -2515,9 +2508,6 @@ export class Workspace extends DurableObject<Env> {
       .get();
     if (chat === undefined || chat.personId !== personId) {
       return deleted;
-    }
-    if (!handsTurnsOver(chat)) {
-      return { kind: "skipped", reason: "restricted" };
     }
     const parsed = (row: { message: string }) =>
       storedMessageSchema.parse(JSON.parse(row.message));
@@ -2568,31 +2558,16 @@ export class Workspace extends DurableObject<Env> {
     }
   }
 
-  // Restricted mode of a chat (see restricted.ts). A chat that isn't here
-  // has nowhere to keep it: both say so, and whatever asked is refused.
-
   /**
-   * The agent that works in the chat and whether the chat has read
-   * restricted data; `undefined`: no such chat.
+   * The agent that works in the chat, which only it works in
+   * (work-contexts.ts); `undefined`: no such chat.
    */
-  chatState(
-    chatId: ChatId
-  ): { agentId: string; restricted: boolean } | undefined {
+  chatState(chatId: ChatId): { agentId: string } | undefined {
     return this.#db
-      .select({ agentId: chats.agentId, restricted: chats.restricted })
+      .select({ agentId: chats.agentId })
       .from(chats)
       .where(eq(chats.id, chatId))
       .get();
-  }
-
-  /** Whether the chat has read restricted data; `undefined`: no such chat. */
-  isChatRestricted(chatId: ChatId): boolean | undefined {
-    const [chat] = this.#db
-      .select({ restricted: chats.restricted })
-      .from(chats)
-      .where(eq(chats.id, chatId))
-      .all();
-    return chat?.restricted;
   }
 
   /**
@@ -2990,7 +2965,12 @@ export class Workspace extends DurableObject<Env> {
     );
   }
 
-  /** Puts the chat in restricted mode, for good; `false`: no such chat. */
+  /**
+   * RELEASE WINDOW (contract: delete). For up to 15 minutes after a
+   * deploy, a core a release behind still puts a chat in the retired
+   * restricted mode here, as that release did; this release never calls
+   * it, and reads nothing it set. `false`: no such chat.
+   */
   restrictChat(chatId: ChatId): boolean {
     const changed = this.#db
       .update(chats)
@@ -2998,11 +2978,7 @@ export class Workspace extends DurableObject<Env> {
       .where(eq(chats.id, chatId))
       .returning({ id: chats.id })
       .all();
-    if (changed.length === 0) {
-      return false;
-    }
-    this.#provenanceChanged(chatId);
-    return true;
+    return changed.length > 0;
   }
 
   /**
@@ -3111,10 +3087,7 @@ export class Workspace extends DurableObject<Env> {
         answer: {
           outcome: "waiting",
           answer: "",
-          provenance: {
-            sources: this.#sources(chat.id),
-            restricted: this.isChatRestricted(chat.id) === true,
-          },
+          provenance: { sources: this.#sources(chat.id) },
           check: null,
           channelText: null,
         },
@@ -3275,7 +3248,7 @@ export class Workspace extends DurableObject<Env> {
       ]);
       // The agent this turn runs as becomes the chat's, before anything is
       // read for the turn: the chat is the context its reads and code work
-      // in (restricted.ts), which is its agent's alone. A next question
+      // in (work-contexts.ts), which is its agent's alone. A next question
       // that addresses none then goes to it, and a turn a restart cut
       // short keeps its answers under it (`keepTurnMessages`). After the
       // checks above, so no turn under way loses its chat to another agent.
@@ -3295,7 +3268,7 @@ export class Workspace extends DurableObject<Env> {
       // a turn nobody was there for.
       const scope = this.#scopeOf(chat, { unattended, turn: true });
       // The organization's agent, acting for the chat's person, in this chat:
-      // the audit log's actor, and the rules' context (its restricted mode).
+      // the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
       const work = chatContext(scope);
       // A chat others share reads for all of them, as they were last
@@ -3383,10 +3356,7 @@ export class Workspace extends DurableObject<Env> {
       }
       return {
         ...result,
-        provenance: {
-          sources: this.#sources(chat.id),
-          restricted: this.isChatRestricted(chat.id) === true,
-        },
+        provenance: { sources: this.#sources(chat.id) },
         check: via === "web" ? null : turnCheckOf(live.reads),
         channelText: context.channel?.mark ?? null,
       };
@@ -6723,9 +6693,9 @@ export class Workspace extends DurableObject<Env> {
     const copied = copiedSchema.safeParse(
       this.ctx.storage.kv.get(`${copiedKeyPrefix}${chat.id}`)
     );
-    const { personId, via, agentId, thread, restricted, privateRead } = chat;
+    const { personId, via, agentId, thread, privateRead } = chat;
     return {
-      facts: { personId, via, agentId, thread, restricted, privateRead },
+      facts: { personId, via, agentId, thread, privateRead },
       through: copied.success ? copied.data.through : null,
       page,
       next: page.length < rows.length ? (page.at(-1)?.id ?? null) : null,
@@ -7771,10 +7741,7 @@ export class Workspace extends DurableObject<Env> {
 
   /** What the chat's answers may hold: read only when it changed. */
   #provenance(chatId: ChatId): ChatProvenance {
-    return {
-      sources: this.#sources(chatId),
-      restricted: this.isChatRestricted(chatId) === true,
-    };
+    return { sources: this.#sources(chatId) };
   }
 
   /** Marks the chat's provenance changed, and tells its watchers. */

@@ -29,10 +29,10 @@ import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { mustConfirmForOthers } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
-import { isRestricted } from "./restricted.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 import { loadWorkflowBuild } from "./workflow-builds.ts";
 import { runEngine } from "./workflows/engine.ts";
 import {
@@ -50,16 +50,16 @@ import { sealedStepOf } from "./workflows/sealed-steps.ts";
 import { wakingHeld } from "./workflows/wakes.ts";
 import type { HeldOutcome } from "./workspace.ts";
 
-// Side effects that connect holds for their person (threat model R7, R12):
-// from chat, from a person using an App, and every one of a context that
-// read restricted data; as core shows them to that person and lets them
-// decide. Connect keeps the held actions; core names the person from their session, read
+// Side effects that connect holds for their person (threat model R7):
+// from chat, from a person using an App, and from a turn nobody was there
+// for; as core shows them to that person and lets them decide. Connect keeps
+// the held actions; core names the person from their session, read
 // fresh on every call, as it does for connecting accounts. Confirming is
 // the one way a held action runs: core checks the App's or agent's
-// permission and its context's restricted mode again, as for any call, and
-// signs a capability that confirms exactly that action for that person. A
-// held action of a context that read restricted data runs on confirmation
-// too; the list warns of it, and connect records it on every event.
+// permission and its context again, as for any call, and signs a
+// capability that confirms exactly that action for that person. A held
+// action of a chat that read what only its person may read runs on
+// confirmation too; the list warns of it.
 // Nothing an App or agent holds reaches this: it is only on `/rpc`, behind
 // the person's session (CN8).
 
@@ -292,7 +292,7 @@ const tellChat = async (
  * Runs the held action connect found (`held`) for `identity`, its person,
  * with the input they were shown (`request.inputHash`): refused like any
  * call once the App's or agent's permission is gone, its context is
- * restricted, or the person has left, and the action keeps waiting
+ * gone, or the person has left, and the action keeps waiting
  * (unless its binding is stale). What `confirmPendingAction` and a step
  * whose held calls its person decided in the chat (held-steps.ts) run.
  */
@@ -411,7 +411,7 @@ const confirmTelling = async (
  * Runs the held action `id` for the signed-in person it waits for, with
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
- * is gone, its context is restricted, or the person has left; and by
+ * is gone, its context is gone, or the person has left; and by
  * connect for anyone the action doesn't wait for, Grasp staff included,
  * which it records. The chat's step that waits on it is told (`tellChat`).
  */
@@ -492,19 +492,19 @@ export const declinePendingAction = async (
 };
 
 /**
- * `isRestricted`, or a chat that read what only its person may read
+ * Whether `context` is a chat that read what only its person may read
  * (private-reads.ts `mustConfirmForOthers`); `true` for a context that can
- * no longer be read.
+ * no longer be read (work-contexts.ts).
  */
-const restrictedOrUnknown = async (
+const privateOrUnknown = async (
   env: Env,
   authority: Authority,
   context: WorkContext
 ): Promise<boolean> => {
   try {
+    await requireWorkContext(env, authority, context);
     return (
-      (await isRestricted(env, authority, context)) ||
-      (context.type === "chat" && (await mustConfirmForOthers(env, context)))
+      context.type === "chat" && (await mustConfirmForOthers(env, context))
     );
   } catch {
     return true;
@@ -512,29 +512,28 @@ const restrictedOrUnknown = async (
 };
 
 /**
- * `waiting`, each marked restricted also when its context has read
- * restricted data since it was held, or is a chat that read what only its
- * person may read: the person is warned before confirming what would now
- * go out from there. A context that can no
- * longer be read is shown as restricted too. Each context (and the App or
- * agent in it) is looked up once, however many actions it holds.
+ * `waiting`, each marked `privateRead` when its context is a chat that
+ * read what only its person may read: the person is warned before
+ * confirming what would now go out from there. A context that can no
+ * longer be read is marked too. Each context (and the App or agent in it)
+ * is looked up once, however many actions it holds.
  */
-const withRestricted = async (
+const withPrivateReads = async (
   env: Env,
   userId: string,
   waiting: PendingAction[]
 ): Promise<PendingAction[]> => {
   const lookups = new Map<string, Promise<boolean>>();
-  const restrictedNow = async (held: PendingAction): Promise<boolean> => {
+  const privateNow = async (held: PendingAction): Promise<boolean> => {
     const key = JSON.stringify([held.subject, held.context, held.appVersion]);
     let lookup = lookups.get(key);
     if (lookup === undefined) {
       // An App's action names the version whose code asked for it; one
-      // that doesn't can't be confirmed, and counts as restricted.
+      // that doesn't can't be confirmed, and is marked.
       lookup =
         held.subject.type === "app" && held.appVersion === null
           ? Promise.resolve(true)
-          : restrictedOrUnknown(
+          : privateOrUnknown(
               env,
               authoritySchema.parse({
                 subject: held.subject,
@@ -552,9 +551,7 @@ const withRestricted = async (
   };
   return await Promise.all(
     waiting.map(async (held) =>
-      held.restricted
-        ? held
-        : { ...held, restricted: await restrictedNow(held) }
+      (await privateNow(held)) ? { ...held, privateRead: true } : held
     )
   );
 };
@@ -624,7 +621,7 @@ export class PendingActionsRpc
       );
       return await withInputsChecked(
         this.#env,
-        await withRestricted(this.#env, person.userId, waiting)
+        await withPrivateReads(this.#env, person.userId, waiting)
       );
     });
   }

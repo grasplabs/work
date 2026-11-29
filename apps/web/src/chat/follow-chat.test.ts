@@ -59,7 +59,7 @@ describe("a chat as the page shows it", () => {
       emptyView,
       update({
         messages: [question(1, "One")],
-        provenance: { sources: ["handbook"], restricted: false },
+        provenance: { sources: ["handbook"] },
       })
     );
     // A reconnect may send a message the page has already.
@@ -73,7 +73,7 @@ describe("a chat as the page shows it", () => {
       provenance: again.provenance,
     }).toStrictEqual({
       texts: ["One", "Two"],
-      provenance: { sources: ["handbook"], restricted: false },
+      provenance: { sources: ["handbook"] },
     });
   });
 

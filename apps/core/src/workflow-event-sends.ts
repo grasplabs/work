@@ -12,7 +12,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import {
   workflowResourceErrors,
@@ -26,7 +25,6 @@ import { z } from "zod";
 import type { Release } from "./app-releases.ts";
 import { bindingNamesSql } from "./app-workflow-bindings.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
-import { appHost } from "./durable-objects.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
 import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
@@ -75,9 +73,6 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 //   it may send events to, as its code decides (the App's own grant, which an admin
 //   approved), as its mutations write records anyone in it reads. The
 //   event names the person and the mutation in its source.
-// - Restricted data carried into a run that isn't restricted: an App in
-//   restricted mode sends events only to a run restricted itself, read as it is
-//   staged and again as it is delivered (restricted.ts).
 // - Forged provenance: App code names the event's reference, the run and
 //   the data, nothing else. The host mints the envelope: its source from
 //   the App, its release and the person (`sourceOf`), its ID from the run,
@@ -174,24 +169,16 @@ const holds = async (env: Env, condition: SQL): Promise<boolean> => {
   return row.holds === 1;
 };
 
-/** Run `runId`'s own version and whether it is restricted, if it exists. */
+/** Run `runId`'s own version, if it exists. */
 const runOf = async (
   env: Env,
   runId: string
-): Promise<{ version: number; restricted: number } | null> =>
+): Promise<{ version: number } | null> =>
   await env.DB.prepare(
-    "SELECT version, restricted FROM workflow_resource_runs WHERE id = ?"
+    "SELECT version FROM workflow_resource_runs WHERE id = ?"
   )
     .bind(runId)
-    .first<{ version: number; restricted: number }>();
-
-/** Whether App `app`, restricted, would carry what it read into `run`. */
-const restricts = async (
-  env: Env,
-  app: AppId,
-  run: { restricted: number } | null
-): Promise<boolean> =>
-  run?.restricted !== 1 && (await appHost(env, app).isRestricted());
+    .first<{ version: number }>();
 
 /** A sent event the App may not make now: never saying why. */
 const unavailable = () => functionErrors.create("permission.unavailable");
@@ -263,8 +250,7 @@ export const appWorkflowEventSends = (
       !(await holds(
         env,
         maySendSql(app, appVersion, onBehalfOf, workflow, bound, runId)
-      )) ||
-      (await restricts(env, app, run))
+      ))
     ) {
       throw unavailable();
     }
@@ -314,7 +300,6 @@ const settledRefusals: ReadonlySet<string> = new Set([
   "workflow.event_denied",
   "workflow.event_invalid",
   "workflow.event_conflict",
-  "permission.restricted",
 ]);
 
 /**
@@ -392,9 +377,6 @@ export const dispatchSendEventIntent = async (
         ))
       ) {
         throw workflowResourceErrors.create("workflow.event_denied");
-      }
-      if (await restricts(env, intent.app, await runOf(env, intent.runId))) {
-        throw permissionErrors.create("permission.restricted");
       }
     } catch (error) {
       // An agent's permission gone reads as the start's refusal does.

@@ -309,8 +309,8 @@ interface StepBase {
  * declares (`WorkflowDocument.state`): each value written from the step's
  * own result (`output` in its expressions) once the step succeeded, and
  * read by every later run as `state.<key>`. A step its `if` skips writes
- * nothing. A restricted run reads the workflow's state but
- * doesn't change it, and nor does a test run: the host skips the write.
+ * nothing. A test run reads the workflow's state but doesn't change it:
+ * the host skips the write.
  */
 export type StateWrites = Readonly<Record<string, Value>>;
 
@@ -648,7 +648,7 @@ export const stateStepTypes = ["call", "generate"] as const;
  * all (core's `workflowStateMaxBytes`), which only a run can reach: no
  * check of the document can.
  */
-export const stateDescription = `What the step keeps in its workflow's state once it succeeded: \`{ "<key>": <value> }\`, each key one the workflow declares under its top-level \`state\`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there \`output\` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as \`state.<key>\`, which is undefined until a run kept it: write \`state.<key> ?? <default>\`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its \`if\` skips keeps nothing, and a replay never writes twice. A restricted run reads the workflow's state but doesn't change it, and nor does a test run. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a \`call\` or a \`generate\` step keeps state.`;
+export const stateDescription = `What the step keeps in its workflow's state once it succeeded: \`{ "<key>": <value> }\`, each key one the workflow declares under its top-level \`state\`, and each value of that key's schema. A value is JSON, any part of which may be an expression; there \`output\` is this step's result. A literal value is checked against its key's schema as the workflow is; every value is checked again as the step records it, and one of another shape fails the step, keeping nothing. Every expression of the workflow reads the state as it was when the run started, as \`state.<key>\`, which is undefined until a run kept it: write \`state.<key> ?? <default>\`. Every version of the workflow keeps the same state, so a value kept under an older schema that doesn't fit this version's reads as undefined too, as a key never written. A step its \`if\` skips keeps nothing, and a replay never writes twice. A test run reads the workflow's state but doesn't change it. A workflow's state holds at most 64 KB in all, which only a run can reach: a step that would pass it fails with workflow.state_too_large, and since its call already answered, the run ends with workflow.failed_after_effect, as it does when a value isn't of its key's schema. Only a \`call\` or a \`generate\` step keeps state.`;
 
 /** What a workflow's `state` declares, to whoever writes one. */
 export const stateDeclarationDescription = `What the workflow keeps between its runs: \`{ "<key>": <descriptor> }\`, at most ${formatLimits.stateKeys} keys, each a letter then letters, digits and \`_\`, each with a value's schema as \`args\` has one, such as \`{ "kind": "number", "integer": true }\`. A \`call\` or \`generate\` step's \`state\` writes these keys alone, and every expression reads them as \`state.<key>\`.`;

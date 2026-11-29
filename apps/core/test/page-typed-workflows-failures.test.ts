@@ -1,12 +1,10 @@
 import { expectedMessageOf } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   repairResourceTerminations,
@@ -35,7 +33,6 @@ import {
   failureShown,
   idp,
   pageRuns,
-  shownOf,
 } from "./page-typed-workflows-harness.ts";
 import { sleeping, whileEngineRefuses } from "./runs.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
@@ -168,51 +165,6 @@ describe(
           code: "expression.failed",
           message: expectedMessageOf("expression.failed"),
         },
-      });
-    });
-
-    it("shows what a restricted run returned only through an App still in restricted mode", async () => {
-      const { builder, app, reference } = await boundApp();
-      // Restricted as the start is decided, so its run is restricted for good.
-      await appHost(env, appIdSchema.parse(app)).restrict();
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
-        who: "Ada",
-      });
-      const shownOnce = async () => {
-        const watched = await following(
-          builder,
-          app,
-          lease,
-          workflowQuery(reference, "run", { runId: handle.runId })
-        );
-        // Until it shows the run ended, or is refused.
-        await vi.waitFor(() => {
-          const last = watched.received.at(-1);
-          expect(
-            typeof last?.outcome === "string" ||
-              ["completed", "failed", "cancelled"].includes(
-                String(shownOf(last?.outcome))
-              )
-          ).toBeTruthy();
-        }, settles);
-        await watched.subscription.release();
-        const shown = watched.received.at(-1)?.outcome;
-        return typeof shown === "string"
-          ? shown
-          : z.object({ result: z.unknown() }).parse(shown).result;
-      };
-      const restricted = await shownOnce();
-      // As only a write around the platform could: the App out of it again.
-      await runInDurableObject(
-        appHost(env, appIdSchema.parse(app)),
-        async (_instance, state) => {
-          await state.storage.delete("restricted");
-        }
-      );
-      expect({ restricted, unrestricted: await shownOnce() }).toStrictEqual({
-        restricted: { status: "Hello, Ada" },
-        unrestricted: "permission.restricted",
       });
     });
 

@@ -5519,9 +5519,11 @@ export const workflowStartReceipts = sqliteTable(
     /** When retention removed its input and parameter values. */
     detailsRemovedAt: timestamp("details_removed_at"),
     /**
-     * Whether the start was decided in restricted mode (restricted.ts): an
-     * App's start while the App, or the chat of the agent whose call made
-     * it, had read restricted data. Its run is restricted for good.
+     * RELEASE WINDOW (contract: drop column
+     * workflow_start_receipts.restricted). Restricted mode is retired
+     * (GRA-1940): nothing reads it, and every receipt is written false. A
+     * core a release behind still writes and reads it while a deploy
+     * rolls out.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
@@ -5630,8 +5632,11 @@ export const workflowResourceRuns = sqliteTable(
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
     /**
-     * Its start's `restricted`, pinned with it: every call of the run reads
-     * it here (restricted.ts), so no step, retry or replay runs without it.
+     * RELEASE WINDOW (contract: drop column
+     * workflow_resource_runs.restricted). Restricted mode is retired
+     * (GRA-1940): nothing reads it, and every run is written false. A core
+     * a release behind still writes and reads it while a deploy rolls
+     * out.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
@@ -5875,7 +5880,7 @@ export const workflowEmittedEvents = sqliteTable(
     dataschema: text(),
     /** The data, canonical JSON; null once retention removed it. */
     data: text(),
-    /** Whether its run was restricted (restricted.ts), pinned with it. */
+    /** Whether its run was in the retired restricted mode (GRA-1940). */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),
     deliveredAt: timestamp("delivered_at"),

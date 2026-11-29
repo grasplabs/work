@@ -920,7 +920,7 @@ describe("chats", () => {
         id,
         insert: connectDb()
           .prepare(
-            "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, restricted, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, 0, ?)"
+            "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, ?)"
           )
           .bind(
             id,
@@ -2147,7 +2147,7 @@ describe("chats", () => {
     const heldId = crypto.randomUUID();
     await connectDb()
       .prepare(
-        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, restricted, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, 0, ?)"
+        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, ?)"
       )
       .bind(
         heldId,

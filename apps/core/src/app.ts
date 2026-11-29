@@ -27,11 +27,10 @@ import { auditedBatch, outboxed } from "./audit-outbox.ts";
 
 // An App's host object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening
-// another. It keeps the App's restricted mode (restricted.ts), its error
-// log and its rate buckets, follows its runs and revocations for open
-// pages, and holds the places of its running invocations. No App code
-// runs here: an App's functions run in isolates of their own, from its
-// sealed release (app-functions.ts).
+// another. It keeps the App's error log and its rate buckets, follows its
+// runs and revocations for open pages, and holds the places of its
+// running invocations. No App code runs here: an App's functions run in
+// isolates of their own, from its sealed release (app-functions.ts).
 
 /** How often, at most, the count of dropped reports is written to the log. */
 const suppressedWriteMs = 60_000;
@@ -52,7 +51,10 @@ const appBucket = "app";
  * but counted apart from them (`logServer`).
  */
 const serverLinesLimit = { burst: 200, perMinute: 200 } as const;
-/** Where the App keeps its restricted mode (see restricted.ts). */
+/**
+ * RELEASE WINDOW (contract: delete, with `isRestricted` and `restrict`).
+ * Where the App kept its restricted mode, retired (GRA-1940).
+ */
 const restrictedKey = "restricted";
 /**
  * A connection's callback for the App's revocations (`followAccess`):
@@ -159,17 +161,17 @@ export class App extends DurableObject<Env> {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /** Whether the App has read restricted data. */
+  /**
+   * RELEASE WINDOW (contract: delete). For up to 15 minutes after a
+   * deploy, a core a release behind still reads and sets the App's
+   * restricted mode here, as that release did; this release never calls
+   * it, and reads nothing it set.
+   */
   async isRestricted(): Promise<boolean> {
     return (await this.ctx.storage.get(restrictedKey)) === true;
   }
 
-  /**
-   * Puts the App in restricted mode, for good, and tells every connection
-   * following its live queries, the first time: a run's snapshot says what
-   * the App may send the run (page-workflows.ts, `canSend`), which the
-   * App's restricted mode decides, so its pages read it again.
-   */
+  /** RELEASE WINDOW (contract: delete): see `isRestricted`. */
   async restrict(): Promise<void> {
     if (await this.isRestricted()) {
       return;

@@ -120,7 +120,6 @@ describe("a chat's export from its Workspace", () => {
         via: "web",
         agentId: chat.agent.agentId,
         thread: null,
-        restricted: false,
         privateRead: false,
       },
       through: "number",

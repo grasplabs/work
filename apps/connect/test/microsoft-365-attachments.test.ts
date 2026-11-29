@@ -266,26 +266,30 @@ const sentAttachmentsOf = (body: unknown) =>
     })
     .parse(body).message.attachments;
 
-/** A restricted run's call: connect holds it for its person. */
+/** The chat's agent, its person there: connect holds its writes for them. */
+const inChat = (person: string) =>
+  agentFor(person, "agent-chat", "interactive");
+
+/** A call from chat: connect holds it for its person, "held". */
 const hold = async (
   connection: Connection,
   files: readonly Attached[],
   key: string
-) =>
-  await outcome(
-    callAs(
-      agentFor(connection.person.userId),
-      {
-        connectionId: connection.id,
-        action: "mail.send",
-        input: mail(files),
-        resource: invoices,
-        idempotencyKey: key,
-        attachments: bytesOf(files),
-      },
-      { restricted: true }
-    )
+): Promise<string> => {
+  const result = await callAs(
+    inChat(connection.person.userId),
+    {
+      connectionId: connection.id,
+      action: "mail.send",
+      input: mail(files),
+      resource: invoices,
+      idempotencyKey: key,
+      attachments: bytesOf(files),
+    },
+    { origin: chatOrigin }
   );
+  return result.pending === undefined ? "ran" : "held";
+};
 
 const waiting = async (person: ConnectionPerson): Promise<PendingAction> => {
   const [held, ...others] = await exports.default.listPendingActions(
@@ -311,7 +315,7 @@ const confirm = async (
     ...(attachments === undefined ? {} : { attachments }),
     capability: await signCapability(
       env.CAPABILITY_SIGNING_KEY,
-      agentFor(person.userId),
+      inChat(person.userId),
       {
         connectionId: held.connectionId,
         resource: held.resource ?? undefined,
@@ -319,7 +323,6 @@ const confirm = async (
         idempotencyKey: held.idempotencyKey,
         origin: chatOrigin,
         decision: { kind: "confirm", pendingActionId: held.id },
-        restricted: true,
       }
     ),
   });
@@ -329,9 +332,9 @@ describe("a held Microsoft 365 write that attaches files", () => {
     const connection = await connected();
     const notes = await attach("notes.txt", "text/plain", "Confidential terms");
     const report = await attach("report.json", "application/json", '{"a":1}');
-    await expect(hold(connection, [notes, report], "run-6:send")).resolves.toBe(
-      "connect.held"
-    );
+    await expect(
+      hold(connection, [notes, report], "chat-6:send")
+    ).resolves.toBe("held");
     const held = await waiting(connection.person);
     const rows = await drizzle(env.DB)
       .select()
@@ -373,7 +376,7 @@ describe("a held Microsoft 365 write that attaches files", () => {
   it("is sent with the files' bytes once confirmed with bytes that are the digests shown, and not before", async () => {
     const connection = await connected();
     const notes = await attach("notes.txt", "text/plain", "Confidential terms");
-    await hold(connection, [notes], "run-7:send");
+    await hold(connection, [notes], "chat-7:send");
     const held = await waiting(connection.person);
     const other = await attach("notes.txt", "text/plain", "Other terms....");
     const refusals = [
@@ -422,7 +425,7 @@ describe("a held Microsoft 365 write that attaches files", () => {
 
   it("takes no bytes for a held write that attaches none", async () => {
     const connection = await connected();
-    await hold(connection, [], "run-8:send");
+    await hold(connection, [], "chat-8:send");
     const held = await waiting(connection.person);
     const stray = await attach("a.txt", "text/plain", "alpha");
     const refused = await outcome(

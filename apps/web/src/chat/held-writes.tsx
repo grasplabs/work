@@ -433,11 +433,9 @@ export const HeldWriteDetails = ({
           Asked for <time dateTime={action.requestedAt}>{asked}</time>
         </Trans>
       </Quiet>
-      {action.restricted ? (
+      {action.privateRead === true ? (
         <Badge variant="warning">
-          <Trans>
-            This chat read private or restricted data: this may send it out
-          </Trans>
+          <Trans>This chat read private data: this may send it out</Trans>
         </Badge>
       ) : null}
       {action.withheld === undefined ? (

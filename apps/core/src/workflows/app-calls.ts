@@ -4,7 +4,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { categoryOf } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
@@ -13,11 +12,9 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunctionById, functionById } from "../app-functions.ts";
-import { findApp, usableApp } from "../apps.ts";
+import { usableApp } from "../apps.ts";
 import { memberOf } from "../auth/identity.ts";
-import { appHost } from "../durable-objects.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
-import { restrict } from "../restricted.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
 import type { CallingRun, CandidateBinding } from "./resource-authority.ts";
 import { boundedAnswer, requireShape } from "./resource-calls.ts";
@@ -52,8 +49,8 @@ import type { AppCall } from "./resource-calls.ts";
 //   for the `call` action, and is the workflow's, not one version's, so a
 //   later version calling the same function needs no new review (allow
 //   and audit). The function's validator, the App's row rules and role
-//   access for the person each run acts for, restricted mode and the
-//   receipts bound every call. A version that calls a function no active
+//   access for the person each run acts for, and the receipts bound every
+//   call. A version that calls a function no active
 //   grant names (its `apps` declaration naming one never granted, or
 //   one revoked) is refused that call (`workflow.call_denied`) until an
 //   admin grants it.
@@ -95,12 +92,8 @@ import type { AppCall } from "./resource-calls.ts";
 //   query only reads.
 // - Data crossing either way. The call runs as the person the run acts
 //   for, under the App's own row rules and role access: they need a role
-//   in the App, checked before anything else of the App is touched. A
-//   restricted run's mutation restricts the App once the function is
-//   resolved, just before its arguments reach it, never for a call
-//   refused before, nor a query, which keeps nothing of them; an
-//   App in restricted mode answers an unrestricted run nothing, checked
-//   before and after the call (restricted.ts). What the App's data
+//   in the App, checked before anything else of the App is touched. What
+//   the App's data
 //   reaches through the workflow, and the workflow's through the App, the
 //   data policy follows (data-policy.ts).
 // - A team's Brain content reaching a run (GRA-1842). An App whose grant
@@ -142,45 +135,11 @@ const unavailableCodes: ReadonlySet<string> = new Set([
   "function.not_found",
 ]);
 
-/** Refuses an App call from an unrestricted run while the App is restricted. */
-const requireNotRestricted = async (
-  env: Env,
-  run: CallingRun,
-  app: AppId
-): Promise<void> => {
-  if (!run.restricted && (await appHost(env, app).isRestricted())) {
-    throw permissionErrors.create("permission.restricted");
-  }
-};
-
-/**
- * Restricts App `app` for good before a restricted run's arguments reach
- * it: they may carry what the run read restricted.
- */
-const carryRestricted = async (
-  env: Env,
-  run: CallingRun,
-  app: AppId
-): Promise<void> => {
-  const { currentVersion } = await findApp(env, app);
-  await restrict(
-    env,
-    {
-      subject: { type: "app", appId: app },
-      onBehalfOf: run.principal,
-      mode: "workflow",
-      appVersion: currentVersion ?? undefined,
-    },
-    { type: "app", appId: app },
-    [`workflowRun:${run.runId}`]
-  );
-};
-
 /**
  * Makes `call` of `run`, as the effect `effect`: see the header. Answers
  * the function's value as JSON, or throws `workflow.call_denied`,
- * `workflow.app_function_unavailable`, `permission.restricted` or
- * `workflow.app_call_failed` (naming the App's error code).
+ * `workflow.app_function_unavailable` or `workflow.app_call_failed` (naming the
+ * App's error code).
  */
 export const callApp = async (
   env: Env,
@@ -200,12 +159,12 @@ export const callApp = async (
   }
   const appId = app.data;
   // What the host refused the call with itself, as the call ran (its
-  // attempt gone, its authority lost, restricted data, an action): thrown
+  // attempt gone, its authority lost, an action): thrown
   // as it is, never as the App's answer, so the run's step decides it as
   // the host's own (resource-errors.ts).
   let refusedBy: Error | undefined;
   const own =
-    <Args extends unknown[]>(check: (...args: Args) => Promise<void>) =>
+    <Args extends unknown[]>(check: (...args: Args) => Promise<void> | void) =>
     async (...args: Args): Promise<void> => {
       try {
         await check(...args);
@@ -233,8 +192,7 @@ export const callApp = async (
   if (person === undefined) {
     throw workflowResourceErrors.create("workflow.call_denied");
   }
-  // Only someone with a role in the App reaches it at all: a restricted
-  // run can't restrict an App its person can't use.
+  // Only someone with a role in the App reaches it at all.
   try {
     await usableApp(env, person, appId);
   } catch (error) {
@@ -243,7 +201,6 @@ export const callApp = async (
     }
     throw error;
   }
-  await requireNotRestricted(env, run, appId);
   const answer = await callAppFunctionById(
     env,
     person,
@@ -257,19 +214,12 @@ export const callApp = async (
     {
       deadline: effect.deadline,
       stillAllowed: authorized,
-      // Once the function is resolved, right before it runs: nothing of
-      // the App is restricted for a call that never reaches it.
-      running: own(async (kind: FunctionManifest["kind"]) => {
+      // Once the function is resolved, right before it runs.
+      running: own((kind: FunctionManifest["kind"]) => {
         effect.requireHolds();
         if (kind === "action") {
           throw actionRefused();
         }
-        // A mutation may keep what it is sent; a query keeps nothing.
-        if (run.restricted && kind === "mutation") {
-          await carryRestricted(env, run, appId);
-        }
-        await requireNotRestricted(env, run, appId);
-        effect.requireHolds();
       }),
     }
   );
@@ -277,8 +227,6 @@ export const callApp = async (
   if (refusedBy !== undefined) {
     throw refusedBy;
   }
-  // What it answers may hold what the App read restricted meanwhile.
-  await requireNotRestricted(env, run, appId);
   const { result } = answer;
   if (result.ok) {
     return result.value;

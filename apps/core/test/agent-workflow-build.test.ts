@@ -1,5 +1,4 @@
 import { checkExpression } from "@grasp-os/runtime/check";
-import { chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
@@ -8,7 +7,6 @@ import {
   stepListPaths,
   workflowSchemaUrl,
 } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -37,8 +35,7 @@ import { publishOverRpc } from "./workflow-publishing.ts";
 // agent builds without a permission of its own, or past what its person
 // may do (a workflow they have no role in, an App they don't build, any
 // workflow for someone who doesn't build); it asks for a permission for
-// itself rather than the workflow; a chat that read restricted data writes
-// it into a definition others read; a turn creates without end; what it
+// itself rather than the workflow; a turn creates without end; what it
 // changes isn't recorded as its own; and it follows runs it wasn't let to.
 
 const idp = mockIdp();
@@ -451,31 +448,6 @@ describe("the agent building an independent workflow", () => {
         status: "requested",
         requested_by: builder.userId,
       },
-    });
-  });
-
-  it("writes no workflow from a restricted chat, though building needs no grant", async () => {
-    const { chat, person } = await setUp([]);
-    const own = await person.api.workflowResources.create(
-      `restricted-${unique()}`
-    );
-    await fakeProvider(
-      codeStep(
-        tryEach({
-          write: `(await env.workflowBuild.write(${JSON.stringify(own.id)}, ${JSON.stringify(definitionOf())}, { revision: 0 })).revision`,
-        })
-      ),
-      says("No.")
-    );
-    await runInDurableObject(chat.stub, (instance) =>
-      instance.restrictChat(chatIdSchema.parse(chat.chat.id))
-    );
-
-    await chat.ask("Build a workflow now");
-
-    const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      write: permissionErrors.create("permission.restricted").message,
     });
   });
 });

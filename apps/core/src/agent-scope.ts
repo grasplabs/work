@@ -15,7 +15,7 @@ import {
   permissionActionSchema,
   permissionErrors,
 } from "@grasp-os/shared/permissions";
-import type { Authority } from "@grasp-os/shared/permissions";
+import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { and, eq, gte, isNotNull, isNull, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -29,7 +29,6 @@ import {
 import { permissions } from "./db/core/schema.ts";
 import { workspace } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import type { WorkContext } from "./restricted.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
@@ -116,7 +115,7 @@ export const workspaceAgentIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/u);
  * agent for the whole organization (`chatAgentId` in chats-rpc.ts), so
  * what an admin grants it holds in everyone's chats, whichever person's
  * Workspace object holds them; each chat still keeps
- * its own sources, restricted mode and code runs (the chat is the context,
+ * its own sources and code runs (the chat is the context,
  * `chatContext`). Its permissions are the agent's own, and every one
  * reaches only as far as the person may go themselves.
  */
@@ -136,7 +135,7 @@ export const chatAuthority = ({
   });
 };
 
-/** The chat, as the context an agent works in and keeps restricted mode. */
+/** The chat, as the context an agent works in. */
 export const chatContext = ({
   workspaceId,
   chatId,

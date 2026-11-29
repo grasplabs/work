@@ -112,11 +112,15 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * The chat, App or run making the call has read restricted data (threat
-   * model R12, Q12): connect lets it read, as a tool declares, and holds
-   * every side effect for the person. Only the capability says it.
+   * RELEASE WINDOW (contract: remove the field, and connect's holding by
+   * it). The retired restricted mode (GRA-1940): a core a release behind
+   * still signs it for up to 15 minutes after a deploy, and an unknown
+   * field would make its capability invalid; connect holds such a call's
+   * side effects as that release expects (call.ts `mustHold`). This
+   * release's core never signs it, and a connect a release behind reads
+   * it as false when it is left out.
    */
-  restricted: z.boolean().default(false),
+  restricted: z.boolean().optional(),
   /**
    * The call comes from work that may only read (an App call through an
    * export marked `read`): connect refuses every side effect of it, before
@@ -215,8 +219,6 @@ export interface CapabilityCall {
 
 /** The call a capability is for, and what core signs with it. */
 export interface CapabilityScope extends CapabilityCall {
-  /** The caller's context is in restricted mode: signed, not compared. */
-  restricted?: boolean | undefined;
   /** The caller may only read: signed, not compared. */
   readOnly?: boolean | undefined;
   unattended?: boolean | undefined;
@@ -294,7 +296,6 @@ export const signCapability = async (
     resource: scope.resource ?? null,
     action: scope.action,
     idempotencyKey: scope.idempotencyKey ?? null,
-    restricted: scope.restricted === true,
     readOnly: scope.readOnly === true,
     ...(scope.unattended === true ? { unattended: true } : {}),
     sensitive: scope.sensitive === true,

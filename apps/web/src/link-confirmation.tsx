@@ -20,7 +20,7 @@ import { linkAddress } from "./link-address.ts";
 // The page's confirmation of a link an App's page asks to open (spec
 // 10.7.7, decision 2 on GRA-259), when the person didn't just click in
 // the page, or core wants each link confirmed (its App's data isn't
-// `ordinary`, or it read restricted data). Grasp's own dialog, outside
+// `ordinary`). Grasp's own dialog, outside
 // the frame: it names only the origin core checked, in ASCII, never text
 // of the page's, so a look-alike name shows as the punycode it is; when
 // core wants it confirmed, the whole URL too, as core parsed it, so the

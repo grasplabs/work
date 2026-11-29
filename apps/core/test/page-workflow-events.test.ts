@@ -1,7 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows } from "@grasp-os/runtime/host";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import {
   appFunctionPath,
   pageLeaseHeader,
@@ -19,7 +18,6 @@ import type { Release } from "../src/app-releases.ts";
 import { applyVersionSchema } from "../src/app-schema.ts";
 import { appKind, appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
@@ -42,7 +40,6 @@ import {
   keyOf,
   mutationCall,
   objectSchema,
-  queryCall,
   settles,
 } from "./json-workflow-apps.ts";
 import { liveStatus } from "./runs.ts";
@@ -427,18 +424,6 @@ const withData = (text: string, data: unknown): string => {
   return JSON.stringify({ ...call, args: { ...call.args, data } });
 };
 
-/** The run `runId`'s snapshot, as its page's `run` query reads it. */
-const snapshotOf = async (
-  person: Person,
-  app: string,
-  lease: string,
-  reference: Reference,
-  runId: string
-): Promise<unknown> =>
-  outcomeOf(
-    await called(person, app, lease, queryCall(reference, "run", { runId }))
-  );
-
 /** The refused sends `events` recorded, as the audit names them. */
 const refusals = (events: Awaited<ReturnType<typeof auditedDuring>>) =>
   events
@@ -672,100 +657,6 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
           via: "page",
         },
       ]),
-    });
-  });
-
-  it("pushes a page following a run that it may send it nothing once the App is restricted", async () => {
-    const { builder, app, reference } = await invoicesApp([
-      ["start"],
-      ["send"],
-    ]);
-    const lease = await pageOf(builder, app);
-    const runId = await startedRun(builder, app, lease, reference);
-    // The run's `run` query, live on the page, as `useWorkflow` follows it:
-    // whether each push says its event may be sent.
-    const pushed: (boolean | undefined)[] = [];
-    const callback = Object.assign(
-      (push: unknown): void => {
-        const { result } = z
-          .object({ result: z.object({ value: z.unknown() }) })
-          .parse(push);
-        const snapshot = z
-          .object({ waits: z.array(z.object({ canSend: z.boolean() })) })
-          .safeParse(result.value);
-        pushed.push(snapshot.data?.waits[0]?.canSend);
-      },
-      {
-        [Symbol.dispose]: (): void => {
-          // Let go of: nothing more arrives.
-        },
-      }
-    );
-    const subscription = await builder.api.pages
-      .frame(app, lease)
-      .watchQuery(queryCall(reference, "run", { runId }), callback);
-    await vi.waitFor(() => {
-      expect(pushed.at(-1)).toBeTruthy();
-    }, settles);
-    await appHost(env, appIdSchema.parse(app)).restrict();
-    // Pushed again, never left to the page's next read.
-    await vi.waitFor(() => {
-      expect(pushed.at(-1)).toBeFalsy();
-    }, settles);
-    await subscription.release();
-
-    expect({ first: pushed[0], last: pushed.at(-1) }).toStrictEqual({
-      first: true,
-      last: false,
-    });
-  });
-
-  it("sends nothing from an App in restricted mode to a run that isn't restricted, and sends to one started restricted", async () => {
-    const { builder, app, reference } = await invoicesApp([
-      ["start"],
-      ["send"],
-    ]);
-    const lease = await pageOf(builder, app);
-    const before = await startedRun(builder, app, lease, reference);
-    await appHost(env, appIdSchema.parse(app)).restrict();
-    const after = await startedRun(builder, app, lease, reference, "job-2");
-    const send = async (runId: string) =>
-      outcomeOf(await called(builder, app, lease, sendText(reference, runId)));
-
-    // What each run's snapshot says of sending it its event: as a send
-    // goes, once the run waits for it.
-    const canSend = async (runId: string) =>
-      await vi.waitFor(
-        async () => {
-          const snapshot = await snapshotOf(
-            builder,
-            app,
-            lease,
-            reference,
-            runId
-          );
-          const [wait] = z
-            .object({ waits: z.array(z.object({ canSend: z.boolean() })) })
-            .parse(snapshot).waits;
-          expect(wait).toBeDefined();
-          return wait?.canSend;
-        },
-        { timeout: 30_000, interval: 100 }
-      );
-    // Read before sending: the event a send delivers ends the wait.
-    const shown = {
-      unrestrictedRun: await canSend(before),
-      restrictedRun: await canSend(after),
-    };
-
-    expect({
-      unrestrictedRun: await send(before),
-      restrictedRun: isEvent(await send(after)),
-      shown,
-    }).toStrictEqual({
-      unrestrictedRun: "permission.restricted",
-      restrictedRun: true,
-      shown: { unrestrictedRun: false, restrictedRun: true },
     });
   });
 

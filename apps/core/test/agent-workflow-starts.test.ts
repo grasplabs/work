@@ -28,8 +28,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // start an instruction it read steered it to stays held; only that person
 // confirms, exactly what they were shown; the agent's own grant and the
 // person's role are both needed, held and confirmed; the same key in the
-// chat is one start; a restricted chat's start runs restricted; a chat
-// app's chat is refused in favour of an offer; and every step is audited.
+// chat is one start; a chat app's chat is refused in favour of an offer; and every step is audited.
 
 const idp = mockIdp();
 
@@ -103,16 +102,15 @@ const chatOf = async (
   return { chatId, workflows: await inRun(), inRun };
 };
 
-/** The runs of workflow `id`: whom each acts for, and whether restricted. */
+/** The runs of workflow `id`: whom each acts for. */
 const runsOf = async (id: string) => {
   const { results } = await env.DB.prepare(
-    "SELECT run.id, run.principal_id AS principal, run.restricted, receipt.invoker_type AS invoker, receipt.invoker_id AS agent FROM workflow_resource_runs AS run JOIN workflow_start_receipts AS receipt ON receipt.id = run.id WHERE run.workflow_resource_id = ? ORDER BY receipt.created_at"
+    "SELECT run.id, run.principal_id AS principal, receipt.invoker_type AS invoker, receipt.invoker_id AS agent FROM workflow_resource_runs AS run JOIN workflow_start_receipts AS receipt ON receipt.id = run.id WHERE run.workflow_resource_id = ? ORDER BY receipt.created_at"
   )
     .bind(id)
     .all<{
       id: string;
       principal: string;
-      restricted: number;
       invoker: string;
       agent: string;
     }>();
@@ -552,20 +550,15 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
   });
 
-  it("runs a restricted chat's confirmed start restricted, and refuses a chat app's start for an offer", async () => {
+  it("runs a start confirmed from the inbox, and refuses a chat app's start for an offer", async () => {
     const person = await signedInApi(idp, "user");
     const { workflow, builder } = await workflowFor(person.userId);
     const chats = await personalChatsOf(person.userId);
     await grantStart(builder, chats.agent.agentId, workflow.id);
-    const restricted = await chatOf(chats, person);
-    await chats.stub.restrictChat(restricted.chatId);
+    const own = await chatOf(chats, person);
     const teams = await chatOf(chats, person, "teams");
 
-    const held = await restricted.workflows.start(
-      workflow.id,
-      { who: "Ada" },
-      "restricted"
-    );
+    const held = await own.workflows.start(workflow.id, { who: "Ada" }, "own");
     // Confirmed from the inbox: the feed of what waits, and its verdict.
     const feed = await person.api.waiting.list();
     const item = feed.items.find(({ kind }) => kind === "heldStart");
@@ -579,13 +572,13 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
 
     expect({
       item: item?.kind === "heldStart" ? item.verdicts : null,
-      restricted: runs.map(({ restricted: isRestricted }) => isRestricted),
+      runs: runs.map(({ principal }) => principal),
       teams: await outcome(
         teams.workflows.start(workflow.id, { who: "Ada" }, "teams")
       ),
     }).toStrictEqual({
       item: ["confirm", "decline"],
-      restricted: [1],
+      runs: [person.userId],
       teams: "workflow.start_offer_only",
     });
   });

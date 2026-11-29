@@ -83,7 +83,7 @@ import {
 // every call is checked against the permission again, signed by core and
 // carried out by connect, which audits it, refuses a personal connection
 // that isn't the person's, and holds every side effect from chat for the
-// person to confirm (bindings.ts, restricted.ts). Here, a call that read
+// person to confirm (bindings.ts). Here, a call that read
 // something is also recorded with the chat, which every later model
 // request carries as provenance: the client's rules for a connection's
 // data (EU only, sensitive) then hold in every later turn.
