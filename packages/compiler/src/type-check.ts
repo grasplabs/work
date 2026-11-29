@@ -5,6 +5,19 @@
  * (`KitTypes`, build.ts) under `/node_modules`, and a tsconfig with the
  * target's options. Each check is a fresh instance of the module that
  * keeps nothing: it runs in an isolate of its own (checker.ts).
+ *
+ * With lazy declaration parsing (`TSRS_LAZY_DTS`), the part of tsrs's
+ * `--fast` preset that saves its memory, and nothing else of it. tsrs
+ * parses a declaration file's members only as they are read, and only in
+ * a run that checks no declaration file (`skipLibCheck`, which `typeCheck`
+ * sets unless the App has declaration files of its own: then every file
+ * is parsed whole and checked). What the checker decides is the same; the
+ * rest of the preset (checker scheduling and history, lazy members) can
+ * add or remove diagnostics in known cases (tsrs's docs/USAGE.md), so it
+ * stays off. Every App fixture, kit demo and core test's check gave the
+ * same diagnostics with it as without (November 2026), and it took a
+ * check of the `hello` blueprint's pages from 130 MB of WebAssembly memory
+ * to 114 MB, of an App at its limits from 167 MB to 134 MB.
  */
 import {
   EXIT_CRASHED,
@@ -212,6 +225,9 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
     ),
   ].join("");
 
+/** What tsrs is run with: lazy declaration parsing alone (see above). */
+const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
+
 /** A refusal of the check as a whole: never a pass. */
 const stopped = (message: string): Diagnostic[] => [
   { rule: "check", severity: "error", message },
@@ -381,7 +397,7 @@ export const typeCheck = (
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
     memoryFileSystem(memory),
     {
-      env: {},
+      env: tsrsEnvironment,
       stderr: (chunk) => {
         errors.push(decoder.decode(chunk, { stream: true }));
       },
