@@ -18,26 +18,43 @@ import { z } from "zod";
 
 const script = path.join(import.meta.dirname, "release-digest.ts");
 
-const golden = z
-  .record(z.string(), z.unknown())
-  .parse(
-    JSON.parse(
-      readFileSync(
-        path.join(import.meta.dirname, "testdata/golden-manifest.json"),
-        "utf-8"
-      )
+const manifestSchema = z.looseObject({
+  workers: z.looseObject({
+    core: z.looseObject({
+      modules: z.array(z.looseObject({ name: z.string() })),
+      assets: z.looseObject({
+        manifest: z.record(z.string(), z.looseObject({ hash: z.string() })),
+      }),
+      d1Databases: z.array(
+        z.looseObject({
+          migrations: z.array(z.looseObject({ sha256: z.string() })),
+        })
+      ),
+    }),
+  }),
+});
+type Manifest = z.infer<typeof manifestSchema>;
+
+const golden = manifestSchema.parse(
+  JSON.parse(
+    readFileSync(
+      path.join(import.meta.dirname, "testdata/golden-manifest.json"),
+      "utf-8"
     )
-  );
+  )
+);
 
-const digestOf = (dir: string) =>
-  spawnSync(process.execPath, [script, dir], { encoding: "utf-8" });
+const run = (...args: string[]) =>
+  spawnSync(process.execPath, [script, ...args], { encoding: "utf-8" });
 
-const compared = (dir: string, digestFile: string) =>
-  spawnSync(process.execPath, [script, dir, digestFile], {
-    encoding: "utf-8",
-  });
+/** `golden` with its core changed by `change`. */
+const withCore = (change: (core: Manifest["workers"]["core"]) => void) => {
+  const manifest = manifestSchema.parse(structuredClone(golden));
+  change(manifest.workers.core);
+  return manifest;
+};
 
-describe("a release build's digest", () => {
+describe("a release build compared with the one its tests ran on", () => {
   let root = "";
 
   /** A release directory holding `manifest`, written as `text` makes it. */
@@ -53,12 +70,10 @@ describe("a release build's digest", () => {
     return dir;
   };
 
-  /** The digest file of the release in `dir`, as the merge queue keeps it. */
+  /** What the merge queue keeps of the release in `dir`. */
   const kept = (dir: string): string => {
-    const printed = digestOf(dir);
-    expect(printed.status).toBe(0);
-    const file = path.join(root, `${path.basename(dir)}.digest`);
-    writeFileSync(file, printed.stdout);
+    const file = path.join(root, "tested", "manifest.json");
+    expect(run("tested", dir, file).status).toBe(0);
     return file;
   };
 
@@ -70,8 +85,15 @@ describe("a release build's digest", () => {
     rmSync(root, { force: true, recursive: true });
   });
 
-  it("is the same for two builds of a commit, whatever id and time each gave itself", () => {
+  it("keeps no field the build gave itself, and agrees with a build of the commit whatever id and time it gave itself", () => {
     const tested = kept(release("tested", golden));
+    const keptKeys = Object.keys(
+      z
+        .record(z.string(), z.unknown())
+        .parse(JSON.parse(readFileSync(tested, "utf-8")))
+    );
+    expect(keptKeys).not.toContain("releaseId");
+    expect(keptKeys).not.toContain("createdAt");
     const published = release(
       "published",
       {
@@ -83,47 +105,67 @@ describe("a release build's digest", () => {
       (value) =>
         JSON.stringify(Object.fromEntries(Object.entries(value).toReversed()))
     );
-    const result = compared(published, tested);
+    const result = run("compare", published, tested);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain(readFileSync(tested, "utf-8").trim());
+    expect(result.stdout).toContain("is the one its tests ran on");
   });
 
-  it("refuses a build that ships a file, a setting or a commit apart", () => {
+  it("refuses a build that ships a module, a migration, a static file, a setting or a commit apart, naming what differs and what to do", () => {
     const tested = kept(release("tested", golden));
-    const assets = Object.entries(
-      z.record(z.string(), z.unknown()).parse(golden.assets)
-    );
-    const [first] = assets;
-    const apart = [
-      // A static file with other bytes.
-      {
-        ...golden,
-        assets: Object.fromEntries([
-          ["00000000000000000000000000000000", first?.[1]],
-          ...assets.slice(1),
-        ]),
-      },
-      // Another compatibility date: no blob changes, the Worker does.
-      { ...golden, compatibilityDate: "2026-09-16" },
-      // Another commit's build.
-      { ...golden, commit: "1".repeat(40) },
+    const apart: [Record<string, unknown>, string][] = [
+      [
+        withCore((core) => {
+          core.modules.push({ name: "extra.js", sha256: "0".repeat(64) });
+        }),
+        "core module extra.js: only in this build",
+      ],
+      [
+        withCore((core) => {
+          const [database] = core.d1Databases;
+          const [migration] = database?.migrations ?? [];
+          if (migration !== undefined) {
+            migration.sha256 = "1".repeat(64);
+          }
+        }),
+        "core migration DB/0000_fixture.sql:",
+      ],
+      [
+        withCore((core) => {
+          Reflect.deleteProperty(core.assets.manifest, "/index.html");
+        }),
+        "core static file /index.html: only in the tested build",
+      ],
+      [
+        { ...golden, compatibilityDate: "2026-09-16" },
+        "setting compatibilityDate:",
+      ],
+      [{ ...golden, commit: "1".repeat(40) }, "setting commit:"],
     ];
     expect(
-      apart.map((manifest, index) => {
-        const result = compared(release(`apart-${index}`, manifest), tested);
-        return [result.status, result.stderr.includes("not published")];
+      apart.map(([manifest, line], index) => {
+        const result = run(
+          "compare",
+          release(`apart-${index}`, manifest),
+          tested
+        );
+        return [
+          result.status,
+          result.stderr.includes("Not published"),
+          result.stderr.includes(line),
+          result.stderr.includes('"Re-run all jobs"'),
+        ];
       })
-    ).toStrictEqual([
-      [1, true],
-      [1, true],
-      [1, true],
-    ]);
+    ).toStrictEqual(apart.map(() => [1, true, true, true]));
   });
 
-  it("fails on a digest file that holds no digest", () => {
+  it("fails when there is no tested release, or what there is isn't a release manifest", () => {
     const dir = release("published", golden);
-    const file = path.join(root, "empty.digest");
-    writeFileSync(file, "\n");
-    expect(compared(dir, file).status).not.toBe(0);
+    const notOne = path.join(root, "not-a-manifest.json");
+    writeFileSync(notOne, '{"commit": "0"}\n');
+    expect(
+      [path.join(root, "missing.json"), notOne].map(
+        (file) => run("compare", dir, file).status
+      )
+    ).toStrictEqual([1, 1]);
   });
 });

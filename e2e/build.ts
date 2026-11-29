@@ -19,9 +19,10 @@
  * `NODE_ENV` development and wrapped it in middleware of its own. Connect
  * runs from its source, with Linear's fake beside it in its isolate
  * (e2e/connect-entry.ts), which no release carries; the release build
- * leaves its connectors built (apps/connect/dist). CI keeps the release's
- * digest (scripts/release/release-digest.ts, e2e-build in ci.yml), and
- * main publishes its own build of the commit only if it is these bytes.
+ * leaves its connectors built (apps/connect/dist). In the merge queue CI
+ * keeps what the release ships (scripts/release/release-digest.ts,
+ * e2e-build in ci.yml), and main publishes its own build of the commit
+ * only if it ships the same.
  *
  * The release builds beside the migrations; the release build runs its
  * own builds at once (build-release.ts).
