@@ -274,7 +274,7 @@ export const buildPackages = async (
     scannedAt === undefined ||
     Date.now() - scannedAt.getTime() > cleanScanMaxAgeMs
   ) {
-    // The rescan hasn't read the sources for that long: staff's to see.
+    // No rescan of it has succeeded for that long: staff's to see.
     log.error("dependencies.scan_overdue", {
       [subject.type]: subject.id,
       approval,

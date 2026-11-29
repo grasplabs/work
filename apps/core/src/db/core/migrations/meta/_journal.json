@@ -2122,6 +2122,13 @@
       "when": 1795908615380,
       "tag": "0302_dead_draft_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 303,
+      "version": "6",
+      "when": 1795935321458,
+      "tag": "0303_dependency_scan_attempts",
+      "breakpoints": true
     }
   ]
 }

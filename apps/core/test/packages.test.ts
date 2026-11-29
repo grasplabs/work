@@ -18,7 +18,11 @@ import {
   decideDependency,
   dependencyStatus,
 } from "../src/packages/requests.ts";
-import { rescanPackages } from "../src/packages/rescan.ts";
+import {
+  rescanBatch,
+  rescanMs,
+  rescanPackages,
+} from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { SandboxUnavailableError } from "../src/sandboxed.ts";
@@ -34,6 +38,7 @@ import {
   publish,
   refusalsOf,
   reportToOsv,
+  rescanDue,
   rescannedUntil,
 } from "./npm.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
@@ -556,7 +561,7 @@ describe("one current approval", () => {
     await decided(builder, both);
     await reportToOsv(b, "1.0.0", "MAL-2026-40005");
 
-    await rescannedUntil(both.id, new Date());
+    await rescannedUntil(both.id, rescanDue());
 
     expect({
       current: await approvedOf(builder, app),
@@ -974,6 +979,68 @@ describe("building approved packages", () => {
     });
   });
 
+  it("builds a package whose browser field leads back to itself, replacing once", async () => {
+    const name = named("circular");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        main: "index.js",
+        license: "MIT",
+        type: "module",
+        browser: { "./index.js": name },
+      },
+      files: { "index.js": 'export const found = "found itself";' },
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser"
+    );
+
+    expect(modules[name]?.includes("found itself")).toBeTruthy();
+  });
+
+  it("counts the names of a package's files against what a build holds", async () => {
+    const name = named("named");
+    await publish({
+      name,
+      version: "1.0.0",
+      entries: [
+        manifestEntry(name, { type: "module", main: "index.js" }),
+        { path: "package/index.js", content: "export const answer = 42;" },
+        // Code just under the limit, and names past it.
+        {
+          path: "package/dist/everything.js",
+          zeros: packageLimits.codeBytes - 100 * 1024,
+        },
+        ...Array.from({ length: 2000 }, (_, at) => ({
+          path: `package/docs/${"x".repeat(70)}-${at}.md`,
+          content: "",
+        })),
+      ],
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    await expect(
+      refusalsOf(
+        buildPackages(
+          env,
+          actorOf(builder),
+          { type: "app", id: app },
+          request.graphHash,
+          "worker"
+        )
+      )
+    ).resolves.toStrictEqual([
+      expect.stringContaining("of JavaScript and JSON"),
+    ]);
+  });
+
   it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
     const name = named("modes");
     await publish({
@@ -1028,6 +1095,71 @@ const noticesOf = async (personId: string, type: string) => {
   return results;
 };
 
+/** Approval `request` was last found clean at `ms` (epoch milliseconds). */
+const scannedAt = async (request: string, ms: number): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
+  )
+    .bind(ms, request)
+    .run();
+};
+
+/**
+ * `count` approvals of the same graph as `request`, each of an App of its
+ * own, last found clean at `ms`: their IDs.
+ */
+const copiesOf = async (
+  request: string,
+  count: number,
+  ms: number
+): Promise<string[]> => {
+  const row = await env.DB.prepare(
+    "SELECT * FROM dependency_requests WHERE id = ?"
+  )
+    .bind(request)
+    .first();
+  if (row === null) {
+    throw new Error(`No request ${request}`);
+  }
+  const columns = Object.keys(row);
+  const builder = await person("builder");
+  const apps: string[] = [];
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one App after another
+    const { id } = await createApp(env, builder, { name: `c-${unique()}` });
+    apps.push(id);
+  }
+  const ids = apps.map(() => crypto.randomUUID());
+  await env.DB.batch(
+    ids.map((id, at) =>
+      env.DB.prepare(
+        `INSERT INTO dependency_requests (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+      ).bind(
+        ...columns.map((column) => {
+          if (column === "id") {
+            return id;
+          }
+          if (column === "subject_id") {
+            return apps[at];
+          }
+          return column === "malware_checked_at" ? ms : row[column];
+        })
+      )
+    )
+  );
+  return ids;
+};
+
+/** How many approvals in force are due a rescan `at`. */
+const dueCount = async (at: Date): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS n FROM dependency_requests WHERE subject_type = 'app' AND status IN ('approved', 'retired') AND coalesce(malware_checked_at, decided_at, 0) < ?"
+  )
+    .bind(at.getTime() - rescanMs)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+};
+
 describe("rescanning approved packages", () => {
   it("revokes what is later reported as malware, audited, tells its builders, and builds none of it again", async () => {
     const name = await published();
@@ -1035,7 +1167,7 @@ describe("rescanning approved packages", () => {
     await reportToOsv(name, "1.0.0", "MAL-2026-40003");
 
     const events = await auditedDuring(async () => {
-      await rescannedUntil(request.id, new Date());
+      await rescannedUntil(request.id, rescanDue());
     });
 
     expect({
@@ -1072,7 +1204,7 @@ describe("rescanning approved packages", () => {
       vulnerable_versions: "<2.0.0",
     });
 
-    await rescannedUntil(request.id, new Date());
+    await rescannedUntil(request.id, rescanDue());
     await rescannedUntil(request.id, new Date(Date.now() + 7 * 60 * 60 * 1000));
 
     expect({
@@ -1088,7 +1220,7 @@ describe("rescanning approved packages", () => {
     const name = await published();
     const one = await approvedPackage(name);
     const other = await approvedPackage(name);
-    const at = new Date();
+    const at = rescanDue();
     // The other's approval just scanned: only one is due on this run.
     await env.DB.prepare(
       "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
@@ -1132,13 +1264,72 @@ describe("rescanning approved packages", () => {
     }).toStrictEqual({ status: "revoked", audited: true });
   });
 
+  it("passes over an approval whose scan keeps failing, scanning every other one due within the runs they take", async () => {
+    const [failing, fine] = [await published(), await published()];
+    const bad = await approvedPackage(failing);
+    const good = await approvedPackage(fine);
+    const at = new Date(Date.now() + 10 * rescanMs);
+    // The failing one has gone longest without a scan: it would lead every run.
+    await scannedAt(bad.request.id, 1);
+    const copies = await copiesOf(good.request.id, 98, 2);
+    await osvAnswers(failing, 503);
+    try {
+      const runs = Math.ceil((await dueCount(at)) / rescanBatch);
+      for (let run = 0; run < runs; run += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another
+        await rescanPackages(env, at);
+      }
+    } finally {
+      await osvAnswers(failing, null);
+    }
+    const unscanned = await env.DB.prepare(
+      `SELECT count(*) AS n FROM dependency_requests WHERE id IN (${[good.request.id, ...copies].map(() => "?").join(", ")}) AND coalesce(malware_checked_at, 0) < ?`
+    )
+      .bind(good.request.id, ...copies, at.getTime())
+      .first<{ n: number }>();
+    const failed = await env.DB.prepare(
+      "SELECT malware_checked_at AS scanned, malware_attempted_at AS tried FROM dependency_requests WHERE id = ?"
+    )
+      .bind(bad.request.id)
+      .first<{ scanned: number; tried: number }>();
+
+    expect({ unscanned: unscanned?.n, failed }).toStrictEqual({
+      unscanned: 0,
+      failed: { scanned: 1, tried: at.getTime() },
+    });
+  });
+
+  it("ends a run when a whole batch of scans fails, as the sources are out of reach", async () => {
+    const [failing, fine] = [await published(), await published()];
+    const bad = await approvedPackage(failing);
+    const good = await approvedPackage(fine);
+    const at = new Date(Date.now() + 20 * rescanMs);
+    // A batch's worth of the failing graph first, then the one that would scan.
+    await scannedAt(bad.request.id, 1);
+    await copiesOf(bad.request.id, 7, 1);
+    await scannedAt(good.request.id, 2);
+    await osvAnswers(failing, 503);
+    try {
+      await rescanPackages(env, at);
+    } finally {
+      await osvAnswers(failing, null);
+    }
+    const row = await env.DB.prepare(
+      "SELECT malware_checked_at AS scanned FROM dependency_requests WHERE id = ?"
+    )
+      .bind(good.request.id)
+      .first<{ scanned: number }>();
+
+    expect(row?.scanned).toBe(2);
+  });
+
   it("changes nothing when the sources can't be read", async () => {
     const name = await published();
     const { builder, app, request } = await approvedPackage(name);
     await reportToOsv(name, "1.0.0", "MAL-2026-40004");
     await osvAnswers(name, 503);
 
-    await rescanPackages(env, new Date());
+    await rescanPackages(env, rescanDue());
     const approved = await approvedOf(builder, app);
     await osvAnswers(name, null);
 

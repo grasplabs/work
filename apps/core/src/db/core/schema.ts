@@ -3290,6 +3290,12 @@ export const dependencyRequests = sqliteTable(
      */
     malwareCheckedAt: timestamp("malware_checked_at"),
     /**
+     * When the clock last tried to scan it, whatever came of it: one whose
+     * scan keeps failing goes behind the others (src/packages/rescan.ts).
+     * Null until it tried.
+     */
+    malwareAttemptedAt: timestamp("malware_attempted_at"),
+    /**
      * The IDs of the advisories known of an approval's packages: those its
      * review showed as it was approved, and each a rescan told its
      * builders of since. Null while it isn't approved.

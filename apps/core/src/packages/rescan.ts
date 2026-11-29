@@ -5,7 +5,7 @@ import { packageKey } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { waitUntil } from "cloudflare:workers";
-import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
@@ -58,11 +58,13 @@ export const cleanScanMaxAgeMs = 6 * 60 * 60 * 1000;
 export const rescanMs = cleanScanMaxAgeMs / 2;
 
 /**
- * Most approvals one run scans, {@link rescanConcurrency} at a time: the
- * clock runs every quarter hour, so 960 approvals in force are each
- * scanned within `rescanMs`, and builds stand on a scan of theirs.
+ * Most approvals one run scans, {@link rescanConcurrency} at a time. Each
+ * takes two calls of connect's and about three D1 queries, beside the
+ * other quarter-hour tasks of the clock's one alarm, well inside its
+ * 1,000 subrequests: 40 a run, every quarter hour, scan 480 approvals in
+ * force within `rescanMs`.
  */
-export const rescanBatch = 80;
+export const rescanBatch = 40;
 
 /** Approvals one run scans at once: connect's registry reads stay few. */
 const rescanConcurrency = 4;
@@ -182,11 +184,17 @@ const rescanApproval = async (
   try {
     scanned = await scanPackages(env, Object.values(lock.packages));
   } catch (error) {
-    log.warn("dependencies.rescan_unread", {
+    // Seen before its builds go overdue, and tried again only once the
+    // others due have been.
+    log.error("dependencies.rescan_unread", {
       request: row.id,
       errorCode: packageErrors.codeOf(error) ?? "internal.unexpected",
       ...errorFields(error),
     });
+    await drizzle(env.DB)
+      .update(dependencyRequests)
+      .set({ malwareAttemptedAt: at })
+      .where(eq(dependencyRequests.id, row.id));
     return false;
   }
   if (scanned.malware.length > 0) {
@@ -248,9 +256,18 @@ const rescanApproval = async (
 };
 
 /**
- * Scans the approvals due again (`rescanMs`), the longest unscanned
- * first, at most {@link rescanBatch} a run, a few at once; sources that
- * can't be read end the run, to be asked again by the next.
+ * When an approval was last found clean, as SQL: its last rescan, else
+ * its approval (`lastCleanScan`).
+ */
+const cleanScanSql = sql`coalesce(${dependencyRequests.malwareCheckedAt}, ${dependencyRequests.decidedAt}, 0)`;
+
+/**
+ * Scans the approvals due again (`rescanMs` since their last clean scan),
+ * the one longest untried first (a scan that failed counts as a try, so
+ * one that keeps failing goes behind the rest), at most
+ * {@link rescanBatch} a run, a few at once. A failed scan is passed over;
+ * a whole batch failing says the sources are out of reach, and ends the
+ * run, to be asked again by the next.
  */
 export const rescanPackages = async (
   env: Env,
@@ -265,16 +282,14 @@ export const rescanPackages = async (
         // never served again: nothing to rescan.
         eq(dependencyRequests.subjectType, "app"),
         inArray(dependencyRequests.status, [...inForce]),
-        or(
-          isNull(dependencyRequests.malwareCheckedAt),
-          lt(
-            dependencyRequests.malwareCheckedAt,
-            new Date(at.getTime() - rescanMs)
-          )
-        )
+        sql`${cleanScanSql} < ${at.getTime() - rescanMs}`
       )
     )
-    .orderBy(asc(sql`coalesce(${dependencyRequests.malwareCheckedAt}, 0)`))
+    .orderBy(
+      asc(
+        sql`max(${cleanScanSql}, coalesce(${dependencyRequests.malwareAttemptedAt}, 0))`
+      )
+    )
     .limit(rescanBatch);
   for (let first = 0; first < due.length; first += rescanConcurrency) {
     // oxlint-disable-next-line no-await-in-loop -- a few at a time, bounded
@@ -283,7 +298,7 @@ export const rescanPackages = async (
         .slice(first, first + rescanConcurrency)
         .map(async (row) => await rescanApproval(env, row, at))
     );
-    if (scanned.includes(false)) {
+    if (!scanned.includes(true)) {
       return;
     }
   }

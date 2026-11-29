@@ -12,7 +12,7 @@ import { expect } from "vite-plus/test";
 import { z } from "zod";
 
 import type { NpmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
-import { rescanPackages } from "../src/packages/rescan.ts";
+import { rescanMs, rescanPackages } from "../src/packages/rescan.ts";
 import {
   npmAdviseUrl,
   npmAdvisoriesAnswerUrl,
@@ -233,6 +233,9 @@ export const manifestEntry = (
   path: "package/package.json",
   content: JSON.stringify({ name, version: "1.0.0", ...more }),
 });
+
+/** A time at which an approval just made is due a rescan. */
+export const rescanDue = (): Date => new Date(Date.now() + rescanMs + 60_000);
 
 /** Scans again until `request` was scanned at `at` or later, or was revoked. */
 export const rescannedUntil = async (

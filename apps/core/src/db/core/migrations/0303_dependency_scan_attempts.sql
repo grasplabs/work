@@ -1,0 +1,1 @@
+ALTER TABLE `dependency_requests` ADD `malware_attempted_at` integer;
