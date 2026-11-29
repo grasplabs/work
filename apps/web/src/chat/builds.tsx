@@ -189,13 +189,14 @@ export const BuildsFailure = ({ read }: { read: ChatBuildsRead }) => {
 /** An App or a workflow the chat's agent worked on, with its name. */
 export interface NamedWork {
   work: ChatWork;
-  /** Its name; its ID where the person can't see it. */
   name: string;
 }
 
 /**
  * What the chat worked on, as core lists it in the latest builds read;
- * none until one succeeds. Not an archived App, which has no preview.
+ * none until one succeeds. Only what the person's own lists hold, by its
+ * name there: never one removed since, or one they lost, which core lists
+ * by its ID alone. Not an archived App, which has no preview.
  */
 export const workOf = ({ builds }: ChatBuildsRead): NamedWork[] => {
   if (builds === undefined) {
@@ -207,12 +208,10 @@ export const workOf = ({ builds }: ChatBuildsRead): NamedWork[] => {
   );
   return builds.worked.flatMap((work) => {
     if (work.kind === "workflow") {
-      return [{ work, name: workflows.get(work.id) ?? work.id }];
+      const name = workflows.get(work.id);
+      return name === undefined ? [] : [{ work, name }];
     }
     const app = apps.get(work.id);
-    if (app?.archived === true) {
-      return [];
-    }
-    return [{ work, name: app?.name ?? work.id }];
+    return app === undefined || app.archived ? [] : [{ work, name: app.name }];
   });
 };

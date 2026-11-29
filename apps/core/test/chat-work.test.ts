@@ -114,6 +114,56 @@ describe("what a chat worked on, in its own object", () => {
   );
 
   it(
+    "never moves a subject off a later turn for a run that closed, whose write is refused",
+    slow,
+    async () => {
+      const chat = await chatFor();
+      // A run of the turn the person stopped, still on its way to its write.
+      const stopped = await chat.runIn("turn-1", "call-1");
+      await chat
+        .object()
+        .closeCodeRun(chat.person.userId, stopped, "cancelled");
+      // The next turn writes the App.
+      await chat.writes(await chat.runIn("turn-2", "call-2"), app("desk"));
+      // The stopped run's write arrives late: it is told its step, as the
+      // write's own admission refuses it, and keeps nothing.
+      const late = await chat.writes(stopped, app("desk"));
+
+      expect({
+        late,
+        worked: await chat.worked(),
+        turnOne: await chat.ofTurn("turn-1"),
+        turnTwo: await chat.ofTurn("turn-2"),
+      }).toStrictEqual({
+        late: { turnId: "turn-1", callId: "call-1" },
+        worked: [{ kind: "app", id: "desk", callId: "call-2" }],
+        turnOne: [],
+        turnTwo: [app("desk")],
+      });
+    }
+  );
+
+  it(
+    "refuses a write that names no subject, as a release before would send it",
+    slow,
+    async () => {
+      const chat = await chatFor();
+      const run = await chat.runIn("turn-1", "call-1");
+      const object = chat.object();
+      // As an older Worker calls it: without the subject.
+      const unnamed: unknown = Reflect.apply(object.codeRunOf, object, [
+        chat.person.userId,
+        run,
+      ]);
+
+      expect({
+        refused: await outcome(Promise.resolve(unnamed)),
+        worked: await chat.worked(),
+      }).toStrictEqual({ refused: "agent.invalid_request", worked: [] });
+    }
+  );
+
+  it(
     "lists what Build it made before the agent writes it, as made from the plan",
     slow,
     async () => {

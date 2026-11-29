@@ -222,11 +222,14 @@ const saveText = async (
   const source = await withCurrentFunctionNames(env, by, given);
   const after = await shown(env, by, input, revision + 1, source);
   const drafted = await workflowDrafted(env, by, input);
+  // The chat's agent's turn and code step, before `admit`, which stays
+  // the last check before the write.
+  const writer = await chat?.(drafted.subject);
   await admit?.();
   const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
-    ...(chat === undefined
+    ...(writer === undefined
       ? {
           detail: {
             problems: after.problems.length,
@@ -235,7 +238,7 @@ const saveText = async (
               : { step: step.kind, stepPointer: step.pointer }),
           },
         }
-      : { chat: await chat(drafted.subject) }),
+      : { chat: writer }),
   });
   return { shown: after, draft };
 };

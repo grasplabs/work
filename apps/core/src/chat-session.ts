@@ -39,6 +39,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { modelEfforts } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
+import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -1512,17 +1513,27 @@ export class ChatSession extends DurableObject<Env> {
    * own record, for a write of `subject`'s draft the run makes: what the
    * draft's checkpoint names, never what the run's code says. Kept as the
    * chat's work in the same step, before it answers (chat-work.ts), so no
-   * write lands as the chat's that its work doesn't list. Nulls for a run
-   * that isn't there.
+   * write lands as the chat's that its work doesn't list; only while the
+   * run is open, as its write is admitted only then: a run its stopped
+   * turn left never moves a subject off a later turn that wrote it. Nulls
+   * for a run that isn't there.
    */
   async codeRunOf(
     personId: string,
     runId: string,
     subject: Subject
   ): Promise<{ turnId: string | null; callId: string | null }> {
+    // Refused as no request, not thrown at, when a release before names none.
+    const named = agentErrors.parse(
+      "agent.invalid_request",
+      subjectSchema,
+      subject
+    );
     await this.#ownedBy(personId);
     const run = this.#runs.codeRunOf(runId);
-    this.#worked.keep(subject, run);
+    if (this.#runs.admit(runId).call === "open") {
+      this.#worked.keep(named, run);
+    }
     return run;
   }
 

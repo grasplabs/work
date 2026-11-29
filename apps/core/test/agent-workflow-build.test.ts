@@ -417,13 +417,20 @@ describe("the agent building an independent workflow", () => {
     await chat.ask("Change their workflow");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      draft: unavailable,
-      write: unavailable,
-      define: unavailable,
-      startTest: unavailable,
-      testRun: unavailable,
-      requestTheirs: unavailable,
+    expect({
+      results: returned(result?.text),
+      // Refused before its turn and step are asked: not the chat's work.
+      worked: await builder.api.chats.worked(chat.chat.id),
+    }).toStrictEqual({
+      results: {
+        draft: unavailable,
+        write: unavailable,
+        define: unavailable,
+        startTest: unavailable,
+        testRun: unavailable,
+        requestTheirs: unavailable,
+      },
+      worked: [],
     });
   });
 

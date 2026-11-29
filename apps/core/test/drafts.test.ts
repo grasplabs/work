@@ -134,6 +134,12 @@ const agentWrites = async (
   await appPreview(env, app).prepare();
 };
 
+/** The revision `app`'s draft is at. */
+const revisionOf = async (app: AppId): Promise<number> => {
+  const { revision } = await readDraft(env, { kind: "app", id: app });
+  return revision;
+};
+
 /** How many rows of `app`'s checkpoints, their files and contents there are. */
 const keptRows = async (app: AppId) =>
   Object.fromEntries(
@@ -666,12 +672,13 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
-  it("is checked at its chat's turn's answer while it stands, and no more once removed, its ID all that is left of it in the chat", async () => {
+  it("is checked at its chat's turn's answer while it stands, and no more once removed, beside the turn's other App, its ID all that is left of it in the chat", async () => {
     const owner = await signedInApi(idp, "builder");
     const app = await deskOf(owner);
+    const other = await deskOf(owner);
     const chatId = await chatOf(owner);
     await agentWrites(owner, { app, chatId }, "turn-1", "Mine");
-    const written = await readDraft(env, { kind: "app", id: app });
+    await agentWrites(owner, { app: other, chatId }, "turn-1", "Other");
     const scope = {
       workspaceId: personalWorkspaceId(owner.userId),
       chatId,
@@ -682,20 +689,33 @@ describe("an App's draft", { timeout: 180_000 }, () => {
 
     await owner.api.apps.archive(app);
     await owner.api.apps.remove(app);
+    const removed = await turnCheck(env, scope, "turn-1");
     const worked = await owner.api.chats.worked(chatId);
     const listed = await owner.api.apps.list();
+    // Both drafts at their revisions, in the order of their IDs, as the
+    // check names them.
+    const both = [app, other].toSorted();
+    const bothAt = await Promise.all(
+      both.map(async (id) => [id, await revisionOf(id)])
+    );
 
     expect({
       standing: standing?.drafts,
-      removed: await turnCheck(env, scope, "turn-1"),
-      worked: worked.map((work) => Object.keys(work).toSorted()),
+      removed: removed?.drafts,
+      worked: worked.map(({ id }) => id),
+      fields: worked.map((work) => Object.keys(work).toSorted()),
       named: listed.some(({ id }) => id === app),
     }).toStrictEqual({
-      standing: JSON.stringify([[app, written.revision]]),
-      removed: undefined,
+      standing: JSON.stringify(bothAt),
+      // The removed App left out, the other still checked.
+      removed: JSON.stringify([[other, await revisionOf(other)]]),
+      worked: [other, app],
       // Its ID alone: its name only ever comes from what the person may
       // see, which no longer holds it.
-      worked: [["callId", "id", "kind", "updatedAt"]],
+      fields: [
+        ["callId", "id", "kind", "updatedAt"],
+        ["callId", "id", "kind", "updatedAt"],
+      ],
       named: false,
     });
   });

@@ -393,6 +393,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
+    const worked = await builder.api.chats.worked(chat.id);
 
     expect({
       made: {
@@ -417,6 +418,8 @@ describe("Make something", { timeout: 120_000 }, () => {
         await chatOf({ kind: "app", id: made.app?.id ?? "" }),
         await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
       ],
+      // And the chat lists both, made from its plan, the latest first.
+      worked: worked.map(({ kind, id, callId: call }) => ({ kind, id, call })),
     }).toStrictEqual({
       made: { app: "Month-end close", workflow: "Late reminder" },
       apps: [made.app?.id],
@@ -429,6 +432,10 @@ describe("Make something", { timeout: 120_000 }, () => {
       told: true,
       again: "agent.plan_not_found",
       chats: [chat.id, chat.id],
+      worked: [
+        { kind: "workflow", id: made.workflow?.id, call: callId },
+        { kind: "app", id: made.app?.id, call: callId },
+      ],
     });
   });
 
@@ -697,6 +704,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     // `build` answered: read the chat once that turn ended.
     await idle(builder, chat.id);
     const updates = await watched(stub, chat.id, builder.userId);
+    const worked = await builder.api.chats.worked(chat.id);
 
     expect({
       made: { app: made.app?.name, workflow: made.workflow?.name },
@@ -704,10 +712,50 @@ describe("Make something", { timeout: 120_000 }, () => {
         .flatMap(({ messages }) => messages)
         .findLast(({ role }) => role === "user"),
       stopped: updates.at(-1)?.stopped,
+      // The chat's own record of them is kept apart, and stands.
+      worked: worked.map(({ kind }) => kind),
     }).toMatchObject({
       made: { app: "Month-end close", workflow: "Late reminder" },
       said: { text: "Build it", built: { plan: callId, ...made } },
       stopped: null,
+      worked: ["workflow", "app"],
+    });
+  });
+
+  it("keeps what it made where each one's page finds the chat, when the chat's own object can't keep it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { chat, callId } = await plannedChat(builder, closePlan);
+    const { CHAT_SESSIONS: sessions } = env;
+    // The chat's object refuses to keep what Build it made.
+    Reflect.set(env, "CHAT_SESSIONS", refusingCallsOf(sessions, "keepMade"));
+    let made: Awaited<ReturnType<typeof builder.api.chats.build>>;
+    try {
+      made = await builder.api.chats.build(chat.id, {
+        plan: callId,
+        text: "Build it",
+        model,
+      });
+    } finally {
+      Reflect.set(env, "CHAT_SESSIONS", sessions);
+    }
+    await idle(builder, chat.id);
+    const chatOf = async (subject: Subject) => {
+      const found = await builder.api.chats.forSubject(subject);
+      return found?.id;
+    };
+
+    expect({
+      made: { app: made.app?.name, workflow: made.workflow?.name },
+      chats: [
+        await chatOf({ kind: "app", id: made.app?.id ?? "" }),
+        await chatOf({ kind: "workflow", id: made.workflow?.id ?? "" }),
+      ],
+      // Listed once its agent writes them, which this one never did.
+      worked: await builder.api.chats.worked(chat.id),
+    }).toStrictEqual({
+      made: { app: "Month-end close", workflow: "Late reminder" },
+      chats: [chat.id, chat.id],
+      worked: [],
     });
   });
 

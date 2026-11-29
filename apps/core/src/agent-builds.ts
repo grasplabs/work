@@ -1084,12 +1084,25 @@ export const turnCheck = async (
       return undefined;
     }
     const by = await buildingAs(env, scope, person);
-    const drafts = await Promise.all(
+    const buildable = await Promise.all(
       written.toSorted().map(async (named) => {
-        const { id } = await appFor(env, by, named, "builder");
-        return { id, draft: await draftOf(env, appKind, id) };
+        try {
+          const { id } = await appFor(env, by, named, "builder");
+          return [{ id, draft: await draftOf(env, appKind, id) }];
+        } catch (error) {
+          // No longer theirs to build (removed, or their role gone): left
+          // out, and the turn's other Apps checked.
+          if (isExpectedError(error)) {
+            return [];
+          }
+          throw error;
+        }
       })
     );
+    const drafts = buildable.flat();
+    if (drafts.length === 0) {
+      return undefined;
+    }
     const at = JSON.stringify(
       drafts.map(({ id, draft }) => [id, draft.revision])
     );

@@ -341,10 +341,10 @@ const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
  * own object (`ChatSession.keepMade`), so the chat lists it at once, and
  * as made there (`keep`: an App's drafts.ts `keepMadeInChat`, a
  * workflow's object-drafts.ts `keepMadeInObject`), so its page finds the
- * chat. Each is kept again as is should a restart break its call
- * (`callObject`). A failure is logged for Grasp and never fails the
- * build, which made it all the same; the chat's agent's first write
- * keeps it as the chat's work then.
+ * chat. Each apart, so one failing leaves the other; the chat's is made
+ * again should a restart break it (`callObject`). A failure is logged for
+ * Grasp and never fails the build, which made it all the same; the
+ * chat's agent's first write keeps it as the chat's work then.
  */
 const keptInChat = async (
   env: Env,
@@ -356,13 +356,19 @@ const keptInChat = async (
   subject: Subject,
   keep: () => Promise<void>
 ): Promise<void> => {
-  try {
-    await callObject(async () => {
+  const kept = await Promise.allSettled([
+    callObject(async () => {
       await chatSession(env, chat).keepMade(personId, subject, callId);
-    });
-    await keep();
-  } catch (error) {
-    log.error("chat.made_unkept", { ...subject, ...errorFields(error) });
+    }),
+    keep(),
+  ]);
+  for (const outcome of kept) {
+    if (outcome.status === "rejected") {
+      log.error("chat.made_unkept", {
+        ...subject,
+        ...errorFields(outcome.reason),
+      });
+    }
   }
 };
 
