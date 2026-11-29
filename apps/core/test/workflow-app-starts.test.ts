@@ -1397,6 +1397,8 @@ const chatThatRead = async (fx: Fixture) => {
   const stub = workspace(env, agent.workspaceId);
   const created = { id: agent.chatId };
   const read = appRead("query", fx.app);
+  // Its tables made as the chat's object first serves the chat.
+  await chatObjectOf(stub, created.id).chatState();
   await runInDurableObject(chatObjectOf(stub, created.id), (_object, state) => {
     state.storage.sql.exec(
       "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",

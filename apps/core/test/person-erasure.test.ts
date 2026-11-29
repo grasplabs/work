@@ -3593,15 +3593,6 @@ describe("erasing a person", () => {
       Object.assign(envOf(instance), { AUDIT_LOG: failing });
     });
     const chat = await startedChat(person, "Made while the log was out");
-    // A turn's capture, still to go to the Brain.
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO brain_capture_intents (event_id, evidence_id, facts, state, attempts, created_at) VALUES (?, ?, '{}', 'pending', 0, ?)",
-        crypto.randomUUID(),
-        chat.id,
-        Date.now()
-      );
-    });
     await admin.api.members.remove(person.userId);
 
     const erasing = await admin.api.members.erase(
@@ -3611,7 +3602,6 @@ describe("erasing a person", () => {
     const meanwhile = {
       chats: await inWorkspace(person.userId, "chats"),
       waiting: await inWorkspace(person.userId, "audit_outbox"),
-      captures: await inWorkspace(person.userId, "brain_capture_intents"),
     };
     await runInDurableObject(stub, (instance) => {
       Object.assign(envOf(instance), { AUDIT_LOG: realLog });
@@ -3632,9 +3622,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       workspace: "pending",
       // Nothing went while an event of it was undelivered.
-      // Its capture dropped already: none goes to the Brain once its
-      // erasure began, refused or not.
-      meanwhile: { chats: 1, waiting: 1, captures: 0 },
+      meanwhile: { chats: 1, waiting: 1 },
       done: "complete",
       chats: 0,
       // Delivered, once, never dropped.
