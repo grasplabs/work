@@ -123,10 +123,17 @@ const startWords: Readonly<Record<string, string>> = {
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
 
+/** Why a deploy stopped, for the deploy's codes the generic words don't explain. */
+const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  assets_upload_timed_out:
+    "Its web pages' files took more than 8 minutes to upload to Cloudflare, so the upload was stopped. The next try sends only the files Cloudflare doesn't have yet.",
+};
+
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
   ...operationWords,
   ...startWords,
+  ...deployWords,
 };
 
 /** What a secret missing from Secrets Store is recorded as, before its name. */
@@ -241,6 +248,7 @@ const failureCauses = {
   hostname_taken: "staff",
   generation_behind: "retry",
   router_entry_invalid: "staff",
+  assets_upload_timed_out: "retry",
 } as const satisfies Record<
   ProvisionOperationErrorCode | InventoryErrorCode | DeployErrorCode,
   FailureCause

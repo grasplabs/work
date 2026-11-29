@@ -60,9 +60,12 @@ const retryAfterMs = (response: Response | null): number | undefined => {
  * limit, which every endpoint without one of its own counts under: the
  * one the budget is about. Others come on some calls (R2's
  * `rtwo_gw_apigw`, `workers_script_modify`) with their own counts, and are
- * not read. Its values are integers, so a member ends at the next comma.
+ * not read. The name is read quoted, as Cloudflare sends it, or bare (a
+ * token); the first item so named wins. Its values are integers, so an
+ * item ends at the next comma.
  */
-const tokenLimit = /(?:^|,)\s*"default"(?<parameters>[^,]*)/u;
+const tokenLimit =
+  /(?:^|,)\s*(?:"default"|default)(?<parameters>(?:;[^,]*)?)(?:,|$)/u;
 const ratelimitParts = /;\s*(?<key>[rt])=(?<value>\d+)/gu;
 
 /** What the client last saw of the token's limit. */

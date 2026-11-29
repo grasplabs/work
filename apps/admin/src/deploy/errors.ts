@@ -59,6 +59,8 @@ export const deployErrorCodes = [
   "generation_behind",
   /** The router's map has an entry for the hostname the router can't read. */
   "router_entry_invalid",
+  /** A Worker's static files didn't finish uploading in time (src/hosting/operation.ts). */
+  "assets_upload_timed_out",
 ] as const;
 
 export type DeployErrorCode = (typeof deployErrorCodes)[number];

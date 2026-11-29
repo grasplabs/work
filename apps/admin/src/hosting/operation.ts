@@ -134,7 +134,7 @@ import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars, mailSenderOf } from "../deploy/core-vars.ts";
-import { errorCode } from "../deploy/errors.ts";
+import { DeployError, errorCode } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
@@ -161,6 +161,7 @@ import {
   workerAssets,
 } from "../deploy/upload.ts";
 import { deployOrder, pendingMigrations } from "../deploy/versions.ts";
+import { reasonOf } from "../releases/import-refusals.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import { holdsClient, releaseRun, stillHolds } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
@@ -395,6 +396,8 @@ export interface ProvisionContext {
   observe?: { retryDelayMs?: number };
   /** How long a call that changes a client's Workers may wait (`sendHolding`). */
   sendTimeoutMs?: number;
+  /** How long a Worker's static files may take to upload (`defaultAssetsTimeoutMs`). */
+  assetsTimeoutMs?: number;
 }
 
 /**
@@ -1278,6 +1281,16 @@ const sendSettleMs = 5 * 60_000;
  * still open, waited for, when a runner that took the client over goes on.
  */
 const defaultSendTimeoutMs = 150_000;
+
+/**
+ * How long a Worker's static files may take to upload, all of them,
+ * before they're aborted (`assets_upload_timed_out`): each is read from R2
+ * as it goes out, so thousands take minutes (a release's 3,856 new files
+ * outlasted 150 s on staging, 29 November 2026). Inside `install`'s 10
+ * minutes (src/rollout/org-rollout.ts), whose timeout ends an attempt in
+ * the run's journal but cancels nothing it still has on its way.
+ */
+const defaultAssetsTimeoutMs = 8 * 60_000;
 
 /**
  * One sender's mark: the change it sent for, and when (ms). A null change
@@ -2232,20 +2245,36 @@ const sendUpload = async (
     );
   // Its static files first: they're named by their content and change
   // nothing a script runs until its upload names them, so they need no
-  // mark (`sendHolding`) nor its limit, which thousands of them outlast,
-  // each read from R2 as it goes out (a release's 3,856 new files did on
-  // staging). The step's own timeout bounds them, and each request
-  // checks this attempt still holds the client, so one that timed out
-  // sends no more once its retry has taken it.
+  // mark (`sendHolding`) nor its limit, which thousands of them outlast.
+  // They have a deadline of their own, which aborts every request still
+  // out, and each request checks this attempt still holds the client.
   const assets = workerAssets(store, worker);
-  const assetsJwt =
-    assets === undefined
-      ? undefined
-      : await uploadTargetAssets(api, target, assets, {
-          beforeSend: async () => {
-            await assertHolds(db, loaded.held);
-          },
-        });
+  const assetsDeadline = AbortSignal.timeout(
+    context.assetsTimeoutMs ?? defaultAssetsTimeoutMs
+  );
+  let assetsJwt: string | undefined;
+  try {
+    assetsJwt =
+      assets === undefined
+        ? undefined
+        : await uploadTargetAssets(api, target, assets, {
+            signal: assetsDeadline,
+            beforeSend: async () => {
+              await assertHolds(db, loaded.held);
+            },
+          });
+  } catch (error) {
+    if (assetsDeadline.aborted) {
+      // Retried (src/workflow-steps.ts): the next try's session asks only
+      // for the files Cloudflare doesn't hold yet.
+      throw new DeployError(
+        "assets_upload_timed_out",
+        `${target.scriptName}'s static files didn't finish uploading in time`,
+        { cause: error }
+      );
+    }
+    throw error;
+  }
   await noteSuperseded(db, loaded, progress, app);
   if (revoked.length > 0) {
     progress.revoking = { ...progress.revoking, [app]: [...revoked] };
@@ -3411,8 +3440,8 @@ export const runOperationPhase = async (
       step: at.step,
       error: code,
       errorName: errorName(error),
-      errorMessage:
-        error instanceof Error ? safeText(error.message) : undefined,
+      // Its innermost cause's words, never a query's SQL and parameters.
+      errorMessage: safeText(reasonOf(error)),
       elapsedMs: clock().getTime() - startedAt,
     });
     // A phase called out of order changed nothing: the operation keeps

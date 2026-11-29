@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
+import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -336,7 +336,12 @@ describe("an operation's phases, its restore point and its probe", () => {
         .mockImplementationOnce(async (key, value) => {
           await put(key, value);
           nowMs += 1200;
-          throw new Error("the runner died\n  with token=secret-value");
+          // A query's error: its message is the SQL and its parameters.
+          throw new DrizzleQueryError(
+            "select * from clients where id = ?",
+            ["a-parameter"],
+            new Error("the runner died\n  with token=secret-value")
+          );
         });
       outcomes.routeLost = await runOperationPhase(
         { ...context, now: () => new Date(nowMs) },
@@ -370,7 +375,8 @@ describe("an operation's phases, its restore point and its probe", () => {
         install: undefined,
         probe: undefined,
         routeLost: { step: "route", code: "unexpected" },
-        // Why, besides its code: on one line, its credentials redacted.
+        // Why, besides its code: its cause's words, on one line, its
+        // credentials redacted.
         routeLostLog: {
           clientId,
           step: "route",

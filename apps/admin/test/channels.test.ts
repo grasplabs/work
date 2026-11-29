@@ -1110,8 +1110,8 @@ describe("release channels", () => {
 
       try {
         await rolloutPass(env);
-        // A fresh window's 1,000 beyond the reserve cover 40 runs of 25,
-        // past the 16 slots: the 14 out leave 2.
+        // A fresh window covers 19 runs at their most, past the 16 slots:
+        // the 14 out leave 2.
         await expect(startedOf(waiting)).resolves.toBe(2);
       } finally {
         held.release();

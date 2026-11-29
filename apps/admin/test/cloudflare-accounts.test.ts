@@ -224,8 +224,9 @@ describe("retries", () => {
     };
 
     // The first three as answers on staging carried them (migrate's R2
-    // calls, a large install's upload); the last, a list, as the API
-    // limits document the header.
+    // calls, a large install's upload); then a list, as the API limits
+    // document the header; the name bare, as a structured field may give
+    // it; a name that only starts as it; and the first of two so named.
     expect({
       token: await keptAfter('"default";r=1150;t=12'),
       r2: await keptAfter('"rtwo_gw_apigw";r=1199;t=1'),
@@ -233,11 +234,17 @@ describe("retries", () => {
       both: await keptAfter(
         '"workers_script_modify";r=179998;t=1, "default";r=1100;t=25'
       ),
+      bare: await keptAfter("default;r=1000;t=50"),
+      lookalike: await keptAfter("defaults;r=5;t=1"),
+      first: await keptAfter('"default";r=900;t=75, "default";r=1;t=1'),
     }).toStrictEqual({
       token: { rated: 1, remaining: 1150, fullInMs: 12_000 },
       r2: { rated: 1, remaining: 1150, fullInMs: 12_000 },
       scripts: { rated: 1, remaining: 1150, fullInMs: 12_000 },
       both: { rated: 2, remaining: 1100, fullInMs: 25_000 },
+      bare: { rated: 3, remaining: 1000, fullInMs: 50_000 },
+      lookalike: { rated: 3, remaining: 1000, fullInMs: 50_000 },
+      first: { rated: 4, remaining: 900, fullInMs: 75_000 },
     });
   });
 

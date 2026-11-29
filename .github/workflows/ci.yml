@@ -1030,7 +1030,7 @@ jobs:
     needs: [release, deploy-platform]
     # Only for main's head, together with its platform deploy: a push main
     # has moved past publishes nothing, and the newer push's release carries
-    # its changes (Deploy platform, `head`).
+    # its changes (Deploy platform's `current`).
     if: github.event_name == 'push' && needs.deploy-platform.outputs.current == 'true'
     # It holds the staging 1Password token: GitHub-hosted runners only, so
     # no secret leaves GitHub's machines.
@@ -1064,7 +1064,7 @@ jobs:
       # @grasp-os/shared/release-id): only the manifest's id changes from
       # the release job's bundle, never a blob. Only while the commit is
       # still main's head, asked here, not taken from Deploy platform's
-      # `head`: "Re-run failed jobs" keeps the outputs of the jobs it
+      # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
       # doesn't re-run, so a re-run of a push main has moved past would
       # publish an older commit under a newer id.
       - run: |

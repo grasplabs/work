@@ -364,7 +364,7 @@ describe("how many start at once", () => {
     ]);
   });
 
-  it("starts one more only while the budget's left covers its reserve and every run out, the one it starts included, reads an unknown budget as a fresh window, and starts none while a 429 blocks", () => {
+  it("starts one more only while the budget's left covers its reserve and every run out, the one it starts included, at their usual count and, past the reserve, at their most, reads an unknown budget as a fresh window, and starts none while a 429 blocks", () => {
     const onIt = Array.from({ length: 30 }, (_, index) =>
       org(`on-${String(index).padStart(2, "0")}`, { running: release })
     );
@@ -383,8 +383,11 @@ describe("how many start at once", () => {
       none: plan({ remaining: 199, blockedUntil: null }).admit.length,
       short: plan({ remaining: 224, blockedUntil: null }).admit.length,
       barely: plan({ remaining: 225, blockedUntil: null }).admit.length,
-      // A fresh window: 1,000 beyond the reserve, 40 runs of 25, so the
-      // 16 slots bind.
+      // 600 left: 16 runs of 25 beyond the reserve, but only 9 at their
+      // most, 62 each.
+      spent: plan({ remaining: 600, blockedUntil: null }).admit.length,
+      // A fresh window: 40 runs of 25 beyond the reserve, 19 at their
+      // most, so the 16 slots bind.
       unknown: plan(unknown).admit.length,
       unknownBusy: plan(unknown, 10).admit.length,
       blocked: (({ blocked, admit }) => [blocked, admit])(
@@ -397,6 +400,7 @@ describe("how many start at once", () => {
       none: 0,
       short: 0,
       barely: 1,
+      spent: 9,
       unknown: 16,
       unknownBusy: 6,
       blocked: [true, []],
