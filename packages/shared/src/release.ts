@@ -49,6 +49,14 @@ export const MANIFEST_VERSION = 1;
  */
 export const MAX_MANIFEST_BYTES = 1_900_000;
 
+/**
+ * Most blobs a release may name: a bound on a broken manifest, a little
+ * over what a manifest of {@link MAX_MANIFEST_BYTES} can name. The build
+ * refuses more and the admin's import reads no release with more. Today's
+ * release names about 5,000, most of them the App kit's files.
+ */
+export const MAX_BLOBS_PER_RELEASE = 6000;
+
 /** A binding's name, as wrangler.jsonc and the Workers API take it. */
 export const bindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
 

@@ -1,4 +1,5 @@
 import {
+  MAX_BLOBS_PER_RELEASE,
   MAX_MANIFEST_BYTES,
   assetKey,
   blobsOf,
@@ -23,7 +24,6 @@ import {
 import {
   importReleases,
   MAX_RELEASES_PER_RUN,
-  MAX_BLOBS_PER_RELEASE,
   MAX_REQUESTS_PER_RUN,
 } from "../src/releases/import.ts";
 import type { ImportStore } from "../src/releases/import.ts";

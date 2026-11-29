@@ -23,8 +23,10 @@ import { gzipSync } from "node:zlib";
 import {
   assetKey,
   bindingNameSchema as bindingName,
+  blobsOf,
   d1IdPlaceholder,
   MANIFEST_VERSION,
+  MAX_BLOBS_PER_RELEASE,
   MAX_MANIFEST_BYTES,
   migrationKey,
   modelBlobKey,
@@ -493,6 +495,12 @@ export const writeRelease = (
   if (size > MAX_MANIFEST_BYTES) {
     throw new Error(
       `manifest.json is ${size} bytes; the admin imports at most ${MAX_MANIFEST_BYTES}`
+    );
+  }
+  const blobs = blobsOf(manifest).length;
+  if (blobs > MAX_BLOBS_PER_RELEASE) {
+    throw new Error(
+      `the release names ${blobs} blobs; the admin imports at most ${MAX_BLOBS_PER_RELEASE}`
     );
   }
   clearReleaseDir(outDir);
