@@ -1,5 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatFilesPerQuestionMax,
   chatMentionsMax,
@@ -84,13 +83,13 @@ export interface LiveTurn {
    */
   unstarted?: () => void;
   /**
-   * Hands its asker each memory its agent saved for the person
-   * (agent-remember.ts), as their notices show them: for a chat app's
-   * asker, who posts each with its Undo (channels/remembered.ts). Only
-   * when its asker wants them.
+   * Whether its asker takes each memory its agent saved for the person
+   * (agent-remember.ts), as their notices show them: a chat app's asker,
+   * who posts each with its Undo (channels/remembered.ts), through its
+   * person's object (`Workspace.memorySaved`).
    */
-  onSaved?: (saved: ChatSavedMemory) => unknown;
-  /** Each memory handed to `onSaved`, settled once its asker has it or it was retired. */
+  remembers?: true;
+  /** Each memory handed to the asker, settled once its asker has it or it was retired. */
   saving: Promise<unknown>[];
   /** Tells a chat platform's asker the answer's text so far. */
   onText?: (text: string) => unknown;
@@ -446,7 +445,7 @@ export const liveTurnOf = (
   id: string,
   agentId: string,
   unattended: boolean,
-  asker: Pick<LiveTurn, "onText" | "onSaved">
+  asker: Pick<LiveTurn, "onText" | "remembers">
 ): LiveTurn => ({
   id,
   agentId,
@@ -464,10 +463,10 @@ export const liveTurnOf = (
  */
 export const askerOf = ({
   onText,
-  onSaved,
-}: TurnAsker): Pick<LiveTurn, "onText" | "onSaved"> => ({
+  remembers,
+}: TurnAsker): Pick<LiveTurn, "onText" | "remembers"> => ({
   ...(onText === undefined ? {} : { onText: throttled(onText) }),
-  ...(onSaved === undefined ? {} : { onSaved }),
+  ...(remembers === undefined ? {} : { remembers }),
 });
 
 /**
@@ -476,7 +475,7 @@ export const askerOf = ({
  */
 export interface TurnAsker {
   onText?: (text: string) => unknown;
-  onSaved?: (saved: ChatSavedMemory) => unknown;
+  remembers?: true;
 }
 
 /**

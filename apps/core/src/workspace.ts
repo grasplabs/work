@@ -9,6 +9,7 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
+import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatChannelSchema,
@@ -314,6 +315,12 @@ export class Workspace extends DurableObject<Env> {
    * Only in memory: a restart ends the calls.
    */
   readonly #taking = new Map<ChatId, number>();
+  /**
+   * The memories each chat app's ask here (`askThrough`) was handed while
+   * it waits on its turn, by the turn's ID (`memorySaved`). In memory: a
+   * restart ends the asks.
+   */
+  readonly #remembering = new Map<string, ChatSavedMemory[]>();
   /** The questions sent with a key whose turn is still starting, by key (`send`). */
   readonly #starting = new Map<
     string,
@@ -1024,33 +1031,28 @@ export class Workspace extends DurableObject<Env> {
       );
     }
     // The turn is the chat's own object's, which hands this asker each
-    // memory its agent saved as it is kept: only while this call waits on
-    // the turn and this object still holds the chat. One that comes once
-    // the call ended, or once this object was reset (whose call can't
-    // return, and whose storage refuses the read), is refused, and that
-    // object retires it, as nobody here will post it.
+    // memory its agent saved as it is kept (`memorySaved`), while it waits
+    // here on the turn: one that comes once it no longer does (this object
+    // restarted, its call broken) that object retires, as nobody here
+    // will post it.
+    const turnId = crypto.randomUUID();
     const remembered: ChatSavedMemory[] = [];
-    let waiting = true;
+    this.#remembering.set(turnId, remembered);
     try {
       const { answer, calls } = await this.#handedOver(
         chat,
         { text, model },
         {
           unattended: false,
-          onSaved: (saved: ChatSavedMemory) => {
-            if (!waiting) {
-              throw new Error("Nobody waits on this turn any more.");
-            }
-            this.#requireUndeleted(chat.id);
-            remembered.push(saved);
-          },
+          remembers: true,
           ...(onText === undefined ? {} : { onText }),
           ...(replyTo === undefined ? {} : { replyTo }),
-        }
+        },
+        turnId
       );
       return { chatId: chat.id, answer, calls, remembered };
     } catch (error) {
-      waiting = false;
+      this.#remembering.delete(turnId);
       // What the turn saved before it threw reaches no notice: retired.
       await retireUnseen(
         this.env,
@@ -1060,8 +1062,23 @@ export class Workspace extends DurableObject<Env> {
       );
       throw error;
     } finally {
-      waiting = false;
+      this.#remembering.delete(turnId);
     }
+  }
+
+  /**
+   * Takes `saved`, a memory the agent of turn `turnId` saved, for the ask
+   * here that waits on that turn (`askThrough`), which posts its notice:
+   * whether one does. A turn's own object tells it (chat-session.ts
+   * `#saved`), and retires the memory when none does.
+   */
+  memorySaved(turnId: string, saved: unknown): boolean {
+    const remembered = this.#remembering.get(turnId);
+    if (remembered === undefined) {
+      return false;
+    }
+    remembered.push(chatSavedMemorySchema.parse(saved));
+    return true;
   }
 
   /**
@@ -1115,10 +1132,10 @@ export class Workspace extends DurableObject<Env> {
   async #handedOver(
     chat: Chat,
     question: Question,
-    asker: TurnAsker & { unattended: boolean; replyTo?: ChannelReply }
+    asker: TurnAsker & { unattended: boolean; replyTo?: ChannelReply },
+    turnId: string = crypto.randomUUID()
   ): Promise<{ answer: Answer; calls: ToolCall[] }> {
     this.#requireUndeleted(chat.id);
-    const turnId = crypto.randomUUID();
     return await this.#whileTaken(
       chat.id,
       async () =>

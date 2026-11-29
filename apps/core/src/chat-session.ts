@@ -2197,13 +2197,26 @@ export class ChatSession extends DurableObject<Env> {
       return;
     }
     const live = this.#live;
-    const { onSaved } = live ?? {};
-    if (live !== undefined && onSaved !== undefined) {
-      // Retired as nobody's once its asker is gone.
+    if (live?.remembers === true) {
+      // To its asker through its person's object as it is now, never back
+      // through the asker's own call, which a restart of that object
+      // leaves running a moment with nobody to return to: retired as
+      // nobody's once no ask there waits on this turn.
+      const { workspaceId } = this.#ref();
       const told = (async () => {
+        let taken = false;
         try {
-          await onSaved(saved);
-        } catch {
+          taken = await workspace(this.env, workspaceId).memorySaved(
+            live.id,
+            saved
+          );
+        } catch (error) {
+          log.warn("chat.memory_untold", {
+            chatSession: this.ctx.id.name,
+            ...errorFields(error),
+          });
+        }
+        if (!taken) {
           await retireUnseen(this.env, facts.personId, "no_asker", [
             saved.memory,
           ]);
