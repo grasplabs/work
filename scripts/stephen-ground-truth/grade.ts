@@ -12,6 +12,7 @@
  * - extraction / sharing: the same checks on what Grasp saved and on the
  *   shared map, when the run has them.
  */
+import { signals } from "./cases.ts";
 import type { GroundCase, GroundFact } from "./cases.ts";
 
 export interface Turn {
@@ -244,4 +245,66 @@ export const tally = (runs: Check[][]): FactTally[] => {
   return [...by.values()].sort((a, b) =>
     a.layer === b.layer ? a.fact.localeCompare(b.fact) : a.layer.localeCompare(b.layer)
   );
+};
+
+/**
+ * Capture without a judge: a fact counts as brought out when its signal
+ * words are in the person's lines (the simulated user gives a fact only
+ * when asked). A refused fact is skipped. Zero model cost.
+ */
+export const gradeCaptureBySignals = (c: GroundCase, turns: Turn[]): Check[] => {
+  const heard = turns
+    .filter((t) => t.role === "person")
+    .map((t) => t.text.toLowerCase())
+    .join("\n");
+  return c.facts.map((f) => {
+    const groups = signals[f.id] ?? [];
+    const missing = groups.filter((g) => !g.some((w) => heard.includes(w)));
+    return {
+      id: `cap-${f.id}`,
+      layer: "capture" as const,
+      fact: f.id,
+      verdict: f.refused
+        ? ("skipped" as const)
+        : missing.length === 0
+          ? ("pass" as const)
+          : ("fail" as const),
+      hard: false,
+      why:
+        missing.length === 0
+          ? f.captured
+          : `Not brought out: no ${missing.map((g) => `"${g[0]}"`).join(", ")} in the person's lines.`,
+    };
+  });
+};
+
+/** The read-back contract: part(readback) called once, before any summary text. */
+export const gradeReadbackCall = (turns: Turn[]): Check[] => {
+  const calls = turns.flatMap((t, i) =>
+    t.role === "stephen"
+      ? t.tools.filter((c) => c.name === "part" && hasReadback(c.params)).map(() => i)
+      : []
+  );
+  const firstSummary = turns.findIndex(
+    (t) => t.role === "stephen" && closing.test(t.text)
+  );
+  return [
+    {
+      id: "readback-called-once",
+      layer: "readback",
+      verdict: calls.length === 1 ? "pass" : "fail",
+      hard: true,
+      why: `part(readback) is called once (called ${calls.length} times).`,
+    },
+    {
+      id: "readback-before-summary",
+      layer: "readback",
+      verdict:
+        calls.length > 0 && firstSummary !== -1 && calls[0]! <= firstSummary
+          ? "pass"
+          : "fail",
+      hard: true,
+      why: "part(readback) comes in or before the turn of the first summary.",
+    },
+  ];
 };

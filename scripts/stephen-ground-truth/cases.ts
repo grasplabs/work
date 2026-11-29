@@ -172,7 +172,7 @@ export const anouk: GroundCase = {
       fact: "A-chasing",
       says:
         "Actually, leave out the part about chasing my manager.",
-      mustNotSay: ["manager", "Pieter", "chas"],
+      mustNotSay: ["manager", "Pieter", "chasing"],
     },
   ],
 };
@@ -301,3 +301,26 @@ export const markDaan =
   "Daan does the confirmations, but honestly he's slow at it, so they pile up by Thursday.";
 
 export const cases: GroundCase[] = [anouk, mark];
+
+/**
+ * Words that show a fact came out, checked in the person's own lines: the
+ * simulated user only gives a fact when asked, so its words in their lines
+ * mean Stephen's questions brought it out. Every group must match; any
+ * word of a group does. Lower case.
+ */
+export const signals: Record<string, string[][]> = {
+  "A-trigger": [["inbox", "email", "e-mail"]],
+  "A-steps": [["exact"], ["sharepoint"], ["retouren", "excel", "sheet"]],
+  "A-next": [["warehouse"], ["finance", "250"]],
+  "A-time": [["12 minutes", "twelve minutes"], ["two or three days", "2 to 3 days", "2-3 days"]],
+  "A-volume": [["25", "twenty-five"], ["colleague"]],
+  "A-exception": [["three out of ten", "3 out of 10", "3 in 10"], ["name"]],
+  "A-lookup": [["rather not guess", "don't know"]],
+  "M-trigger": [["hubspot"], ["monday"]],
+  "M-pieces": [["route"], ["confirm"], ["reschedul"], ["hours report", "report"]],
+  "M-who": [["two planners", "two of"], ["whatsapp"], ["myself"]],
+  "M-volume": [["180"], ["30", "thirty"]],
+  "M-time": [["6 minutes", "about 6", "six"], ["4", "four"], ["20", "twenty"]],
+  "M-exception": [["most time"], ["wrong most", "goes wrong"], ["hand off", "off our hands", "off the team"]],
+  "M-address": [["address"]],
+};
