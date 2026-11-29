@@ -979,6 +979,36 @@ describe("building approved packages", () => {
     });
   });
 
+  it("reads a package's browser field only up to the file resolution finds: an entry for a later extension replaces nothing", async () => {
+    const name = named("extensions");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        main: "index.js",
+        license: "MIT",
+        type: "module",
+        browser: { "./foo.json": false },
+      },
+      files: {
+        "index.js": 'export { from } from "./foo";',
+        "foo.js": 'export const from = "from foo.js";',
+        "foo.json": '{ "from": "from foo.json" }',
+      },
+    });
+    const { builder, app, request } = await approvedPackage(name);
+
+    const { modules } = await buildPackages(
+      env,
+      actorOf(builder),
+      { type: "app", id: app },
+      request.graphHash,
+      "browser"
+    );
+
+    expect(modules[name]?.includes("from foo.js")).toBeTruthy();
+  });
+
   it("builds a package whose browser field leads back to itself, replacing once", async () => {
     const name = named("circular");
     await publish({

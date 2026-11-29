@@ -213,9 +213,13 @@ describe("an App's approved packages", () => {
     });
   });
 
-  it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets", async () => {
+  it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets, null included", async () => {
     const page = await chart();
-    const [plain, compiled] = [named("plain-cjs"), named("compiled-cjs")];
+    const [plain, compiled, nulled] = [
+      named("plain-cjs"),
+      named("compiled-cjs"),
+      named("nulled-cjs"),
+    ];
     const esModule =
       'Object.defineProperty(exports, "__esModule", { value: true });\n';
     await publish({
@@ -232,21 +236,29 @@ describe("an App's approved packages", () => {
         "index.js": `${esModule}exports.default = { double: (n) => n * 2 };`,
       },
     });
+    await publish({
+      name: nulled,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: { "index.js": `${esModule}exports.default = null;` },
+    });
     const files = withFiles(appFiles(page, page), {
       "server/points.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
 import plain from ${JSON.stringify(plain)};
 import compiled from ${JSON.stringify(compiled)};
+import nulled from ${JSON.stringify(nulled)};
 
 export const doubled = query({
   args: { n: v.number() },
   returns: v.number(),
-  handler: async (_ctx, args) => plain.double(compiled.double(args.n)),
+  handler: async (_ctx, args) =>
+    plain.double(compiled.double(args.n)) + (nulled === null ? 0 : 1000),
 });
 `,
     });
     const fixture = await appWith(files, "Charts");
-    await approved(fixture, [page, plain, compiled]);
+    await approved(fixture, [page, plain, compiled, nulled]);
     await seal(fixture);
     await rollback(env, appKind, fixture.owner, fixture.app, 1);
 

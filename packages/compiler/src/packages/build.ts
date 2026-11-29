@@ -518,12 +518,21 @@ const lockPlugin = (
     if (pkg === undefined) {
       return refused(`${key} isn't in the lock.`);
     }
+    // The map is read for each file resolution would try, in its order,
+    // up to the first that is there: an entry for a later extension never
+    // replaces a file found before it (`./foo` with `foo.js` and
+    // `foo.json`, and only `./foo.json` mapped, is `foo.js`). esbuild
+    // reads every extension's entry before looking for files; this
+    // follows the file resolution picks, as webpack's resolver does.
     if (!mapped && path !== undefined) {
       for (const candidate of candidates(path)) {
         const value = pkg.browser.get(`./${candidate}`);
         if (value !== undefined) {
           // oxlint-disable-next-line no-use-before-define -- each resolves through the other
           return replaced(value, { key, file: candidate }, specifier, kind);
+        }
+        if (pkg.files.has(candidate) || pkg.others.has(candidate)) {
+          break;
         }
       }
     }
@@ -799,9 +808,9 @@ const commonJsNames = (
  * What stands in for `entry` when its module is CommonJS: an ES module
  * exporting each name Node's lexer finds, as Node gives an ES module
  * that imports a CommonJS one (nodejs.org/api/esm.html, "CommonJS
- * namespaces"). Its default is `module.exports.default` where it sets
- * one (a module compiled from an ES module's), else `module.exports`,
- * so either kind's default import works. A page or an App's
+ * namespaces"). A module compiled from an ES module (`__esModule`) that
+ * has a `default` export gives that, whatever its value, `null`
+ * included; any other gives `module.exports`, as bundlers do. A page or an App's
  * server imports a package by name from a module of its own, which a
  * CommonJS module's `export default` alone would leave without them.
  * Undefined for an ES module, which is built as it is.
@@ -823,7 +832,7 @@ const commonJsEntry = (
   const named = [...names].filter((name) => name !== "default").toSorted();
   return [
     `const entry = require(${JSON.stringify(entry)});`,
-    "export default entry?.default ?? entry;",
+    'export default entry?.__esModule && "default" in Object(entry) ? entry.default : entry;',
     ...named.map(
       (name, at) => `const e${at} = entry?.[${JSON.stringify(name)}];`
     ),
