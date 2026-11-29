@@ -95,7 +95,12 @@ import {
   releases,
 } from "../db/schema.ts";
 import { toEdge } from "../rollout/channels.ts";
-import { ImportRefusedError, MAX_BLOB_BYTES } from "./import-refusals.ts";
+import {
+  ImportRefusedError,
+  MAX_BLOB_BYTES,
+  reasonOf,
+  RETRY_DELAYS_MS,
+} from "./import-refusals.ts";
 import type { ImportRefusal } from "./import-refusals.ts";
 
 /**
@@ -156,13 +161,6 @@ const READ_BYTES_AT_ONCE = MAX_BLOB_BYTES;
  * the last batch.
  */
 const BATCH = 250;
-
-/**
- * The waits before each retry of a request R2 failed (threw at): about
- * three seconds in all, then the release fails, and goes on from there at
- * its next attempt.
- */
-const RETRY_DELAYS_MS = [250, 1000, 2000] as const;
 
 /**
  * The wait after a release's first attempt that didn't import it: the
@@ -243,6 +241,10 @@ const readerOf = (store: ImportStore) => {
         // oxlint-disable-next-line no-await-in-loop -- tries in turn
         return await send();
       } catch (error) {
+        // A buffer the Worker couldn't allocate is no fault of R2's.
+        if (error instanceof RangeError) {
+          throw error;
+        }
         const wait = RETRY_DELAYS_MS[attempt];
         if (wait === undefined) {
           throw new ImportRefusedError(
@@ -789,7 +791,7 @@ export const importReleases = async (
           kind: "import_failed",
           releaseId: id,
           ...(code === undefined ? {} : { code }),
-          message: asError(error).message,
+          message: reasonOf(error),
           retryAt: attempt.nextAttemptAt.getTime(),
         });
       }

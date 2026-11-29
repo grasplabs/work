@@ -12,8 +12,10 @@
  * The limits are Discord's (Message resource, Embed Limits): an embed's
  * title 256 characters, description 4096, 25 fields of a 256-character
  * name and a 1024-character value, and up to 10 embeds a message with at
- * most 6000 of those characters between them. A card that breaks one, or
- * can't be built, goes as the plain message instead.
+ * most 6000 of those characters between them. A line is at most 1000
+ * characters, and a card of many alerts is split into as many embeds as
+ * keep within them, and those into as many posts: every alert's line
+ * goes, none is cut off.
  *
  * Threat model, beside the sender's:
  *
@@ -29,10 +31,13 @@
  *   admin's own link.
  */
 import "@tanstack/react-start/server-only";
-import { log } from "@grasp-os/shared/log";
-
-import { testLine as testWords } from "./message.ts";
-import type { AlertCard, AlertMessage, AlertWords } from "./message.ts";
+import { oneLine, spaced, testLine as testWords, titleOf } from "./message.ts";
+import type {
+  AlertCard,
+  AlertItem,
+  AlertMessage,
+  AlertWords,
+} from "./message.ts";
 
 /** Discord's embed limits (Message resource, Embed Limits). */
 const limits = {
@@ -42,9 +47,6 @@ const limits = {
   embeds: 10,
   total: 6000,
 } as const;
-
-/** The most characters of a plain message (Execute Webhook's `content`). */
-const contentMax = 2000;
 
 /** Red, green and grey, as Discord's own palette has them. */
 const colors = { failure: 0xed_42_45, recovery: 0x57_f2_87, test: 0x99_aa_b5 };
@@ -65,10 +67,10 @@ export interface DiscordEmbed {
   fields: DiscordField[];
 }
 
-/** What Execute Webhook is sent: cards, or the plain message they stand for. */
-type DiscordPost =
-  | { embeds: DiscordEmbed[]; content?: never }
-  | { content: string; embeds?: never };
+/** What Execute Webhook is sent: up to Discord's ten cards. */
+interface DiscordPost {
+  embeds: DiscordEmbed[];
+}
 
 /**
  * The characters Discord's markdown gives a meaning: emphasis, code,
@@ -77,15 +79,16 @@ type DiscordPost =
  */
 const markdownCharacters = /[\\*_~`|<>#+\-[\]()@:]/gu;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
-// Bidirectional overrides too, which would reorder a line's text.
-const breaks = /[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu;
-
-/** `raw` on one line: each run of whitespace, control and direction characters a space. */
-const oneLine = (raw: string): string => raw.replaceAll(breaks, " ").trim();
 
 /** `text`'s characters as a reader sees them: an emoji or accented letter is one. */
 const charactersOf = (text: string): string[] =>
   Array.from(graphemes.segment(text), ({ segment }) => segment);
+
+/** `text`'s characters, each with a meaning in Discord's markdown escaped. */
+const escapedCharacters = (text: string): string[] =>
+  charactersOf(text).map((character) =>
+    character.replaceAll(markdownCharacters, (meaning) => `\\${meaning}`)
+  );
 
 /**
  * `tokens` joined, at most `max` characters: cut short with an ellipsis
@@ -109,19 +112,10 @@ const fit = (tokens: readonly string[], max: number): string => {
 /**
  * `raw` shown as typed in Discord's markdown, on one line, at most `max`
  * characters: each character with a meaning escaped, and cut short
- * between characters, never inside an escape. The spaces at its ends are
- * kept: it may be a part of a line (`discordText`).
+ * between characters, never inside an escape.
  */
-const escaped = (raw: string, max: number): string =>
-  fit(
-    charactersOf(raw.replaceAll(breaks, " ")).map((character) =>
-      character.replaceAll(markdownCharacters, (meaning) => `\\${meaning}`)
-    ),
-    max
-  );
-
-/** `raw` as `escaped` shows it, trimmed: a line, a title or a field of its own. */
-const plain = (raw: string, max: number): string => escaped(oneLine(raw), max);
+const plain = (raw: string, max: number): string =>
+  fit(escapedCharacters(oneLine(raw)), max);
 
 /**
  * `raw` as inline code, which Discord shows as typed: nothing in it
@@ -140,42 +134,50 @@ const testLine = `**${testWords}**`;
 const lineMax = 1000;
 
 /**
- * `words` as Discord shows them, at most about `max` characters: their
- * text escaped (`plain`), and each time as Discord's timestamp, which
- * every reader sees in their own zone and which never changes after it's
- * posted: the time (`t`), or its date and time on another day (`f`).
+ * `words` as Discord shows them, on one line of at most `lineMax`
+ * characters: their text escaped, and each time as Discord's timestamp,
+ * which every reader sees in their own zone and which never changes
+ * after it's posted: the time (`t`), or its date and time (`f`). Cut
+ * short between characters or before a timestamp, never inside one.
  */
-const discordText = (words: AlertWords, max: number): string =>
-  words
-    .map((part) =>
+const discordText = (words: AlertWords): string =>
+  fit(
+    words.flatMap((part) =>
       typeof part === "string"
-        ? escaped(part, max)
-        : `<t:${Math.floor(part.time.getTime() / 1000)}:${part.withDay ? "f" : "t"}>`
-    )
-    .join("")
-    .trim();
+        ? escapedCharacters(spaced(part))
+        : [
+            `<t:${Math.floor(part.time.getTime() / 1000)}:${part.withDay ? "f" : "t"}>`,
+          ]
+    ),
+    lineMax
+  ).trim();
 
 /** `link` in a markdown link's parentheses: one of its own ends nothing. */
 const linkTarget = (link: string): string =>
   link.replaceAll("(", "%28").replaceAll(")", "%29");
 
 /**
- * `card` as an embed: its lines, then what happens next, then its one
- * link, each a paragraph of the description, every word escaped.
+ * `card`'s `items` (all of them unless given) as an embed: their lines,
+ * then what happens next, then its one link, each a paragraph of the
+ * description, every word escaped.
  */
-export const embedOf = (card: AlertCard): DiscordEmbed => {
+export const embedOf = (
+  card: AlertCard,
+  items: readonly AlertItem[] = card.items
+): DiscordEmbed => {
   const test = card.tone === "test";
-  const title = `${test ? "Test: " : ""}${card.what}: `;
+  const { what, about } = titleOf(card, items);
+  const title = `${test ? "Test: " : ""}${what}: `;
   const paragraphs = [
     ...(test ? [testLine] : []),
-    card.lines.map((line) => discordText(line, lineMax)).join("\n"),
-    card.next.map((next) => discordText(next, lineMax)).join(" "),
+    items.map(({ line }) => discordText(line)).join("\n"),
+    card.next.map(discordText).join(" "),
     ...(card.link === null
       ? []
       : [`[Open in the admin dashboard](${linkTarget(card.link)})`]),
   ];
   return {
-    title: `${title}${plain(card.about, limits.title - title.length)}`,
+    title: `${title}${plain(about, limits.title - title.length)}`,
     description: paragraphs.join("\n\n"),
     ...(card.link === null ? {} : { url: card.link }),
     color: colors[card.tone],
@@ -189,60 +191,64 @@ export const embedOf = (card: AlertCard): DiscordEmbed => {
   };
 };
 
-/** The characters of `embeds` Discord counts toward a message's total. */
-const counted = (embeds: readonly DiscordEmbed[]): number =>
-  embeds.reduce(
-    (sum, embed) =>
-      sum +
-      embed.title.length +
-      embed.description.length +
-      embed.fields.reduce(
-        (fields, { name, value }) => fields + name.length + value.length,
-        0
-      ),
+/** The characters of `embed` Discord counts toward a message's total. */
+const weightOf = (embed: DiscordEmbed): number =>
+  embed.title.length +
+  embed.description.length +
+  embed.fields.reduce(
+    (fields, { name, value }) => fields + name.length + value.length,
     0
   );
 
-/** A message as a plain post, as Discord took alerts before cards: its subject in bold, its text and its link. */
-const plainPost = ({
-  subject,
-  text,
-  link,
-}: {
-  subject: string;
-  text: string;
-  link: string | null;
-}): DiscordPost => {
-  const content = [
-    `**${plain(subject, limits.title)}**`,
-    plain(text, contentMax - limits.title - 512),
-    ...(link === null ? [] : [link]),
-  ].join("\n");
-  return { content: content.slice(0, contentMax) };
+/** Whether `embed` keeps within Discord's limits on its own. */
+const fits = (embed: DiscordEmbed): boolean =>
+  embed.description.length <= limits.description &&
+  weightOf(embed) <= limits.total;
+
+/**
+ * `card` as embeds: its items in order, as many to an embed as keep
+ * within Discord's limits. One item alone always does: its line is at
+ * most `lineMax`, its fields and title bounded.
+ */
+const embedsOf = (card: AlertCard): DiscordEmbed[] => {
+  const embeds: DiscordEmbed[] = [];
+  let taken: AlertItem[] = [];
+  for (const item of card.items) {
+    if (taken.length > 0 && !fits(embedOf(card, [...taken, item]))) {
+      embeds.push(embedOf(card, taken));
+      taken = [];
+    }
+    taken.push(item);
+  }
+  if (taken.length > 0) {
+    embeds.push(embedOf(card, taken));
+  }
+  return embeds;
 };
 
 /**
- * What Discord is sent for `message`: its cards, or, when they break a
- * limit or can't be built, the plain message.
+ * What Discord is sent for `message`, in order: its cards' embeds, as
+ * many to a post as keep within ten and 6000 characters.
  */
-export const discordPostOf = (message: AlertMessage): DiscordPost => {
-  try {
-    const embeds = message.cards.map(embedOf);
+export const discordPostsOf = (message: AlertMessage): DiscordPost[] => {
+  const posts: DiscordPost[] = [];
+  let embeds: DiscordEmbed[] = [];
+  let weight = 0;
+  for (const embed of message.cards.flatMap(embedsOf)) {
+    const more = weightOf(embed);
     if (
-      embeds.length === 0 ||
-      embeds.length > limits.embeds ||
-      embeds.some(
-        ({ description }) => description.length > limits.description
-      ) ||
-      counted(embeds) > limits.total
+      embeds.length > 0 &&
+      (embeds.length === limits.embeds || weight + more > limits.total)
     ) {
-      throw new RangeError("Beyond Discord's embed limits");
+      posts.push({ embeds });
+      embeds = [];
+      weight = 0;
     }
-    return { embeds };
-  } catch (error) {
-    log.warn("alerts.plain_post", {
-      error: error instanceof Error ? error.name : "unknown",
-    });
-    return plainPost(message);
+    embeds.push(embed);
+    weight += more;
   }
+  if (embeds.length > 0) {
+    posts.push({ embeds });
+  }
+  return posts;
 };

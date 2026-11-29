@@ -17,6 +17,7 @@ import "@tanstack/react-start/server-only";
 import { operationErrorWords } from "../hosting/words.ts";
 import { importRefusalWords } from "../releases/import-refusals.ts";
 import { channelWords } from "../rollout/channel-words.ts";
+import { isPlatformFault } from "../rollout/plan.ts";
 import type { AlertEvent } from "./alert.ts";
 
 /** The organization an alert is about, as the admin keeps it. */
@@ -45,15 +46,20 @@ export interface AlertField {
   code: boolean;
 }
 
+/** One alert on a card: what it's about (text from outside), and its line saying when and why. */
+export interface AlertItem {
+  about: string;
+  line: AlertWords;
+}
+
 /**
  * What a channel tells of one or more alerts of a kind: `what` happened
- * to what (`about`, text from outside), a line each saying when and why,
- * what happens next, and the fields they share.
+ * (said of one, and of several), to what and why, an item each, what
+ * happens next, and the fields they share.
  */
 export interface AlertCard {
-  what: string;
-  about: string;
-  lines: AlertWords[];
+  what: readonly [string, string];
+  items: readonly AlertItem[];
   next: AlertWords[];
   fields: AlertField[];
   link: string | null;
@@ -71,6 +77,24 @@ export interface AlertMessage {
   link: string | null;
   cards: readonly AlertCard[];
 }
+
+// Bidirectional overrides too, which would reorder a line's text.
+const breaks = /[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu;
+
+/** `raw` with each run of whitespace, control and direction characters a space. */
+export const spaced = (raw: string): string => raw.replaceAll(breaks, " ");
+
+/** `raw` on one line, `spaced` and trimmed. */
+export const oneLine = (raw: string): string => spaced(raw).trim();
+
+/** What `card` says happened to `items`, and to what: its title. */
+export const titleOf = (
+  card: AlertCard,
+  items: readonly AlertItem[] = card.items
+): { what: string; about: string } => ({
+  what: card.what[items.length === 1 ? 0 : 1],
+  about: items.map(({ about }) => about).join(", "),
+});
 
 /** Place `path` in this stage's admin, by its own hostname, while it has one. */
 const linkOf = (env: Env, path: string): string | null =>
@@ -140,18 +164,27 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", {
  */
 export interface AlertTime {
   time: Date;
-  /** Whether it's on another day than the alert, so its date is written too. */
+  /** Whether its date is written too, as a time alone could be any day's. */
   withDay: boolean;
 }
 
 /** An alert's words: its text, and the times in it. */
 export type AlertWords = readonly (string | AlertTime)[];
 
-/** `date` in the words of an alert of `at`: with its date when that's another day, in UTC. */
-const clock = (date: Date, at: Date): AlertTime => ({
+/** How far from the alert's moment a time is written with its date, whatever the reader's zone. */
+const sameDayMs = 12 * 60 * minute;
+
+/** The alert's own moment, `at`: its time alone, as the message comes then. */
+const moment = (at: Date): AlertTime => ({ time: at, withDay: false });
+
+/** When it's tried next, `date`, after the alert's moment `at`: its time alone, unless that's over 12 hours on. */
+const nextTry = (date: Date, at: Date): AlertTime => ({
   time: date,
-  withDay: dayFormat.format(date) !== dayFormat.format(at),
+  withDay: Math.abs(date.getTime() - at.getTime()) > sameDayMs,
 });
+
+/** Any other time: with its date, as it may be another day for its reader. */
+const dated = (date: Date): AlertTime => ({ time: date, withDay: true });
 
 /** Words written as a template: its text, and the times put in it. */
 const say = (
@@ -242,15 +275,21 @@ interface Parts {
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
   if (event.kind === "import_failed") {
-    const why =
+    const { why, stuck } =
       event.code === undefined
-        ? `It failed with this error: ${event.message}`
+        ? {
+            why: `It failed with this error: ${event.message}`,
+            stuck: undefined,
+          }
         : importRefusalWords[event.code];
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
-      line: say`${event.releaseId} didn't import at ${clock(at, at)}. ${why}`,
-      next: say`It is tried again automatically, next at ${clock(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
+      line: say`${event.releaseId} didn't import at ${moment(at)}. ${why}`,
+      next:
+        stuck === undefined
+          ? say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`
+          : [stuck],
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }
@@ -262,7 +301,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Release imported", "Releases imported"],
       about: event.releaseId,
-      line: say`${event.releaseId} imported at ${clock(at, at)}, ${after}.`,
+      line: say`${event.releaseId} imported at ${moment(at)}, ${after}.`,
       next: [nothingToDo],
       fields: stageOnly,
     };
@@ -272,7 +311,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Rollout halted", "Rollouts halted"],
       about: `${channel} ${event.releaseId}`,
-      line: say`The ${channel} rollout of ${event.releaseId} halted at ${clock(at, at)}: ${counted(event.failed, "organization")} failed on it since ${clock(new Date(event.since), at)}, and ${event.done} are done.`,
+      line: say`The ${channel} rollout of ${event.releaseId} halted at ${moment(at)}: ${counted(event.failed, "organization")} failed on it since ${dated(new Date(event.since))}, and ${event.done} ${event.done === 1 ? "is" : "are"} done.`,
       next: say`Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
       fields: stageOnly,
     };
@@ -281,7 +320,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Rollouts paused", "Rollouts paused"],
       about: "Cloudflare's rate limit",
-      line: say`Cloudflare refused the deployer token at ${clock(at, at)} for making too many requests, so no organization starts deploying until ${clock(new Date(event.until), at)}.`,
+      line: say`Cloudflare refused the deployer token at ${moment(at)} for making too many requests, so no organization starts deploying until ${dated(new Date(event.until))}.`,
       next: say`Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
       fields: stageOnly,
     };
@@ -292,7 +331,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     ...codeFields(code),
     stageField(stage),
   ];
-  const when = clock(at, at);
+  const when = moment(at);
   if (event.kind === "deploy_set_aside") {
     return {
       what: ["Set aside from its rollout", "Set aside from their rollouts"],
@@ -337,8 +376,11 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       what: ["Deploy failed", "Deploys failed"],
       about: name,
       line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code)}`,
+      // A rollout tries a platform fault again by itself (src/rollout/plan.ts).
       next: [
-        "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+        isPlatformFault(event.code)
+          ? "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
+          : "Someone needs to retry it on its Setup page once what stopped it is fixed.",
       ],
       fields: fields(event.code),
     };
@@ -356,9 +398,22 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   };
 };
 
+/** `words` with each time in it left out: what the next steps of alerts share, whatever their times. */
+const shapeOf = (words: AlertWords): string =>
+  words.map((part) => (typeof part === "string" ? part : "\u0000")).join("");
+
+/** The time of `words` first, as a number: its earliest, of those that share their shape. */
+const firstTime = (words: AlertWords): number =>
+  Math.min(
+    ...words.flatMap((part) =>
+      typeof part === "string" ? [] : [part.time.getTime()]
+    )
+  );
+
 /**
- * The card of `alerts`, one or more of a kind about the same page: a
- * line each, what happens next once, and the fields they share.
+ * The card of `alerts`, one or more of a kind about the same page: an
+ * item each, what happens next once (of next steps that differ only in
+ * their times, the earliest), and the fields they share.
  */
 export const cardOf = (
   alerts: readonly [AlertFacts, ...AlertFacts[]]
@@ -372,12 +427,18 @@ export const cardOf = (
   if (facts.test) {
     tone = "test";
   }
+  const next = new Map<string, AlertWords>();
+  for (const part of parts) {
+    const shape = shapeOf(part.next);
+    const kept = next.get(shape);
+    if (kept === undefined || firstTime(part.next) < firstTime(kept)) {
+      next.set(shape, part.next);
+    }
+  }
   return {
-    what: first.what[parts.length === 1 ? 0 : 1],
-    about: parts.map(({ about }) => about).join(", "),
-    lines: parts.map(({ line }) => line),
-    // The same words once: what happens next, as several share it.
-    next: [...new Map(parts.map(({ next }) => [utcText(next), next])).values()],
+    what: first.what,
+    items: parts.map(({ about, line }) => ({ about, line })),
+    next: [...next.values()],
     fields: first.fields.filter((field) =>
       parts.every(({ fields }) =>
         fields.some(
@@ -400,14 +461,16 @@ const mailOf = (
   card: AlertCard
 ): { subject: string; text: string } => {
   const test = card.tone === "test";
+  const { what, about } = titleOf(card);
   return {
-    subject: subjectFor(
-      env,
-      `${test ? "Test: " : ""}${card.what}: ${card.about}`
+    // On one line: an organization's name is staff's, and a header's
+    // line break would end it.
+    subject: oneLine(
+      subjectFor(env, `${test ? "Test: " : ""}${what}: ${about}`)
     ),
     text: [
       ...(test ? [testLine] : []),
-      card.lines.map(utcText).join("\n"),
+      card.items.map(({ line }) => utcText(line)).join("\n"),
       card.next.map(utcText).join(" "),
       card.fields.map(({ name, value }) => `${name}: ${value}`).join("\n"),
     ].join("\n\n"),

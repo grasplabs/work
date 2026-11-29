@@ -438,12 +438,13 @@ const tellGroup = async (
 /**
  * What's left of `delivery` once each channel had its turn: the channels
  * that refused it, for the next run, until `MAX_ATTEMPTS` runs tried. A
- * change that recovered is gone once told. Saved only while the row
- * still holds this change.
+ * change that recovered is gone once told, and so is one that can't be
+ * read and told no channel. Saved only while the row still holds this
+ * change.
  */
 const settle = async (
   db: AdminDatabase,
-  { row, left }: Delivery
+  { row, left, facts }: Delivery
 ): Promise<void> => {
   const attempts = row.attempts + 1;
   const givenUp = left.length > 0 && attempts >= MAX_ATTEMPTS;
@@ -455,7 +456,10 @@ const settle = async (
     eq(alerts.key, row.key),
     eq(alerts.changedAt, row.changedAt)
   );
-  await (pending.length === 0 && !row.failing
+  // A row it can't read (a format before this one) that told no channel
+  // yet is dropped, so the next failure is recorded, and told, again.
+  const untoldUnreadable = facts === null && row.told === "[]";
+  await ((pending.length === 0 && !row.failing) || untoldUnreadable
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)

@@ -36,7 +36,7 @@
 import "@tanstack/react-start/server-only";
 import { ifStored, storeSecret } from "../deploy/context.ts";
 import type { AlertChannel } from "./alert-channels.ts";
-import { discordPostOf } from "./discord.ts";
+import { discordPostsOf } from "./discord.ts";
 import type { AlertMessage } from "./message.ts";
 
 /** Sends a message: null once the channel took it, else a code saying why not. Never throws. */
@@ -73,15 +73,13 @@ const discordSender = async (env: Env): Promise<AlertSender | null> => {
   if (webhook === null) {
     return null;
   }
-  const post: AlertSender = async (message) => {
+  /** Posts `body`: null once Discord took it, else a code saying why not. */
+  const postOne = async (body: object): Promise<string | null> => {
     try {
       const response = await fetch(webhook, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ...discordPostOf(message),
-          allowed_mentions: { parse: [] },
-        }),
+        body: JSON.stringify({ ...body, allowed_mentions: { parse: [] } }),
         signal: AbortSignal.timeout(discordTimeoutMs),
         // Discord answers a post itself: a redirect is a refusal, never
         // followed with the message.
@@ -93,6 +91,19 @@ const discordSender = async (env: Env): Promise<AlertSender | null> => {
       // Nothing of the URL: it's the channel's credential.
       return "discord_unreachable";
     }
+  };
+  // A message too long for one post goes as several, in order. One that
+  // Discord refuses stops it: the whole message is tried again next run,
+  // the posts before it again too.
+  const post: AlertSender = async (message) => {
+    for (const body of discordPostsOf(message)) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      const refused = await postOne(body);
+      if (refused !== null) {
+        return refused;
+      }
+    }
+    return null;
   };
   return post;
 };

@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { AlertEvent } from "../src/alerts/alert.ts";
-import { discordPostOf, embedOf } from "../src/alerts/discord.ts";
+import { discordPostsOf, embedOf } from "../src/alerts/discord.ts";
 import type { DiscordEmbed } from "../src/alerts/discord.ts";
 import { cardOf, messageOf } from "../src/alerts/message.ts";
 import type { AlertFacts, AlertOrganization } from "../src/alerts/message.ts";
@@ -65,28 +65,37 @@ const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
   url,
 });
 
-/** `post`'s cards; fails the test when it went as a plain message. */
-const embedsOf = (post: ReturnType<typeof discordPostOf>) => {
-  if (post.embeds === undefined) {
-    throw new Error(`expected cards, got ${post.content}`);
-  }
-  return post.embeds;
-};
+/** A failed import of release `releaseId`, refused for `code` or failing with `message`. */
+const importFailed = (
+  releaseId: string,
+  given: {
+    code?: "manifest_too_large" | "storage_read_failed";
+    message?: string;
+    retryAt?: number;
+  } = {}
+): AlertEvent => ({
+  kind: "import_failed",
+  releaseId,
+  message: "failed",
+  // The run started at 07:33:00, and tries it again 50 s later.
+  retryAt: Date.UTC(2026, 10, 28, 7, 33, 50),
+  ...given,
+});
 
-/** `run`, with the plain post's warning kept out of the test output. */
-const quietly = <T>(run: () => T): T => {
-  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {
-    // Logged; the tests read the post.
-  });
-  try {
-    return run();
-  } finally {
-    warnings.mockRestore();
-  }
-};
+/** The timestamps in `text`. */
+const tags = (text: string) => text.match(/<t:\d+:[tf]>/gu);
+
+/** The characters of `card` Discord counts toward a message's total. */
+const weight = (card: DiscordEmbed) =>
+  card.title.length +
+  card.description.length +
+  card.fields.reduce(
+    (sum, { name, value }) => sum + name.length + value.length,
+    0
+  );
 
 describe("the Discord alert card", () => {
-  it("says a release the import refused for its manifest's size in plain words, its code beside it, and when it's tried next", () => {
+  it("says a release the import refused for its manifest's size in plain words, its code beside it, and that trying again won't help", () => {
     const card = embed(
       factsOf(
         {
@@ -106,7 +115,7 @@ describe("the Discord alert card", () => {
       title: "Release didn't import: 26.11.952",
       description: [
         "26.11.952 didn't import at <t:1795851192:t>. Its manifest is larger than the 1.9 MB a manifest may be.",
-        "It is tried again automatically, next at <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit.",
         "[Open in the admin dashboard](https://admin.grasp.test/platform/releases)",
       ].join("\n\n"),
       fields: ["Code: `manifest_too_large`", "Stage: staging"],
@@ -121,6 +130,37 @@ describe("the Discord alert card", () => {
       "color",
       "fields",
     ]);
+  });
+
+  it("says a refusal that may pass by itself is tried again, from about the minute its next try starts", () => {
+    const card = read(
+      embed(factsOf(importFailed("26.11.952", { code: "storage_read_failed" })))
+    );
+
+    expect(card.description.split("\n\n").slice(0, 2)).toStrictEqual([
+      "26.11.952 didn't import at <t:1795851192:t>. The release storage (R2) failed a read 4 times in a row.",
+      "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+    ]);
+  });
+
+  it("says the next try once for releases told together, from the earliest", () => {
+    const card = read(
+      embedOf(
+        cardOf([
+          factsOf(importFailed("26.11.952", { message: "a" })),
+          factsOf(
+            importFailed("26.11.953", {
+              message: "b",
+              retryAt: Date.UTC(2026, 10, 28, 7, 35, 50),
+            })
+          ),
+        ])
+      )
+    );
+
+    expect(card.description.split("\n\n")[1]).toBe(
+      "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it."
+    );
   });
 
   it("says a failure the import didn't name by its message, with no code", () => {
@@ -159,6 +199,20 @@ describe("the Discord alert card", () => {
       color: green,
       url: undefined,
     });
+  });
+
+  it("says a recovery failed for under a minute when its failure seems later, as a clock that drifted has it", () => {
+    const card = embed(
+      factsOf({
+        kind: "imported",
+        releaseId: "26.11.7",
+        failedAt: failedAt.getTime() + 60_000,
+      })
+    );
+
+    expect(read(card).description.split("\n\n")[0]).toBe(
+      "26.11.7 imported at <t:1795851192:t>, after failing for under a minute."
+    );
   });
 
   it("puts releases of one kind on one card, a line each, with what they share", () => {
@@ -205,6 +259,70 @@ describe("the Discord alert card", () => {
     });
   });
 
+  it("says a deploy that failed on a platform fault is tried again by the rollout, and nobody needs to act yet", () => {
+    const card = read(
+      embed(factsOf({ ...deployFailed, code: "cloudflare_429_971" }))
+    );
+
+    expect(card.description.split("\n\n")[1]).toBe(
+      "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
+    );
+  });
+
+  it("writes a time with its date unless it's the alert's own moment or a next try within 12 hours, whatever the reader's zone", () => {
+    // Just before midnight UTC: the next try is after it, the rollout's
+    // start an hour before, on the same day.
+    const at = new Date("2026-11-28T23:59:30.000Z");
+    const next = read(
+      embed(
+        factsOf(
+          importFailed("26.11.952", {
+            code: "storage_read_failed",
+            retryAt: Date.UTC(2026, 10, 29, 0, 0, 20),
+          }),
+          { at }
+        )
+      )
+    );
+    const later = read(
+      embed(
+        factsOf(
+          importFailed("26.11.952", {
+            code: "storage_read_failed",
+            retryAt: at.getTime() + 13 * 3_600_000,
+          }),
+          { at }
+        )
+      )
+    );
+    const halted = read(
+      embed(
+        factsOf(
+          {
+            kind: "rollout_halted",
+            rolloutId: "r-1",
+            channel: "stable",
+            releaseId: "26.11.7",
+            done: 1,
+            failed: 3,
+            since: at.getTime() - 3_600_000,
+          },
+          { at }
+        )
+      )
+    );
+
+    expect({
+      next: tags(next.description),
+      later: tags(later.description),
+      halted: tags(halted.description),
+    }).toStrictEqual({
+      next: ["<t:1795910370:t>", "<t:1795910460:t>"],
+      later: ["<t:1795910370:t>", "<t:1795957200:f>"],
+      halted: ["<t:1795910370:t>", "<t:1795906770:f>"],
+    });
+  });
+
   it("says each other kind plainly: what happened, when, why, and whether someone must act", () => {
     const kinds: AlertFacts[] = [
       factsOf({
@@ -237,7 +355,7 @@ describe("the Discord alert card", () => {
         rolloutId: "r-1",
         channel: "stable",
         releaseId: "26.11.7",
-        done: 4,
+        done: 1,
         failed: 3,
         since: Date.UTC(2026, 10, 27, 22, 10),
       }),
@@ -309,7 +427,7 @@ describe("the Discord alert card", () => {
       {
         title: "Rollout halted: Stable 26.11.7",
         description: [
-          "The Stable rollout of 26.11.7 halted at <t:1795851192:t>: 3 organizations failed on it since <t:1795817400:f>, and 4 are done.",
+          "The Stable rollout of 26.11.7 halted at <t:1795851192:t>: 3 organizations failed on it since <t:1795817400:f>, and 1 is done.",
           "Nothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.",
         ],
         fields: ["Stage: staging"],
@@ -318,7 +436,7 @@ describe("the Discord alert card", () => {
       {
         title: "Rollouts paused: Cloudflare's rate limit",
         description: [
-          "Cloudflare refused the deployer token at <t:1795851192:t> for making too many requests, so no organization starts deploying until <t:1795851492:t>.",
+          "Cloudflare refused the deployer token at <t:1795851192:t> for making too many requests, so no organization starts deploying until <t:1795851492:f>.",
           "Deploys under way wait it out and go on by themselves. Nobody needs to do anything.",
         ],
         fields: ["Stage: staging"],
@@ -438,32 +556,69 @@ describe("the Discord alert card", () => {
     });
   });
 
-  it("falls back to the plain message, its subject in bold and escaped, when the cards break a limit", () => {
-    const message = messageOf(staging, [factsOf(deployFailed)]);
-    const card = cardOf([factsOf(deployFailed)]);
-    const eleven = quietly(() =>
-      discordPostOf({
-        ...message,
-        cards: Array.from({ length: 11 }, () => card),
-      })
+  it("cuts a line at 1,000 characters as a whole, never inside an escape", () => {
+    const card = embed(
+      factsOf(deployFailed, { organization: { name: "*".repeat(2000) } })
     );
-    const hostile = quietly(() =>
-      discordPostOf({
-        ...message,
-        cards: [],
-        subject: "@everyone [x](http://evil.test): deploy failed",
-      })
+    const [line = ""] = card.description.split("\n\n");
+
+    expect([line.length <= 1000, line.endsWith("\\*…")]).toStrictEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("tells every one of many long alerts, in as many cards and posts as keep within Discord's limits", () => {
+    const releases = Array.from(
+      { length: 20 },
+      (_, index) => `26.11.${900 + index}`
     );
+    const [first, ...rest] = releases.map((releaseId) =>
+      factsOf(importFailed(releaseId, { message: "m".repeat(300) }))
+    );
+    if (first === undefined) {
+      throw new Error("expected alerts");
+    }
+    const posts = discordPostsOf(messageOf(staging, [first, ...rest]));
+    const embeds = posts.flatMap(({ embeds: cards }) => cards);
 
     expect({
-      cards: embedsOf(discordPostOf(message)).length,
-      eleven: eleven.content?.split("\n")[0],
-      hostile: hostile.content?.split("\n")[0],
+      several: [posts.length > 1, embeds.length > 1],
+      told: embeds
+        .flatMap(
+          ({ description }) => description.split("\n\n")[0]?.split("\n") ?? []
+        )
+        .map((line) => shown(line).split(" ", 1)[0]),
+      within: [
+        embeds.every(({ description }) => description.length <= 4096),
+        posts.every(
+          ({ embeds: cards }) =>
+            cards.length <= 10 &&
+            cards.reduce((sum, card) => sum + weight(card), 0) <= 6000
+        ),
+      ],
+      titles: embeds.every(
+        ({ title }) =>
+          title.startsWith("Releases didn't import: ") ||
+          title.startsWith("Release didn't import: ")
+      ),
     }).toStrictEqual({
-      cards: 1,
-      eleven: "**\\[staging\\] Deploy failed\\: Acme**",
-      hostile:
-        "**\\@everyone \\[x\\]\\(http\\://evil.test\\)\\: deploy failed**",
+      several: [true, true],
+      told: releases,
+      within: [true, true],
+      titles: true,
     });
+  });
+
+  it("writes mail's subject on one line, an organization's name with a line break in it too", () => {
+    const message = messageOf(staging, [
+      factsOf(deployFailed, {
+        organization: { name: "Acme\r\nBcc: someone@evil.test" },
+      }),
+    ]);
+
+    expect(message.subject).toBe(
+      "[staging] Deploy failed: Acme Bcc: someone@evil.test"
+    );
   });
 });

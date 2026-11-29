@@ -1,6 +1,6 @@
 import { manifestKey, MAX_MANIFEST_BYTES } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
-import { eq, sql } from "drizzle-orm";
+import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { alert, deliverAlerts, MAX_ATTEMPTS } from "../src/alerts/alert.ts";
@@ -20,6 +20,7 @@ import {
   leases,
   releases,
 } from "../src/db/schema.ts";
+import { reasonOf } from "../src/releases/import-refusals.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { recordEnd } from "../src/rollout/deploy.ts";
 import { mockAccess } from "./access.ts";
@@ -363,15 +364,15 @@ CREATE TABLE t (id TEXT);`,
     ).toStrictEqual([
       {
         subject: "Rollout halted: Stable 26.11.7",
-        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 3 organizations failed on it since 08:00 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
+        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 3 organizations failed on it since 28 Nov 08:00 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
       },
       {
         subject: "Rollouts paused: Cloudflare's rate limit",
-        text: "Cloudflare refused the deployer token at 09:00 UTC for making too many requests, so no organization starts deploying until 09:05 UTC.\n\nDeploys under way wait it out and go on by themselves. Nobody needs to do anything.\n\nStage: production",
+        text: "Cloudflare refused the deployer token at 09:00 UTC for making too many requests, so no organization starts deploying until 28 Nov 09:05 UTC.\n\nDeploys under way wait it out and go on by themselves. Nobody needs to do anything.\n\nStage: production",
       },
       {
         subject: "Rollout halted: Stable 26.11.7",
-        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 1 organization failed on it since 08:30 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
+        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 1 organization failed on it since 28 Nov 08:30 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
       },
     ]);
   });
@@ -717,8 +718,8 @@ CREATE TABLE t (id TEXT);`,
       cards: 1,
       title: "Releases didn't import: 26.11.952, 26.11.953",
       description: [
-        "26.11.952 didn't import at <t:1795851180:t>. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read four times in a row.",
-        "It is tried again automatically, next at <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "26.11.952 didn't import at <t:1795851180:t>. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read 4 times in a row.",
+        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
       ],
       // Their codes differ: each line says why.
       fields: ["Stage: production"],
@@ -726,8 +727,144 @@ CREATE TABLE t (id TEXT);`,
     });
     // Mail writes the same times in UTC, saying so.
     expect(mail.sent[0]?.text?.split("\n\n").slice(0, 2)).toStrictEqual([
-      "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read four times in a row.",
-      "It is tried again automatically, next at 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+      "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read 4 times in a row.",
+      "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+    ]);
+  });
+
+  it("tells all of many releases that failed in one run, in as many posts as Discord takes", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const at = new Date(Date.UTC(2026, 10, 28, 7, 33));
+    const ids = Array.from(
+      { length: 20 },
+      (_, index) => `26.11.${900 + index}`
+    );
+    for (const releaseId of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await alert(
+        db,
+        {
+          kind: "import_failed",
+          releaseId,
+          message: `${releaseId} ${"m".repeat(300)}`,
+          retryAt: at.getTime() + 50_000,
+        },
+        at
+      );
+    }
+
+    await deliver();
+
+    const rows = await db.select().from(alerts);
+    const lines = discord.posts
+      .flatMap(({ embeds }) => embeds ?? [])
+      .flatMap(
+        ({ description }) => description.split("\n\n")[0]?.split("\n") ?? []
+      );
+    expect({
+      several: discord.posts.length > 1,
+      told: lines.map((line) => shown(line).split(" ", 1)[0]),
+      // Every one told: none left to send.
+      left: rows.filter(({ pending }) => pending !== "[]"),
+    }).toStrictEqual({ several: true, told: ids, left: [] });
+  });
+
+  it("tells a buffer the Worker couldn't allocate by its own words, not as a failed read of the release storage", async () => {
+    const release = await buildRelease({
+      notes: "feat(core): a blob too big to hold",
+    });
+    await putBlobs(release);
+    await putManifest(release);
+    // The release storage answers; the Worker can't hold a blob's bytes.
+    const store: Parameters<typeof importReleases>[0] = {
+      list: async (options) => await env.RELEASES.list(options),
+      head: async (key) => await env.RELEASES.head(key),
+      get: async (key: string) => {
+        const object = await env.RELEASES.get(key);
+        if (object === null || key.endsWith("manifest.json")) {
+          return object;
+        }
+        await object.body.cancel();
+        return Object.assign(object, {
+          arrayBuffer: () => {
+            throw new RangeError("Array buffer allocation failed");
+          },
+        });
+      },
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {
+      // Logged; the test reads the alert.
+    });
+    try {
+      await importReleases(store, db);
+    } finally {
+      errors.mockRestore();
+    }
+
+    const [row] = await db.select().from(alerts);
+    expect(row === undefined ? null : JSON.parse(row.event)).toMatchObject({
+      kind: "import_failed",
+      releaseId: release.id,
+      message: "Array buffer allocation failed",
+    });
+    expect(row?.event.includes("storage_read_failed")).toBeFalsy();
+  });
+
+  it("drops a row it can't read that told no channel, so the next failure is told", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    // As an admin before this one recorded a failure, not yet told.
+    await db.insert(alerts).values({
+      key: "import:26.11.40",
+      failing: true,
+      event: JSON.stringify({
+        kind: "import_failed",
+        releaseId: "26.11.40",
+        code: "Error",
+        attempt: 1,
+      }),
+      changedAt: new Date(),
+      pending: JSON.stringify(["discord"]),
+      attempts: 0,
+      told: "[]",
+    });
+
+    await deliver();
+    const after = await db.select().from(alerts);
+    await alert(db, {
+      kind: "import_failed",
+      releaseId: "26.11.40",
+      message: "Network connection lost.",
+      retryAt: Date.now() + 50_000,
+    });
+    await deliver();
+
+    expect({ after, posts: titlesOf(discord.posts) }).toStrictEqual({
+      after: [],
+      posts: [["Release didn't import: 26.11.40"]],
+    });
+  });
+
+  it("tells a failed query by the database's words, never by its SQL", () => {
+    const query = new DrizzleQueryError(
+      "insert into releases (id, manifest) values (?, ?)",
+      ["26.11.41", "{}"],
+      new Error(
+        "D1_ERROR: UNIQUE constraint failed: releases.id: SQLITE_CONSTRAINT"
+      )
+    );
+
+    expect([
+      reasonOf(query),
+      reasonOf(new DrizzleQueryError("select secret from t", [])),
+      reasonOf(new Error("outer", { cause: new Error("inner") })),
+      reasonOf("thrown text"),
+    ]).toStrictEqual([
+      "D1_ERROR: UNIQUE constraint failed: releases.id: SQLITE_CONSTRAINT",
+      "A query to the admin's database failed.",
+      "inner",
+      "thrown text",
     ]);
   });
 
