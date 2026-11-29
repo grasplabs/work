@@ -414,15 +414,22 @@ export default {
     }
     // How often the builder's code was read from the assets.
     const reads = { builder: 0 };
+    const builder = searchParams.get("builder") ?? "";
     const builderEnv = {
       ASSETS: assetsServing(
-        hostile[searchParams.get("builder") ?? ""] ?? env.PACKAGE_BUILDER,
+        hostile[builder] ?? env.PACKAGE_BUILDER,
         env.ESBUILD_WASM,
         reads
       ),
       LOADER: noLoader,
       RUNTIME_PROFILE: env.RUNTIME_PROFILE,
-      SANDBOX_DEADLINE_MS: env.SANDBOX_DEADLINE_MS,
+      // Only a builder that never ends is held to the tests' short
+      // deadline, so they wait for it no longer than they must. Every
+      // other build ends on its own (built, refused, or stopped for its
+      // memory) and has a release's deadline: unpacking a bomb up to its
+      // limit takes as long as the machine needs.
+      SANDBOX_DEADLINE_MS:
+        builder === "busy" ? env.SANDBOX_DEADLINE_MS : undefined,
       SANDBOX_HOST: env.SANDBOX_HOST,
       SANDBOX_IN_PROCESS: undefined,
     } satisfies PlatformEnv;
