@@ -28,7 +28,21 @@ import type { Crumb } from "./site-header.tsx";
 // draft passing) with Grasp's turn over. Only a turn that ended without
 // one says so, with Try again, which asks the chat.
 
+/** The bar's width (item-shell.tsx) below which Share is its icon alone, as an App's is (drafts/share-with-team.tsx). */
+const narrowBar = "@container bar (width < 36rem)";
+
 const styles = stylex.create({
+  // Share's words, hidden from the eye where the bar is narrow, still its
+  // name, as Run's are (workflows/start-run.tsx): the name and the reason
+  // keep their room on a phone.
+  barWords: {
+    position: { default: null, [narrowBar]: "absolute" },
+    width: { default: null, [narrowBar]: 1 },
+    height: { default: null, [narrowBar]: 1 },
+    overflow: { default: null, [narrowBar]: "hidden" },
+    clipPath: { default: null, [narrowBar]: "inset(50%)" },
+    whiteSpace: { default: null, [narrowBar]: "nowrap" },
+  },
   // In place of the preview or the Flow, on the page's soft ground.
   place: {
     display: "flex",
@@ -61,7 +75,9 @@ const ShareOnceReady = () => {
       </span>
       <Button aria-describedby={why} disabled focusableWhenDisabled size="sm">
         <Icon icon={UsersIcon} />
-        {t`Share with your team`}
+        <span
+          {...stylex.props(styles.barWords)}
+        >{t`Share with your team`}</span>
       </Button>
     </>
   );

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -14,6 +15,7 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
 import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -36,7 +38,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcTarget } from "capnweb";
+import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -848,9 +850,10 @@ const barStatus = (): Element | null =>
 /**
  * The preview's frame starting as a browser's would: its document says
  * it listens, then its page says it has mounted, for the start the page
+ * handed it. Gives the frame's end of the page's bridge, as the start
  * handed it.
  */
-const startFrame = async (): Promise<void> => {
+const startFrame = async (): Promise<MessagePort | undefined> => {
   // What the page reads of the person's acts, which happy-dom lacks.
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
@@ -863,7 +866,10 @@ const startFrame = async (): Promise<void> => {
     }
     // The frame's window, as a browser's would answer: happy-dom loads no
     // frame's document.
-    const handed = vi.fn<(message: unknown) => void>();
+    const handed =
+      vi.fn<
+        (message: unknown, origin?: string, ports?: MessagePort[]) => void
+      >();
     const window_ = { postMessage: handed };
     Object.defineProperty(frame, "contentWindow", { value: window_ });
     const load =
@@ -886,12 +892,13 @@ const startFrame = async (): Promise<void> => {
     await vi.waitFor(() => {
       expect(handed).not.toHaveBeenCalledTimes(0);
     });
-    const [start] = handed.mock.calls[0] ?? [];
+    const [start, , ports] = handed.mock.calls[0] ?? [];
     const { artifact, generation } = z
       .object({ artifact: z.string(), generation: z.string() })
       .parse(start);
     await tell({ type: pageFrameMounted, load, artifact, generation });
     await settled();
+    return ports?.[0];
   } finally {
     Reflect.deleteProperty(navigator, "userActivation");
   }
@@ -1595,6 +1602,79 @@ describe(AppWorkspace, () => {
         sameLine: true,
         app: { said: "", frame: "shown" },
       },
+    });
+  });
+
+  it("says above the App, in a band of its own, never over it, when a call was refused as the example data doesn't fit the change, with the way to Data", async () => {
+    // Core refuses the App's call: its test data lacks what the draft's
+    // data model now needs (core's store-host.ts).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () =>
+          await Promise.resolve(
+            Response.json({
+              result: {
+                ok: false,
+                error: { code: "migration.required", message: "Reset it." },
+              },
+            })
+          )
+      )
+    );
+    const core = new PreviewingCore(undefined, {
+      ...deskOfVersion1,
+      lease: "lease-1",
+    });
+    socketsTo(core);
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-stale-data",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const port = await startFrame();
+    if (port === undefined) {
+      throw new Error("The frame was handed no bridge");
+    }
+    // The App's page calls, as the runtime does over its bridge.
+    const page = new RpcSession<PageBridge>(
+      portTransport(port)
+    ).getRemoteMain();
+    await act(async () => {
+      await page.callFunction("{}");
+    });
+    await settled();
+    const notice = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
+    ].find((each) =>
+      each.textContent.includes("The example data doesn't fit the change")
+    );
+    const region = document.querySelector(
+      'section[aria-label="Invoices, your version"]'
+    );
+    // The notice and the App's region, in the page's order, top first.
+    const order = [...document.body.querySelectorAll("*")].flatMap((each) => {
+      if (each === notice) {
+        return ["notice"];
+      }
+      return each === region ? ["app"] : [];
+    });
+
+    expect({
+      band: notice?.dataset.appearance,
+      order,
+      app: appRegion("Invoices, your version"),
+      data: notice?.querySelector("a")?.getAttribute("href"),
+    }).toStrictEqual({
+      band: "banner",
+      order: ["notice", "app"],
+      app: { said: "", frame: "shown" },
+      data: "/apps/invoice-desk?view=data",
     });
   });
 
