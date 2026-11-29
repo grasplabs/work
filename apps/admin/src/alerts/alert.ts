@@ -14,7 +14,10 @@
  * Each thing alerts once a state: its first failure is told, the same
  * failure again changes nothing, however often the every-minute cron or a
  * retry reports it, and its recovery is told once (one row a thing, in
- * `alerts`). A channel that refuses a message, or can't send yet, is
+ * `alerts`). Changes of one kind a run tells together go in one message
+ * (two releases that recovered, one card listing both), but an
+ * organization's are told on their own, each linked to its Setup. A
+ * channel that refuses a message, or can't send yet, is
  * tried again at the next run, up to `MAX_ATTEMPTS` runs, then given up
  * on, logged. Nothing here
  * ever throws into what called it: an import or a rollout never fails
@@ -22,6 +25,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
+import { redact } from "@grasp-os/shared/redact";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -29,11 +33,12 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
 import { alerts, clients } from "../db/schema.ts";
+import { importRefusals } from "../releases/import-refusals.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 import { alertChannelIds } from "./alert-channels.ts";
 import type { AlertChannel } from "./alert-channels.ts";
 import { onChannels, switchedOn } from "./channels.ts";
-import type { AlertOrganization } from "./message.ts";
+import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
 import type { AlertSender } from "./senders.ts";
 
@@ -44,7 +49,9 @@ import type { AlertSender } from "./senders.ts";
 const failedAtSchema = z.number().int().optional();
 
 /**
- * What changed: a release that failed to import, or imported after that;
+ * What changed: a release that failed to import (by the import's code for
+ * its refusal, if it refused it, its error's message, and when it's tried
+ * next), or imported after that;
  * an organization whose deploy of a release failed and wasn't restored to
  * the release before, whose restore was refused (it stays on the release
  * that failed) or failed too (it may serve nothing), or that deployed one
@@ -52,14 +59,18 @@ const failedAtSchema = z.number().int().optional();
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
  * row (`since` its last deploy started: each time its own). Identifiers,
- * codes and counts only, as the audit event has them.
+ * codes, counts and times, as the audit event has them, and an import's
+ * error message, which is about the release CI built and never anything
+ * written in Grasp: each code and message redacted and cut short
+ * (`bounded`) before it's recorded.
  */
 export const alertEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("import_failed"),
     releaseId: z.string(),
-    code: z.string(),
-    attempt: z.number().int(),
+    code: z.enum(importRefusals).optional(),
+    message: z.string(),
+    retryAt: z.number().int(),
   }),
   z.object({
     kind: z.literal("imported"),
@@ -110,22 +121,38 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
 ]);
 export type AlertEvent = z.infer<typeof alertEventSchema>;
 
-/** The most characters of a failure's code a message carries. */
-const MAX_CODE_CHARS = 200;
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** The most characters of a failure's code or message an alert carries. */
+const MAX_TEXT_CHARS = 300;
 
 /**
- * `event` with its code, if it has one, cut to its first line and
- * `MAX_CODE_CHARS`: a code is meant to be short, but one that's a raw
- * error message must not fill a message. Its whole text stays where it
- * is, in the audit event.
+ * `text` as an alert may carry it to a service outside: every credential
+ * in it redacted (over the whole text, so one split across lines is
+ * caught), then on one line and cut to `MAX_TEXT_CHARS`. A code is meant
+ * to be short, but one that's a raw error message must not fill a
+ * message, nor an error's message that holds a document.
  */
-const bounded = (event: AlertEvent): AlertEvent =>
-  "code" in event
-    ? {
-        ...event,
-        code: (event.code.split(/\r?\n/u, 1)[0] ?? "").slice(0, MAX_CODE_CHARS),
-      }
-    : event;
+const safeText = (text: string): string => {
+  const characters = Array.from(
+    graphemes.segment(redact(text).replaceAll(/\s+/gu, " ").trim()),
+    ({ segment }) => segment
+  );
+  return characters.length <= MAX_TEXT_CHARS
+    ? characters.join("")
+    : `${characters.slice(0, MAX_TEXT_CHARS - 1).join("")}…`;
+};
+
+/**
+ * `event` with its code or message, if it has one, made safe to send
+ * (`safeText`). Its whole text stays in the log beside it.
+ */
+const bounded = (event: AlertEvent): AlertEvent => {
+  if (event.kind === "import_failed") {
+    return { ...event, message: safeText(event.message) };
+  }
+  return "code" in event ? { ...event, code: safeText(event.code) } : event;
+};
 
 /** How many cron runs try a channel that refuses a message before giving up on it. */
 export const MAX_ATTEMPTS = 5;
@@ -271,11 +298,7 @@ const organizationOf = async (
     return null;
   }
   const [organization] = await db
-    .select({
-      name: clients.name,
-      channel: clients.channel,
-      pinnedReleaseId: clients.pinnedReleaseId,
-    })
+    .select({ name: clients.name })
     .from(clients)
     .where(eq(clients.id, event.clientId));
   return organization ?? null;
@@ -298,72 +321,131 @@ const saveTold = async (
   return saved.length > 0;
 };
 
-/**
- * Tells one recorded change, `row`, to each channel still to tell that's
- * still on (`senders`): one switched off since is passed over. A channel
- * that refuses it, or isn't set up or can't be read just now, stays to
- * tell, for the next run, until `MAX_ATTEMPTS` runs tried. A failure's
- * channel is saved as told before the send, so a recovery recorded while
- * it's on its way goes to that channel too, and taken back if it refuses:
- * a run that dies in between tells that failure again, never loses its
- * recovery. Saved only while the row still holds this change: one that
- * changed since is left to the next run. A change that recovered is gone
- * once told.
- */
-const deliverOne = async (
+/** One recorded change as a run tells it. */
+interface Delivery {
+  row: typeof alerts.$inferSelect;
+  /** Null when its row can't be read: nothing is sent of it. */
+  facts: AlertFacts | null;
+  /** The channels it still has to tell, and those its failure reached. */
+  pending: readonly AlertChannel[];
+  told: Set<AlertChannel>;
+  /** The channels that refused it or can't send yet: tried next run. */
+  left: AlertChannel[];
+  /** Changed since this run read it: left whole to the next run. */
+  changed: boolean;
+}
+
+/** Row `row` as this run tells it. */
+const deliveryOf = async (
   env: Env,
   db: AdminDatabase,
-  senders: ReadonlyMap<AlertChannel, AlertSender | null>,
   row: typeof alerts.$inferSelect
-): Promise<void> => {
+): Promise<Delivery> => {
   const stored = readStored(row);
   if (stored === null) {
     log.error("alerts.unreadable", { key: row.key });
   }
-  const left: AlertChannel[] = [];
-  const told = new Set(stored?.told);
-  const message =
-    stored === null
-      ? null
-      : messageOf(
-          env,
-          factsOf(env, {
+  return {
+    row,
+    facts:
+      stored === null
+        ? null
+        : factsOf(env, {
             event: stored.event,
             organization: await organizationOf(db, stored.event),
             at: row.changedAt,
-          })
-        );
-  for (const channel of stored?.pending ?? []) {
-    const send = senders.get(channel);
-    if (send === undefined || message === null) {
+          }),
+    pending: stored?.pending ?? [],
+    told: new Set(stored?.told),
+    left: [],
+    changed: false,
+  };
+};
+
+/**
+ * `deliveries` in the groups told in one message each: of one kind, and
+ * an organization's on their own.
+ */
+const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
+  const groups = new Map<string, Delivery[]>();
+  for (const delivery of deliveries) {
+    const event = delivery.facts?.event;
+    if (event === undefined) {
       continue;
     }
-    if (send === null) {
-      log.warn("alerts.refused", { key: row.key, channel, code: "not_ready" });
-      left.push(channel);
-      continue;
-    }
-    if (row.failing) {
-      told.add(channel);
-      // oxlint-disable-next-line no-await-in-loop -- two channels at most
-      if (!(await saveTold(db, row, told))) {
+    const key = `${event.kind} ${"clientId" in event ? event.clientId : ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), delivery]);
+  }
+  return [...groups.values()];
+};
+
+/**
+ * Tells `group` to channel `channel` (`send`) in one message. A
+ * failure's channel is saved as told before the send, so a recovery
+ * recorded while it's on its way goes to that channel too, and taken back
+ * if it refuses: a run that dies in between tells that failure again,
+ * never loses its recovery. Saved only while the row still holds this
+ * change: one that changed since is left to the next run, and not sent.
+ */
+const tellGroup = async (
+  env: Env,
+  db: AdminDatabase,
+  channel: AlertChannel,
+  send: AlertSender,
+  group: readonly Delivery[]
+): Promise<void> => {
+  const sending: Delivery[] = [];
+  const facts: AlertFacts[] = [];
+  for (const delivery of group) {
+    if (delivery.row.failing) {
+      delivery.told.add(channel);
+      // oxlint-disable-next-line no-await-in-loop -- a handful a run
+      if (!(await saveTold(db, delivery.row, delivery.told))) {
         // It recovered or changed since this run read it: the next run
         // tells what it holds now.
-        return;
+        delivery.changed = true;
+        continue;
       }
     }
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const refused = await send(message);
-    if (refused !== null) {
-      log.warn("alerts.refused", { key: row.key, channel, code: refused });
-      left.push(channel);
-      if (row.failing) {
-        told.delete(channel);
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await saveTold(db, row, told);
-      }
+    if (delivery.facts !== null) {
+      sending.push(delivery);
+      facts.push(delivery.facts);
     }
   }
+  const [first, ...rest] = facts;
+  if (first === undefined) {
+    return;
+  }
+  const refused = await send(messageOf(env, [first, ...rest]));
+  if (refused === null) {
+    return;
+  }
+  for (const delivery of sending) {
+    log.warn("alerts.refused", {
+      key: delivery.row.key,
+      channel,
+      code: refused,
+    });
+    delivery.left.push(channel);
+    if (delivery.row.failing) {
+      delivery.told.delete(channel);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await saveTold(db, delivery.row, delivery.told);
+    }
+  }
+};
+
+/**
+ * What's left of `delivery` once each channel had its turn: the channels
+ * that refused it, for the next run, until `MAX_ATTEMPTS` runs tried. A
+ * change that recovered is gone once told, and so is one that can't be
+ * read and told no channel. Saved only while the row still holds this
+ * change.
+ */
+const settle = async (
+  db: AdminDatabase,
+  { row, left, facts }: Delivery
+): Promise<void> => {
   const attempts = row.attempts + 1;
   const givenUp = left.length > 0 && attempts >= MAX_ATTEMPTS;
   if (givenUp) {
@@ -374,7 +456,10 @@ const deliverOne = async (
     eq(alerts.key, row.key),
     eq(alerts.changedAt, row.changedAt)
   );
-  await (pending.length === 0 && !row.failing
+  // A row it can't read (a format before this one) that told no channel
+  // yet is dropped, so the next failure is recorded, and told, again.
+  const untoldUnreadable = facts === null && row.told === "[]";
+  await ((pending.length === 0 && !row.failing) || untoldUnreadable
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)
@@ -386,8 +471,11 @@ const deliverOne = async (
  * Tells the channels that are on and set up of each recorded change they
  * haven't been told yet: a pass at the end of each cron run, one run at a
  * time (the `alerts` lease, src/db/lease.ts), so runs that overlap never
- * send a change twice. Each change on its own: one that fails is logged
- * and the rest go on. Never throws.
+ * send a change twice. A channel switched off since is passed over; one
+ * that isn't set up, or can't be read just now, keeps the change for the
+ * next run. Changes of one kind go in one message (`groupsOf`), and each
+ * message on its own: one that fails is logged and the rest go on, its
+ * changes left to the next run. Never throws.
  */
 export const deliverAlerts = async (env: Env): Promise<void> => {
   const db = adminDatabase(env.DB);
@@ -401,13 +489,61 @@ export const deliverAlerts = async (env: Env): Promise<void> => {
         return;
       }
       const senders = await onChannels(env);
+      const deliveries: Delivery[] = [];
       for (const row of rows) {
         try {
-          // oxlint-disable-next-line no-await-in-loop -- one change at a time: a handful a run
-          await deliverOne(env, db, senders, row);
+          // oxlint-disable-next-line no-await-in-loop -- a handful a run
+          deliveries.push(await deliveryOf(env, db, row));
         } catch (error) {
           log.error("alerts.delivery_failed", {
             key: row.key,
+            error: error instanceof Error ? error.name : "unknown",
+          });
+        }
+      }
+      for (const [channel, send] of senders) {
+        const due = deliveries.filter(
+          (delivery) =>
+            !delivery.changed &&
+            delivery.facts !== null &&
+            delivery.pending.includes(channel)
+        );
+        if (send === null) {
+          for (const delivery of due) {
+            log.warn("alerts.refused", {
+              key: delivery.row.key,
+              channel,
+              code: "not_ready",
+            });
+            delivery.left.push(channel);
+          }
+          continue;
+        }
+        for (const group of groupsOf(due)) {
+          try {
+            // oxlint-disable-next-line no-await-in-loop -- one message at a time
+            await tellGroup(env, db, channel, send, group);
+          } catch (error) {
+            for (const delivery of group) {
+              delivery.changed = true;
+              log.error("alerts.delivery_failed", {
+                key: delivery.row.key,
+                error: error instanceof Error ? error.name : "unknown",
+              });
+            }
+          }
+        }
+      }
+      for (const delivery of deliveries) {
+        if (delivery.changed) {
+          continue;
+        }
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- a handful a run
+          await settle(db, delivery);
+        } catch (error) {
+          log.error("alerts.delivery_failed", {
+            key: delivery.row.key,
             error: error instanceof Error ? error.name : "unknown",
           });
         }

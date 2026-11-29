@@ -47,7 +47,10 @@
  * Each attempt at a release is counted as it starts, and the next waits
  * for a time that doubles with each one, so a release that doesn't verify,
  * or that a run dies in, costs a few reads a day and never holds up the
- * releases after or before it. One that doesn't verify is audited.
+ * releases after or before it. One that doesn't verify is audited, and
+ * staff are alerted once (src/alerts/alert.ts): with its refusal's code
+ * where the import refused it (src/releases/import-refusals.ts), else with
+ * the error's message, and when it's tried next.
  *
  * Idempotent: an imported release is skipped, and one imported by a run
  * that overlapped this one is recorded, and audited, once, with nothing
@@ -56,7 +59,7 @@
 
 import "@tanstack/react-start/server-only";
 import { toHex } from "@grasp-os/shared/encoding";
-import { errorFields, errorName, log } from "@grasp-os/shared/log";
+import { errorFields, log } from "@grasp-os/shared/log";
 import {
   blobSize,
   blobsOf,
@@ -92,6 +95,13 @@ import {
   releases,
 } from "../db/schema.ts";
 import { toEdge } from "../rollout/channels.ts";
+import {
+  ImportRefusedError,
+  MAX_BLOB_BYTES,
+  reasonOf,
+  RETRY_DELAYS_MS,
+} from "./import-refusals.ts";
+import type { ImportRefusal } from "./import-refusals.ts";
 
 /**
  * The releases bucket, as the import uses it: reading only, so the import
@@ -139,14 +149,6 @@ export const MAX_REQUESTS_PER_RUN = 5000;
 const REQUESTS_AT_ONCE = 6;
 
 /**
- * Largest blob a release may name: Cloudflare's limit on a static file,
- * 25 MiB ("Static Assets" at developers.cloudflare.com/workers/platform/
- * limits/); today's largest is about 14 MB (the compiler's WebAssembly).
- * A release naming a larger one fails before anything is read.
- */
-export const MAX_BLOB_BYTES = 25 * 1024 * 1024;
-
-/**
  * Bytes of blobs read whole at once, a blob larger than this read alone:
  * hashing a static file holds its base64 too (a third more), so what's
  * read stays well inside the Worker's 128 MB.
@@ -159,13 +161,6 @@ const READ_BYTES_AT_ONCE = MAX_BLOB_BYTES;
  * the last batch.
  */
 const BATCH = 250;
-
-/**
- * The waits before each retry of a request R2 failed (threw at): about
- * three seconds in all, then the release fails, and goes on from there at
- * its next attempt.
- */
-const RETRY_DELAYS_MS = [250, 1000, 2000] as const;
 
 /**
  * The wait after a release's first attempt that didn't import it: the
@@ -216,6 +211,21 @@ class RequestsSpentError extends Error {
   }
 }
 
+/** `error` as an Error, whatever was thrown. */
+const asError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error));
+
+/**
+ * `error` as the import's refusal `code`, unless it's a buffer the Worker
+ * couldn't allocate (a `RangeError`): no fault of the release's, so it's
+ * told by its own message and tried again at the release's next attempt,
+ * as any failure the import doesn't name.
+ */
+const refusal = (code: ImportRefusal, error: unknown): Error =>
+  error instanceof RangeError
+    ? error
+    : new ImportRefusedError(code, asError(error).message);
+
 /** What R2 reports of an object: its size and the SHA-256 (hex) it kept, if any. */
 interface StoredObject {
   size: number;
@@ -224,7 +234,8 @@ interface StoredObject {
 
 /**
  * Reads from `store` within the run's requests ({@link MAX_REQUESTS_PER_RUN}),
- * each request R2 fails tried again after a wait (`RETRY_DELAYS_MS`).
+ * each request R2 fails tried again after a wait (`RETRY_DELAYS_MS`), and
+ * refused as `storage_read_failed` once those are spent.
  */
 const readerOf = (store: ImportStore) => {
   let left = MAX_REQUESTS_PER_RUN;
@@ -241,9 +252,16 @@ const readerOf = (store: ImportStore) => {
         // oxlint-disable-next-line no-await-in-loop -- tries in turn
         return await send();
       } catch (error) {
+        // A buffer the Worker couldn't allocate is no fault of R2's.
+        if (error instanceof RangeError) {
+          throw error;
+        }
         const wait = RETRY_DELAYS_MS[attempt];
         if (wait === undefined) {
-          throw error;
+          throw new ImportRefusedError(
+            "storage_read_failed",
+            `${key}: ${asError(error).message}`
+          );
         }
         log.warn("release.import_retry", { key, ...errorFields(error) });
         // oxlint-disable-next-line no-await-in-loop -- waits between tries
@@ -272,12 +290,13 @@ const readerOf = (store: ImportStore) => {
 
     /**
      * The object at `key`, or undefined when there's none. Refuses one
-     * whose size fails `sizeOk` before reading its body.
+     * whose size fails `sizeOk` before reading its body, as `wrongSize`.
      */
     read: async (
       key: string,
       sizeOk: (size: number) => boolean,
-      expected: string
+      expected: string,
+      wrongSize: ImportRefusal
     ): Promise<Bytes | undefined> => {
       // Only what R2 fails is tried again, never a size that's wrong.
       const read = await request(async () => {
@@ -295,7 +314,10 @@ const readerOf = (store: ImportStore) => {
         return undefined;
       }
       if (!("bytes" in read)) {
-        throw new Error(`${key} is ${read.size} bytes; expected ${expected}`);
+        throw new ImportRefusedError(
+          wrongSize,
+          `${key} is ${read.size} bytes; expected ${expected}`
+        );
       }
       return read.bytes;
     },
@@ -303,10 +325,6 @@ const readerOf = (store: ImportStore) => {
 };
 
 type Reader = ReturnType<typeof readerOf>;
-
-/** `error` as an Error, whatever was thrown. */
-const asError = (error: unknown): Error =>
-  error instanceof Error ? error : new Error(String(error));
 
 /**
  * Runs the tasks it's given while those running weigh at most `capacity`
@@ -354,17 +372,23 @@ const parseManifest = (
   id: string,
   bytes: Bytes
 ): { manifest: ReleaseManifest; text: string } => {
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
-  const manifest = releaseManifestSchema.parse(JSON.parse(text));
-  if (manifest.releaseId !== id) {
-    throw new Error(
-      `The manifest at ${manifestKey(id)} names release ${manifest.releaseId}`
+  let parsed: { manifest: ReleaseManifest; text: string };
+  try {
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    parsed = { manifest: releaseManifestSchema.parse(JSON.parse(text)), text };
+  } catch (error) {
+    throw refusal("manifest_unreadable", error);
+  }
+  if (parsed.manifest.releaseId !== id) {
+    throw new ImportRefusedError(
+      "manifest_other_release",
+      `The manifest at ${manifestKey(id)} names release ${parsed.manifest.releaseId}`
     );
   }
-  return { manifest, text };
+  return parsed;
 };
 
 /**
@@ -416,7 +440,7 @@ const checkBlobs = async (
     if (checksOf(blob).every((check) => checked?.has(check) === true)) {
       const problem = storedBlobProblem(blob, await reader.head(blob.key));
       if (problem !== undefined) {
-        throw new Error(`${blob.key} ${problem}`);
+        throw new ImportRefusedError("blob_mismatch", `${blob.key} ${problem}`);
       }
     } else {
       const size = blobSize(blob);
@@ -424,10 +448,19 @@ const checkBlobs = async (
         if (stopped) {
           throw new Error(`${blob.key} wasn't read: another blob failed`);
         }
-        await checkBlob(
-          blob,
-          await reader.read(blob.key, (actual) => actual === size, String(size))
+        const bytes = await reader.read(
+          blob.key,
+          (actual) => actual === size,
+          String(size),
+          "blob_mismatch"
         );
+        try {
+          await checkBlob(blob, bytes);
+        } catch (error) {
+          // Hashing a static file encodes it again (base64): a buffer
+          // that encoding couldn't allocate is no fault of the file's.
+          throw refusal("blob_mismatch", error);
+        }
       });
     }
     done[index] = true;
@@ -466,7 +499,10 @@ const checkModelFiles = async (
     // oxlint-disable-next-line no-await-in-loop -- a few files
     const problem = storedModelFileProblem(file, await reader.head(file.r2Key));
     if (problem !== undefined) {
-      throw new Error(`${file.r2Key} (${file.name}) ${problem}`);
+      throw new ImportRefusedError(
+        "blob_mismatch",
+        `${file.r2Key} (${file.name}) ${problem}`
+      );
     }
   }
 };
@@ -528,7 +564,8 @@ const importRelease = async (
   const manifestBytes = await reader.read(
     manifestKey(id),
     (size) => size <= MAX_MANIFEST_BYTES,
-    `at most ${MAX_MANIFEST_BYTES}`
+    `at most ${MAX_MANIFEST_BYTES}`,
+    "manifest_too_large"
   );
   if (manifestBytes === undefined) {
     return "absent";
@@ -536,13 +573,15 @@ const importRelease = async (
   const { manifest, text } = parseManifest(id, manifestBytes);
   const blobs = blobsOf(manifest);
   if (blobs.length > MAX_BLOBS_PER_RELEASE) {
-    throw new Error(
+    throw new ImportRefusedError(
+      "too_many_blobs",
       `Release ${id} names ${blobs.length} blobs; at most ${MAX_BLOBS_PER_RELEASE} are read`
     );
   }
   const oversized = blobs.find((blob) => blobSize(blob) > MAX_BLOB_BYTES);
   if (oversized !== undefined) {
-    throw new Error(
+    throw new ImportRefusedError(
+      "blob_too_large",
       `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
     );
   }
@@ -625,7 +664,7 @@ const MAX_DOUBLINGS = 20;
 
 /**
  * Counts an attempt at release `id` and when the next is due, and returns
- * its number; undefined when it's imported. Before the attempt's heavy
+ * its number and that time; undefined when it's imported. Before the attempt's heavy
  * work, so one a run dies in counts too. Gone once it's imported. The
  * count goes up in SQL, so runs that try the same release at once each
  * count.
@@ -634,9 +673,9 @@ const recordAttempt = async (
   db: AdminDatabase,
   id: string,
   now: Date
-): Promise<number | undefined> => {
+): Promise<{ attempts: number; nextAttemptAt: Date } | undefined> => {
   const at = now.getTime();
-  const { attempts } = releaseImportFailures;
+  const { attempts, nextAttemptAt } = releaseImportFailures;
   // The wait after the nth attempt is FIRST_RETRY_MS * 2^(n - 1): in the
   // update, `attempts` is still the count before this one.
   const [attempt] = await db
@@ -652,8 +691,8 @@ const recordAttempt = async (
         nextAttemptAt: sql`${at} + min(${FIRST_RETRY_MS} * (1 << min(${attempts}, ${MAX_DOUBLINGS})), ${MAX_RETRY_MS})`,
       },
     })
-    .returning({ attempts });
-  return attempt?.attempts;
+    .returning({ attempts, nextAttemptAt });
+  return attempt;
 };
 
 /**
@@ -749,12 +788,14 @@ export const importReleases = async (
         break;
       }
       result.failed.push(id);
+      const code = error instanceof ImportRefusedError ? error.code : undefined;
       log.error("release.import_failed", {
         releaseId: id,
+        code,
         ...errorFields(error),
       });
       // oxlint-disable-next-line no-await-in-loop -- one release at a time
-      const audited = await recordFailure(db, id, attempt, now);
+      const audited = await recordFailure(db, id, attempt.attempts, now);
       // Told once, at its first failed attempt (src/alerts/alert.ts), and
       // only as the failure is audited: never for one imported meanwhile.
       if (audited) {
@@ -762,8 +803,9 @@ export const importReleases = async (
         await alert(db, {
           kind: "import_failed",
           releaseId: id,
-          code: errorName(error),
-          attempt,
+          ...(code === undefined ? {} : { code }),
+          message: reasonOf(error),
+          retryAt: attempt.nextAttemptAt.getTime(),
         });
       }
       continue;

@@ -1,5 +1,6 @@
+import { manifestKey, MAX_MANIFEST_BYTES } from "@grasp-os/shared/release";
 import { env } from "cloudflare:workers";
-import { eq, sql } from "drizzle-orm";
+import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { alert, deliverAlerts, MAX_ATTEMPTS } from "../src/alerts/alert.ts";
@@ -19,13 +20,19 @@ import {
   leases,
   releases,
 } from "../src/db/schema.ts";
+import { reasonOf } from "../src/releases/import-refusals.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { recordEnd } from "../src/rollout/deploy.ts";
 import { mockAccess } from "./access.ts";
 import { client } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { maintenancePage } from "./platform-page.ts";
-import { buildRelease, putBlobs, putManifest } from "./releases.ts";
+import {
+  buildRelease,
+  nextReleaseId,
+  putBlobs,
+  putManifest,
+} from "./releases.ts";
 import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 const db = adminDatabase(env.DB);
@@ -40,6 +47,10 @@ interface DiscordPost {
   embeds?: DiscordEmbed[];
   allowed_mentions: unknown;
 }
+
+/** `text` as Discord shows it: each escape its character. */
+const shown = (text: string) =>
+  text.replaceAll(/\\(?<character>.)/gu, "$<character>");
 
 /** Each card's title in `posts`, a post's cards together. */
 const titlesOf = (posts: readonly DiscordPost[]) =>
@@ -231,15 +242,15 @@ CREATE TABLE t (id TEXT);`,
       discord: titlesOf(discord.posts),
     }).toStrictEqual({
       whileFailing: {
-        mail: [`Release ${release.id} didn't import`],
+        mail: [`Release didn't import: ${release.id}`],
         discord: 1,
       },
       mail: [
         {
-          subject: `Release ${release.id} didn't import`,
+          subject: `Release didn't import: ${release.id}`,
           to: "alerts@grasp.test",
         },
-        { subject: `Release ${release.id} imported`, to: "alerts@grasp.test" },
+        { subject: `Release imported: ${release.id}`, to: "alerts@grasp.test" },
       ],
       discord: [
         [`Release didn't import: ${release.id}`],
@@ -250,7 +261,7 @@ CREATE TABLE t (id TEXT);`,
     await expect(db.select().from(alerts)).resolves.toStrictEqual([]);
   });
 
-  it("tells of a failed deploy once, with the organization, release, code and its Setup, pinging nobody, and of the next deploy that works", async () => {
+  it("tells of a failed deploy once, with the organization, code and its Setup, pinging nobody, and of the next deploy that works", async () => {
     await withWebhook();
     await switchChannel("discord", true);
     const clientId = await client();
@@ -279,7 +290,7 @@ CREATE TABLE t (id TEXT);`,
           url,
           color,
           fields: fields.map(({ name }) => name),
-          link: description.endsWith(`[Open in admin](${setup})`),
+          link: description.endsWith(`[Open in the admin dashboard](${setup})`),
         })),
       }))
     ).toStrictEqual([
@@ -290,14 +301,7 @@ CREATE TABLE t (id TEXT);`,
             title: `Deploy failed: ${shownName}`,
             url: setup,
             color: 0xed_42_45,
-            fields: [
-              "Organization",
-              "Release",
-              "Channel",
-              "Failure code",
-              "Since",
-              "Stage",
-            ],
+            fields: ["Organization ID", "Code", "Stage"],
             link: true,
           },
         ],
@@ -309,32 +313,24 @@ CREATE TABLE t (id TEXT);`,
             title: `Deploy recovered: ${shownName}`,
             url: setup,
             color: 0x57_f2_87,
-            fields: [
-              "Organization",
-              "Release",
-              "Channel",
-              "Failing for",
-              "Stage",
-            ],
+            fields: ["Organization ID", "Stage"],
             link: true,
           },
         ],
       },
     ]);
     const [failure] = discord.posts[0]?.embeds ?? [];
-    expect(failure?.fields.slice(0, 4).map(({ value }) => value)).toStrictEqual(
-      [
-        `${shownName}\n\`${clientId}\``,
-        "26.11.7",
-        "Stable",
-        "`release_rolled_back`",
-      ]
-    );
+    expect(failure?.fields.map(({ value }) => value)).toStrictEqual([
+      `\`${clientId}\``,
+      "`release_rolled_back`",
+      "production",
+    ]);
   });
 
   it("tells of a rollout's halt and of a 429 block once each, however often a pass sees them, and of a halt after a resume again", async () => {
     const mail = mailbox();
     await switchChannel("mail", true);
+    const at = new Date(Date.UTC(2026, 10, 28, 9, 0));
     const halt = {
       kind: "rollout_halted",
       rolloutId: "r-alerted",
@@ -342,37 +338,41 @@ CREATE TABLE t (id TEXT);`,
       releaseId: "26.11.7",
       done: 4,
       failed: 3,
-      since: 1000,
+      since: Date.UTC(2026, 10, 28, 8, 0),
     } as const;
     const block = {
       kind: "rollout_blocked",
-      until: Date.UTC(2026, 10, 28, 10, 5),
+      until: Date.UTC(2026, 10, 28, 9, 5),
     } as const;
 
-    await alert(db, halt);
-    await alert(db, block);
+    await alert(db, halt, at);
+    await alert(db, block, at);
     await deliver(mail.env);
-    await alert(db, halt);
-    await alert(db, block);
+    await alert(db, halt, at);
+    await alert(db, block, at);
     await deliver(mail.env);
-    // Resumed at 2000, and halted again.
-    await alert(db, { ...halt, failed: 4, since: 2000 });
+    // Resumed at 8:30, and halted again.
+    await alert(
+      db,
+      { ...halt, failed: 1, since: Date.UTC(2026, 10, 28, 8, 30) },
+      at
+    );
     await deliver(mail.env);
 
     expect(
       mail.sent.map(({ subject, text }) => ({ subject, text }))
     ).toStrictEqual([
       {
-        subject: "Stable rollout of 26.11.7 halted",
-        text: "The Stable rollout of release 26.11.7 halted: 3 organizations failed on it since it started or was last resumed (4 done). Nothing new starts on Stable until staff resume it, or promote another release.",
+        subject: "Rollout halted: Stable 26.11.7",
+        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 3 organizations failed on it since 28 Nov 08:00 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
       },
       {
-        subject: "Rollouts paused by Cloudflare's rate limit",
-        text: "Cloudflare refused the deployer token for making too many requests. No organization starts deploying until 2026-11-28T10:05:00.000Z; the runs out wait it out.",
+        subject: "Rollouts paused: Cloudflare's rate limit",
+        text: "Cloudflare refused the deployer token at 09:00 UTC for making too many requests, so no organization starts deploying until 28 Nov 09:05 UTC.\n\nDeploys under way wait it out and go on by themselves. Nobody needs to do anything.\n\nStage: production",
       },
       {
-        subject: "Stable rollout of 26.11.7 halted",
-        text: "The Stable rollout of release 26.11.7 halted: 4 organizations failed on it since it started or was last resumed (4 done). Nothing new starts on Stable until staff resume it, or promote another release.",
+        subject: "Rollout halted: Stable 26.11.7",
+        text: "The Stable rollout of 26.11.7 halted at 09:00 UTC: 1 organization failed on it since 28 Nov 08:30 UTC, and 4 are done.\n\nNothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.\n\nStage: production",
       },
     ]);
   });
@@ -404,8 +404,8 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, {
       kind: "import_failed",
       releaseId: "26.11.4",
-      code: "Error",
-      attempt: 1,
+      message: "Something failed",
+      retryAt: Date.now() + 50_000,
     });
 
     // Its webhook isn't there (or can't be read) yet.
@@ -451,8 +451,8 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, {
       kind: "import_failed",
       releaseId: "26.11.6",
-      code: "Error",
-      attempt: 1,
+      message: "Something failed",
+      retryAt: Date.now() + 50_000,
     });
     // Mail takes the failure; Discord refuses it.
     await deliver(mail.env);
@@ -468,7 +468,7 @@ CREATE TABLE t (id TEXT);`,
       discordAfter: discord.posts.length,
       rows: await db.select().from(alerts),
     }).toStrictEqual({
-      mail: ["Release 26.11.6 didn't import", "Release 26.11.6 imported"],
+      mail: ["Release didn't import: 26.11.6", "Release imported: 26.11.6"],
       discordTries: 1,
       discordAfter: 1,
       rows: [],
@@ -479,8 +479,6 @@ CREATE TABLE t (id TEXT);`,
     const mail = mailbox();
     await switchChannel("mail", true);
     const clientId = await client();
-    // Its name (its id here), then its id.
-    const organization = `${clientId} (${clientId})`;
     await deployEnded(clientId, "26.11.7", "smoke_check_failed");
     await deliver(mail.env);
     // Its restore failed too; the next deploy works before anything is
@@ -498,10 +496,7 @@ CREATE TABLE t (id TEXT);`,
       mail: mail.sent.map(({ subject }) => subject),
       rows: await db.select().from(alerts),
     }).toStrictEqual({
-      mail: [
-        `${organization}: deploy of 26.11.7 failed`,
-        `${organization} deployed 26.11.8`,
-      ],
+      mail: [`Deploy failed: ${clientId}`, `Deploy recovered: ${clientId}`],
       rows: [],
     });
   });
@@ -510,7 +505,6 @@ CREATE TABLE t (id TEXT);`,
     const mail = mailbox();
     await switchChannel("mail", true);
     const clientId = await client();
-    const organization = `${clientId} (${clientId})`;
     const refused = {
       kind: "restore_refused",
       clientId,
@@ -532,8 +526,8 @@ CREATE TABLE t (id TEXT);`,
     await deliver(mail.env);
 
     expect(mail.sent.map(({ subject }) => subject)).toStrictEqual([
-      `Urgent: ${organization} stays on 26.11.7, which failed`,
-      `Urgent: ${organization} failed 26.11.8 and the release before`,
+      `Urgent: deploy failed, restore refused: ${clientId}`,
+      `Urgent: deploy and restore failed: ${clientId}`,
     ]);
   });
 
@@ -586,10 +580,7 @@ CREATE TABLE t (id TEXT);`,
       mail: mail.sent.map(({ subject }) => subject),
       rows: await db.select().from(alerts),
     }).toStrictEqual({
-      mail: [
-        "in-flight: deploy of 26.11.9 failed",
-        "in-flight deployed 26.11.10",
-      ],
+      mail: ["Deploy failed: in-flight", "Deploy recovered: in-flight"],
       rows: [],
     });
   });
@@ -605,8 +596,8 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, {
       kind: "import_failed",
       releaseId: "26.11.11",
-      code: "Error",
-      attempt: 1,
+      message: "Something failed",
+      retryAt: Date.now() + 50_000,
     });
 
     await deliver();
@@ -620,23 +611,338 @@ CREATE TABLE t (id TEXT);`,
     }).toStrictEqual({ redirects: ["manual", "manual"], tries: 2 });
   });
 
-  it("carries a code's first line only, and at most 200 characters of it", async () => {
+  it("tells of a release refused for its manifest's size in plain words and its code, never the error's class", async () => {
     await withWebhook();
     await switchChannel("discord", true);
-    const long = "x".repeat(300);
-    await alert(db, {
-      kind: "deploy_failed",
-      clientId: "long-code",
-      releaseId: "26.11.12",
-      code: `${long}\nupstream said more on its second line`,
-    });
+    const id = nextReleaseId();
+    await env.RELEASES.put(manifestKey(id), "x".repeat(MAX_MANIFEST_BYTES + 1));
+
+    await runImport(new Date());
+    await deliver();
+
+    const cards = discord.posts.map(({ embeds }) =>
+      embeds?.map(({ title, description, fields }) => ({
+        title,
+        // When it failed and is tried next, by the clock of the run.
+        first: shown(description.split("\n\n")[0] ?? "").replaceAll(
+          /<t:\d+:t>/gu,
+          "<t:…:t>"
+        ),
+        fields: fields.map(({ name, value }) => `${name}: ${value}`),
+      }))
+    );
+    expect(cards).toStrictEqual([
+      [
+        {
+          title: `Release didn't import: ${id}`,
+          first: `${id} didn't import at <t:…:t>. Its manifest is larger than the 1.9 MB a manifest may be.`,
+          fields: ["Code: `manifest_too_large`", "Stage: production"],
+        },
+      ],
+    ]);
+  });
+
+  it("carries an error's message redacted, on one line, and at most 300 characters", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const token = `ghp_${"a".repeat(36)}`;
+    const at = new Date(Date.UTC(2026, 10, 28, 9, 0));
+    await alert(
+      db,
+      {
+        kind: "import_failed",
+        releaseId: "26.11.12",
+        message: `R2 answered with ${token} for\nAuthorization: Bearer ${"b".repeat(40)}\n${"y".repeat(400)}`,
+        retryAt: at.getTime() + 50_000,
+      },
+      at
+    );
+    const [row] = await db.select().from(alerts);
 
     await deliver();
 
     const [card] = discord.posts[0]?.embeds ?? [];
-    expect(
-      card?.fields.find(({ name }) => name === "Failure code")?.value
-    ).toBe(`\`${"x".repeat(200)}\``);
+    const safe = `R2 answered with [redacted] for Authorization: [redacted] ${"y".repeat(400)}`;
+    expect({
+      first: shown(card?.description.split("\n\n")[0] ?? ""),
+      fields: card?.fields.map(({ name }) => name),
+      stored: [row?.event.includes("ghp_"), row?.event.includes("bbbb")],
+    }).toStrictEqual({
+      first: `26.11.12 didn't import at <t:1795856400:t>. It failed with this error: ${safe.slice(0, 299)}…`,
+      fields: ["Stage"],
+      stored: [false, false],
+    });
+  });
+
+  it("tells of releases that failed in the same run in one message, a line each", async () => {
+    const mail = mailbox();
+    await withWebhook();
+    await switchChannel("mail", true);
+    await switchChannel("discord", true);
+    const at = new Date(Date.UTC(2026, 10, 28, 7, 33));
+    await alert(
+      db,
+      {
+        kind: "import_failed",
+        releaseId: "26.11.952",
+        code: "manifest_too_large",
+        message: "releases/26.11.952/manifest.json is 2000000 bytes",
+        retryAt: at.getTime() + 50_000,
+      },
+      at
+    );
+    await alert(
+      db,
+      {
+        kind: "import_failed",
+        releaseId: "26.11.953",
+        code: "storage_read_failed",
+        message: "releases/26.11.953/manifest.json: get failed",
+        retryAt: at.getTime() + 50_000,
+      },
+      at
+    );
+
+    await deliver(mail.env);
+
+    const [card] = discord.posts[0]?.embeds ?? [];
+    expect({
+      posts: discord.posts.length,
+      cards: discord.posts[0]?.embeds?.length,
+      title: card?.title,
+      description: shown(card?.description ?? "").split("\n\n"),
+      fields: card?.fields.map(({ name, value }) => `${name}: ${value}`),
+      mail: mail.sent.map(({ subject }) => subject),
+    }).toStrictEqual({
+      posts: 1,
+      cards: 1,
+      title: "Releases didn't import: 26.11.952, 26.11.953",
+      description: [
+        "26.11.952 didn't import at <t:1795851180:t>. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read 4 times in a row.",
+        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+      ],
+      // Their codes differ: each line says why.
+      fields: ["Stage: production"],
+      mail: ["Releases didn't import: 26.11.952, 26.11.953"],
+    });
+    // Mail writes the same times in UTC, saying so.
+    expect(mail.sent[0]?.text?.split("\n\n").slice(0, 2)).toStrictEqual([
+      "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read 4 times in a row.",
+      "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+    ]);
+  });
+
+  it("tells all of many releases that failed in one run, in as many posts as Discord takes", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const at = new Date(Date.UTC(2026, 10, 28, 7, 33));
+    const ids = Array.from(
+      { length: 20 },
+      (_, index) => `26.11.${900 + index}`
+    );
+    for (const releaseId of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await alert(
+        db,
+        {
+          kind: "import_failed",
+          releaseId,
+          message: `${releaseId} ${"m".repeat(300)}`,
+          retryAt: at.getTime() + 50_000,
+        },
+        at
+      );
+    }
+
+    await deliver();
+
+    const rows = await db.select().from(alerts);
+    const lines = discord.posts
+      .flatMap(({ embeds }) => embeds ?? [])
+      .flatMap(
+        ({ description }) => description.split("\n\n")[0]?.split("\n") ?? []
+      );
+    expect({
+      several: discord.posts.length > 1,
+      told: lines.map((line) => shown(line).split(" ", 1)[0]),
+      // Every one told: none left to send.
+      left: rows.filter(({ pending }) => pending !== "[]"),
+    }).toStrictEqual({ several: true, told: ids, left: [] });
+  });
+
+  it("tells a buffer the Worker couldn't allocate by its own words, not as a failed read of the release storage", async () => {
+    const release = await buildRelease({
+      notes: "feat(core): a blob too big to hold",
+    });
+    await putBlobs(release);
+    await putManifest(release);
+    // The release storage answers; the Worker can't hold a blob's bytes.
+    const store: Parameters<typeof importReleases>[0] = {
+      list: async (options) => await env.RELEASES.list(options),
+      head: async (key) => await env.RELEASES.head(key),
+      get: async (key: string) => {
+        const object = await env.RELEASES.get(key);
+        if (object === null || key.endsWith("manifest.json")) {
+          return object;
+        }
+        await object.body.cancel();
+        return Object.assign(object, {
+          arrayBuffer: () => {
+            throw new RangeError("Array buffer allocation failed");
+          },
+        });
+      },
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {
+      // Logged; the test reads the alert.
+    });
+    try {
+      await importReleases(store, db);
+    } finally {
+      errors.mockRestore();
+    }
+
+    const [row] = await db.select().from(alerts);
+    expect(row === undefined ? null : JSON.parse(row.event)).toMatchObject({
+      kind: "import_failed",
+      releaseId: release.id,
+      message: "Array buffer allocation failed",
+    });
+    expect(row?.event.includes("storage_read_failed")).toBeFalsy();
+  });
+
+  it("tells a buffer the Worker couldn't allocate while hashing a static file by its own words, never blaming the file", async () => {
+    const release = await buildRelease({
+      notes: "feat(web): a page too big to encode",
+      assets: { "/index.html": `<html>${crypto.randomUUID()}</html>` },
+    });
+    await putBlobs(release);
+    await putManifest(release);
+    // Hashing a served file encodes it as base64, which can't allocate.
+    const encode = vi.spyOn(globalThis, "btoa").mockImplementation(() => {
+      throw new RangeError("Array buffer allocation failed");
+    });
+    try {
+      await runImport(new Date());
+    } finally {
+      encode.mockRestore();
+    }
+
+    const [row] = await db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.key, `import:${release.id}`));
+    const event: unknown = row === undefined ? null : JSON.parse(row.event);
+    expect(event).toMatchObject({
+      kind: "import_failed",
+      releaseId: release.id,
+      message: "Array buffer allocation failed",
+    });
+    expect(row?.event.includes("blob_mismatch")).toBeFalsy();
+  });
+
+  it("drops a row it can't read that told no channel, so the next failure is told", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    // As an admin before this one recorded a failure, not yet told.
+    await db.insert(alerts).values({
+      key: "import:26.11.40",
+      failing: true,
+      event: JSON.stringify({
+        kind: "import_failed",
+        releaseId: "26.11.40",
+        code: "Error",
+        attempt: 1,
+      }),
+      changedAt: new Date(),
+      pending: JSON.stringify(["discord"]),
+      attempts: 0,
+      told: "[]",
+    });
+
+    await deliver();
+    const after = await db.select().from(alerts);
+    await alert(db, {
+      kind: "import_failed",
+      releaseId: "26.11.40",
+      message: "Network connection lost.",
+      retryAt: Date.now() + 50_000,
+    });
+    await deliver();
+
+    expect({ after, posts: titlesOf(discord.posts) }).toStrictEqual({
+      after: [],
+      posts: [["Release didn't import: 26.11.40"]],
+    });
+  });
+
+  it("tells a failed query by the database's words, never by its SQL", () => {
+    const query = new DrizzleQueryError(
+      "insert into releases (id, manifest) values (?, ?)",
+      ["26.11.41", "{}"],
+      new Error(
+        "D1_ERROR: UNIQUE constraint failed: releases.id: SQLITE_CONSTRAINT"
+      )
+    );
+
+    expect([
+      reasonOf(query),
+      reasonOf(new DrizzleQueryError("select secret from t", [])),
+      reasonOf(new Error("outer", { cause: new Error("inner") })),
+      reasonOf("thrown text"),
+    ]).toStrictEqual([
+      "D1_ERROR: UNIQUE constraint failed: releases.id: SQLITE_CONSTRAINT",
+      "A query to the admin's database failed.",
+      "inner",
+      "thrown text",
+    ]);
+  });
+
+  it("tells of releases that recovered in the same run in one message, how long each failed", async () => {
+    await withWebhook();
+    await switchChannel("discord", true);
+    const failed = async (releaseId: string, at: Date) => {
+      await alert(
+        db,
+        {
+          kind: "import_failed",
+          releaseId,
+          code: "manifest_too_large",
+          message: "too large",
+          retryAt: at.getTime() + 50_000,
+        },
+        at
+      );
+    };
+    await failed("26.11.952", new Date(Date.UTC(2026, 10, 28, 7, 33)));
+    await failed("26.11.953", new Date(Date.UTC(2026, 10, 28, 8, 28)));
+    await deliver();
+    const recoveredAt = new Date(Date.UTC(2026, 10, 28, 9, 23));
+    await alert(db, { kind: "imported", releaseId: "26.11.952" }, recoveredAt);
+    await alert(db, { kind: "imported", releaseId: "26.11.953" }, recoveredAt);
+
+    await deliver();
+
+    const [, recovered] = discord.posts;
+    const [card] = recovered?.embeds ?? [];
+    expect({
+      posts: discord.posts.length,
+      cards: recovered?.embeds?.length,
+      title: card?.title,
+      description: shown(card?.description ?? "").split("\n\n"),
+      fields: card?.fields.map(({ name, value }) => `${name}: ${value}`),
+      rows: await db.select().from(alerts),
+    }).toStrictEqual({
+      posts: 2,
+      cards: 1,
+      title: "Releases imported: 26.11.952, 26.11.953",
+      description: [
+        "26.11.952 imported at <t:1795857780:t>, after failing for 1 hour 50 minutes.\n26.11.953 imported at <t:1795857780:t>, after failing for 55 minutes.",
+        "Nobody needs to do anything.",
+      ],
+      fields: ["Stage: production"],
+      rows: [],
+    });
   });
 
   it("tries a channel that refuses again at the next run, up to its attempts, while the other channel is told once", async () => {
@@ -648,8 +954,8 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, {
       kind: "import_failed",
       releaseId: "26.11.2",
-      code: "Error",
-      attempt: 1,
+      message: "Something failed",
+      retryAt: Date.now() + 50_000,
     });
 
     for (let run = 0; run < MAX_ATTEMPTS + 2; run += 1) {
@@ -669,8 +975,8 @@ CREATE TABLE t (id TEXT);`,
     await alert(db, {
       kind: "import_failed",
       releaseId: "26.11.3",
-      code: "Error",
-      attempt: 1,
+      message: "Something failed",
+      retryAt: Date.now() + 50_000,
     });
 
     // Another run is delivering: this one leaves everything to it.
@@ -831,33 +1137,26 @@ CREATE TABLE t (id TEXT);`,
           color: 0x99_aa_b5,
           url: "https://admin.grasp.test/platform/maintenance#alerts",
           first:
-            "**A test, sent by hand from the admin: no organization is affected and nothing failed.**",
+            "**A test, sent by hand from the admin dashboard: no organization is affected and nothing failed.**",
         },
         {
           title: "Test: Deploy recovered: Sample organization",
           color: 0x99_aa_b5,
           url: "https://admin.grasp.test/platform/maintenance?sample=recovery#alerts",
           first:
-            "**A test, sent by hand from the admin: no organization is affected and nothing failed.**",
+            "**A test, sent by hand from the admin dashboard: no organization is affected and nothing failed.**",
         },
       ],
       fields: real?.embeds?.[0]?.fields.map(({ name, inline }) => ({
         name,
         inline,
       })),
-      recoveryFields: [
-        "Organization",
-        "Release",
-        "Channel",
-        "Failing for",
-        "Stage",
-      ],
+      recoveryFields: ["Organization ID", "Stage"],
       mentions: { parse: [] },
       mail: {
-        subject:
-          "Test: Sample organization (sample-organization): deploy of 26.11.7 failed",
+        subject: "Test: Deploy failed: Sample organization",
         first:
-          "A test from the admin, sent by hand: no organization is affected and nothing failed. A real alert reads like this:",
+          "A test, sent by hand from the admin dashboard: no organization is affected and nothing failed.",
       },
       audited: [{ action: "alerts.test" }, { action: "alerts.test" }],
     });
