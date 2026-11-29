@@ -86,8 +86,11 @@ import { hasChanges, useDraft } from "./use-draft.ts";
 // workspace), and the draft to discard. Below, every published version,
 // newest first: its label, the live one marked, its note, who published
 // it and when, and a menu to see what it changed against the version
-// before it, preview an App's, or roll back to it (`versions.rollback`).
-// The draft is reset to the version rolled back to, so the dialog says
+// before it, preview an App's, or restore it as the draft
+// (`versions.restore`), to publish again; and an App's version never live
+// yet (one made from a blueprint) to give its team
+// (`versions.rollback`, until publishing can).
+// Giving the team a version resets the draft to it, so the dialog says
 // when that discards unpublished changes, and goes over the draft's
 // revision it read then: a draft changed meanwhile is refused rather than
 // lost. An admin revokes an App's release or holds it from the same menu
@@ -132,7 +135,10 @@ const parentOf = (version: Version): number | null => {
 // -- Changes only its builders see ----------------------------------------
 
 /** What changing the draft from here asks the person to confirm. */
-export type Asked = { kind: "restore"; number: number } | { kind: "discard" };
+export type Asked =
+  | { kind: "restore"; number: number }
+  | { kind: "version"; version: number }
+  | { kind: "discard" };
 
 /**
  * Restores checkpoint `number` of the draft, or discards the draft, over
@@ -152,9 +158,13 @@ export const useDraftChange = (
     setBusy(true);
     setFailure(undefined);
     const done = await settled(core, async (session) => {
-      await (asked.kind === "restore"
-        ? session.drafts.restore(subject, asked.number, revision)
-        : session.drafts.discard(subject, revision));
+      if (asked.kind === "restore") {
+        await session.drafts.restore(subject, asked.number, revision);
+      } else if (asked.kind === "version") {
+        await session.versions.restore(subject, asked.version, revision);
+      } else {
+        await session.drafts.discard(subject, revision);
+      }
     });
     setBusy(false);
     if (!done.ok) {
@@ -489,62 +499,39 @@ const Unpublished = ({ subject }: { subject: Subject }) => {
 
 // -- Published versions ----------------------------------------------------
 
-/** Making `version` live again, against the live one. */
+/** Giving an App's team `version`, one never live yet. */
 interface Move {
   version: Version;
-  rollback: boolean;
 }
 
 /** A move, with the draft as read when it was asked for. */
 interface AskedMove extends Move {
-  /** The draft's revision then, which the roll back goes over. */
+  /** The draft's revision then, which the move goes over. */
   revision: number;
   /** Whether it discards the draft's unpublished changes. */
   discards: boolean;
 }
 
-/** The move's question, naming the version by its label while it has one. */
-const MoveTitle = ({
-  rollback,
-  label,
-}: {
-  rollback: boolean;
-  label: string | null;
-}) => {
-  if (!rollback) {
-    return <Trans>Give your team this version?</Trans>;
-  }
-  return label === null ? (
-    <Trans>Go back to this version?</Trans>
-  ) : (
-    <Trans>Go back to {label}?</Trans>
-  );
-};
-
 /**
  * The confirmation of a move: what it does (an App's pages and workflows
- * run on it; a workflow's triggers start it, while runs going keep their
- * version), and what it drops.
+ * run on it), and what it drops.
  */
 const MoveDialog = ({
-  kind,
   move,
   onConfirm,
   onOpenChange,
 }: {
-  kind: Subject["kind"];
   move: AskedMove | null;
   onConfirm: (move: AskedMove) => void;
   onOpenChange: (open: boolean) => void;
 }) => {
   const { t } = useLingui();
-  const label = move === null ? null : labelOf(move.version);
   return (
     <AlertDialog onOpenChange={onOpenChange} open={move !== null}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            <MoveTitle label={label} rollback={move?.rollback === true} />
+            <Trans>Give your team this version?</Trans>
           </AlertDialogTitle>
           <AlertDialogDescription>
             {move?.discards === true ? (
@@ -552,9 +539,7 @@ const MoveDialog = ({
                 <strong>{t`The changes only you see are dropped, and you go on from this version.`}</strong>{" "}
               </>
             ) : null}
-            {kind === "workflow"
-              ? t`Its triggers start it from now on; runs already going keep their version. Grasp checks it first.`
-              : t`Its pages and workflows run on it from now on. Grasp checks and builds it first.`}
+            {t`Its pages and workflows run on it from now on. Grasp checks and builds it first.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -567,7 +552,7 @@ const MoveDialog = ({
             }}
             variant={move?.discards === true ? "destructive" : "default"}
           >
-            {move?.rollback === true ? t`Go back` : t`Give it to your team`}
+            {t`Give it to your team`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -665,6 +650,7 @@ const VersionMenu = ({
   disabled,
   onShowChanges,
   onMove,
+  onRestore,
   onAsk,
 }: {
   subject: Subject;
@@ -676,13 +662,20 @@ const VersionMenu = ({
   disabled: boolean;
   onShowChanges: () => void;
   onMove: (move: Move) => void;
+  /** Makes it the draft again, to publish as a new version. */
+  onRestore: () => void;
   onAsk: (action: ReleaseAction) => void;
 }) => {
   const { t } = useLingui();
-  // A revoked version can't be made live again: core refuses it.
-  const moves =
-    builds && version.version !== live && (release?.revokedAt ?? null) === null;
-  const rollback = live !== null && version.version < live;
+  // An App's version never live yet (one made from a blueprint) is given
+  // to its team directly, until publishing can; a revoked one never.
+  // Going back to an earlier one is restoring it as the draft to publish.
+  const gives =
+    builds &&
+    subject.kind === "app" &&
+    version.version !== live &&
+    (live === null || version.version > live) &&
+    (release?.revokedAt ?? null) === null;
   const label = labelOf(version);
   return (
     <DropdownMenu>
@@ -717,16 +710,19 @@ const VersionMenu = ({
             </Link>
           </DropdownMenuItem>
         ) : null}
-        {moves ? (
+        {builds && (release?.revokedAt ?? null) === null ? (
+          <DropdownMenuItem icon={UndoIcon} onSelect={onRestore}>
+            {t`Restore`}
+          </DropdownMenuItem>
+        ) : null}
+        {gives ? (
           <DropdownMenuItem
-            icon={rollback ? UndoIcon : RedoIcon}
+            icon={RedoIcon}
             onSelect={() => {
-              onMove({ version, rollback });
+              onMove({ version });
             }}
           >
-            {rollback
-              ? t`Go back to this version`
-              : t`Give your team this version`}
+            {t`Give your team this version`}
           </DropdownMenuItem>
         ) : null}
         {release === undefined ? null : (
@@ -845,6 +841,11 @@ const VersionsView = ({
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
   const [move, setMove] = useState<AskedMove | null>(null);
+  /** A version to restore as the draft, over the draft's revision then. */
+  const [restoring, setRestoring] = useState<{
+    version: number;
+    revision: number;
+  }>();
   const [asked, setAsked] = useState<ReleaseAction | null>(null);
   const [showing, setShowing] = useState<Version>();
   // An App's admins revoke and hold its releases from the menu too.
@@ -860,6 +861,37 @@ const VersionsView = ({
         discards: hasChanges(draft),
       });
     });
+  };
+  const askRestore = (version: number): void => {
+    void run(async (session) => {
+      const draft = await session.drafts.get(subject);
+      setRestoring({ version, revision: draft.revision });
+    });
+  };
+  const restore = async ({
+    version,
+    revision,
+  }: {
+    version: number;
+    revision: number;
+  }): Promise<void> => {
+    setRestoring(undefined);
+    setMoving(true);
+    setMoveFailure(undefined);
+    const restored = await settled(
+      core,
+      async (session) =>
+        await session.versions.restore(subject, version, revision)
+    );
+    setMoving(false);
+    await router.invalidate({ sync: true });
+    if (!restored.ok) {
+      setMoveFailure(
+        isConflict(restored.error)
+          ? t`Someone changed it meanwhile. Look at its history again, then try again.`
+          : publishFailureText(restored.error)
+      );
+    }
   };
   const confirm = async ({ version, revision }: AskedMove): Promise<void> => {
     setMove(null);
@@ -913,6 +945,9 @@ const VersionsView = ({
                   live={live}
                   onAsk={setAsked}
                   onMove={askMove}
+                  onRestore={() => {
+                    askRestore(each.version);
+                  }}
                   onShowChanges={() => {
                     setShowing(each);
                   }}
@@ -938,8 +973,22 @@ const VersionsView = ({
           {t`Show older versions`}
         </Button>
       )}
+      <ConfirmChange
+        asked={
+          restoring === undefined
+            ? undefined
+            : { kind: "version", version: restoring.version }
+        }
+        onCancel={() => {
+          setRestoring(undefined);
+        }}
+        onConfirm={() => {
+          if (restoring !== undefined) {
+            void restore(restoring);
+          }
+        }}
+      />
       <MoveDialog
-        kind={subject.kind}
         move={move}
         onConfirm={(confirmed) => {
           void confirm(confirmed);

@@ -6,9 +6,11 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 // A Durable Object's audit outbox (its `audit_outbox` table,
 // db/object-outbox.ts): what the object audits is stored in the same
 // transaction as the change it records (`add`), so both are kept or
-// neither, then delivered to the audit log in the background right after
-// (`deliverSoon`), and by the object's alarm while any is left (`drain`),
-// waiting longer each time the log is out of reach. Delivery is at least
+// neither; right after, in the same step, the object's alarm is armed and
+// the event delivered to the audit log in the background (`deliverSoon`),
+// so one that restarts in between delivers at its alarm; the alarm drains
+// again while any is left (`drain`), waiting longer each time the log is
+// out of reach, and an object that opens with events held delivers them. Delivery is at least
 // once: an event keeps the ID it was made with, which the log keeps once.
 // Events go oldest first, a bounded number per drain
 // (`drainObjectOutbox`). An object that erases what it holds keeps its
@@ -32,9 +34,16 @@ export class ObjectOutbox {
   readonly #env: Env;
   #retryMs = retryMs.first;
 
+  /** The object's outbox, delivering at once what it holds as it opens. */
   constructor(ctx: DurableObjectState, env: Env) {
     this.#ctx = ctx;
     this.#env = env;
+    const [held] = ctx.storage.sql
+      .exec("SELECT 1 FROM audit_outbox LIMIT 1")
+      .toArray();
+    if (held !== undefined) {
+      this.deliverSoon();
+    }
   }
 
   /**
@@ -64,9 +73,18 @@ export class ObjectOutbox {
     );
   }
 
-  /** Delivers what was added, in the background: after a change. */
+  /**
+   * Delivers what was added, in the background, right after the change
+   * that added it: the alarm armed first, so a restart before delivery
+   * leaves it to the alarm.
+   */
   deliverSoon(): void {
-    this.#ctx.waitUntil(this.drain());
+    this.#ctx.waitUntil(
+      (async () => {
+        await this.#armBy(Date.now() + retryMs.first);
+        await this.drain();
+      })()
+    );
   }
 
   /**
@@ -94,9 +112,14 @@ export class ObjectOutbox {
       });
     }
     this.#retryMs = Math.min(wait * 2, retryMs.most);
+    await this.#armBy(Date.now() + wait);
+  }
+
+  /** Sets the object's alarm for `time`, unless one is set sooner. */
+  async #armBy(time: number): Promise<void> {
     const set = await this.#ctx.storage.getAlarm();
-    if (set === null || set > Date.now() + wait) {
-      await this.#ctx.storage.setAlarm(Date.now() + wait);
+    if (set === null || set > time) {
+      await this.#ctx.storage.setAlarm(time);
     }
   }
 }

@@ -1,6 +1,7 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DraftCheck,
+  DraftCheckpoint,
   DraftProblem,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
@@ -26,14 +27,10 @@ import {
   filesOf,
   rebaseDraft,
   rebasedOnto,
+  restoreFromVersion,
 } from "./drafts.ts";
 import type { CentralKind, DraftKind, DraftState } from "./drafts.ts";
-import {
-  discardInObject,
-  draftOfObject,
-  filesOfObject,
-  whoOf,
-} from "./object-drafts.ts";
+import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
 import type { Drafted } from "./object-drafts.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
@@ -308,7 +305,9 @@ const publishInObject = async (
     basedOn,
     action: "version.published",
     alongside: async (live) =>
-      await Promise.resolve([drafted.madeLive(revision, whoOf(by), live)]),
+      await Promise.resolve([
+        drafted.madeLive(version, revision, whoOf(by), live),
+      ]),
   });
   await followLive(env, by, drafted);
   return { subject, version, label };
@@ -416,63 +415,6 @@ export const publish = async (
     : await publishInObject(env, kind, by, drafted, revision);
 };
 
-/**
- * `rollback` for a draft its object keeps (draft-store.ts): the batch
- * that makes the version live records that no draft revision made it
- * (`draft_from_revision` null), so its object empties the draft over it,
- * whatever landed since, keeping a checkpoint of what it held to
- * restore (the fence).
- */
-const rollbackInObject = async (
-  env: Env,
-  kind: DraftKind,
-  by: Identity,
-  drafted: Drafted,
-  version: number,
-  revision?: unknown,
-  expected?: unknown
-): Promise<LiveVersion> => {
-  const { subject } = drafted;
-  const { id } = subject;
-  const draft = await draftOfObject(drafted);
-  const changes = draft.changed.length > 0 || draft.definitionChanged;
-  // Unpublished changes go only over the revision the builder read: never
-  // unseen.
-  if ((changes || revision !== undefined) && revision !== draft.revision) {
-    throw draftErrors.create("draft.conflict");
-  }
-  const steps = kinds[kind.kind];
-  const current = drafted.live.version;
-  if (current === version) {
-    if (changes) {
-      await discardInObject(drafted, by, draft.revision);
-    }
-    const label = await steps.activate(env, by, id, {
-      version,
-      basedOn: current,
-      action: "version.rolled_back",
-      alongside: nothing,
-    });
-    return { subject, version, label };
-  }
-  const basedOn =
-    expected === undefined
-      ? current
-      : draftErrors.parse("draft.invalid", expectedSchema, expected);
-  if (basedOn !== current) {
-    throw draftErrors.create("draft.conflict");
-  }
-  const label = await steps.activate(env, by, id, {
-    version,
-    basedOn,
-    action: "version.rolled_back",
-    alongside: async (live) =>
-      await Promise.resolve([drafted.madeLive(null, whoOf(by), live)]),
-  });
-  await followLive(env, by, drafted);
-  return { subject, version, label };
-};
-
 /** `rollback` for a draft in core's database (drafts.ts). */
 const rollbackCentral = async (
   env: Env,
@@ -569,29 +511,54 @@ export const rollback = async (
   revision?: unknown,
   expected?: unknown
 ): Promise<LiveVersion> => {
-  const drafted = await objectDrafted(env, by, kind.kind, input);
+  // Only an App's, until its draft moves into its object as a workflow's
+  // did: nothing but a publish changes what a workflow runs.
+  if (kind.kind !== "app") {
+    throw draftErrors.create("draft.invalid");
+  }
   const version = draftErrors.parse(
     "draft.invalid",
     versionSchema,
     versionInput
   );
-  return drafted === undefined
-    ? await rollbackCentral(
-        env,
-        kinds.app,
-        by,
-        input,
-        version,
-        revision,
-        expected
-      )
-    : await rollbackInObject(
-        env,
-        kind,
-        by,
-        drafted,
-        version,
-        revision,
-        expected
-      );
+  return await rollbackCentral(
+    env,
+    kinds.app,
+    by,
+    input,
+    version,
+    revision,
+    expected
+  );
+};
+
+/**
+ * Makes version `versionInput` of the subject `input` names the draft of
+ * it again, over `revision`, the draft's revision `by` read, as its next
+ * checkpoint: a forward restore, which changes nothing live; publishing
+ * the draft makes that content live as a new version. `draft.conflict`
+ * once the draft moved since.
+ */
+export const restoreVersion = async (
+  env: Env,
+  kind: DraftKind,
+  by: Identity,
+  input: unknown,
+  versionInput: unknown,
+  revision: number
+): Promise<DraftCheckpoint> => {
+  const version = draftErrors.parse(
+    "draft.invalid",
+    versionSchema,
+    versionInput
+  );
+  const drafted = await objectDrafted(env, by, kind.kind, input);
+  if (drafted !== undefined) {
+    // A version this subject has, or `workflow.version_not_found`.
+    await kind.versionFiles(env, drafted.subject.id, version);
+    return await restoreInObject(drafted, by, { version }, revision);
+  }
+  const { app } = kinds;
+  const id = await app.editable(env, by, input);
+  return await restoreFromVersion(env, app, id, by, version, revision);
 };

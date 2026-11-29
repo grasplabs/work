@@ -100,6 +100,9 @@ export interface Writer extends Who {
   detail: Record<string, AuditDetailValue>;
 }
 
+/** What a restore brings back: a checkpoint's content, or a version's. */
+export type Restored = { checkpoint: number } | { version: number };
+
 /** A change of files, over revision `over`, under key `key`. */
 export interface DraftChange {
   over: number;
@@ -127,21 +130,6 @@ export interface DraftMeta {
 export interface DraftFiles extends DraftMeta {
   files: Record<string, string>;
   definition: string | null;
-}
-
-/** The checkpoint a change landed as. */
-export interface Kept {
-  number: number;
-  revision: number;
-  base: number | null;
-  contentHash: string;
-  createdAt: string;
-}
-
-/** A write as it landed: the draft it left, and its checkpoint. */
-export interface Written {
-  draft: DraftMeta;
-  kept: Kept;
 }
 
 /** A version's files and own definition, as the subject's kind reads them. */
@@ -384,7 +372,7 @@ export class DraftStore {
   /** The draft as its builders see it (`DraftMeta`). */
   async draft(live: Live): Promise<DraftMeta> {
     await this.#follow(live);
-    return this.#meta(live);
+    return this.#meta();
   }
 
   /**
@@ -394,10 +382,10 @@ export class DraftStore {
   async files(live: Live): Promise<DraftFiles> {
     await this.#follow(live);
     for (let tried = 1; ; tried += 1) {
-      const { base: over } = this.#meta(live);
+      const { base: over } = this.#meta();
       // oxlint-disable-next-line no-await-in-loop -- read again after a change meanwhile
       const tree = await this.#tree(over);
-      const meta = this.#meta(live);
+      const meta = this.#meta();
       if (meta.base === over) {
         const held = this.#held(this.#head(this.#row()));
         const files = new Map(tree.files);
@@ -430,9 +418,9 @@ export class DraftStore {
     live: Live,
     writer: Writer,
     change: DraftChange
-  ): Promise<Written> {
+  ): Promise<DraftMeta> {
     await this.#follow(live);
-    const tree = await this.#tree(this.#meta(live).base);
+    const tree = await this.#tree(this.#meta().base);
     const asked = await askedHash("write", change, writer);
     const head = this.#head(this.#row());
     const files = new Map(head === undefined ? [] : mapOf(head.files));
@@ -463,11 +451,10 @@ export class DraftStore {
         contents.set(definition, change.definition);
       }
     }
-    const kept = this.#commit(() => {
+    this.#commit(() => {
       const row = this.#rowAt(live);
-      const landed = this.#landedOver(row, change, asked);
-      if (landed !== undefined) {
-        return landed;
+      if (this.#landedOver(row, change, asked) !== undefined) {
+        return;
       }
       const now = this.#head(row);
       const amends =
@@ -479,12 +466,12 @@ export class DraftStore {
         now.chatId === writer.chat.chatId &&
         now.revision === change.over;
       const revision = change.over + 1;
-      const number = amends ? now.number : (now?.number ?? 0) + 1;
+      const number = amends ? now.number : row.head + 1;
       this.#keep({
         live,
         number,
         revision,
-        base: this.#meta(live).base,
+        base: this.#meta().base,
         staged: { files, definition, contents },
         by: writer,
         restoredFrom: null,
@@ -494,38 +481,43 @@ export class DraftStore {
         revision,
         ...writer.detail,
       });
-      return number;
     });
     this.#landed();
-    return { draft: this.#meta(live), kept: await this.#kept(kept) };
+    return this.#meta();
   }
 
   /**
-   * Makes checkpoint `number` the draft again, over `over`, which the
-   * person read, as its next checkpoint: one from over another version
-   * comes back over the version the draft is over now, holding the files
-   * it held. Answers the new checkpoint.
+   * Makes what `from` holds the draft again, over `over`, which the person
+   * read, as its next checkpoint (a forward restore: what is live doesn't
+   * move): a checkpoint's content (`draft.checkpoint_not_found` for none),
+   * or a version's files and definition. Either comes back as changes
+   * over the version the draft is over now. Answers the new checkpoint.
    */
   async restore(
     live: Live,
     by: Who,
-    { number, over, key }: { number: number; over: number; key: string }
+    { from, over, key }: { from: Restored; over: number; key: string }
   ): Promise<DraftCheckpoint> {
     await this.#follow(live);
-    const held = this.#checkpoint(number);
-    if (held === undefined) {
+    const onto = this.#meta().base;
+    const held =
+      "checkpoint" in from ? this.#checkpoint(from.checkpoint) : undefined;
+    if ("checkpoint" in from && held === undefined) {
       throw draftErrors.create("draft.checkpoint_not_found");
     }
-    const onto = this.#meta(live).base;
-    const staged = await stagedOf(await this.#over(held, onto));
-    const asked = await askedHash("restore", { number, over, key }, by);
+    const staged = await stagedOf(
+      held === undefined
+        ? await this.#versionOver("version" in from ? from.version : null, onto)
+        : await this.#over(held, onto)
+    );
+    const asked = await askedHash("restore", { from, over, key }, by);
     const kept = this.#commit(() => {
       const row = this.#rowAt(live);
       const landed = this.#landedOver(row, { over, key }, asked);
       if (landed !== undefined) {
         return landed;
       }
-      const next = (row?.head ?? 0) + 1;
+      const next = row.head + 1;
       this.#keep({
         live,
         number: next,
@@ -533,12 +525,14 @@ export class DraftStore {
         base: onto,
         staged,
         by: { ...by, chat: null },
-        restoredFrom: number,
+        restoredFrom: held?.number ?? null,
         asked: { key, hash: asked },
       });
       this.#audit(by.actor, "draft.restored", {
         checkpoint: next,
-        restoredFrom: number,
+        ...("checkpoint" in from
+          ? { restoredFrom: from.checkpoint }
+          : { version: from.version }),
       });
       return next;
     });
@@ -565,9 +559,9 @@ export class DraftStore {
       }
       this.#keep({
         live,
-        number: (row?.head ?? 0) + 1,
+        number: row.head + 1,
         revision: over + 1,
-        base: this.#meta(live).base,
+        base: this.#meta().base,
         staged: emptyStaged(),
         by: { ...by, chat: null },
         restoredFrom: null,
@@ -608,22 +602,20 @@ export class DraftStore {
    * agent writes or not. The draft doesn't move: its revision stays,
    * nothing is audited.
    */
-  async keepMade(live: Live, writer: Writer, key: string): Promise<Kept> {
+  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
     await this.#follow(live);
     const asked = await askedHash("keepMade", { key }, writer);
-    const kept = this.#commit(() => {
+    this.#commit(() => {
       const row = this.#rowAt(live);
-      const landed = this.#landedAs(key, asked);
-      if (landed !== undefined) {
-        return landed;
+      if (this.#landedAs(key, asked) !== undefined) {
+        return;
       }
       const head = this.#head(row);
-      const number = (row?.head ?? 0) + 1;
       this.#keep({
         live,
-        number,
-        revision: row?.revision ?? 0,
-        base: this.#meta(live).base,
+        number: row.head + 1,
+        revision: row.revision,
+        base: this.#meta().base,
         staged: {
           files: mapOf(head?.files ?? {}),
           definition: head?.definition ?? null,
@@ -633,9 +625,7 @@ export class DraftStore {
         restoredFrom: null,
         asked: { key, hash: asked },
       });
-      return number;
     });
-    return await this.#kept(kept);
   }
 
   /**
@@ -719,9 +709,9 @@ export class DraftStore {
    * newer generation than the one `live` was read at, which `#follow`
    * leaves it at otherwise.
    */
-  #rowAt(live: Live): Row | undefined {
+  #rowAt(live: Live): Row {
     const row = this.#row();
-    if (row !== undefined && row.generation !== live.generation) {
+    if (row?.generation !== live.generation) {
       throw conflict();
     }
     return row;
@@ -765,11 +755,11 @@ export class DraftStore {
    * change landed since `over`.
    */
   #landedOver(
-    row: Row | undefined,
+    row: Row,
     { over, key }: { over: number; key: string },
     asked: string
   ): number | undefined {
-    const revision = row?.revision ?? 0;
+    const { revision } = row;
     const landed = this.#landedAs(key, asked);
     if (landed === undefined && revision === over) {
       return undefined;
@@ -780,22 +770,28 @@ export class DraftStore {
     throw conflict();
   }
 
-  /** The draft's row and head as builders read it, over `live` while it has none. */
-  #meta(live: Live): DraftMeta {
+  /**
+   * The draft's row and head as builders read it, once `#follow` made the
+   * row: refused should an erase have taken it since.
+   */
+  #meta(): DraftMeta {
     const row = this.#row();
+    if (row === undefined) {
+      throw conflict();
+    }
     const head = this.#head(row);
     const files = head === undefined ? [] : Object.entries(head.files);
     return {
-      base: row === undefined ? live.version : row.base,
-      revision: row?.revision ?? 0,
+      base: row.base,
+      revision: row.revision,
       changed: files.map(([path]) => path).toSorted(byPath),
       deleted: files
         .filter(([, hash]) => hash === null)
         .map(([path]) => path)
         .toSorted(byPath),
       definitionChanged: (head?.definition ?? null) !== null,
-      updatedAt: row?.updatedAt?.toISOString() ?? null,
-      updatedBy: row?.updatedBy ?? null,
+      updatedAt: row.updatedAt?.toISOString() ?? null,
+      updatedBy: row.updatedBy,
     };
   }
 
@@ -944,6 +940,18 @@ export class DraftStore {
     };
   }
 
+  /** Version `version`'s files and definition, as changes over version `onto`. */
+  async #versionOver(
+    version: number | null,
+    onto: number | null
+  ): Promise<Held> {
+    const [from, to] = [await this.#tree(version), await this.#tree(onto)];
+    return {
+      changes: changesOver(from.files, to.files),
+      definition: from.definition === to.definition ? null : from.definition,
+    };
+  }
+
   /**
    * Version `version`'s files and own definition: kept here once read, as
    * the draft reads its base at every change; another is read from the
@@ -983,20 +991,21 @@ export class DraftStore {
   }
 
   /**
-   * Follows the subject's generation in `live` (the fence): refused when
-   * it is older than the store saw; when newer and the version live is
-   * another than the draft is over, the draft moves onto it before
-   * anything else, as a checkpoint of whoever made it live (`live.by`;
-   * the system when a release before did, which didn't say):
+   * Follows the subject's generation in `live` (the fence), before
+   * anything else; a call read at an older one than the store saw is
+   * refused (`draft.conflict`). The rule:
    *
-   * - published from the draft's own revision: emptied, all of it live;
-   * - published from an earlier one (a change landed as it went live):
-   *   carried onto the new version as it reads, audited as saved;
-   * - rolled back to, or made live by a release before: emptied, what it
-   *   held audited as discarded and kept in the checkpoint before, to
-   *   restore.
+   * 1. A newer generation over the same live version changes nothing else.
+   * 2. A newer live version published from the draft's own revision
+   *    empties the draft over it: all of it is live.
+   * 3. Any other newer live version (a write landed as it went live, or a
+   *    release before made it live) carries the draft onto it as it
+   *    reads, audited as saved.
    *
-   * Read again after a change meanwhile, a few times.
+   * Either move is a checkpoint of whoever made the version live (the
+   * system, when a release before did, which didn't say). The first call
+   * keeps the draft's row, at `live`. Read again after a change
+   * meanwhile, a few times.
    */
   async #follow(live: Live): Promise<void> {
     for (let tried = 1; ; tried += 1) {
@@ -1016,7 +1025,23 @@ export class DraftStore {
       throw conflict();
     }
     const row = this.#row();
-    if (row === undefined || row.generation === live.generation) {
+    if (row === undefined) {
+      this.#commit(() => {
+        this.#db
+          .insert(draft)
+          .values({
+            id: 1,
+            base: live.version,
+            revision: 0,
+            head: 0,
+            generation: live.generation,
+          })
+          .onConflictDoNothing()
+          .run();
+      });
+      return this.#row()?.generation === live.generation;
+    }
+    if (row.generation === live.generation) {
       return true;
     }
     if (row.generation > live.generation) {
@@ -1027,7 +1052,6 @@ export class DraftStore {
     const carried =
       row.base !== live.version &&
       changed &&
-      live.fromRevision !== null &&
       live.fromRevision !== row.revision;
     const staged = carried
       ? await stagedOf(await this.#over(head, live.version))
@@ -1052,11 +1076,11 @@ export class DraftStore {
         restoredFrom: null,
         asked: null,
       });
-      const actor = live.by?.actor ?? systemActor;
       if (carried) {
-        this.#audit(actor, "draft.saved", { revision, base: live.version });
-      } else if (changed && live.fromRevision === null) {
-        this.#audit(actor, "draft.discarded", { version: live.version });
+        this.#audit(live.by?.actor ?? systemActor, "draft.saved", {
+          revision,
+          base: live.version,
+        });
       }
       this.#dropUnheld();
       return true;
@@ -1065,21 +1089,6 @@ export class DraftStore {
       this.#landed();
     }
     return followed;
-  }
-
-  /** What `#keep` kept as checkpoint `number`, for the change's answer. */
-  async #kept(number: number): Promise<Kept> {
-    const kept = this.#checkpoint(number);
-    if (kept === undefined) {
-      throw new Error("A checkpoint is gone as it was kept.");
-    }
-    return {
-      number,
-      revision: kept.revision,
-      base: kept.base,
-      contentHash: await contentHashOf(kept.base, kept.files, kept.definition),
-      createdAt: kept.createdAt.toISOString(),
-    };
   }
 
   /** Checkpoint `number` as its builders read it, with what it touched. */

@@ -13,11 +13,11 @@ import type {
   DraftFiles,
   DraftMeta,
   Live,
+  Restored,
   Who,
   Writer,
 } from "./draft-store.ts";
 import type { DraftWatch } from "./draft-watch.ts";
-import { keepChatWork } from "./drafts.ts";
 import { callObject } from "./durable-objects.ts";
 
 // Core's side of a draft kept in its subject's own object (draft-store.ts;
@@ -36,13 +36,14 @@ export interface Drafted {
   /** Its draft's object: a stub of its own each call. */
   object: () => DurableObjectStub<DraftWatch>;
   /**
-   * The statement that records who made a version live, `by`, and from
-   * which draft revision (null: none, a roll back), in the batch that
-   * makes it live, after it did and only if `live` holds: what its object
-   * follows (draft-store.ts, the fence).
+   * The statement that records who published version `version`, `by`,
+   * and from which draft revision, in the batch that makes it live, after
+   * it did, only while it is the one live and only if `live` holds: what
+   * its object follows (draft-store.ts, the fence).
    */
   madeLive: (
-    revision: number | null,
+    version: number,
+    revision: number,
     by: Who,
     live: SQL
   ) => BatchItem<"sqlite">;
@@ -103,12 +104,10 @@ export const filesOfObject = async ({
 /**
  * Writes `changes` into the draft of `drafted` over `revision`, as `by`'s
  * own checkpoint, audited with `detail`, or as the turn of `chat`'s
- * agent's, which its chat lists as worked on (drafts.ts `keepChatWork`).
- * `draft.conflict` once another change landed. Answers the draft as
- * written.
+ * agent's. `draft.conflict` once another change landed. Answers the draft
+ * as written.
  */
 export const writeToObject = async (
-  env: Env,
   { subject, live, object }: Drafted,
   by: Acting,
   {
@@ -128,15 +127,10 @@ export const writeToObject = async (
     key: crypto.randomUUID(),
     changes,
   };
-  const { draft, kept } = await callDraft(
-    async () => await object().write(live, writer, change)
+  return summaryOf(
+    subject,
+    await callDraft(async () => await object().write(live, writer, change))
   );
-  if (writer.chat !== null) {
-    // RELEASE WINDOW (contract: #2917 replaces it): what the chat's own
-    // object records of its work once the chat moves there.
-    await keepChatWork(env, subject.id, writer, writer.chat, kept);
-  }
-  return summaryOf(subject, draft);
 };
 
 /**
@@ -146,18 +140,15 @@ export const writeToObject = async (
  * whatever happens next.
  */
 export const keepMadeInObject = async (
-  env: Env,
-  { subject, live, object }: Drafted,
+  { live, object }: Drafted,
   by: Pick<Acting, "userId" | "staff" | "actor">,
   chat: ChatWriter
 ): Promise<void> => {
   const writer: Writer = { ...whoOf(by), chat, detail: {} };
   const key = crypto.randomUUID();
-  const kept = await callDraft(
-    async () => await object().keepMade(live, writer, key)
-  );
-  // RELEASE WINDOW (contract: #2917 replaces it): as `writeToObject`.
-  await keepChatWork(env, subject.id, writer, chat, kept);
+  await callDraft(async () => {
+    await object().keepMade(live, writer, key);
+  });
 };
 
 /**
@@ -179,14 +170,17 @@ export const checkpointsOfObject = async (
 ): Promise<DraftCheckpoint[]> =>
   await callDraft(async () => await object().checkpoints(live, before));
 
-/** Makes checkpoint `number` the draft again over `revision` (`DraftsApi.restore`). */
+/**
+ * Makes what `from` holds, a checkpoint's content or a version's, the
+ * draft again over `revision` (`DraftsApi.restore`, `VersionsApi.restore`).
+ */
 export const restoreInObject = async (
   { live, object }: Drafted,
   by: Acting,
-  number: number,
+  from: Restored,
   revision: number
 ): Promise<DraftCheckpoint> => {
-  const restored = { number, over: revision, key: crypto.randomUUID() };
+  const restored = { from, over: revision, key: crypto.randomUUID() };
   return await callDraft(
     async () => await object().restore(live, whoOf(by), restored)
   );

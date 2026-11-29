@@ -218,7 +218,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         ) {
           throw draftErrors.create("draft.checkpoint_not_found");
         }
-        return await restoreInObject(drafted, by, checkpoint, over);
+        return await restoreInObject(drafted, by, { checkpoint }, over);
       }
       const draft = kinds.app;
       const found = await draft.editable(this.#env, by, id);

@@ -46,7 +46,7 @@ import {
   targetTypes,
   touchedPaths,
 } from "./draft-store.ts";
-import type { ChatWriter, Kept, Who } from "./draft-store.ts";
+import type { ChatWriter } from "./draft-store.ts";
 import { appPreview, draftWatch } from "./durable-objects.ts";
 
 // The draft of an App (GRA-1665): one per App, in core's database, shared
@@ -58,9 +58,9 @@ import { appPreview, draftWatch } from "./durable-objects.ts";
 // differs by kind (who may write, which version a draft is over, a
 // version's files) is its `DraftKind` (apps.ts, workflow-resources.ts);
 // publishing a draft is publish.ts's, with each kind's `PublishSteps`.
-// The readers of what a chat worked on (`chatWork`, `turnSubjects`,
-// `chatsWorkedOn`) read the checkpoints here, a workflow's too
-// (`keepChatWork`).
+// What a chat worked on (`chatWork`, `turnSubjects`, `chatsWorkedOn`) is
+// read from the checkpoints here: an App's alone; a workflow's chats are
+// its draft object's to name (object-drafts.ts `chatsOfObject`).
 //
 // Threat model, and how each is closed:
 //
@@ -1332,6 +1332,46 @@ export const restoreCheckpoint = async (
   return restored;
 };
 
+/**
+ * Makes version `version` of App `id` its draft again, over `revision`,
+ * which `by` read, as its next checkpoint, audited as theirs: its files
+ * and definition as changes over the version live now. What is live
+ * doesn't move. `draft.conflict` when the draft moved since. Answers the
+ * new checkpoint.
+ */
+export const restoreFromVersion = async (
+  env: Env,
+  kind: CentralKind,
+  id: string,
+  by: Acting,
+  version: number,
+  revision: number
+): Promise<DraftCheckpoint> => {
+  const subject = { kind: kind.kind, id };
+  const draft = await rebasedOnto(
+    env,
+    kind,
+    id,
+    { base: version, changes: {}, definition: null, revision },
+    await kind.liveBase(env, id)
+  );
+  const kept = await replaceDraft(
+    env,
+    kind,
+    id,
+    by,
+    { draft, revision },
+    undefined,
+    (checkpoint) =>
+      subjectEntry(by, "draft.restored", subject, { checkpoint, version })
+  );
+  const [restored] = await draftCheckpointsOf(env, subject, kept + 1);
+  if (restored === undefined) {
+    throw new Error("A restored checkpoint is gone as it was kept.");
+  }
+  return restored;
+};
+
 /** How often `rebaseDraft` reads the draft again after another write. */
 const rebaseTries = 3;
 
@@ -1464,60 +1504,6 @@ export const chatsWorkedOn = async (
     )
     .all();
   return rows.flatMap(({ chatId }) => (chatId === null ? [] : [chatId]));
-};
-
-/**
- * RELEASE WINDOW (contract: #2917 replaces it, with what a chat's own
- * object records of its work): keeps what a chat's agent wrote to
- * workflow `id`'s draft in its own object (object-drafts.ts), checkpoint
- * `kept`, as that chat's work: a row here naming the workflow, the chat,
- * its turn and call, and when, without files or content, which is all
- * `chatWork` and `turnSubjects` read of it; amended with its checkpoint.
- * Only while the workflow isn't deleted, in the same statement, so none
- * comes back after its deletion took its rows. A failure is logged and
- * fails nothing: the draft was written, and the turn's next write keeps
- * it.
- */
-export const keepChatWork = async (
-  env: Env,
-  id: string,
-  who: Pick<Who, "personId">,
-  chat: ChatWriter,
-  kept: Kept
-): Promise<void> => {
-  try {
-    await env.DB.prepare(
-      `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, base, definition, content_hash, person_id, workspace_id, chat_id, turn_id, call_id, restored_from, created_at)
-        SELECT 'workflow', ?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11
-        WHERE EXISTS (SELECT 1 FROM workflow_resources WHERE id = ?1 AND deleted_at IS NULL)
-        ON CONFLICT (subject_kind, subject_id, number) DO UPDATE SET
-          revision = excluded.revision, base = excluded.base,
-          content_hash = excluded.content_hash, person_id = excluded.person_id,
-          workspace_id = excluded.workspace_id, chat_id = excluded.chat_id,
-          turn_id = excluded.turn_id, call_id = excluded.call_id,
-          created_at = excluded.created_at`
-    )
-      .bind(
-        id,
-        kept.number,
-        kept.revision,
-        kept.base,
-        kept.contentHash,
-        who.personId,
-        chat.workspaceId,
-        chat.chatId,
-        chat.turnId,
-        chat.callId,
-        Date.parse(kept.createdAt)
-      )
-      .run();
-  } catch (error) {
-    log.warn("draft.chat_work_unkept", {
-      kind: "workflow",
-      id,
-      ...errorFields(error),
-    });
-  }
 };
 
 /**

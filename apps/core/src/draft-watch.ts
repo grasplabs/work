@@ -8,11 +8,10 @@ import type {
   DraftChange,
   DraftFiles,
   DraftMeta,
-  Kept,
   Live,
+  Restored,
   Who,
   Writer,
-  Written,
 } from "./draft-store.ts";
 import {
   acceptWatcher,
@@ -116,14 +115,14 @@ export class DraftWatch extends DurableObject<Env> {
     live: Live,
     writer: Writer,
     change: DraftChange
-  ): Promise<Written> {
+  ): Promise<DraftMeta> {
     return await this.#store().write(live, writer, change);
   }
 
   async restore(
     live: Live,
     by: Who,
-    restored: { number: number; over: number; key: string }
+    restored: { from: Restored; over: number; key: string }
   ): Promise<DraftCheckpoint> {
     return await this.#store().restore(live, by, restored);
   }
@@ -140,8 +139,8 @@ export class DraftWatch extends DurableObject<Env> {
     return await this.#store().checkpoints(live, before);
   }
 
-  async keepMade(live: Live, writer: Writer, key: string): Promise<Kept> {
-    return await this.#store().keepMade(live, writer, key);
+  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
+    await this.#store().keepMade(live, writer, key);
   }
 
   async chats(live: Live, workspaceId: string): Promise<string[]> {

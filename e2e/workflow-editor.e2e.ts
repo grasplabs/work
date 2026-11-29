@@ -304,19 +304,24 @@ test("a builder sees every declared branch of the checked definition, a test run
     page.getByRole("button", { name: "Pause", exact: true })
   ).toBeVisible(pageRead);
 
-  // Its History goes back to the first version, once the person confirms.
+  // Its History restores the first version as the draft, once the person
+  // confirms, and publishing it makes that the team's again, as a new
+  // version.
   await section(page, "History");
   const versions = page.getByRole("region", { name: "Versions" });
   const first = versions.getByRole("listitem").last();
   const named = await first.textContent();
   const label = versionLabel.exec(named ?? "")?.[0];
   await versions.getByRole("button", { name: `Actions for ${label}` }).click();
-  await page.getByRole("menuitem", { name: "Go back to this version" }).click();
+  await page.getByRole("menuitem", { name: "Restore", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await publish(page);
   await expect(
-    page.getByText("Its triggers start it from now on", { exact: false })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Go back", exact: true }).click();
-  await expect(first.getByText("Your team has this one")).toBeVisible(pageRead);
+    versions.getByRole("listitem").first().getByText("Your team has this one")
+  ).toBeVisible(pageRead);
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
 });
 

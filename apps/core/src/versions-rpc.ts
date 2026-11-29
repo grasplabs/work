@@ -1,13 +1,16 @@
 import type { FileDiff } from "@grasp-os/shared/apps";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
+  DraftCheckpoint,
   LiveVersion,
   Version,
   VersionsApi,
 } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
+import { z } from "zod";
 
 import { diffFiles } from "./apps.ts";
-import { kinds, rollback, subjectOf } from "./publish.ts";
+import { kinds, restoreVersion, rollback, subjectOf } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -15,6 +18,9 @@ import type { SessionCheck } from "./session-check.ts";
 // A signed-in person's `versions`: each App's and workflow's versions,
 // read as its kind reads them (`DraftKind.versions`), their files by
 // their builders alone, and rolled back to (publish.ts).
+
+/** A draft revision as the page sends it: a count of writes. */
+const revisionSchema = z.int().min(0);
 
 /** A signed-in person's `versions`. */
 export class VersionsRpc extends CoreRpcTarget implements VersionsApi {
@@ -88,6 +94,29 @@ export class VersionsRpc extends CoreRpcTarget implements VersionsApi {
         version,
         revision,
         expected
+      );
+    });
+  }
+
+  /**
+   * Makes `version` the draft again, as its next checkpoint, over the
+   * `revision` the person read (publish.ts, `restoreVersion`): nothing
+   * live changes until they publish it.
+   */
+  async restore(
+    subject: Subject,
+    version: number,
+    revision: number
+  ): Promise<DraftCheckpoint> {
+    return await withPerson(this.#check, async (by) => {
+      const { kind, id } = subjectOf(subject);
+      return await restoreVersion(
+        this.#env,
+        kinds[kind],
+        by,
+        id,
+        version,
+        draftErrors.parse("draft.invalid", revisionSchema, revision)
       );
     });
   }

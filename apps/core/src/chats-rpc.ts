@@ -906,7 +906,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
                     workflow.id
                   );
                   if (drafted !== undefined) {
-                    await keepMadeInObject(this.#env, drafted, person, {
+                    await keepMadeInObject(drafted, person, {
                       ...chat,
                       turnId: null,
                       callId,

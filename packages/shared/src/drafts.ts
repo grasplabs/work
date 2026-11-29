@@ -209,12 +209,24 @@ export interface VersionsApi {
   /** How the files of version `to` differ from those of `from`, by path. */
   diff: (subject: Subject, from: number, to: number) => Promise<FileDiff[]>;
   /**
-   * Makes `version` live again, to roll back to it. The draft moves onto
-   * it, its unpublished changes discarded, only over `revision`, the
-   * draft's revision the person read (`draft.conflict` once it moved, or
-   * when it has changes and none was given); and only over `expected`,
-   * when given, the version they saw live. A workflow's triggers start it
-   * from then on.
+   * Makes `version` the draft again, a forward restore: a new checkpoint
+   * whose content is the version's, over what is live now, only over
+   * `revision`, the draft's revision the person read (`draft.conflict`
+   * once it moved). Nothing live changes until it is published, which
+   * makes that content live as a new version. For builders.
+   */
+  restore: (
+    subject: Subject,
+    version: number,
+    revision: number
+  ) => Promise<DraftCheckpoint>;
+  /**
+   * An App's: makes `version` live again, to roll back to it. The draft
+   * moves onto it, its unpublished changes discarded, only over
+   * `revision`, the draft's revision the person read (`draft.conflict`
+   * once it moved, or when it has changes and none was given); and only
+   * over `expected`, when given, the version they saw live. A workflow
+   * changes only by publishing (`draft.invalid`).
    */
   rollback: (
     subject: Subject,

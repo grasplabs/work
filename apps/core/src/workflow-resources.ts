@@ -2398,30 +2398,16 @@ const eraseDraft = async (env: Env, id: string): Promise<void> => {
   await callObject(async () => {
     await draftWatch(env, { kind: "workflow", id }).erase();
   });
-  const db = drizzle(env.DB);
-  await db.batch([
-    // RELEASE WINDOW (contract: #2917 replaces it): what its chats worked
-    // on (drafts.ts `keepChatWork`), should a row have landed after the
-    // deletion's batch took them.
-    db
-      .delete(draftCheckpoints)
-      .where(
-        and(
-          eq(draftCheckpoints.subjectKind, "workflow"),
-          eq(draftCheckpoints.subjectId, id)
-        )
-      ),
-    db
-      .update(workflowResources)
-      .set({ draftErasedAt: new Date() })
-      .where(
-        and(
-          eq(workflowResources.id, id),
-          isNotNull(workflowResources.deletedAt),
-          isNull(workflowResources.draftErasedAt)
-        )
-      ),
-  ]);
+  await drizzle(env.DB)
+    .update(workflowResources)
+    .set({ draftErasedAt: new Date() })
+    .where(
+      and(
+        eq(workflowResources.id, id),
+        isNotNull(workflowResources.deletedAt),
+        isNull(workflowResources.draftErasedAt)
+      )
+    );
 };
 
 /** Most deleted workflows one sweep erases the draft of. */
@@ -2498,11 +2484,9 @@ const deletedOnce = async (
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
     // Its draft is its object's, erased once this lands (`eraseDraft`).
-    // RELEASE WINDOW (contract: the release that drops these tables): what
-    // the central tables still hold of it goes now, as it may hold a
-    // sensitive parameter's default: a draft a Worker of the release
-    // before wrote, and what its chats worked on (drafts.ts
-    // `keepChatWork`, until #2917 replaces it).
+    // RELEASE WINDOW (contract: the release that drops these tables): a
+    // draft a Worker of the release before wrote here goes now, as it may
+    // hold a sensitive parameter's default.
     ...[
       drafts,
       draftFiles,

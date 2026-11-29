@@ -8093,22 +8093,6 @@ msgstr "Abandonado el {date}"
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar y archivos en Google Drive."
 
-#: src/drafts/draft-history.tsx
-msgid "Go back"
-msgstr "Volver"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to {label}?"
-msgstr "¿Volver a {label}?"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version"
-msgstr "Volver a esta versión"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version?"
-msgstr "¿Volver a esta versión?"
-
 #: src/interview/sound-check.tsx
 msgid "Go on without sound"
 msgstr "Seguir sin sonido"
@@ -9702,10 +9686,6 @@ msgstr "Sus herramientas aparecen aquí cuando alguien la conecta."
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
 msgstr "Su disparador no puede iniciarlo"
-
-#: src/drafts/draft-history.tsx
-msgid "Its triggers start it from now on; runs already going keep their version. Grasp checks it first."
-msgstr "A partir de ahora, sus activadores inician esta versión; las ejecuciones en curso conservan su versión. Grasp la comprueba primero."
 
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."

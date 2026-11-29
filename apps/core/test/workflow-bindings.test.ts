@@ -22,7 +22,6 @@ import { boundEventsOf } from "../src/bound-workflow-events.ts";
 import { policyOf } from "../src/data-policy.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import {
   listWorkflowBindings,
   pendingWorkflowBindings,
@@ -40,7 +39,6 @@ import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { workflowActivity } from "../src/workflow-own.ts";
 import { setWorkflowParams, workflowParams } from "../src/workflow-params.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   deleteWorkflowResource,
   versionContract,
@@ -65,7 +63,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { publishDefinition, republish } from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
 // (workflow-catalog.ts, workflow-bindings.ts, app-workflow-bindings.ts,
@@ -1314,7 +1312,7 @@ describe("what a start freezes", () => {
     });
   });
 
-  it("keeps a revoked approval revoked for every version declaring its binding, a roll back to one included", async () => {
+  it("keeps a revoked approval revoked for every version declaring its binding, an earlier one published again included", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const key = await modelContract(admin);
@@ -1332,12 +1330,13 @@ describe("what a start freezes", () => {
     );
     await revokeWorkflowBinding(env, admin, workflow.id, approval.id);
     const revoked = await outcome(start(ada, workflow.id, 2));
-    await rollback(env, workflowKind, ada, workflow.id, 1);
+    // Version 1 published again, as version 3.
+    const again = await republish(env, ada, workflow.id, 1);
 
     const pending = await workflowPendingBindings(env, admin, workflow.id);
     expect({
       revoked,
-      rolledBack: await outcome(start(ada, workflow.id, 1)),
+      rolledBack: await outcome(start(ada, workflow.id, again.version)),
       pending: pending.map(({ version }) => version),
     }).toStrictEqual({
       revoked: "workflow.binding_unapproved",

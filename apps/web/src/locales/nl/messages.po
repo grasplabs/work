@@ -8093,22 +8093,6 @@ msgstr "Opgegeven op {date}"
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar en bestanden in Google Drive."
 
-#: src/drafts/draft-history.tsx
-msgid "Go back"
-msgstr "Teruggaan"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to {label}?"
-msgstr "Terug naar {label}?"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version"
-msgstr "Teruggaan naar deze versie"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version?"
-msgstr "Teruggaan naar deze versie?"
-
 #: src/interview/sound-check.tsx
 msgid "Go on without sound"
 msgstr "Verder zonder geluid"
@@ -9702,10 +9686,6 @@ msgstr "De tools verschijnen hier zodra iemand hem koppelt."
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
 msgstr "De trigger kan hem niet starten"
-
-#: src/drafts/draft-history.tsx
-msgid "Its triggers start it from now on; runs already going keep their version. Grasp checks it first."
-msgstr "Vanaf nu starten de triggers deze versie; runs die al lopen houden hun versie. Grasp controleert hem eerst."
 
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."

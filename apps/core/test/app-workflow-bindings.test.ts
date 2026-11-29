@@ -329,8 +329,18 @@ describe("an App and the workflow it binds, changing", () => {
 
     // Drops the event the App doesn't declare.
     const published = await publish(jobWaitingOf(events));
+    // Its first version published again: what that declares, as any.
+    const subject = { kind: "workflow", id: flow.id } as const;
     const rolledBack = await refusedOf(
-      builder.api.versions.rollback({ kind: "workflow", id: flow.id }, 1)
+      (async () => {
+        const { revision } = await builder.api.drafts.get(subject);
+        const restored = await builder.api.versions.restore(
+          subject,
+          1,
+          revision
+        );
+        return await builder.api.drafts.publish(subject, restored.revision);
+      })()
     );
     // Drops the event and the task the App does.
     const dropped = await publish(greetingOf(undefined, "No events"));

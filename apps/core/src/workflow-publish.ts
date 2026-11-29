@@ -206,23 +206,31 @@ const activate = async (
 };
 
 /**
- * The statement that records who made workflow `id`'s version live,
- * `by`, and from which draft revision (null: a roll back, made from
- * none), in the batch that makes it live, after the statement that did
- * (whose trigger cleared both) and only if `live` holds: what its
- * draft's object follows (draft-store.ts, the fence).
+ * The statement that records who published version `version` of
+ * workflow `id`, `by`, and from which draft revision, in the batch that
+ * makes it live, after the statement that did (whose trigger cleared
+ * both): only while `version` is the one live, so a retry after another
+ * publish never writes over that one's, and only if `live` holds. What
+ * its draft's object follows (draft-store.ts, the fence).
  */
 export const madeLiveOf = (
   env: Env,
   id: string,
-  revision: number | null,
+  version: number,
+  revision: number,
   by: Who,
   live: SQL
 ): BatchItem<"sqlite"> =>
   drizzle(env.DB)
     .update(workflowResources)
     .set({ draftFromRevision: revision, draftMadeLiveBy: by })
-    .where(and(eq(workflowResources.id, id), live));
+    .where(
+      and(
+        eq(workflowResources.id, id),
+        eq(workflowResources.currentVersion, version),
+        live
+      )
+    );
 
 /**
  * How a workflow's draft is published (publish.ts): its one file,

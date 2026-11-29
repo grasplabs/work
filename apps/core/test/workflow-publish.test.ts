@@ -14,7 +14,7 @@ import {
 } from "../src/object-drafts.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { check, publish, rollback } from "../src/publish.ts";
+import { check, publish, restoreVersion } from "../src/publish.ts";
 import {
   createTriggerResource,
   setTriggerEnabled,
@@ -36,14 +36,14 @@ import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
 
-// Publishing a workflow's draft and rolling back to one of its versions
-// (publish.ts, workflow-publish.ts), from their threat model: a draft
-// written over a stale read never lands, each write is a checkpoint to
-// restore; what goes live is the draft the builder read; every trigger,
-// a disabled one too, starts the version that goes live, audited on it
-// with the batch that makes it live; a run keeps the version it started on; and a batch whose answer was
-// lost, tried again, is answered as the roll back it is. Each test makes
-// its own people and workflows.
+// Publishing a workflow's draft, and restoring one of its versions as the
+// draft to publish again (publish.ts, workflow-publish.ts), from their
+// threat model: a draft written over a stale read never lands, each write
+// is a checkpoint to restore; what goes live is the draft the builder
+// read; every trigger, a disabled one too, starts the version that goes
+// live, audited on it with the batch that makes it live; a run keeps the
+// version it started on; nothing but a publish changes what is live.
+// Each test makes its own people and workflows.
 
 /** Writes `text` into workflow `id`'s draft over the revision it is at. */
 const saved = async (by: Identity, id: string, text: string) => {
@@ -166,12 +166,17 @@ describe("a workflow's draft", () => {
     const restored = await restoreInObject(
       await workflowDrafted(env, ada, workflow.id),
       ada,
-      oldest.number,
+      { checkpoint: oldest.number },
       2
     );
     const now = await workflowDraft(env, ada, workflow.id);
     const staleRestore = await outcome(
-      restoreInObject(await workflowDrafted(env, ada, workflow.id), ada, 1, 2)
+      restoreInObject(
+        await workflowDrafted(env, ada, workflow.id),
+        ada,
+        { checkpoint: 1 },
+        2
+      )
     );
 
     expect({
@@ -334,23 +339,15 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
     });
   });
 
-  it("rolls back to an earlier version, its label kept, its triggers starting it and its draft moved onto it", async () => {
+  it("restores an earlier version as the draft, changing nothing live, and publishes it as a new version its triggers start", async () => {
     const admin = await person("admin");
-    const workflow = await publishedWorkflow(
-      admin,
-      greetingOf(undefined, "Version 1")
-    );
+    const first = greetingOf(undefined, "Version 1");
+    const workflow = await publishedWorkflow(admin, first);
     const trigger = await scheduled(admin, workflow.id);
-    const [first] = await workflowVersions(env, admin, workflow.id);
     await saved(admin, workflow.id, greetingOf(undefined, "Version 2"));
     await published(admin, workflow.id);
-    // Unpublished work, discarded by the roll back the builder confirms.
-    await saved(admin, workflow.id, greetingOf(undefined, "Unpublished"));
     const { revision } = await workflowDraft(env, admin, workflow.id);
-    const unseen = await outcome(
-      rollback(env, workflowKind, admin, workflow.id, 1, revision - 1)
-    );
-    const back = await rollback(
+    const restored = await restoreVersion(
       env,
       workflowKind,
       admin,
@@ -359,138 +356,34 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       revision
     );
     const draft = await workflowDraft(env, admin, workflow.id);
-
-    expect({
-      unseen,
-      back: { version: back.version, label: back.label },
-      trigger: await followedBy(trigger),
-      draft: draft.source,
-    }).toStrictEqual({
-      unseen: "draft.conflict",
-      back: { version: 1, label: first?.label },
-      trigger: [2, 1],
-      draft: greetingOf(undefined, "Version 1"),
-    });
-  });
-
-  it("answers a roll back whose batch landed but whose answer was lost as made, when the batch is tried again", async () => {
-    const admin = await person("admin");
-    const workflow = await publishedWorkflow(
+    const before = await followedBy(trigger);
+    const again = await publish(
+      env,
+      workflowKind,
       admin,
-      greetingOf(undefined, "Version 1")
+      workflow.id,
+      restored.revision
     );
-    const trigger = await scheduled(admin, workflow.id);
-    await saved(admin, workflow.id, greetingOf(undefined, "Version 2"));
-    await published(admin, workflow.id);
-    await saved(admin, workflow.id, greetingOf(undefined, "Unpublished"));
-    const { revision } = await workflowDraft(env, admin, workflow.id);
-    // D1 commits the batch that makes the version live, and the answer is
-    // lost on its way back: the batch is tried again (`retriedBatch`).
-    let lost = false;
-    const lossy: Env = {
-      ...env,
-      DB: new Proxy(env.DB, {
-        get: (target, name): unknown => {
-          if (name !== "batch") {
-            // Called on D1 itself: its private fields aren't the proxy's.
-            const value: unknown = Reflect.get(target, name);
-            return typeof value === "function" ? value.bind(target) : value;
-          }
-          return async (statements: D1PreparedStatement[]) => {
-            const result = await target.batch(statements);
-            if (!lost && activates(statements)) {
-              lost = true;
-              throw new Error("Network connection lost.");
-            }
-            return result;
-          };
-        },
-      }),
-    };
-    const back = await outcome(
-      rollback(lossy, workflowKind, admin, workflow.id, 1, revision)
-    );
-    const draft = await workflowDraft(env, admin, workflow.id);
-    const events = await allEvents({ kind: "workflow", id: workflow.id });
-    const discarded = events.filter(
-      ({ action, target }) =>
-        action === "draft.discarded" && target?.id === workflow.id
-    );
+    const [newest] = await workflowVersions(env, admin, workflow.id);
+    const { source } = await workflowDraft(env, admin, workflow.id);
 
     expect({
-      lost,
-      back,
-      // Each audited once, though the roll back's batch ran twice.
-      trigger: await followedBy(trigger),
+      restored: { revision: restored.revision, base: restored.base },
       draft: draft.source,
-      discarded: discarded.length,
+      before,
+      again: again.version,
+      triggers: await followedBy(trigger),
+      newest: { version: newest?.version, label: newest?.label !== null },
+      source,
     }).toStrictEqual({
-      lost: true,
-      back: "ok",
-      trigger: [2, 1],
-      draft: greetingOf(undefined, "Version 1"),
-      discarded: 1,
-    });
-  });
-
-  it("keeps a write that lands between a roll back's lost answer and its retry", async () => {
-    const admin = await person("admin");
-    const workflow = await publishedWorkflow(
-      admin,
-      greetingOf(undefined, "Version 1")
-    );
-    await saved(admin, workflow.id, greetingOf(undefined, "Version 2"));
-    await published(admin, workflow.id);
-    await saved(admin, workflow.id, greetingOf(undefined, "Unpublished"));
-    const { revision } = await workflowDraft(env, admin, workflow.id);
-    // D1 commits the roll back's batch and loses its answer; a builder
-    // writes the draft before the batch is tried again.
-    let lost = false;
-    const lossy: Env = {
-      ...env,
-      DB: new Proxy(env.DB, {
-        get: (target, name): unknown => {
-          if (name !== "batch") {
-            // Called on D1 itself: its private fields aren't the proxy's.
-            const value: unknown = Reflect.get(target, name);
-            return typeof value === "function" ? value.bind(target) : value;
-          }
-          return async (statements: D1PreparedStatement[]) => {
-            const result = await target.batch(statements);
-            if (!lost && activates(statements)) {
-              lost = true;
-              await saved(
-                admin,
-                workflow.id,
-                greetingOf(undefined, "Written meanwhile")
-              );
-              throw new Error("Network connection lost.");
-            }
-            return result;
-          };
-        },
-      }),
-    };
-    const back = await outcome(
-      rollback(lossy, workflowKind, admin, workflow.id, 1, revision)
-    );
-    const draft = await workflowDraft(env, admin, workflow.id);
-    const events = await allEvents({ kind: "workflow", id: workflow.id });
-    const discarded = events.filter(
-      ({ action, target }) =>
-        action === "draft.discarded" && target?.id === workflow.id
-    );
-
-    expect({
-      lost,
-      back,
-      draft: draft.source,
-      discarded: discarded.length,
-    }).toStrictEqual({
-      lost: true,
-      back: "ok",
-      draft: greetingOf(undefined, "Written meanwhile"),
-      discarded: 1,
+      restored: { revision: revision + 1, base: 2 },
+      draft: first,
+      // Restoring changes nothing live.
+      before: [2],
+      again: 3,
+      triggers: [2, 3],
+      newest: { version: 3, label: true },
+      source: first,
     });
   });
 });

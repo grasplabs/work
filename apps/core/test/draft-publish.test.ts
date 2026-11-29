@@ -766,6 +766,35 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("restores a version from before the one live as the draft, live untouched, and publishes it as a new version", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await publishing(builder, app, deskSaying("Approve"));
+    await publishing(builder, app, deskSaying("Sign"));
+    const { revision } = await builder.api.drafts.get(subject);
+
+    const restored = await builder.api.versions.restore(subject, 1, revision);
+    const draft = await builder.api.drafts.get(subject);
+    const before = await liveOf(builder, app);
+    const live = await builder.api.drafts.publish(subject, draft.revision);
+
+    const files = await builder.api.versions.files(subject, 3);
+    expect({
+      restored: { revision: restored.revision, base: restored.base },
+      draft: draft.changed,
+      before,
+      live: live.version,
+      desk: files["src/routes/index.tsx"],
+    }).toStrictEqual({
+      restored: { revision: revision + 1, base: 2 },
+      draft: ["src/routes/index.tsx"],
+      before: 2,
+      live: 3,
+      desk: deskSaying("Approve")["src/routes/index.tsx"],
+    });
+  });
+
   it("keeps a draft left over an older version, written back to that version, as a change over the live one", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);

@@ -107,7 +107,8 @@ export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
     subject,
     live,
     object: () => draftWatch(env, subject),
-    madeLive: (revision, by, made) => madeLiveOf(env, id, revision, by, made),
+    madeLive: (version, revision, by, made) =>
+      madeLiveOf(env, id, version, revision, by, made),
   };
 };
 
@@ -219,7 +220,7 @@ const saveText = async (
   const after = await shown(env, by, input, revision + 1, source);
   const drafted = await workflowDrafted(env, by, input);
   await admit?.();
-  const draft = await writeToObject(env, drafted, by, {
+  const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
     ...(chat === undefined

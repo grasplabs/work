@@ -11,7 +11,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatWork } from "../src/drafts.ts";
 import {
   buildingApisIn,
   chatOf,
@@ -169,11 +168,12 @@ describe("the agent building an independent workflow", () => {
       problems: [],
       test: { status: "completed", result: { status: "done" } },
     });
-    // Its edit is the chat's work, waiting in the draft for the person to
-    // publish: the workflow's live version is still the person's.
-    const worked = await chatWork(env, {
-      workspaceId: chat.id,
-      chatId: chat.chat.id,
+    // Its edit is the chat's, whose page carries on in it, waiting in the
+    // draft for the person to publish: the workflow's live version is
+    // still the person's.
+    const worked = await person.api.chats.forSubject({
+      kind: "workflow",
+      id: made.id,
     });
     const draft = await person.api.drafts.get({
       kind: "workflow",
@@ -184,11 +184,11 @@ describe("the agent building an independent workflow", () => {
       id: made.id,
     });
     expect({
-      worked: worked.map(({ kind, id }) => ({ kind, id })),
+      worked: worked?.id,
       changed: draft.changed,
       versions: versions.length,
     }).toStrictEqual({
-      worked: [{ kind: "workflow", id: made.id }],
+      worked: chat.chat.id,
       changed: ["workflow.json"],
       versions: 1,
     });
