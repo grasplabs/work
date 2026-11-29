@@ -9,7 +9,9 @@
  * What a card may carry is what the event does (src/alerts/alert.ts):
  * identifiers, codes, counts and times, an organization's name as the
  * admin keeps it, and an import's error message, redacted and cut short.
- * Nothing anyone wrote in Grasp. Times are in UTC, and say so.
+ * Nothing anyone wrote in Grasp. Each channel writes the times its own
+ * way (`AlertTime`): mail in UTC, saying so, Discord in each reader's
+ * own zone.
  */
 import "@tanstack/react-start/server-only";
 import { operationErrorWords } from "../hosting/words.ts";
@@ -51,8 +53,8 @@ export interface AlertField {
 export interface AlertCard {
   what: string;
   about: string;
-  lines: string[];
-  next: string[];
+  lines: AlertWords[];
+  next: AlertWords[];
   fields: AlertField[];
   link: string | null;
   tone: "failure" | "recovery" | "test";
@@ -133,14 +135,48 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", {
 });
 
 /**
- * `date` as a clock in UTC, "07:33 UTC", with its day when it isn't the
- * day of `at`: "27 Nov 22:10 UTC".
+ * A time in an alert's words, which each channel writes its own way:
+ * mail in UTC, saying so, and Discord in each reader's own zone.
  */
-const clock = (date: Date, at: Date): string => {
-  const time = `${date.toISOString().slice(11, 16)} UTC`;
-  const day = dayFormat.format(date);
-  return day === dayFormat.format(at) ? time : `${day} ${time}`;
-};
+export interface AlertTime {
+  time: Date;
+  /** Whether it's on another day than the alert, so its date is written too. */
+  withDay: boolean;
+}
+
+/** An alert's words: its text, and the times in it. */
+export type AlertWords = readonly (string | AlertTime)[];
+
+/** `date` in the words of an alert of `at`: with its date when that's another day, in UTC. */
+const clock = (date: Date, at: Date): AlertTime => ({
+  time: date,
+  withDay: dayFormat.format(date) !== dayFormat.format(at),
+});
+
+/** Words written as a template: its text, and the times put in it. */
+const say = (
+  text: TemplateStringsArray,
+  ...values: readonly (string | number | AlertTime)[]
+): AlertWords =>
+  text.flatMap((part, index) => {
+    const value = values[index];
+    if (value === undefined) {
+      return [part];
+    }
+    return [part, typeof value === "object" ? value : String(value)];
+  });
+
+/** `words` as mail writes them: each time in UTC, "07:33 UTC", or "27 Nov 22:10 UTC" on another day. */
+export const utcText = (words: AlertWords): string =>
+  words
+    .map((part) => {
+      if (typeof part === "string") {
+        return part;
+      }
+      const time = `${part.time.toISOString().slice(11, 16)} UTC`;
+      return part.withDay ? `${dayFormat.format(part.time)} ${time}` : time;
+    })
+    .join("");
 
 const units = [
   ["day", 86_400_000],
@@ -197,8 +233,8 @@ interface Parts {
   /** What happened, said of one, and of several. */
   what: readonly [string, string];
   about: string;
-  line: string;
-  next: string;
+  line: AlertWords;
+  next: AlertWords;
   fields: AlertField[];
 }
 
@@ -213,8 +249,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
-      line: `${event.releaseId} didn't import at ${clock(at, at)}. ${why}`,
-      next: `It is tried again automatically, next at ${clock(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
+      line: say`${event.releaseId} didn't import at ${clock(at, at)}. ${why}`,
+      next: say`It is tried again automatically, next at ${clock(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }
@@ -226,8 +262,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Release imported", "Releases imported"],
       about: event.releaseId,
-      line: `${event.releaseId} imported at ${clock(at, at)}, ${after}.`,
-      next: nothingToDo,
+      line: say`${event.releaseId} imported at ${clock(at, at)}, ${after}.`,
+      next: [nothingToDo],
       fields: stageOnly,
     };
   }
@@ -236,8 +272,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Rollout halted", "Rollouts halted"],
       about: `${channel} ${event.releaseId}`,
-      line: `The ${channel} rollout of ${event.releaseId} halted at ${clock(at, at)}: ${counted(event.failed, "organization")} failed on it since ${clock(new Date(event.since), at)}, and ${event.done} are done.`,
-      next: `Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
+      line: say`The ${channel} rollout of ${event.releaseId} halted at ${clock(at, at)}: ${counted(event.failed, "organization")} failed on it since ${clock(new Date(event.since), at)}, and ${event.done} are done.`,
+      next: say`Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
       fields: stageOnly,
     };
   }
@@ -245,8 +281,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Rollouts paused", "Rollouts paused"],
       about: "Cloudflare's rate limit",
-      line: `Cloudflare refused the deployer token at ${clock(at, at)} for making too many requests, so no organization starts deploying until ${clock(new Date(event.until), at)}.`,
-      next: `Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
+      line: say`Cloudflare refused the deployer token at ${clock(at, at)} for making too many requests, so no organization starts deploying until ${clock(new Date(event.until), at)}.`,
+      next: say`Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
       fields: stageOnly,
     };
   }
@@ -261,8 +297,10 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Set aside from its rollout", "Set aside from their rollouts"],
       about: name,
-      line: `${name} was set aside from the rollout of ${event.releaseId} at ${when}: its deploys kept failing for a reason in the platform, not in the release. ${deployWhy(event.code)}`,
-      next: "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
+      line: say`${name} was set aside from the rollout of ${event.releaseId} at ${when}: its deploys kept failing for a reason in the platform, not in the release. ${deployWhy(event.code)}`,
+      next: [
+        "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
+      ],
       fields: fields(event.code),
     };
   }
@@ -273,8 +311,10 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
         "Urgent: deploys failed, restores refused",
       ],
       about: name,
-      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the release before was refused: that release can't open what this one stored. ${deployWhy(event.code)}`,
-      next: "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the release before was refused: that release can't open what this one stored. ${deployWhy(event.code)}`,
+      next: [
+        "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+      ],
       fields: fields(event.code),
     };
   }
@@ -285,8 +325,10 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
         "Urgent: deploys and restores failed",
       ],
       about: name,
-      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
-      next: "It may serve nothing. Someone needs to look at its Setup page now.",
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
+      next: [
+        "It may serve nothing. Someone needs to look at its Setup page now.",
+      ],
       fields: fields(event.code),
     };
   }
@@ -294,8 +336,10 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     return {
       what: ["Deploy failed", "Deploys failed"],
       about: name,
-      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code)}`,
-      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code)}`,
+      next: [
+        "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+      ],
       fields: fields(event.code),
     };
   }
@@ -306,8 +350,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   return {
     what: ["Deploy recovered", "Deploys recovered"],
     about: name,
-    line: `${name} deployed ${event.releaseId} at ${when}, ${after}.`,
-    next: nothingToDo,
+    line: say`${name} deployed ${event.releaseId} at ${when}, ${after}.`,
+    next: [nothingToDo],
     fields: fields(),
   };
 };
@@ -332,7 +376,8 @@ export const cardOf = (
     what: first.what[parts.length === 1 ? 0 : 1],
     about: parts.map(({ about }) => about).join(", "),
     lines: parts.map(({ line }) => line),
-    next: [...new Set(parts.map(({ next }) => next))],
+    // The same words once: what happens next, as several share it.
+    next: [...new Map(parts.map(({ next }) => [utcText(next), next])).values()],
     fields: first.fields.filter((field) =>
       parts.every(({ fields }) =>
         fields.some(
@@ -362,8 +407,8 @@ const mailOf = (
     ),
     text: [
       ...(test ? [testLine] : []),
-      card.lines.join("\n"),
-      card.next.join(" "),
+      card.lines.map(utcText).join("\n"),
+      card.next.map(utcText).join(" "),
       card.fields.map(({ name, value }) => `${name}: ${value}`).join("\n"),
     ].join("\n\n"),
   };

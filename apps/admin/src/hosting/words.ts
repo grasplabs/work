@@ -60,23 +60,23 @@ const operationWords: Readonly<Record<ProvisionOperationErrorCode, string>> = {
   wfp_schedule_unqualified:
     "A Worker has cron triggers, which Workers for Platforms doesn't document for user Workers.",
   upload_unobserved:
-    "A script isn't at the release's Durable Object migration after its upload.",
+    "After its upload, a Worker didn't show the release's Durable Object migration, so the upload may not have taken.",
   probe_unqualified:
-    "There's no qualified way to probe core in a Workers for Platforms namespace yet, so its hostname stays unpublished.",
+    "Grasp can't run its signed health check on an organization in a Workers for Platforms namespace yet, so its address stays unpublished.",
   probe_unanswered:
-    "Core didn't answer the admin's signed probe, as a core from a release before the probe doesn't.",
+    "The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
   probe_identity_mismatch:
-    "Core answered the probe as another client or another version than the one live.",
+    "The signed health check was answered as another organization, or by another version than the one live.",
   probe_binding_unanswered:
-    "A private binding the release gives core didn't answer the probe.",
+    "One of the databases, buckets or services the release uses didn't answer the signed health check.",
   probe_clock_unarmed:
-    "Core's clock or connect's isn't armed with tasks after the probe.",
+    "Its scheduled tasks weren't set to run after the signed health check.",
   probe_release_mismatch:
-    "Core answered the probe as another release than the one deployed, or as none.",
+    "The signed health check was answered by a different release than the one just deployed, or reported no release.",
   probe_schema_mismatch:
-    "A database core binds is behind the release's last migration for it: not every migration applied.",
+    "One of its databases isn't on the release's latest version: not every database change was applied.",
   probe_assets_not_ready:
-    "Core's frontend still answered Cloudflare's stub for static files that aren't deployed yet.",
+    "Its web pages weren't served yet: Cloudflare still answered with its placeholder for files that aren't deployed.",
   snapshot_unavailable:
     "Cloudflare gave no Time Travel bookmark of a database, so nothing was migrated without a restore point.",
   phase_out_of_order:
@@ -94,7 +94,7 @@ const operationWords: Readonly<Record<ProvisionOperationErrorCode, string>> = {
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_rolled_back:
-    "It failed its probe once live, so it was rolled back to the release before on its own: look at the release before releasing it again.",
+    "It failed its signed health check once live, so it was put back on the release before by itself: find out why before releasing it again.",
   release_behind_migration:
     "That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
   rollback_past_chat_storage:
@@ -106,7 +106,7 @@ const operationWords: Readonly<Record<ProvisionOperationErrorCode, string>> = {
   restore_failed:
     "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
-    "A try stopped without recording why: Cloudflare ended the admin's run, most often past its memory or CPU limit. Look at the admin's Workers Logs from then for the outcome.",
+    "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
 };
 
 /**
@@ -150,11 +150,11 @@ export const operationErrorWords = (code: string): string => {
   }
   const step = attemptLost.exec(code)?.groups?.step;
   if (step !== undefined) {
-    return `A try stopped in its ${step} step without recording why: Cloudflare ended the admin's run, most often past its memory or CPU limit. Look at the admin's Workers Logs from then for the outcome.`;
+    return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
   }
   return code.startsWith("cloudflare_")
-    ? "Cloudflare refused a call: its status and error codes are in the code."
-    : "The deploy steps stopped it: the code says why.";
+    ? "Cloudflare refused a request the deploy needed: the code names its status and error."
+    : "A step of the deploy stopped it: the code says why.";
 };
 
 /**

@@ -47,9 +47,14 @@ const deployFailed: AlertEvent = {
 const shown = (text: string) =>
   text.replaceAll(/\\(?<character>.)/gu, "$<character>");
 
-/** Whether `text` has a character Discord's markdown reads that isn't escaped. */
+/**
+ * Whether `text` has a character Discord's markdown reads that isn't
+ * escaped, but in the timestamps the card writes itself.
+ */
 const unescaped = (text: string) =>
-  /[*_~`|<>#+\-[\]()@:]/u.test(text.replaceAll(/\\./gu, ""));
+  /[*_~`|<>#+\-[\]()@:]/u.test(
+    text.replaceAll(/<t:\d+:[tf]>/gu, "").replaceAll(/\\./gu, "")
+  );
 
 /** `embed` as a reader sees it: its title, description and fields unescaped. */
 const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
@@ -100,8 +105,8 @@ describe("the Discord alert card", () => {
     expect(read(card)).toStrictEqual({
       title: "Release didn't import: 26.11.952",
       description: [
-        "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.",
-        "It is tried again automatically, next at 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "26.11.952 didn't import at <t:1795851192:t>. Its manifest is larger than the 1.9 MB a manifest may be.",
+        "It is tried again automatically, next at <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
         "[Open in the admin dashboard](https://admin.grasp.test/platform/releases)",
       ].join("\n\n"),
       fields: ["Code: `manifest_too_large`", "Stage: staging"],
@@ -129,7 +134,7 @@ describe("the Discord alert card", () => {
     );
 
     expect(read(card).description.split("\n\n")[0]).toBe(
-      "26.11.953 didn't import at 07:33 UTC. It failed with this error: Unexpected end of input"
+      "26.11.953 didn't import at <t:1795851192:t>. It failed with this error: Unexpected end of input"
     );
     expect(read(card).fields).toStrictEqual(["Stage: staging"]);
   });
@@ -149,7 +154,7 @@ describe("the Discord alert card", () => {
     expect(read(card)).toStrictEqual({
       title: "Release imported: 26.11.952",
       description:
-        "26.11.952 imported at 09:23 UTC, after failing for 1 hour 50 minutes.\n\nNobody needs to do anything.",
+        "26.11.952 imported at <t:1795857820:t>, after failing for 1 hour 50 minutes.\n\nNobody needs to do anything.",
       fields: ["Stage: staging"],
       color: green,
       url: undefined,
@@ -173,7 +178,7 @@ describe("the Discord alert card", () => {
     expect(read(card)).toStrictEqual({
       title: "Releases imported: 26.11.952, 26.11.953",
       description: [
-        "26.11.952 imported at 09:23 UTC, after failing for 1 hour 50 minutes.\n26.11.953 imported at 09:23 UTC, after failing for 55 minutes.",
+        "26.11.952 imported at <t:1795857820:t>, after failing for 1 hour 50 minutes.\n26.11.953 imported at <t:1795857820:t>, after failing for 55 minutes.",
         "Nobody needs to do anything.",
       ].join("\n\n"),
       fields: ["Stage: staging"],
@@ -186,7 +191,7 @@ describe("the Discord alert card", () => {
     expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
       title: "Deploy failed: Acme",
       description: [
-        "The deploy of 26.11.7 to Acme failed at 07:33 UTC. It failed its probe once live, so it was rolled back to the release before on its own: look at the release before releasing it again.",
+        "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It failed its signed health check once live, so it was put back on the release before by itself: find out why before releasing it again.",
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
         `[Open in the admin dashboard](${link})`,
       ].join("\n\n"),
@@ -256,7 +261,7 @@ describe("the Discord alert card", () => {
       {
         title: "Deploy recovered: Acme",
         description: [
-          "Acme deployed 26.11.8 at 07:33 UTC, after failing for 3 hours 12 minutes.",
+          "Acme deployed 26.11.8 at <t:1795851192:t>, after failing for 3 hours 12 minutes.",
           "Nobody needs to do anything.",
         ],
         fields: ["Organization ID: `acme`", "Stage: staging"],
@@ -265,7 +270,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at 07:33 UTC, and going back to the release before was refused: that release can't open what this one stored. Core answered the probe as another release than the one deployed, or as none.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and going back to the release before was refused: that release can't open what this one stored. The signed health check was answered by a different release than the one just deployed, or reported no release.",
           "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
@@ -278,7 +283,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy and restore failed: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at 07:33 UTC, and putting the release before back failed too. Core didn't answer the admin's signed probe, as a core from a release before the probe doesn't.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "It may serve nothing. Someone needs to look at its Setup page now.",
         ],
         fields: [
@@ -291,7 +296,7 @@ describe("the Discord alert card", () => {
       {
         title: "Set aside from its rollout: Acme",
         description: [
-          "Acme was set aside from the rollout of 26.11.7 at 07:33 UTC: its deploys kept failing for a reason in the platform, not in the release. Cloudflare refused a call: its status and error codes are in the code.",
+          "Acme was set aside from the rollout of 26.11.7 at <t:1795851192:t>: its deploys kept failing for a reason in the platform, not in the release. Cloudflare refused a request the deploy needed: the code names its status and error.",
           "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
         ],
         fields: [
@@ -304,7 +309,7 @@ describe("the Discord alert card", () => {
       {
         title: "Rollout halted: Stable 26.11.7",
         description: [
-          "The Stable rollout of 26.11.7 halted at 07:33 UTC: 3 organizations failed on it since 27 Nov 22:10 UTC, and 4 are done.",
+          "The Stable rollout of 26.11.7 halted at <t:1795851192:t>: 3 organizations failed on it since <t:1795817400:f>, and 4 are done.",
           "Nothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.",
         ],
         fields: ["Stage: staging"],
@@ -313,7 +318,7 @@ describe("the Discord alert card", () => {
       {
         title: "Rollouts paused: Cloudflare's rate limit",
         description: [
-          "Cloudflare refused the deployer token at 07:33 UTC for making too many requests, so no organization starts deploying until 07:38 UTC.",
+          "Cloudflare refused the deployer token at <t:1795851192:t> for making too many requests, so no organization starts deploying until <t:1795851492:t>.",
           "Deploys under way wait it out and go on by themselves. Nobody needs to do anything.",
         ],
         fields: ["Stage: staging"],

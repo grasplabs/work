@@ -113,7 +113,7 @@ export const cloudLines: readonly CloudLine[] = [
       `Making sure ${hostname} is reachable and everything answers`,
     details: () => [
       "Its health check answers as the version just installed",
-      "It serves its pages, and answers the admin's signed probe as this organization, on this release and its schema",
+      "It serves its pages, and answers the signed health check as this organization, on this release and its schema",
       "Each of its databases, buckets and Durable Objects answers, and its clocks run",
     ],
   },

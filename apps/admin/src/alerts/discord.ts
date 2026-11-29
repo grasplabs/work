@@ -32,7 +32,7 @@ import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
 
 import { testLine as testWords } from "./message.ts";
-import type { AlertCard, AlertMessage } from "./message.ts";
+import type { AlertCard, AlertMessage, AlertWords } from "./message.ts";
 
 /** Discord's embed limits (Message resource, Embed Limits). */
 const limits = {
@@ -109,15 +109,19 @@ const fit = (tokens: readonly string[], max: number): string => {
 /**
  * `raw` shown as typed in Discord's markdown, on one line, at most `max`
  * characters: each character with a meaning escaped, and cut short
- * between characters, never inside an escape.
+ * between characters, never inside an escape. The spaces at its ends are
+ * kept: it may be a part of a line (`discordText`).
  */
-const plain = (raw: string, max: number): string =>
+const escaped = (raw: string, max: number): string =>
   fit(
-    charactersOf(oneLine(raw)).map((character) =>
+    charactersOf(raw.replaceAll(breaks, " ")).map((character) =>
       character.replaceAll(markdownCharacters, (meaning) => `\\${meaning}`)
     ),
     max
   );
+
+/** `raw` as `escaped` shows it, trimmed: a line, a title or a field of its own. */
+const plain = (raw: string, max: number): string => escaped(oneLine(raw), max);
 
 /**
  * `raw` as inline code, which Discord shows as typed: nothing in it
@@ -135,6 +139,22 @@ const testLine = `**${testWords}**`;
 /** The most characters of one line of a card's description. */
 const lineMax = 1000;
 
+/**
+ * `words` as Discord shows them, at most about `max` characters: their
+ * text escaped (`plain`), and each time as Discord's timestamp, which
+ * every reader sees in their own zone and which never changes after it's
+ * posted: the time (`t`), or its date and time on another day (`f`).
+ */
+const discordText = (words: AlertWords, max: number): string =>
+  words
+    .map((part) =>
+      typeof part === "string"
+        ? escaped(part, max)
+        : `<t:${Math.floor(part.time.getTime() / 1000)}:${part.withDay ? "f" : "t"}>`
+    )
+    .join("")
+    .trim();
+
 /** `link` in a markdown link's parentheses: one of its own ends nothing. */
 const linkTarget = (link: string): string =>
   link.replaceAll("(", "%28").replaceAll(")", "%29");
@@ -148,8 +168,8 @@ export const embedOf = (card: AlertCard): DiscordEmbed => {
   const title = `${test ? "Test: " : ""}${card.what}: `;
   const paragraphs = [
     ...(test ? [testLine] : []),
-    card.lines.map((line) => plain(line, lineMax)).join("\n"),
-    plain(card.next.join(" "), lineMax),
+    card.lines.map((line) => discordText(line, lineMax)).join("\n"),
+    card.next.map((next) => discordText(next, lineMax)).join(" "),
     ...(card.link === null
       ? []
       : [`[Open in the admin dashboard](${linkTarget(card.link)})`]),

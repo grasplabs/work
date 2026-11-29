@@ -624,8 +624,8 @@ CREATE TABLE t (id TEXT);`,
         title,
         // When it failed and is tried next, by the clock of the run.
         first: shown(description.split("\n\n")[0] ?? "").replaceAll(
-          /\d\d:\d\d UTC/gu,
-          "HH:MM UTC"
+          /<t:\d+:t>/gu,
+          "<t:…:t>"
         ),
         fields: fields.map(({ name, value }) => `${name}: ${value}`),
       }))
@@ -634,7 +634,7 @@ CREATE TABLE t (id TEXT);`,
       [
         {
           title: `Release didn't import: ${id}`,
-          first: `${id} didn't import at HH:MM UTC. Its manifest is larger than the 1.9 MB a manifest may be.`,
+          first: `${id} didn't import at <t:…:t>. Its manifest is larger than the 1.9 MB a manifest may be.`,
           fields: ["Code: `manifest_too_large`", "Stage: production"],
         },
       ],
@@ -667,7 +667,7 @@ CREATE TABLE t (id TEXT);`,
       fields: card?.fields.map(({ name }) => name),
       stored: [row?.event.includes("ghp_"), row?.event.includes("bbbb")],
     }).toStrictEqual({
-      first: `26.11.12 didn't import at 09:00 UTC. It failed with this error: ${safe.slice(0, 299)}…`,
+      first: `26.11.12 didn't import at <t:1795856400:t>. It failed with this error: ${safe.slice(0, 299)}…`,
       fields: ["Stage"],
       stored: [false, false],
     });
@@ -717,13 +717,18 @@ CREATE TABLE t (id TEXT);`,
       cards: 1,
       title: "Releases didn't import: 26.11.952, 26.11.953",
       description: [
-        "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read four times in a row.",
-        "It is tried again automatically, next at 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "26.11.952 didn't import at <t:1795851180:t>. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read four times in a row.",
+        "It is tried again automatically, next at <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
       ],
       // Their codes differ: each line says why.
       fields: ["Stage: production"],
       mail: ["Releases didn't import: 26.11.952, 26.11.953"],
     });
+    // Mail writes the same times in UTC, saying so.
+    expect(mail.sent[0]?.text?.split("\n\n").slice(0, 2)).toStrictEqual([
+      "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read four times in a row.",
+      "It is tried again automatically, next at 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+    ]);
   });
 
   it("tells of releases that recovered in the same run in one message, how long each failed", async () => {
@@ -765,7 +770,7 @@ CREATE TABLE t (id TEXT);`,
       cards: 1,
       title: "Releases imported: 26.11.952, 26.11.953",
       description: [
-        "26.11.952 imported at 09:23 UTC, after failing for 1 hour 50 minutes.\n26.11.953 imported at 09:23 UTC, after failing for 55 minutes.",
+        "26.11.952 imported at <t:1795857780:t>, after failing for 1 hour 50 minutes.\n26.11.953 imported at <t:1795857780:t>, after failing for 55 minutes.",
         "Nobody needs to do anything.",
       ],
       fields: ["Stage: production"],
