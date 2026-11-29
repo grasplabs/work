@@ -27,14 +27,20 @@ export const sealCodeModule = path.join(
 
 /**
  * What decides a seal, by path from core's folder: what core inspects,
- * generates, checks and packages (app-releases.ts `sealDraftRelease`,
- * and the modules it runs for that), the entry it keeps (draft-seals.ts),
- * the release manifest it writes, and the whole of the runtime, whose
- * host generates the App's modules and reads its manifest and definition.
+ * generates, checks, builds and packages (app-releases.ts
+ * `sealDraftRelease`, and the modules it runs for that: the builds and
+ * their cache, pages.ts, packages/build.ts and build-cache.ts; what the
+ * sandbox's answers are read as, sandboxed.ts; the definitions it seals,
+ * apps.ts `versionTree`, `storedDefinition` and `draftDefinition`; the
+ * stores' rules it writes, store-rules.ts), the entry it keeps
+ * (draft-seals.ts), the release manifest it writes and the canonical JSON
+ * and hashes it writes it with (shared's json.ts and encoding.ts), and the
+ * whole of the runtime, whose host generates the App's modules and reads
+ * its manifest and definition.
  * Not the rest of core: about half of it is imported on the way, and a
  * key of all of it would seal again at nearly every deploy.
  */
-const sealCode = [
+export const sealCode = [
   "src/app-releases.ts",
   "src/app-inspection.ts",
   "src/host-modules.ts",
@@ -42,27 +48,44 @@ const sealCode = [
   "src/check-evidence.ts",
   "src/migration-run.ts",
   "src/draft-seals.ts",
+  "src/pages.ts",
+  "src/packages/build.ts",
+  "src/build-cache.ts",
+  "src/sandboxed.ts",
+  "src/apps.ts",
+  "src/store-rules.ts",
   "../../packages/shared/src/app-releases.ts",
+  "../../packages/shared/src/json.ts",
+  "../../packages/shared/src/encoding.ts",
   "../../packages/runtime/src",
 ];
 
-/** Every file of `at`, a file or a folder, but tests, by path. */
+/**
+ * Every file of `at`, a file or a folder, but tests, by path: a test by
+ * its file's name, never by a folder it is in (a checkout's, say).
+ */
 const filesOf = (at: string): string[] =>
   statSync(at).isDirectory()
     ? readdirSync(at, { recursive: true, encoding: "utf-8" })
         .map((name) => path.join(at, name))
-        .filter((file) => statSync(file).isFile() && !file.includes(".test."))
+        .filter(
+          (file) =>
+            statSync(file).isFile() && !path.basename(file).includes(".test.")
+        )
     : [at];
 
-/** The version of the code that decides a seal: the hash of its files, in path order. */
-export const sealCodeVersion = (): string => {
+/**
+ * The version of the code that decides a seal: the hash of its files, in
+ * path order, from core's folder `root` (this one's, but in its tests).
+ */
+export const sealCodeVersion = (root: string = import.meta.dirname): string => {
   const hash = createHash("sha256");
   const files = sealCode
-    .flatMap((at) => filesOf(path.join(import.meta.dirname, at)))
+    .flatMap((at) => filesOf(path.join(root, at)))
     .toSorted();
   for (const file of files) {
     hash
-      .update(path.relative(import.meta.dirname, file))
+      .update(path.relative(root, file))
       .update("\0")
       .update(readFileSync(file))
       .update("\0");

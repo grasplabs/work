@@ -1,6 +1,5 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,9 +14,7 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { InfoIcon, LoaderIcon as Working } from "@grasp-os/ui/lib/icons";
-import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as pageI18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -55,8 +52,24 @@ type FrameQuestion =
 /** Printed, the page is the page alone: the bar over it stays off the paper. */
 const PRINT = "@media print";
 
+/**
+ * A narrow workspace bar, where the preview's controls give way too
+ * (preview-controls.tsx); never a frame's own bar, which is no container.
+ */
+const NARROW_BAR = "@container bar (width < 42rem)";
+
 const styles = stylex.create({
   status: { display: "flex", alignItems: "center", gap: space[2] },
+  // Where the workspace's bar is narrow (item-shell.tsx), the status's
+  // words give way to its spinner, said to a screen reader still.
+  words: {
+    position: { default: "static", [NARROW_BAR]: "absolute" },
+    width: { default: "auto", [NARROW_BAR]: size.hairline },
+    height: { default: "auto", [NARROW_BAR]: size.hairline },
+    overflow: { default: "visible", [NARROW_BAR]: "hidden" },
+    clipPath: { default: "none", [NARROW_BAR]: "inset(50%)" },
+    whiteSpace: "nowrap",
+  },
   // The bar over a frame: a hairline under it, never on paper.
   bar: {
     display: { default: "flex", [PRINT]: "none" },
@@ -64,23 +77,6 @@ const styles = stylex.create({
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colors.border,
-  },
-  // What a bare frame is doing, over its corner: nothing to press, so
-  // clicks go through it to the page. A width of its own, a toast's within
-  // the frame: Alert's words are measured by the room they get, so a box
-  // sized by its content would give them none. An opaque ground of its own,
-  // a popover's, under the Alert's tint and in its corners: the page under
-  // it never shows through.
-  notice: {
-    display: { default: "block", [PRINT]: "none" },
-    position: "absolute",
-    top: space[3],
-    insetInlineEnd: space[3],
-    width: `min(${size.toastWidth}, 100% - 2 * ${space[3]})`,
-    backgroundColor: colors.popover,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    pointerEvents: "none",
   },
   chrome: { gap: space[2], padding: space[3] },
   barEnd: { display: "flex", flexGrow: 1, justifyContent: "flex-end" },
@@ -121,21 +117,35 @@ const pausedFor = (question: FrameQuestion): Error => {
 };
 
 /**
- * What a frame says of a page that runs: that its preview is fixing a
- * problem, or shows an earlier build while the newest comes, or that a new
- * version waits for its unsaved edits; nothing while it does none of them.
+ * What a frame is doing with a page that runs, besides showing it: its
+ * preview fixing a problem, or showing an earlier build while the newest
+ * comes (`behind`), or a new version waiting for its unsaved edits
+ * (`updated`).
  */
-const useStatusWords = (state: PageState): string | undefined => {
+export type FrameStatus = "fixing" | "behind" | "updated";
+
+/** What a frame in `state` is doing besides showing its page, if anything. */
+const statusOf = (state: PageState): FrameStatus | undefined =>
+  state.status === "fixing" ||
+  state.status === "behind" ||
+  state.status === "updated"
+    ? state.status
+    : undefined;
+
+/** What a frame says of `status`; nothing while it does none of them. */
+const useStatusWords = (
+  status: FrameStatus | undefined
+): string | undefined => {
   const { t } = useLingui();
-  if (state.status === "fixing") {
+  if (status === "fixing") {
     // Calm, and never what went wrong: the agent hears that.
     return t`Fixing a problem…`;
   }
-  if (state.status === "behind") {
+  if (status === "behind") {
     // The page shown is the last that built: the newest comes in place.
     return t`Your latest changes are on their way…`;
   }
-  if (state.status === "updated") {
+  if (status === "updated") {
     // Only a page holding unsaved edits shows this: one with nothing
     // to lose switches at once.
     return t`A new version is ready: it opens once your changes are saved.`;
@@ -143,26 +153,35 @@ const useStatusWords = (state: PageState): string | undefined => {
   return undefined;
 };
 
-/** Whether the preview is at work on what it shows: fixing it, or bringing in the newest. */
-const working = (state: PageState): boolean =>
-  state.status === "fixing" || state.status === "behind";
-
-/** Whether the page runs: as it is, or while its preview works on it (`working`). */
+/** Whether the page runs: as it is, or while its preview works on it. */
 const runs = (state: PageState): boolean =>
-  state.status === "running" || working(state);
+  state.status === "running" ||
+  state.status === "fixing" ||
+  state.status === "behind";
 
-/** What the page's own bar says of a page that runs (`useStatusWords`). */
-const RunningStatus = ({ state }: { state: PageState }) => {
-  const words = useStatusWords(state);
-  if (words === undefined) {
-    return null;
-  }
+/**
+ * What a frame is doing (`status`), in a bar beside the page, never over
+ * it: a spinner while its preview works on what it shows, and a few
+ * words. Always there, empty while it does nothing, so a screen reader
+ * hears each change; it takes room the bar has free, so nothing moves as
+ * it comes and goes.
+ */
+export const FrameStatusLine = ({
+  status,
+}: {
+  status: FrameStatus | undefined;
+}) => {
+  const words = useStatusWords(status);
   return (
     <output {...stylex.props(styles.status)}>
-      {working(state) ? <Spinner /> : null}
-      <Text as="span" size="xs" color="muted">
-        {words}
-      </Text>
+      {status === "fixing" || status === "behind" ? <Spinner /> : null}
+      {words === undefined ? null : (
+        <span {...stylex.props(styles.words)}>
+          <Text as="span" size="xs" color="muted">
+            {words}
+          </Text>
+        </span>
+      )}
     </output>
   );
 };
@@ -420,9 +439,8 @@ type Update = "none" | "asking" | "saving";
 /**
  * The bar over a frame: the page's own chrome, `label` and the App's
  * name, which say an App drew what's below (`chrome`); or none, in the
- * App's workspace, whose own bar names the App already (`bare`): there
- * only what the page is doing shows, while it does, over the frame's
- * corner (`FrameNotice`).
+ * App's workspace, whose own bar names the App already and says what the
+ * page is doing (`bare`, `onStatus`).
  */
 type FrameBar = { kind: "chrome"; label?: string } | { kind: "bare" };
 
@@ -460,29 +478,9 @@ const FrameTop = ({
         {appName}
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
-        <RunningStatus state={state} />
+        <FrameStatusLine status={statusOf(state)} />
       </span>
     </header>
-  );
-};
-
-/**
- * What a frame with no bar of its own (`bare`) is doing, while it does:
- * over its corner, never in a row above it, which would come and go as
- * the page works and move the page under the person's pointer while they
- * use it. It has nothing to press, so clicks go through it to the page.
- */
-const FrameNotice = ({ state }: { state: PageState }) => {
-  const words = useStatusWords(state);
-  if (words === undefined) {
-    return null;
-  }
-  return (
-    <div {...stylex.props(styles.notice, fadeIn)}>
-      <Alert icon={working(state) ? Working : InfoIcon} live="polite">
-        <AlertTitle>{words}</AlertTitle>
-      </Alert>
-    </div>
   );
 };
 
@@ -524,6 +522,7 @@ const FramedPage = ({
   onEnded,
   onRunning,
   onFix,
+  onStatus,
 }: {
   source: FrameSource;
   /** The App's preview's: the draft's newest revision (`FrameProps`). */
@@ -551,8 +550,17 @@ const FramedPage = ({
   /** Told each time the page started and runs. */
   onRunning?: () => void;
   onFix?: FrameFix;
+  /** Told what the page is doing besides showing itself, and of none once the frame goes. */
+  onStatus?: (status?: FrameStatus) => void;
 }) => {
   const [state, setState] = useState<PageState>({ status: "loading" });
+  const status = statusOf(state);
+  useEffect(() => {
+    onStatus?.(status);
+    return () => {
+      onStatus?.();
+    };
+  }, [onStatus, status]);
   // Told once the page failed or its person signed out: the frame is
   // emptied then, and whatever holds it may let it go.
   const endedTo = useRef(onEnded);
@@ -763,7 +771,6 @@ const FramedPage = ({
           {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
         />
       </FrameCover>
-      {bar.kind === "bare" ? <FrameNotice state={state} /> : null}
     </div>
   );
 };
@@ -790,6 +797,8 @@ interface PageFrameProps {
   onReload?: () => void;
   /** Called once the pages failed or their person signed out. */
   onEnded?: PageEnded;
+  /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
+  onStatus?: (status?: FrameStatus) => void;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -813,6 +822,7 @@ export const PageFrame = ({
   bare = false,
   onReload,
   onEnded,
+  onStatus,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
@@ -826,6 +836,7 @@ export const PageFrame = ({
       {...(ownPath === undefined ? {} : { ownPath })}
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
+      {...(onStatus === undefined ? {} : { onStatus })}
     />
   );
 };
@@ -838,7 +849,8 @@ export const PageFrame = ({
  * `onEnded` is told once it failed (`FrameProps`). Without either, `revision`, the draft's
  * newest, comes into the open frame as it changes: each write shows
  * without starting it again, at the route it shows. In the workspace,
- * with no bar of its own (`bare`); on the draft's full page
+ * with no bar of its own (`bare`), what it is doing told to the
+ * workspace's (`onStatus`); on the draft's full page
  * (apps.$app.draft.tsx), at `at` with the page's address following it
  * (`onMoved`, `ownPath`), under the page's own chrome.
  */
@@ -856,6 +868,7 @@ export const PreviewFrame = ({
   onReload,
   onTestDataStale,
   onFix,
+  onStatus,
 }: {
   app: string;
   point?: number | undefined;
@@ -871,6 +884,8 @@ export const PreviewFrame = ({
   onRunning?: () => void;
   onTestDataStale?: () => void;
   onFix?: FrameFix;
+  /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
+  onStatus?: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
@@ -901,6 +916,7 @@ export const PreviewFrame = ({
       {...(onReload === undefined ? {} : { onReload })}
       {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
       {...(latest && onFix !== undefined ? { onFix } : {})}
+      {...(onStatus === undefined ? {} : { onStatus })}
     />
   );
 };

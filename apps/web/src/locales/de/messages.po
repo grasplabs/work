@@ -8170,7 +8170,7 @@ msgstr "Grasp baut gerade daran. Das dauert ein, zwei Minuten."
 msgid "Grasp is still putting the agreements in place. Your people’s links go out once that is done."
 msgstr "Grasp regelt noch die Vereinbarungen. Die Links Ihrer Leute werden verfügbar, sobald das erledigt ist."
 
-#: src/frame/setting-up.tsx
+#: src/apps/app-workspace.tsx
 msgid "Grasp is still working on it."
 msgstr "Grasp arbeitet noch daran."
 
@@ -19271,10 +19271,6 @@ msgstr "Grasp aktualisiert"
 msgctxt "what happened to a workflow run"
 msgid "Updates"
 msgstr "Verlauf"
-
-#: src/frame/setting-up.tsx
-msgid "Updating {name}…"
-msgstr "{name} wird aktualisiert…"
 
 #: src/brain/sources-page.tsx
 msgid "Upload"

@@ -119,6 +119,11 @@ const limitsOf = (kind: string): ((files: AppFiles) => Diagnostic[]) => {
 interface FailedBuild {
   ok: false;
   diagnostics: Diagnostic[];
+  /**
+   * The compiler was stopped at a bound before it finished (`compiled`):
+   * the limit was reached this time, which says nothing of the files.
+   */
+  stopped?: true;
 }
 
 /**
@@ -374,6 +379,7 @@ const compiled = async (
     }
     const failed: FailedBuild = {
       ok: false,
+      stopped: true,
       diagnostics: [
         {
           rule: "compile",
@@ -859,7 +865,11 @@ export const pageArtifact = async (
  * Builds the pages of an App's `files` (at `version`; null for a chat's
  * draft), within the build wait, the kit's modules too: whoever asked
  * hears `page.build_slow` rather than wait on a build that doesn't
- * answer, and `page.build_failed` when it doesn't build. They build
+ * answer, and `page.build_failed` when it doesn't build. A build the
+ * compiler was stopped on at a bound (`compiled`) is one that didn't
+ * finish, as a late one: `page.build_slow`, so whoever asked tries again
+ * rather than take it for pages that don't build (a preview pinned on the
+ * App's version in place of its draft, app-preview.ts). They build
  * together, one single page app from their route tree, with what it
  * loads and nothing else: the App's and the kit's modules the routes
  * reach. Files with no page build nothing (the compiler would refuse
@@ -894,6 +904,9 @@ export const versionPages = async (
     throw pageErrors.create("page.build_slow");
   }
   const [build, { modules: kit }] = loaded;
+  if (!build.ok && "stopped" in build) {
+    throw pageErrors.create("page.build_slow");
+  }
   if (!build.ok) {
     throw pageErrors.create("page.build_failed", buildFailed(version, build));
   }

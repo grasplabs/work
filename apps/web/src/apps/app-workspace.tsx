@@ -64,13 +64,13 @@ import { StatusBadge } from "../drafts/status-badge.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar, Updating } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { FrameCover } from "../pages/frame-cover.tsx";
-import { PageFrame } from "../pages/page-frame.tsx";
-import type { FrameFix } from "../pages/page-frame.tsx";
+import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
+import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
 import { useVersionPushes } from "../pages/use-version-pushes.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
@@ -84,11 +84,8 @@ import { useStatusMove } from "./app-status.tsx";
 import { DraftPreview, DraftPreviewLoading } from "./draft-preview.tsx";
 import { fixQuestion } from "./fix-with-grasp.ts";
 import { dismissMadeTip, showsMadeTip } from "./made-tip.ts";
-import {
-  PreviewControls,
-  previewWidths,
-  usePreviewControls,
-} from "./preview-controls.tsx";
+import { PreviewCanvas } from "./preview-canvas.tsx";
+import { PreviewControls, usePreviewControls } from "./preview-controls.tsx";
 import type {
   PreviewControlsProps,
   PreviewWidth,
@@ -201,9 +198,10 @@ const styles = stylex.create({
     minWidth: 0,
   },
   hidden: { display: "none" },
-  // The App, Code and Data stand in from the pane's edges as the
-  // reference's app shell sets every page in (28px under the bar, 24px at
-  // the sides, 32px at the foot), as Settings does itself.
+  // Code and Data stand in from the pane's edges as the reference's app
+  // shell sets every page in (28px under the bar, 24px at the sides, 32px
+  // at the foot), as Settings does itself. The App never does: it is the
+  // whole canvas (preview-canvas.tsx).
   inset: {
     boxSizing: "border-box",
     paddingTop: space[7],
@@ -239,8 +237,6 @@ const styles = stylex.create({
     animationDuration: duration.ui,
     animationTimingFunction: duration.ease,
   },
-  // A preview drawn narrower than its room, in the middle of it.
-  drawn: { width: "100%", marginInline: "auto" },
   padded: { padding: space[4] },
 });
 
@@ -329,12 +325,15 @@ const WorkspaceBar = ({
   chatId,
   onShared,
   preview,
+  status,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
+  /** What the preview's frame is doing besides showing the App. */
+  status?: FrameStatus | undefined;
   identity: Pick<Identity, "staff">;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: Draft | undefined;
@@ -360,6 +359,11 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
+          {/* What the preview is doing, beside its controls, never over the
+              App: there while it shows, so nothing moves as it speaks. */}
+          {view === "preview" && preview !== undefined ? (
+            <FrameStatusLine status={status} />
+          ) : null}
           {/* The preview's own controls stand with the actions, never on a
               row of their own: they give way first where the bar narrows. */}
           {view === "preview" && preview !== undefined ? (
@@ -471,20 +475,42 @@ const StaleTestData = ({ app }: { app: string }) => {
 };
 
 /**
- * The first build: Grasp's cursors assembling an App in the preview's
- * place (app-building/), until there is something to see.
+ * Grasp building or fixing the App with no version of it to show: Grasp's
+ * cursors assembling an App in the preview's place (app-building/), and
+ * one calm line, `step`. Only for work under way: a preview that merely
+ * opens shows the frame's spinner (frame-cover.tsx).
  */
-const FirstBuild = () => {
+const GraspAtWork = ({ step }: { step: string }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.building)}>
       <AppBuilding
         aria-label={t`Grasp is building`}
         style={styles.buildingPlace}
-        step={t`It shows here as soon as there is something to see.`}
+        step={step}
       />
     </div>
   );
+};
+
+/** The first build, until there is something to see. */
+const FirstBuild = () => {
+  const { t } = useLingui();
+  return (
+    <GraspAtWork
+      step={t`It shows here as soon as there is something to see.`}
+    />
+  );
+};
+
+/**
+ * A preview that broke while Grasp's turn still runs, with no version that
+ * works to show: a write on the way, never the error itself, which the
+ * next write's start tries again.
+ */
+const StillWorking = () => {
+  const { t } = useLingui();
+  return <GraspAtWork step={t`Grasp is still working on it.`} />;
 };
 
 /** Whether the App has no page to preview yet: nothing written to it and no version. */
@@ -672,8 +698,8 @@ const MadeTip = ({ app }: { app: string }) => {
 
 /**
  * What covers the preview's frame: a new App's first build while Grasp
- * sets it up (or that it isn't ready), or, broken mid-turn, that Grasp is
- * still at it; none otherwise, the frame showing its own state.
+ * sets it up (or that it isn't ready), or, failed to start mid-turn, that
+ * Grasp is still at it; none otherwise, the frame showing its own state.
  */
 const coverOf = ({
   setUp,
@@ -692,7 +718,7 @@ const coverOf = ({
   if (setUp === "setting-up") {
     return <FirstBuild />;
   }
-  return running && failed ? <Updating name={name} /> : null;
+  return running && failed ? <StillWorking /> : null;
 };
 
 /**
@@ -716,6 +742,7 @@ const PreviewArea = ({
   setUp,
   onFrame,
   onChanged,
+  onStatus,
 }: {
   app: App;
   /** The page it shows; its first while none was picked. */
@@ -733,6 +760,8 @@ const PreviewArea = ({
   onFrame: (state: "running" | "failed", at: number) => void;
   /** Told once the draft changed here. */
   onChanged: () => void;
+  /** Told what its frame is doing besides showing the App. */
+  onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
@@ -800,6 +829,7 @@ const PreviewArea = ({
             setStartFailed(false);
             onFrame("running", revision);
           }}
+          onStatus={onStatus}
           onTestDataStale={() => {
             setStaleAt(revision);
           }}
@@ -825,12 +855,15 @@ const LivePreview = ({
   at,
   width,
   building,
+  onStatus,
 }: {
   app: App;
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
   width: PreviewWidth;
   building?: { running: boolean };
+  /** Told what its frame is doing besides showing the App. */
+  onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
   const pushes = useVersionPushes([app.id])[app.id] ?? 0;
@@ -848,10 +881,7 @@ const LivePreview = ({
     );
   }
   return (
-    <section
-      aria-label={t`${name}, as your team sees it`}
-      {...stylex.props(styles.column, styles.drawn, previewWidths[width])}
-    >
+    <PreviewCanvas label={t`${name}, as your team sees it`} width={width}>
       <PageFrame
         app={app.id}
         at={at}
@@ -865,8 +895,9 @@ const LivePreview = ({
             setEndedAt(pushes);
           }
         }}
+        onStatus={onStatus}
       />
-    </section>
+    </PreviewCanvas>
   );
 };
 
@@ -945,11 +976,7 @@ const MainArea = ({
   modelDraft?: ModelDraft;
 }) => (
   <div {...stylex.props(styles.fill)}>
-    <div
-      {...stylex.props(
-        view === "preview" ? [styles.column, styles.inset] : styles.hidden
-      )}
-    >
+    <div {...stylex.props(view === "preview" ? styles.column : styles.hidden)}>
       {preview}
     </div>
     {view === "code" ? (
@@ -1198,6 +1225,9 @@ const Building = ({
     theirs,
     draft
   );
+  // What the preview's frame is doing besides showing the App, said in
+  // the bar beside its controls.
+  const [status, setStatus] = useState<FrameStatus>();
   return (
     <ItemShell
       bar={
@@ -1216,6 +1246,7 @@ const Building = ({
           preview={controls}
           running={busy}
           settingUp={settingUp}
+          status={status}
           view={view}
         />
       }
@@ -1244,6 +1275,7 @@ const Building = ({
               at={page}
               building={{ running }}
               key={`live/${reloads}`}
+              onStatus={setStatus}
               width={width}
             />
           ) : (
@@ -1256,6 +1288,7 @@ const Building = ({
               width={width}
               onChanged={reread}
               onFrame={onFrame}
+              onStatus={setStatus}
               running={running}
               setUp={setUp}
               shown={shown}

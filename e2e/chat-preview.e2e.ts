@@ -211,7 +211,12 @@ test("an App's own chat writes its page and server code, and its workspace previ
       "server code doesn't build",
       { timeout: 10_000 }
     );
-    await expect(preview.getByText("Fixing a problem…")).toBeVisible();
+    // Said in the bar beside the preview's controls, never over the App.
+    const fixing = page
+      .getByRole("status")
+      .filter({ hasText: "Fixing a problem…" });
+    await expect(fixing).toBeVisible();
+    await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
 
     // Once it builds, the frame takes it: started afresh, as the error the
     // page showed can't be taken back in place, its data kept.
@@ -223,7 +228,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
       timeout: 10_000,
     });
     await expect(frame.getByRole("button", { name: "Add more" })).toBeVisible();
-    await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
+    await expect(fixing).toHaveCount(0);
 
     // The Code view shows the draft the preview does, before anything is
     // published: the App's project as the agent wrote it, its last write

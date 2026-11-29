@@ -54,6 +54,7 @@ import { OpenedApp } from "./app-page.tsx";
 import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
+import type { PreviewWidth } from "./preview-controls.tsx";
 
 // An App's workspace against core's `apps` as the page reaches it over
 // RPC (the boundary from the web app), faked: only its builders get it,
@@ -335,7 +336,9 @@ const opened = async (
   /** Draft or Live, as the address says. */
   env: WorkspaceEnv = "draft",
   /** A checkpoint or a version History opened read-only, if any. */
-  shown?: ReadOnlyShown
+  shown?: ReadOnlyShown,
+  /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
+  width?: PreviewWidth
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -411,9 +414,11 @@ const opened = async (
       </SidebarProvider>
     ),
   });
+  // At the App's own address where the address says how wide the
+  // preview is drawn, as the app's route reads it (`usePreviewWidth`).
   const page = createRoute({
     getParentRoute: () => shell,
-    path: "/",
+    path: width === undefined ? "/" : "/apps/$app",
     loader: async () => await apps.get(),
   });
   const Page = () => {
@@ -447,7 +452,11 @@ const opened = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({
+      initialEntries: [
+        width === undefined ? "/" : `/apps/invoice-desk?width=${width}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -705,6 +714,7 @@ class PreviewingCore extends RpcTarget {
   readonly #refusal: string | undefined;
   readonly #bundle: PreviewBundle | undefined;
   readonly #held: Promise<unknown> | undefined;
+  readonly #neverBuilt = Promise.withResolvers<never>().promise;
 
   /** With `held`, the first open answers only once it settles. */
   constructor(
@@ -751,6 +761,11 @@ class PreviewingCore extends RpcTarget {
     }
     return await Promise.withResolvers<never>().promise;
   }
+
+  /** The build of a newer revision, for an open frame: on its way, and never here. */
+  async update(): Promise<never> {
+    return await this.#neverBuilt;
+  }
 }
 
 /**
@@ -772,47 +787,79 @@ const previewShown = () => {
   };
 };
 
+/** Whether Grasp is shown at work in the preview's place (app-building/). */
+const grasping = (): boolean =>
+  document.querySelector('[aria-label="Grasp is building"]') !== null;
+
+/**
+ * What the App's region (`name`) holds besides its frame, and whether its
+ * frame shows: words said there, or anything over the frame, would cover
+ * the App.
+ */
+const appRegion = (name: string) => {
+  const region = document.querySelector(`section[aria-label="${name}"]`);
+  const frame = region?.querySelector("iframe") ?? null;
+  return {
+    said: region?.textContent ?? null,
+    frame:
+      frame === null || frame.closest("[inert]") !== null ? "covered" : "shown",
+  };
+};
+
+/** The line in the workspace's bar that says what the preview is doing. */
+const barStatus = (): Element | null =>
+  document.querySelector('[data-slot="app-shell-header"] output');
+
 /**
  * The preview's frame starting as a browser's would: its document says
  * it listens, then its page says it has mounted, for the start the page
  * handed it.
  */
 const startFrame = async (): Promise<void> => {
-  const frame = document.querySelector("iframe");
-  if (frame === null) {
-    throw new Error("The preview has a frame");
-  }
-  // The frame's window, as a browser's would answer: happy-dom loads no
-  // frame's document.
-  const handed = vi.fn<(message: unknown) => void>();
-  const window_ = { postMessage: handed };
-  Object.defineProperty(frame, "contentWindow", { value: window_ });
-  const load =
-    new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
-  const tell = async (data: Record<string, unknown>): Promise<void> => {
-    await act(async () => {
-      // As the browser sends it: from the frame's window, its origin
-      // opaque.
-      window.dispatchEvent(
-        Object.assign(new Event("message"), {
-          data,
-          source: window_,
-          origin: "null",
-        })
-      );
-      await Promise.resolve();
-    });
-  };
-  await tell({ type: pageFrameReady, load, supported: true });
-  await vi.waitFor(() => {
-    expect(handed).not.toHaveBeenCalledTimes(0);
+  // What the page reads of the person's acts, which happy-dom lacks.
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: false },
   });
-  const [start] = handed.mock.calls[0] ?? [];
-  const { artifact, generation } = z
-    .object({ artifact: z.string(), generation: z.string() })
-    .parse(start);
-  await tell({ type: pageFrameMounted, load, artifact, generation });
-  await settled();
+  try {
+    const frame = document.querySelector("iframe");
+    if (frame === null) {
+      throw new Error("The preview has a frame");
+    }
+    // The frame's window, as a browser's would answer: happy-dom loads no
+    // frame's document.
+    const handed = vi.fn<(message: unknown) => void>();
+    const window_ = { postMessage: handed };
+    Object.defineProperty(frame, "contentWindow", { value: window_ });
+    const load =
+      new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
+    const tell = async (data: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        // As the browser sends it: from the frame's window, its origin
+        // opaque.
+        window.dispatchEvent(
+          Object.assign(new Event("message"), {
+            data,
+            source: window_,
+            origin: "null",
+          })
+        );
+        await Promise.resolve();
+      });
+    };
+    await tell({ type: pageFrameReady, load, supported: true });
+    await vi.waitFor(() => {
+      expect(handed).not.toHaveBeenCalledTimes(0);
+    });
+    const [start] = handed.mock.calls[0] ?? [];
+    const { artifact, generation } = z
+      .object({ artifact: z.string(), generation: z.string() })
+      .parse(start);
+    await tell({ type: pageFrameMounted, load, artifact, generation });
+    await settled();
+  } finally {
+    Reflect.deleteProperty(navigator, "userActivation");
+  }
 };
 
 /**
@@ -1119,6 +1166,8 @@ describe(AppWorkspace, () => {
       async () => await read.promise
     );
     const steps = [previewShown()];
+    // A load is the spinner's, never Grasp at work.
+    const illustrated = [grasping()];
     await act(async () => {
       read.resolve(draftOf("invoice-desk"));
       await Promise.resolve();
@@ -1128,23 +1177,18 @@ describe(AppWorkspace, () => {
     });
     await settled();
     steps.push(previewShown());
-    // What the page reads of the person's acts, which happy-dom lacks.
-    Object.defineProperty(navigator, "userActivation", {
-      configurable: true,
-      value: { isActive: false },
-    });
-    try {
-      await startFrame();
-    } finally {
-      Reflect.deleteProperty(navigator, "userActivation");
-    }
+    illustrated.push(grasping());
+    await startFrame();
     steps.push(previewShown());
 
-    expect(steps).toStrictEqual([
-      { preparing: true, frame: "none" },
-      { preparing: true, frame: "covered" },
-      { preparing: false, frame: "shown" },
-    ]);
+    expect({ steps, illustrated }).toStrictEqual({
+      steps: [
+        { preparing: true, frame: "none" },
+        { preparing: true, frame: "covered" },
+        { preparing: false, frame: "shown" },
+      ],
+      illustrated: [false, false],
+    });
   });
 
   it("starts a preview that failed afresh at once when a write came while it started, never waiting for the write after", async () => {
@@ -1194,9 +1238,12 @@ describe(AppWorkspace, () => {
 
     expect({
       opens: core.asked.length,
-      // Failed again at the revision it started at, while Grasp works on.
-      updating: says("Updating Invoices…"),
-    }).toStrictEqual({ opens: 2, updating: true });
+      // Failed again at the revision it started at, while Grasp works on:
+      // Grasp at work in the App's place, never the error.
+      building: grasping(),
+      line: says("Grasp is still working on it."),
+      failed: says("The preview didn't start"),
+    }).toStrictEqual({ opens: 2, building: true, line: true, failed: false });
   });
 
   it("says in the preview's place why it didn't start, with Try again, and Fix with Grasp, which asks the App's chat", async () => {
@@ -1400,6 +1447,97 @@ describe(AppWorkspace, () => {
         sandbox: "allow-scripts",
       },
       asked: [["invoice-desk"]],
+    });
+  });
+
+  it("keeps the App whole while a newer build comes or a problem is fixed, saying so in the bar beside its controls, on a line that was there all along", async () => {
+    // Opened on the last build that built: the newest on its way, or a
+    // write that doesn't build, the App's version in its place.
+    const cases = {
+      behind: { ...deskOfVersion1, behind: true },
+      fixing: { ...deskOfVersion1, fallback: true },
+    } as const;
+    const seen: Record<string, unknown> = {};
+    for (const [state, bundle] of Object.entries(cases)) {
+      const core = new PreviewingCore(undefined, bundle);
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
+      await opened(
+        fakeApps().apps,
+        identityOf(false),
+        "chat-working",
+        async () => await Promise.resolve(watching())
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        await core.reached;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      const line = barStatus();
+      const quiet = line?.textContent;
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await startFrame();
+      seen[state] = {
+        quiet,
+        said: barStatus()?.textContent,
+        sameLine: line !== null && barStatus() === line,
+        app: appRegion("Invoices, your version"),
+      };
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({
+      behind: {
+        quiet: "",
+        said: "Your latest changes are on their way…",
+        sameLine: true,
+        app: { said: "", frame: "shown" },
+      },
+      fixing: {
+        quiet: "",
+        said: "Fixing a problem…",
+        sameLine: true,
+        app: { said: "", frame: "shown" },
+      },
+    });
+  });
+
+  it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {
+    const shown: Record<string, unknown> = {};
+    for (const width of ["desktop", "tablet", "phone"] as const) {
+      const core = new PreviewingCore(undefined, deskOfVersion1);
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one width after the other
+      await opened(
+        fakeApps().apps,
+        identityOf(false),
+        "chat-widths",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "draft",
+        undefined,
+        width
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        await core.reached;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await startFrame();
+      shown[width] = appRegion("Invoices, your version");
+      takenDown();
+    }
+
+    expect(shown).toStrictEqual({
+      desktop: { said: "", frame: "shown" },
+      tablet: { said: "", frame: "shown" },
+      phone: { said: "", frame: "shown" },
     });
   });
 
