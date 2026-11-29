@@ -249,9 +249,17 @@ const inRuns = <T>(items: readonly T[], size: number): T[][] => {
 };
 
 /**
+ * Most files of packages one graph's pages may load: each is a file a page
+ * may ask for, so a graph that needs more is refused.
+ */
+export const prebuiltMaxFiles = 100;
+
+/**
  * What a page build is handed of the files `entries` are: each of them
- * and every file they reach, from their rows. A file a row names that
- * has no row of its own is a build kept in part, which nothing hands out.
+ * and every file they reach, from their rows, whichever build made them.
+ * Held here, where they are all known, to `prebuiltMaxFiles` and each to
+ * `prebuiltFileMaxGzip`. A file a row names that has no row of its own is
+ * a build kept in part, which nothing hands out.
  */
 const describedFiles = (
   graphHash: string,
@@ -278,6 +286,17 @@ const describedFiles = (
       };
       queue.push(...row.imports, ...row.lazy);
     }
+  }
+  const found = Object.values(files);
+  const large = found.find(({ gzip }) => gzip > prebuiltFileMaxGzip);
+  if (found.length > prebuiltMaxFiles || large !== undefined) {
+    throw packageErrors.create("package.refused", {
+      refusals: [
+        large === undefined
+          ? `The packages make ${found.length} files for a page, more than the ${prebuiltMaxFiles} a page loads: import fewer of them, or fewer of their entries.`
+          : `${large.package} makes a file of ${Math.ceil(large.gzip / 1024)} KiB gzipped, more than the ${prebuiltFileMaxGzip / 1024 / 1024} MiB a page loads of one file.`,
+      ],
+    });
   }
   return packageFilesSchema.parse({ graphHash, entries, files, refused });
 };
@@ -349,13 +368,6 @@ const prebuildGraph = async (
         sha256HexOfBytes(bytes),
         gzipped(bytes),
       ]);
-      if (gzip > prebuiltFileMaxGzip) {
-        throw packageErrors.create("package.refused", {
-          refusals: [
-            `${file.package} makes a file of ${Math.ceil(gzip / 1024)} KiB gzipped, more than the ${prebuiltFileMaxGzip / 1024 / 1024} MiB a page loads of one file.`,
-          ],
-        });
-      }
       // The bucket checks the bytes against their hash as it takes them.
       await env.FILES.put(fileObject(key, name, sha256), bytes, {
         sha256,

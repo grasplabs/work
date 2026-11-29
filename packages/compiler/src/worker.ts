@@ -132,8 +132,6 @@ startOxc(oxcWasm);
  */
 export interface PageClosure {
   modules: string[];
-  /** Of `modules`, those a page loads at its start: reached by static imports, never only through `import()`. */
-  start: string[];
   kitModules: string[];
   /**
    * The files of approved packages the modules reach, by address
@@ -484,6 +482,7 @@ const pageClosure = (
   approved?: PackageFiles
 ): PageClosure => {
   const modules = closureOf([entry], (name) => imports.get(name)?.app ?? []);
+  // What its static imports reach: the rest loads on demand.
   const start = closureOf([entry], (name) => {
     const imported = imports.get(name);
     return [...(imported?.app ?? [])].filter(
@@ -504,7 +503,6 @@ const pageClosure = (
   const atStart = new Set(closureOfFiles(filesOf(start), files, true));
   return {
     modules,
-    start,
     kitModules: kitModulesFor(
       modules.flatMap((name) => [...(imports.get(name)?.kit ?? [])]),
       preview

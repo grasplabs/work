@@ -9,12 +9,14 @@ import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { graspLockSchema } from "@grasp-os/shared/packages";
 import { pagePackagePath } from "@grasp-os/shared/pages";
+import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { sealedPage } from "../src/app-releases.ts";
 import { appKind } from "../src/apps.ts";
+import { withStages } from "../src/build-stages.ts";
 import { buildPackages } from "../src/packages/build.ts";
 import { packageKeysOf } from "../src/packages/prebuilt.ts";
 import { decideDependency } from "../src/packages/requests.ts";
@@ -43,7 +45,12 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import { allowsScript, loadFrame, routed } from "./page-frames.ts";
+import {
+  allowsScript,
+  frameDocument,
+  loadFrame,
+  routed,
+} from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
@@ -258,6 +265,76 @@ const keptFileOf = async (
   };
 };
 
+/** Publishes `name@1.0.0` with `files`, its `index.js` the main, depending on `dependencies`. */
+const publishFixture = async (
+  name: string,
+  files: Record<string, string>,
+  {
+    main = "index.js",
+    type,
+    dependencies = [],
+  }: { main?: string; type?: "module"; dependencies?: string[] } = {}
+): Promise<void> => {
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      main,
+      license: "MIT",
+      ...(type === undefined ? {} : { type }),
+      dependencies: Object.fromEntries(
+        dependencies.map((dependency) => [dependency, "^1.0.0"])
+      ),
+    },
+    files,
+  });
+};
+
+/**
+ * What `body` (a module's code, given `files`: each file of `built`'s
+ * closure imported as `files[n]`, in order of `entries`) answers, run in
+ * an isolate that loads `built`'s package files as served, linked to each
+ * other by address, as a frame loads them.
+ */
+const runLinked = async (
+  built: PageBuild,
+  entries: string[],
+  body: string
+): Promise<unknown> => {
+  if (!built.ok) {
+    throw new Error(`The page didn't build: ${saidOf(built)}`);
+  }
+  const addresses = Object.keys(built.closure.packages);
+  const modules = Object.fromEntries(
+    await Promise.all(
+      addresses.map(async (address) => {
+        const served = await routed(`${pagePackagePath}/${address}.js`);
+        return [
+          `${pagePackagePath.slice(1)}/${address}.js`,
+          await served.text(),
+        ] as const;
+      })
+    )
+  );
+  const entryOf = (entry: string): string =>
+    Object.entries(built.closure.packages).find(
+      ([, file]) => file.package === `${entry}@1.0.0`
+    )?.[0] ?? "";
+  const worker = env.LOADER.load({
+    compatibilityDate,
+    mainModule: "main.js",
+    modules: {
+      ...modules,
+      "main.js": `${entries.map((entry, at) => `import * as f${at} from ${JSON.stringify(`${pagePackagePath}/${entryOf(entry)}.js`)};`).join("\n")}
+const files = [${entries.map((_, at) => `f${at}`).join(", ")}];
+export default { fetch: () => Response.json((() => { ${body} })()) };
+`,
+    },
+  });
+  const answer = await worker.getEntrypoint().fetch("https://linked/");
+  return await answer.json();
+};
+
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from its package version's own file on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
@@ -388,6 +465,211 @@ export const Route = createFileRoute("/")({ component: () => <p>No chart</p> });
       beside: false,
       without: [],
     });
+  });
+
+  it("keep what each kind of module is to another file's import and require, as one bundle does: ES modules, CommonJS with and without __esModule, JSON, and a CommonJS cycle", async () => {
+    const esm = named("esm");
+    const plain = named("plain");
+    const compiled = named("compiled");
+    const json = named("json");
+    const cycleA = named("cycle-a");
+    const cycleB = named("cycle-b");
+    const requirer = named("requirer");
+    const importer = named("importer");
+    await publishFixture(
+      esm,
+      {
+        "index.js":
+          'export let count = 0;\nexport const bump = () => { count += 1; };\nexport default "esm default";',
+      },
+      { type: "module" }
+    );
+    await publishFixture(plain, {
+      "index.js":
+        'module.exports = function called() { return "called"; };\nmodule.exports.extra = 1;',
+    });
+    await publishFixture(compiled, {
+      "index.js":
+        'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = "compiled default";\nexports.named = "named";',
+    });
+    await publishFixture(
+      json,
+      { "data.json": '{ "application/json": { "compressible": true } }' },
+      { main: "data.json" }
+    );
+    await publishFixture(
+      cycleA,
+      {
+        "index.js": `exports.name = "a";\nconst b = require(${JSON.stringify(cycleB)});\nexports.fromB = () => b.name;\nexports.bSeesA = () => b.aName();`,
+      },
+      { dependencies: [cycleB] }
+    );
+    await publishFixture(
+      cycleB,
+      {
+        "index.js": `const a = require(${JSON.stringify(cycleA)});\nexports.name = "b";\nexports.aName = () => a.name;`,
+      },
+      { dependencies: [cycleA] }
+    );
+    await publishFixture(
+      requirer,
+      {
+        "index.js": `const e = require(${JSON.stringify(esm)});
+const p = require(${JSON.stringify(plain)});
+const c = require(${JSON.stringify(compiled)});
+const j = require(${JSON.stringify(json)});
+module.exports = { e, p, c, j, same: () => require(${JSON.stringify(plain)}) === p };`,
+      },
+      { dependencies: [esm, plain, compiled, json] }
+    );
+    await publishFixture(
+      importer,
+      {
+        "index.js": `import def, { count, bump } from ${JSON.stringify(esm)};
+import called from ${JSON.stringify(plain)};
+import * as ns from ${JSON.stringify(compiled)};
+import data from ${JSON.stringify(json)};
+export const check = () => {
+  bump();
+  return { def, count, called: called(), extra: called.extra, nsDefault: ns.default, nsNamed: ns.named, data: data["application/json"].compressible };
+};`,
+      },
+      { type: "module", dependencies: [esm, plain, compiled, json] }
+    );
+    const files = withFiles(pageOnlyFiles(requirer), {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import requirer from ${JSON.stringify(requirer)};
+import { check } from ${JSON.stringify(importer)};
+import cycle from ${JSON.stringify(cycleA)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{String([requirer, check, cycle].length)}</p> });
+`,
+    });
+    const app = await appWith(files, "Charts");
+    await approved(app, [requirer, importer, cycleA]);
+
+    const ran = await runLinked(
+      await buildPages(env, files.files, app.app),
+      [requirer, importer, cycleA],
+      `const [r, i, a] = files;
+const required = r["module.exports"];
+return {
+  esm: [required.e.__esModule, required.e.default, typeof required.e.bump],
+  plain: [typeof required.p, required.p.extra],
+  compiled: [required.c.__esModule, required.c.default, required.c.named],
+  json: required.j["application/json"].compressible,
+  same: required.same(),
+  imported: i.check(),
+  cycle: [a.default.fromB(), a.default.bSeesA()],
+};`
+    );
+
+    expect(ran).toStrictEqual({
+      esm: [true, "esm default", "function"],
+      plain: ["function", 1],
+      compiled: [true, "compiled default", "named"],
+      json: true,
+      same: true,
+      imported: {
+        def: "esm default",
+        // A live binding: the module's own `count`, bumped.
+        count: 1,
+        called: "called",
+        extra: 1,
+        nsDefault: "compiled default",
+        nsNamed: "named",
+        data: true,
+      },
+      cycle: ["b", "a"],
+    });
+  });
+
+  it("are refused past 100 files a graph's pages load, counting the files other builds made", async () => {
+    const many = named("many");
+    const count = 101;
+    await publish({
+      name: many,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: Object.fromEntries(
+          Array.from({ length: count }, (_, at) => [`./f${at}`, `./f${at}.js`])
+        ),
+      },
+      files: Object.fromEntries(
+        Array.from({ length: count }, (_, at) => [
+          `f${at}.js`,
+          `export const n = ${at};`,
+        ])
+      ),
+    });
+    const entries = Array.from({ length: count }, (_, at) => `${many}/f${at}`);
+    const files = withFiles(pageOnlyFiles(many), {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { n } from ${JSON.stringify(`${many}/f0`)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{n}</p> });
+`,
+    });
+    // One App's build makes 60 of them; another's, with all 101, the rest.
+    const first = await appWith(files, "Charts");
+    await approved(first, [many], entries.slice(0, 60));
+    const second = await appWith(files, "Charts");
+    await approved(second, [many], entries);
+
+    const fewer = await outcome(buildPages(env, files.files, first.app));
+    const more = await outcome(buildPages(env, files.files, second.app));
+
+    expect({ fewer, more }).toStrictEqual({
+      fewer: "ok",
+      more: "package.refused",
+    });
+  });
+
+  it("log as a page's start what its frame's document asks for as it loads, on-demand modules among them", async () => {
+    const page = await chart();
+    const files = withFiles(pageOnlyFiles(page), {
+      "src/components/bars-view.tsx": `import { Bars } from ${JSON.stringify(page)};
+
+const BarsView = () => <Bars />;
+
+export default BarsView;
+`,
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
+import { Button } from "@grasp-os/app-kit/components/button";
+
+const BarsView = lazy(() => import("../components/bars-view"));
+
+export const Route = createFileRoute("/")({
+  component: () => (
+    <Suspense fallback={<Button>Loading</Button>}>
+      <BarsView />
+    </Suspense>
+  ),
+});
+`,
+    });
+    const app = await appWith(files, "Charts");
+    await approved(app, [page]);
+
+    const stages: Record<string, string | number> = {};
+    const { code, artifact } = await withStages(
+      stages,
+      async () => await versionPages(env, files.files, 1, app.app, "production")
+    );
+    await stageFrame(env, artifact, code);
+    const document = await frameDocument({
+      artifact,
+      frameToken: await frameAccess(env, artifact),
+    });
+    const html = await document.text();
+
+    // The document's own links, not the bootstrap's words for them.
+    expect(stages.startFiles).toBe(
+      html.split('<link rel="modulepreload"').length - 1
+    );
   });
 
   it("put a file lost from the bucket back at the next build, though a file that imports it is still kept", async () => {

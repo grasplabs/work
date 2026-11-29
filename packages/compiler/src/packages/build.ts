@@ -443,12 +443,39 @@ type Resolve = (
   kind: ImportKind
 ) => OnResolveResult;
 
+// What a page's file of a package is to code in another file that imports
+// it (`prebuildLock`): an ES module's file is that module; a CommonJS or a
+// JSON file is an ES module standing in for it (`commonJsEntry`), as Node
+// gives one, which also exports its `module.exports` by that name.
+//
+//                       ES module         CommonJS              JSON
+//   import x            its default       module.exports, or    its value
+//                                         its `default` with
+//                                         `__esModule`
+//   import { a }        live binding      `a` of module.exports its key's
+//                                         when it ran (Node's    value
+//                                         snapshot)
+//   import * as ns      its namespace     those, as named        those
+//   require(x)          a copy of its     module.exports: the    its value,
+//                       namespace marked  very object, read at   the very
+//                       `__esModule`      the call (esm.sh's)    object
+//
+// Cycles: files of one package are one bundle (only its root is a file of
+// its own), and a `require()` of a package that depends back on the
+// requirer is bundled into it, so a CommonJS cycle runs as one bundle runs
+// it, with Node's partial `module.exports`; such a package may then be
+// loaded twice, in its own file and inside the requirer's. ES modules that
+// import each other across files are an ES module cycle, as browsers run
+// one. React is the kit's, in every row.
+
 /** What a page's file of a package reaches outside itself (`Linking`). */
 interface Reached {
   /** Other files, by address (`<key>/<file>`), imported at once. */
   imports: Set<string>;
   /** Other files, by address, imported only through `import()`. */
   lazy: Set<string>;
+  /** Other files, by URL, its CommonJS code `require()`s (`requireHeader`). */
+  required: Set<string>;
   /** The kit's modules, React's, by flat name. */
   kit: Set<string>;
 }
@@ -457,15 +484,13 @@ interface Reached {
  * How a page's build of one file of a package (`unit`, `prebuildLock`)
  * reaches what isn't its own to bundle: another package's file, or its
  * own package's root, at the address that file's own build is served at
- * (`addressOf` answers it, and undefined for what the unit bundles);
- * React at the kit's module, by the flat name the frame's import map
- * names. A CommonJS `require()` of another file goes through a module of
- * the bundle that imports it (`linkedRequire`). What it reaches is noted
- * in `reached`.
+ * (`addressOf` answers it for an import of `kind`, and undefined for
+ * what the unit bundles); React at the kit's module, by the flat name the
+ * frame's import map names. What it reaches is noted in `reached`.
  */
 interface Linking {
   unit: Located;
-  addressOf: (at: Located) => string | undefined;
+  addressOf: (at: Located, kind: ImportKind) => string | undefined;
   reached: Reached;
 }
 
@@ -473,15 +498,25 @@ interface Linking {
 const unitSpecifier = "grasp:unit";
 
 /**
- * A CommonJS `require()` of another file's build, as an ES module of the
- * bundle that imports it: its `module.exports` where it was built from
- * CommonJS (`commonJsEntry` exports it by that name), else its namespace,
- * marked as one compiled from an ES module, as esbuild's `require()` of
- * an ES module gives. Vite's optimizer does the same for an external a
- * CommonJS module requires.
+ * What a page's file of a package starts with when its CommonJS code
+ * `require()`s other files, as esm.sh writes it (github.com/esm-dev/esm.sh,
+ * server/build.go, "check cjs requires"): each imported as a namespace, and
+ * a module-level `require`, which esbuild's own `__require` calls at the
+ * moment the code requires one. It answers a CommonJS or JSON file's
+ * `module.exports` (`commonJsEntry` exports it by that name): the very
+ * object, read at that moment. And an ES module's namespace, marked as
+ * compiled from one, as esm.sh's `c` does.
  */
-const linkedRequire = (url: string): string =>
-  `import * as m from ${JSON.stringify(url)};\nmodule.exports = Object.hasOwn(m, "module.exports") ? m["module.exports"] : { __esModule: true, ...m };`;
+const requireHeader = (urls: readonly string[]): string =>
+  urls.length === 0
+    ? ""
+    : [
+        ...urls.map(
+          (url, at) => `import * as __${at}$ from ${JSON.stringify(url)};`
+        ),
+        `var require = (n) => { const c = (m) => "module.exports" in m ? m["module.exports"] : Object.assign({ __esModule: true }, m); switch (n) { ${urls.map((url, at) => `case ${JSON.stringify(url)}: return c(__${at}$);`).join(" ")} default: throw new Error("Cannot find module " + n); } };`,
+        "",
+      ].join("\n");
 
 /**
  * `result`, linked as `linking` says: React to the kit's module by flat
@@ -504,14 +539,17 @@ const linkOf = (
   }
   const at: unknown = result.pluginData;
   const address =
-    result.namespace === "pkg" && isLocated(at) ? addressOf(at) : undefined;
+    result.namespace === "pkg" && isLocated(at)
+      ? addressOf(at, kind)
+      : undefined;
   if (address === undefined) {
     return result;
   }
   (kind === "dynamic-import" ? reached.lazy : reached.imports).add(address);
-  return kind === "require-call"
-    ? { path: prebuiltUrl(address), namespace: "linked" }
-    : { path: prebuiltUrl(address), external: true };
+  if (kind === "require-call") {
+    reached.required.add(prebuiltUrl(address));
+  }
+  return { path: prebuiltUrl(address), external: true };
 };
 
 /**
@@ -804,11 +842,6 @@ const lockPlugin = (
       on.onResolve({ filter: anything, namespace: "kit" }, ({ path, kind }) =>
         answer({ path, external: true }, kind)
       );
-      // Another file's build, which a `require()` reaches (`linkedRequire`).
-      on.onResolve({ filter: anything, namespace: "linked" }, ({ path }) => ({
-        path,
-        external: true,
-      }));
       on.onResolve(
         { filter: anything },
         ({ path, pluginData, kind, importer }) => {
@@ -834,10 +867,6 @@ const lockPlugin = (
       // The kit's React, as CommonJS requires it: its named exports.
       on.onLoad({ filter: anything, namespace: "kit" }, ({ path }) => ({
         contents: `export * from ${JSON.stringify(path)};`,
-        loader: "js",
-      }));
-      on.onLoad({ filter: anything, namespace: "linked" }, ({ path }) => ({
-        contents: linkedRequire(path),
         loader: "js",
       }));
       // What a `browser` map leaves out: an empty module, as esbuild's.
@@ -883,8 +912,10 @@ const lockPlugin = (
 
 /**
  * The names Node's lexer finds exported by the CommonJS module `at`
- * resolves to, and by the modules it re-exports: undefined when it is an
- * ES module, JSON, or nothing of a package's.
+ * resolves to, and by the modules it re-exports; a JSON file's, its own
+ * keys, as a CommonJS module whose `module.exports` is its value (Node's
+ * `require` of JSON): undefined when it is an ES module, or nothing of a
+ * package's.
  */
 const commonJsNames = (
   at: OnResolveResult,
@@ -893,11 +924,7 @@ const commonJsNames = (
   seen: Set<string>
 ): Set<string> | undefined => {
   const where: unknown = at.pluginData;
-  if (
-    at.namespace !== "pkg" ||
-    !isLocated(where) ||
-    where.file.endsWith(".json")
-  ) {
+  if (at.namespace !== "pkg" || !isLocated(where)) {
     return undefined;
   }
   const id = `${where.key}/${where.file}`;
@@ -909,6 +936,14 @@ const commonJsNames = (
   let found: { exports: string[]; reexports: string[] };
   try {
     const source = utf8.decode(bytes);
+    if (where.file.endsWith(".json")) {
+      const value: unknown = JSON.parse(source);
+      return new Set(
+        typeof value === "object" && value !== null && !Array.isArray(value)
+          ? Object.keys(value)
+          : []
+      );
+    }
     if (parseModule(source)[3]) {
       return undefined;
     }
@@ -939,9 +974,10 @@ const commonJsNames = (
  * that, whatever its value, `null` included; any other gives
  * `module.exports`, as bundlers do. A page or an App's server imports a
  * package by name from a module of its own, which a CommonJS module's
- * `export default` alone would leave without them. A page's file of a
- * package (`linked`) also exports `module.exports` by that name, which
- * another file's `require()` of it gives (`linkedRequire`). Undefined for
+ * `export default` alone would leave without them. JSON stands in so too,
+ * its value its `module.exports`. A page's file of a package (`linked`)
+ * also exports `module.exports` by that name, the very object, which
+ * another file's `require()` of it gets (`requireHeader`). Undefined for
  * an ES module, which is built as it is.
  */
 const commonJsEntry = (
@@ -1106,11 +1142,26 @@ export interface PrebuildPlan {
   built: string[];
 }
 
-/**
- * Most files one graph's page build makes: each is a file a page may ask
- * for, so a graph that makes more is refused rather than kept.
- */
-export const prebuildMaxFiles = 100;
+/** Whether package `from` depends on package `on`, directly or not, in `lock`. */
+const dependsOn = (lock: GraspLock, from: string, on: string): boolean => {
+  const reached = new Set<string>();
+  const queue = [from];
+  for (const at of queue) {
+    for (const [name, version] of Object.entries(
+      lock.packages[at]?.dependencies ?? {}
+    )) {
+      const key = `${name}@${version}`;
+      if (key === on) {
+        return true;
+      }
+      if (!reached.has(key)) {
+        reached.add(key);
+        queue.push(key);
+      }
+    }
+  }
+  return false;
+};
 
 /** The characters a file's name escapes: all but letters, digits, `.` and `-`. */
 const escaped = /[^A-Za-z0-9.-]/gu;
@@ -1188,11 +1239,12 @@ const prebuildFile = async (
   lock: GraspLock,
   packages: ReadonlyMap<string, Unpacked>,
   unit: Located,
-  linkTo: (at: Located) => string | undefined
+  linkTo: Linking["addressOf"]
 ): Promise<PrebuiltFile> => {
   const reached: Reached = {
     imports: new Set(),
     lazy: new Set(),
+    required: new Set(),
     kit: new Set(),
   };
   const { plugin, resolve } = lockPlugin(lock, packages, "browser", false, {
@@ -1217,7 +1269,7 @@ const prebuildFile = async (
   });
   const [output] = Object.values(result.metafile.outputs);
   return {
-    code: result.outputFiles[0]?.text ?? "",
+    code: `${requireHeader([...reached.required])}${result.outputFiles[0]?.text ?? ""}`,
     package: unit.key,
     imports: [...reached.imports].toSorted(),
     lazy: [...reached.lazy]
@@ -1244,7 +1296,9 @@ const prebuildFile = async (
  *
  * Answers which file each entry is, each file built now with what it
  * links (`PackagePrebuildAnswer`), and why each entry that can't be
- * built isn't: its own refusal, or that of a file it imports.
+ * built isn't: its own refusal, or that of a file it imports. How many
+ * files a graph's page loads is held where they all are known, built now
+ * and before (core's packages/prebuilt.ts).
  */
 export const prebuildLock = async (
   lock: GraspLock,
@@ -1298,21 +1352,18 @@ export const prebuildLock = async (
       continue;
     }
     done.add(address);
-    if (Object.keys(files).length + failed.size >= prebuildMaxFiles) {
-      return {
-        ok: false,
-        refusals: [
-          `The packages make more than ${prebuildMaxFiles} files for a page: import fewer of them, or fewer of their entries.`,
-        ],
-      };
-    }
     // A package's root, its own or another's, from any other file: built
     // on its own, and queued to be. Any other file is bundled: linking
     // deep files of another package (echarts' of zrender) would copy that
-    // package's internals into each of them.
-    const linkTo = (at: Located): string | undefined => {
+    // package's internals into each of them. A `require()` of a package
+    // that depends back on this one is bundled too: linked, the files of a
+    // CommonJS cycle would run in the order their imports put them, not
+    // as Node's `require` does, while in one bundle esbuild runs them so.
+    const linkTo = (at: Located, kind: ImportKind): string | undefined => {
       const linkable =
-        isRoot(at) && !(at.key === unit.key && at.file === unit.file);
+        isRoot(at) &&
+        !(at.key === unit.key && at.file === unit.file) &&
+        !(kind === "require-call" && dependsOn(lock, at.key, unit.key));
       if (linkable) {
         queue.push(at);
       }

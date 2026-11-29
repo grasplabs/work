@@ -1839,6 +1839,32 @@ const storedManifest = async <T>(
   return parsed.data;
 };
 
+/**
+ * What a frame's document asks for as it loads (`preloadLinks`), of a
+ * build's kit files, package files and App modules (`app`, by name): all
+ * but the files only an `import()` reaches, and every App module. The
+ * document and the build's measure of a page's start (page-start.ts) both
+ * read it, so what is logged is what the browser fetches.
+ */
+export const framePreloads = ({
+  kit,
+  lazyKit,
+  packages,
+  lazyPackages,
+  app,
+}: Pick<FrameCode, "kit" | "lazyKit" | "packages" | "lazyPackages"> & {
+  app: Record<string, string>;
+}): { kit: Set<string>; packages: Set<string>; app: string[] } => {
+  const lazy = new Set([...lazyKit, ...lazyPackages]);
+  return {
+    kit: new Set(Object.values(kit).filter((file) => !lazy.has(file))),
+    packages: new Set(
+      Object.keys(packages).filter((address) => !lazy.has(address))
+    ),
+    app: Object.keys(app),
+  };
+};
+
 /** What a frame's document names of the kit: its import map's names, its files, and its policy's sources. */
 interface FrameKit {
   imports: Record<string, string>;
@@ -1852,17 +1878,15 @@ interface FrameKit {
  * directory they are served from (see the top), and the document asks for
  * all but those only an `import()` does.
  */
-const kitOf = (
-  origin: string,
-  { kit, lazyKit }: Pick<FrameManifest, "kit" | "lazyKit">
-): FrameKit => {
-  const lazy = new Set(lazyKit);
+const kitOf = (origin: string, manifest: FrameManifest): FrameKit => {
+  const { kit } = manifest;
+  const preloaded = framePreloads(manifest).kit;
   const directory = `${origin}${pageKitPath}/`;
   const addressOf = (file: string): string => `${directory}${file}.js`;
   const files = [...new Set(Object.values(kit))].map((file) => ({
     address: addressOf(file),
     integrity: kitFileIntegrity(file),
-    preload: !lazy.has(file),
+    preload: preloaded.has(file),
   }));
   return {
     imports: Object.fromEntries(
@@ -1883,14 +1907,17 @@ const kitOf = (
  */
 const packagesOf = (
   origin: string,
-  manifest: Pick<FrameManifest, "packages" | "lazyPackages"> | null | undefined
+  manifest: FrameManifest | null | undefined
 ): Omit<FrameKit, "imports"> => {
-  const lazy = new Set(manifest?.lazyPackages);
+  const preloaded =
+    manifest === undefined || manifest === null
+      ? new Set<string>()
+      : framePreloads(manifest).packages;
   const files = Object.entries(manifest?.packages ?? {}).map(
     ([address, sha256]) => ({
       address: `${origin}${prebuiltUrl(address)}`,
       integrity: kitFileIntegrity(sha256),
-      preload: !lazy.has(address),
+      preload: preloaded.has(address),
     })
   );
   return {

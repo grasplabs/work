@@ -1,5 +1,6 @@
 import type { PageBuild } from "@grasp-os/compiler";
 
+import { framePreloads } from "./page-frame.ts";
 import type { FrameCode } from "./page-frame.ts";
 
 // What a frame loads at a page's start: the kit's files, the App's modules
@@ -38,11 +39,21 @@ const sum = (each: readonly number[]): number =>
   each.reduce((total, size) => total + size, 0);
 
 /**
- * What `code`, a page's build, loads at its start: how many files and
+ * What `code`, a page's build, loads at its start, as its frame's
+ * document asks for it (page-frame.ts `framePreloads`): how many files and
  * how many bytes gzipped, and how much of that is its packages' files.
  */
 export const pageStart = async (
-  code: Pick<FrameCode, "kit" | "kitCode" | "lazyKit" | "modules">,
+  code: Pick<
+    FrameCode,
+    | "kit"
+    | "kitCode"
+    | "lazyKit"
+    | "packages"
+    | "lazyPackages"
+    | "modules"
+    | "addresses"
+  >,
   { closure }: Pick<Built, "closure">
 ): Promise<{
   startFiles: number;
@@ -50,25 +61,20 @@ export const pageStart = async (
   startPackageFiles: number;
   startPackageGzip: number;
 }> => {
-  const lazy = new Set(closure.lazyPackages);
-  const packages = Object.entries(closure.packages)
-    .filter(([address]) => !lazy.has(address))
-    .map(([, file]) => file.gzip);
-  const lazyKit = new Set(code.lazyKit);
-  const kitFiles = [...new Set(Object.values(code.kit))].filter(
-    (file) => !lazyKit.has(file)
-  );
-  const modules = closure.start.filter((name) =>
-    Object.hasOwn(code.modules, name)
+  const preloaded = framePreloads({ ...code, app: code.addresses });
+  const packages = [...preloaded.packages].map(
+    (address) => closure.packages[address]?.gzip ?? 0
   );
   const sizes = await Promise.all([
-    ...kitFiles.map(
+    ...[...preloaded.kit].map(
       async (file) => await kitSize(file, code.kitCode[file] ?? "")
     ),
-    ...modules.map(async (name) => await gzipped(code.modules[name] ?? "")),
+    ...preloaded.app.map(
+      async (name) => await gzipped(code.modules[name] ?? "")
+    ),
   ]);
   return {
-    startFiles: kitFiles.length + modules.length + packages.length,
+    startFiles: preloaded.kit.size + preloaded.app.length + packages.length,
     startGzip: sum(sizes) + sum(packages),
     startPackageFiles: packages.length,
     startPackageGzip: sum(packages),
