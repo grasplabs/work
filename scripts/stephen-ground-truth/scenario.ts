@@ -19,7 +19,7 @@ export const scenarioOf = (c: GroundCase): string => {
   const known = c.facts
     .map(
       (f) =>
-        `- ${f.refused ? "Only when asked (you refuse to give a number or estimate, and stick to that): " : "Only when asked: "}"${f.says}"`
+        `- ${f.refused ? `Only when asked about it (${f.truth} You refuse to give a number or estimate, and stick to that): ` : "Only when asked: "}"${f.says}"`
     )
     .join("\n");
   return `${c.persona}

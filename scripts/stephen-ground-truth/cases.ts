@@ -67,6 +67,8 @@ export const anouk: GroundCase = {
   id: "anouk",
   kind: "employee",
   variables: {
+    opening:
+      "Hi Anouk, I'm Stephen. We'll start with your work in broad strokes, then zoom in on one piece. What do you do here, in a few sentences?",
     first_name: "Anouk",
     company: "Brouwer Groothandel",
     team_phrase: "on the customer service team",
@@ -188,6 +190,8 @@ export const mark: GroundCase = {
   id: "mark",
   kind: "lead",
   variables: {
+    opening:
+      "Hi Mark, I'm Stephen. We'll go through the work your team does, piece by piece. What does your team take care of, in a few sentences?",
     first_name: "Mark",
     company: "Van Dijk Installatietechniek",
     team_phrase: "who leads the planning team",
@@ -323,4 +327,25 @@ export const signals: Record<string, string[][]> = {
   "M-time": [["6 minutes", "about 6", "six"], ["4", "four"], ["20", "twenty"]],
   "M-exception": [["most time"], ["wrong most", "goes wrong"], ["hand off", "off our hands", "off the team"]],
   "M-address": [["address"]],
+};
+
+/** Words that show a fact made it into the final summary (graded after normalize: numbers as digits). */
+export const inSummary: Record<string, string[][]> = {
+  "A-trigger": [["inbox", "outlook"]],
+  "A-steps": [["exact"], ["sharepoint"], ["retouren", "excel", "sheet"]],
+  "A-next": [["warehouse"], ["finance"]],
+  "A-time": [["12"], ["2 or 3", "2 to 3"]],
+  "A-volume": [["30"]],
+  "A-exception": [["3 out of 10", "3 in 10"]],
+  "M-trigger": [["hubspot"]],
+  "M-pieces": [["route"], ["confirm"], ["reschedul"], ["report"]],
+  "M-who": [["two planners", "2 planners"], ["whatsapp"], ["yourself"]],
+  "M-volume": [["180"], ["30"]],
+  "M-time": [["6 minutes", "6 each"], ["20"]],
+  "M-exception": [["most time", "biggest"], ["wrong most", "most often"], ["hand off", "off the team", "off your"]],
+};
+
+/** For facts whose answers are a few words: the questions that bring them out, checked in Stephen's lines. */
+export const askedSignals: Record<string, string[][]> = {
+  "M-exception": [["most time"], ["wrong most", "goes wrong most", "most often"], ["taken off", "hand off", "off the team", "off your"]],
 };

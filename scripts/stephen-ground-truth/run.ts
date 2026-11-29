@@ -12,13 +12,14 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 
-import { cases } from "./cases.ts";
+import { cases, inSummary } from "./cases.ts";
 import type { GroundCase } from "./cases.ts";
 import {
   gradeCaptureBySignals,
   gradeReadback,
   gradeReadbackCall,
   gradeSaved,
+  gradeSummaryCoverage,
   tally,
 } from "./grade.ts";
 import type { Check, Turn } from "./grade.ts";
@@ -106,8 +107,10 @@ export const gradeRun = (c: GroundCase, file: string): Check[] => {
   const body = readFileSync(file, "utf-8");
   const turns = file.endsWith(".json") ? turnsOf(JSON.parse(body)) : turnsOfText(body);
   const base = file.replace(/\.(json|txt)$/u, "");
+  const captured = gradeCaptureBySignals(c, turns);
   return [
-    ...gradeCaptureBySignals(c, turns),
+    ...captured,
+    ...gradeSummaryCoverage(c, turns, inSummary, captured),
     ...gradeReadbackCall(turns),
     ...gradeReadback(c, turns),
     ...gradeSaved(c, read(`${base}.saved.txt`), read(`${base}.shared.txt`)),

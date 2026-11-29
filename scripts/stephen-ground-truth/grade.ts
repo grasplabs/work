@@ -12,7 +12,7 @@
  * - extraction / sharing: the same checks on what Grasp saved and on the
  *   shared map, when the run has them.
  */
-import { signals } from "./cases.ts";
+import { askedSignals, signals } from "./cases.ts";
 import type { GroundCase, GroundFact } from "./cases.ts";
 
 export interface Turn {
@@ -26,7 +26,7 @@ export type Verdict = "pass" | "fail" | "unknown" | "skipped";
 
 export interface Check {
   id: string;
-  layer: "capture" | "readback" | "extraction" | "sharing";
+  layer: "capture" | "summary" | "readback" | "extraction" | "sharing";
   fact?: string;
   verdict: Verdict;
   hard: boolean;
@@ -35,6 +35,43 @@ export interface Check {
 
 const closing = /sound like a good summary/iu;
 
+const units: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const tens: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const numberWords = new RegExp(
+  `\\b(?:${[...Object.keys(units), ...Object.keys(tens), "hundred", "thousand"].join("|")})(?:(?:[\\s-]+(?:and\\s+)?)(?:${[...Object.keys(units), ...Object.keys(tens), "hundred", "thousand"].join("|")}))*\\b`,
+  "giu"
+);
+
+/** A spoken number as digits: "one hundred and eighty" is 180, "twenty five" is 25. */
+const wordsToNumber = (phrase: string): number => {
+  let total = 0;
+  let current = 0;
+  for (const w of phrase.toLowerCase().split(/[\s-]+/u)) {
+    if (w === "and") continue;
+    if (w in units) current += units[w]!;
+    else if (w in tens) current += tens[w]!;
+    else if (w === "hundred") current = (current || 1) * 100;
+    else if (w === "thousand") {
+      total += (current || 1) * 1000;
+      current = 0;
+    }
+  }
+  return total + current;
+};
+
+/** Lower case, numbers as digits, so "about thirty a week" matches "30 a week". */
+export const normalize = (text: string): string =>
+  text
+    .replace(numberWords, (m) => String(wordsToNumber(m)))
+    .toLowerCase()
+    .replace(/[’]/gu, "'");
+
 /** Sentences of a turn, split the way the screen splits a summary. */
 export const sentences = (text: string): string[] =>
   text
@@ -42,13 +79,24 @@ export const sentences = (text: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
+/**
+ * The summary itself, without what comes before it in the turn ("Got it,
+ * Daan is out. Thanks... Based on our conversation, I've made a summary
+ * for you.") and without the closing question: only the sentences the
+ * screen turns into the list.
+ */
+export const summaryBody = (text: string): string => {
+  const all = sentences(text);
+  const intro = all.findIndex((x) => /\bsummary\b/iu.test(x) && !closing.test(x));
+  return all
+    .slice(intro + 1)
+    .filter((x) => !closing.test(x))
+    .join(" ");
+};
+
 /** Every summary Stephen said: turns at or after part(readback) that end in the closing question. */
 export const summaries = (turns: Turn[]): { index: number; text: string }[] => {
-  const start = turns.findIndex(
-    (t) =>
-      t.role === "stephen" &&
-      t.tools.some((c) => c.name === "part" && hasReadback(c.params))
-  );
+  const start = readbackAt(turns);
   if (start === -1) return [];
   return turns
     .map((t, index) => ({ t, index }))
@@ -56,14 +104,43 @@ export const summaries = (turns: Turn[]): { index: number; text: string }[] => {
       ({ t, index }) =>
         index >= start && t.role === "stephen" && closing.test(t.text)
     )
-    .map(({ t, index }) => ({ index, text: t.text }));
+    .map(({ t, index }) => ({ index, text: summaryBody(t.text) }));
 };
 
 const hasReadback = (params: Record<string, unknown>): boolean =>
   Object.values(params).some((v) => v === "readback");
 
+/** Turns with a part call: named readback, or a part whose name the export left out. */
+const partCalls = (turns: Turn[]): { index: number; named: boolean }[] =>
+  turns.flatMap((t, index) =>
+    t.role === "stephen"
+      ? t.tools
+          .filter((c) => c.name === "part")
+          .map((c) => ({ index, named: hasReadback(c.params), unnamed: Object.keys(c.params).length === 0 }))
+          .filter((c) => c.named || c.unnamed)
+          .map(({ named }) => ({ index, named }))
+      : []
+  );
+
+const firstSummaryAt = (turns: Turn[]): number =>
+  turns.findIndex((t) => t.role === "stephen" && closing.test(t.text));
+
+/**
+ * Where the read-back starts: the part(readback) call; when the export
+ * leaves part's name out, the last part call before the first summary.
+ * Without any, the first summary (so the read-back is still graded).
+ */
+const readbackAt = (turns: Turn[]): number => {
+  const calls = partCalls(turns);
+  const named = calls.find((c) => c.named);
+  if (named) return named.index;
+  const first = firstSummaryAt(turns);
+  const before = calls.filter((c) => first === -1 || c.index <= first).at(-1);
+  return before?.index ?? first;
+};
+
 const mentions = (text: string, needle: string): boolean =>
-  text.toLowerCase().includes(needle.toLowerCase());
+  normalize(text).includes(normalize(needle));
 
 /** Fewest sentences a whole summary has (five to seven, plus the two lines before and the question). */
 const wholeSummary = 6;
@@ -255,11 +332,19 @@ export const tally = (runs: Check[][]): FactTally[] => {
 export const gradeCaptureBySignals = (c: GroundCase, turns: Turn[]): Check[] => {
   const heard = turns
     .filter((t) => t.role === "person")
-    .map((t) => t.text.toLowerCase())
+    .map((t) => normalize(t.text))
+    .join("\n");
+  const asked = turns
+    .filter((t) => t.role === "stephen")
+    .map((t) => normalize(t.text))
     .join("\n");
   return c.facts.map((f) => {
     const groups = signals[f.id] ?? [];
-    const missing = groups.filter((g) => !g.some((w) => heard.includes(w)));
+    const missingHeard = groups.filter((g) => !g.some((w) => heard.includes(normalize(w))));
+    const askedGroups = askedSignals[f.id];
+    const missingAsked = askedGroups?.filter((g) => !g.some((w) => asked.includes(normalize(w))));
+    // Short answers ("Routes, by far.") carry no signal words: then Stephen's questions show it was asked.
+    const missing = missingAsked !== undefined && missingAsked.length < missingHeard.length ? missingAsked : missingHeard;
     return {
       id: `cap-${f.id}`,
       layer: "capture" as const,
@@ -280,14 +365,13 @@ export const gradeCaptureBySignals = (c: GroundCase, turns: Turn[]): Check[] => 
 
 /** The read-back contract: part(readback) called once, before any summary text. */
 export const gradeReadbackCall = (turns: Turn[]): Check[] => {
-  const calls = turns.flatMap((t, i) =>
-    t.role === "stephen"
-      ? t.tools.filter((c) => c.name === "part" && hasReadback(c.params)).map(() => i)
-      : []
-  );
-  const firstSummary = turns.findIndex(
-    (t) => t.role === "stephen" && closing.test(t.text)
-  );
+  const first = firstSummaryAt(turns);
+  const named = partCalls(turns).filter((c) => c.named);
+  const calls = (named.length > 0
+    ? named
+    : partCalls(turns).filter((c) => first === -1 || c.index <= first).slice(-1)
+  ).map((c) => c.index);
+  const firstSummary = first;
   return [
     {
       id: "readback-called-once",
@@ -307,4 +391,38 @@ export const gradeReadbackCall = (turns: Turn[]): Check[] => {
       why: "part(readback) comes in or before the turn of the first summary.",
     },
   ];
+};
+
+/**
+ * Whether the final summary carries each fact Stephen heard (soft: the
+ * summary is five to seven sentences and may leave a detail out). A fact
+ * the person never gave is skipped, so this measures the read-back, not
+ * the capture.
+ */
+export const gradeSummaryCoverage = (
+  c: GroundCase,
+  turns: Turn[],
+  inSummary: Record<string, string[][]>,
+  captured: Check[]
+): Check[] => {
+  const last = summaries(turns).at(-1);
+  return c.facts
+    .filter((f) => inSummary[f.id] !== undefined)
+    .map((f) => {
+      const heard = captured.find((x) => x.fact === f.id)?.verdict === "pass";
+      const missing = (inSummary[f.id] ?? []).filter(
+        (g) => last === undefined || !g.some((w) => mentions(last.text, w))
+      );
+      return {
+        id: `summary-${f.id}`,
+        layer: "summary" as const,
+        fact: f.id,
+        verdict: !heard ? ("skipped" as const) : missing.length === 0 ? ("pass" as const) : ("fail" as const),
+        hard: false,
+        why:
+          missing.length === 0
+            ? "The final summary carries it."
+            : `Heard but not in the final summary: no ${missing.map((g) => `"${g[0]}"`).join(", ")}.`,
+      };
+    });
 };
