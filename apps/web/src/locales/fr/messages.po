@@ -8192,6 +8192,7 @@ msgid "Grasp can be reached"
 msgstr "Grasp est disponible"
 
 #: src/chat/global-chat.tsx
+#: src/core-dropped-error.ts
 #: src/core.ts
 #: src/interview/api.ts
 #: src/load-from-core.tsx
@@ -17906,7 +17907,7 @@ msgstr "La vision de l’entreprise"
 msgid "The connection stopped working. Workflows that use it wait until someone signs in again."
 msgstr "La connexion ne fonctionne plus. Les workflows qui l’utilisent attendent qu’une personne se reconnecte."
 
-#: src/core.ts
+#: src/core-dropped-error.ts
 msgid "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
 msgstr "La connexion à Grasp a été coupée avant la confirmation. L'action a peut-être abouti : vérifiez avant de réessayer."
 
