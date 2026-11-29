@@ -8170,7 +8170,7 @@ msgstr "Grasp le construit. Cela prend une ou deux minutes."
 msgid "Grasp is still putting the agreements in place. Your people’s links go out once that is done."
 msgstr "Grasp met encore les accords en place. Les liens de vos équipes seront disponibles dès que ce sera fait."
 
-#: src/frame/setting-up.tsx
+#: src/apps/app-workspace.tsx
 msgid "Grasp is still working on it."
 msgstr "Grasp y travaille encore."
 
@@ -19272,10 +19272,6 @@ msgctxt "what happened to a workflow run"
 msgid "Updates"
 msgstr "Mises à jour"
 
-#: src/frame/setting-up.tsx
-msgid "Updating {name}…"
-msgstr "Mise à jour de {name}…"
-
 #: src/brain/sources-page.tsx
 msgid "Upload"
 msgstr "Importer"
@@ -21353,6 +21349,10 @@ msgstr "Votre navigateur ne laisse pas Grasp utiliser le micro. Autorisez-le dan
 msgid "Your browser is not letting me use the microphone. Allow it next to the address, and try again."
 msgstr "Votre navigateur ne me laisse pas utiliser le micro. Autorisez-le à côté de l’adresse, puis réessayez."
 
+#: src/pages/page-frame.tsx
+msgid "Your changes are coming…"
+msgstr "Vos modifications arrivent…"
+
 #: src/drafts/draft-history.tsx
 msgid "Your changes go back to how they were then, for everyone who builds it. What came after stays in its history."
 msgstr "Vos modifications reviennent à leur état d’alors, pour tous ceux qui le construisent. Ce qui est venu ensuite reste dans son historique."
@@ -21433,10 +21433,6 @@ msgstr "Les fichiers de votre export"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"
 msgstr "Vos instructions"
-
-#: src/pages/page-frame.tsx
-msgid "Your latest changes are on their way…"
-msgstr "Vos dernières modifications arrivent…"
 
 #: src/chat/failure.ts
 msgid "Your organization doesn't allow this model. Pick another one."

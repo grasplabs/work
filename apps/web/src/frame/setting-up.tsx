@@ -125,22 +125,3 @@ export const SettingUp = ({
     </div>
   );
 };
-
-/**
- * Over a preview that broke while Grasp's turn still runs: a write on the
- * way, never the error itself, which the next write's start tries again.
- */
-export const Updating = ({ name }: { name: string }) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.place)}>
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia icon={LoaderIcon} />
-          <EmptyTitle>{t`Updating ${name}…`}</EmptyTitle>
-          <EmptyDescription>{t`Grasp is still working on it.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </div>
-  );
-};

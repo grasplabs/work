@@ -30,7 +30,7 @@ import { loadFrame, modulePartsOf, servedAll } from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
 import { outcome, previewCall, previewOf, refreshed } from "./previews.ts";
-import { withSandbox } from "./sandbox-holds.ts";
+import { withPageCompilesStopped, withSandbox } from "./sandbox-holds.ts";
 import { followedVersion, openRpc, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -995,6 +995,14 @@ const revokedUnheard = [
   ],
 ] as const;
 
+/** Marks the build `app`'s preview keeps as another toolchain's: a release just made. */
+const keptFromTheReleaseBefore = async (app: AppId): Promise<void> => {
+  await runInDurableObject(previewOf(app), (_instance, state) => {
+    const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
+    state.storage.kv.put("built", { ...kept, toolchain: "another" });
+  });
+};
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("opens at once on the last build that built while the draft's newest change builds, and hands an open frame the newest once built", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -1395,6 +1403,80 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       behind: undefined,
       appVersion: 1,
       asked: "page.build_failed",
+    });
+  });
+
+  it("builds again a draft whose pages the compiler was stopped on at a limit right after a release, never pinning the App's version, or a failure, in its place", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { apps } = builder.api;
+    // An App with a version: its preview of that version built once.
+    const versioned = await notesApp(builder);
+    await apps.preview.open(versioned);
+    await writeDraft(builder, versioned, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    await keptFromTheReleaseBefore(versioned);
+    const better = await withPageCompilesStopped(
+      async () =>
+        await writeDraft(builder, versioned, {
+          "src/routes/index.tsx": deskSaying("Better"),
+        })
+    );
+    // Opened after the stop: the last build, while the draft builds again.
+    const stopped = await apps.preview.open(versioned);
+    await previewOf(versioned).prepare();
+    const built = await apps.preview.open(versioned);
+
+    // An App with no version.
+    const { id } = await apps.create({ name: "First" });
+    const fresh = appIdSchema.parse(id);
+    await writeDraft(builder, fresh, notesFiles("drafted"), null);
+    await keptFromTheReleaseBefore(fresh);
+    const first = await withPageCompilesStopped(
+      async () =>
+        await writeDraft(
+          builder,
+          fresh,
+          { "src/routes/index.tsx": deskSaying("First") },
+          null
+        )
+    );
+    // The open frame asks for the revision the stop was at.
+    const asked = refreshed(await apps.preview.update(fresh, first, {}));
+    const opened = await apps.preview.open(fresh);
+
+    expect({
+      versioned: {
+        stopped: {
+          fallback: stopped.fallback,
+          behind: stopped.behind,
+          appVersion: stopped.refresh?.appVersion,
+        },
+        built: {
+          revision: built.refresh?.revision,
+          fallback: built.fallback,
+          behind: built.behind,
+          appVersion: built.refresh?.appVersion,
+        },
+      },
+      fresh: {
+        asked: asked.revision,
+        opened: { revision: opened.refresh?.revision, behind: opened.behind },
+      },
+    }).toStrictEqual({
+      versioned: {
+        stopped: { fallback: undefined, behind: true, appVersion: undefined },
+        built: {
+          revision: better,
+          fallback: undefined,
+          behind: undefined,
+          appVersion: undefined,
+        },
+      },
+      fresh: {
+        asked: first,
+        opened: { revision: first, behind: undefined },
+      },
     });
   });
 

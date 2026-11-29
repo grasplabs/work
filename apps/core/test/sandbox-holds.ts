@@ -129,3 +129,49 @@ export const withSandbox = async <T>(
     env.LOADER = loader;
   }
 };
+
+/** The compiler's call that builds an App's pages (pages.ts `compiledIncrementally`). */
+const pageCompile = "buildIncrementally";
+
+/**
+ * `worker`, a Loader's, whose entrypoints' page compiles stop as the
+ * runtime stops an isolate past its CPU time: the rest called as it is.
+ */
+const compilesStopped = (worker: WorkerStub): WorkerStub =>
+  new Proxy(worker, {
+    get: (target, property): unknown =>
+      property === "getEntrypoint"
+        ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+            new Proxy(target.getEntrypoint(...args), {
+              get: (entrypoint, method): unknown =>
+                method === pageCompile
+                  ? async (): Promise<never> => {
+                      await Promise.resolve();
+                      throw new Error("Worker exceeded CPU time limit.");
+                    }
+                  : Reflect.get(entrypoint, method),
+            })
+        : Reflect.get(target, property),
+  });
+
+/**
+ * Runs `test` with every compile of an App's pages stopped at the
+ * compiler's CPU time, in the warm isolate and the fresh one it is tried
+ * in again (platform-sandbox.ts), as a cold build of a large App after a
+ * release can be: in every isolate of the test's runtime, the preview
+ * object's included. Put back however it ends.
+ */
+export const withPageCompilesStopped = async <T>(
+  test: () => Promise<T>
+): Promise<T> => {
+  const { LOADER: loader } = env;
+  env.LOADER = {
+    get: (name, code) => compilesStopped(loader.get(name, code)),
+    load: (code) => compilesStopped(loader.load(code)),
+  };
+  try {
+    return await test();
+  } finally {
+    env.LOADER = loader;
+  }
+};
