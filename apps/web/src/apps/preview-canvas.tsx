@@ -43,12 +43,17 @@ const fitOf = (width: string): string =>
   `min(1, tan(atan2(100cqi, ${outerOf(width)})))`;
 
 const styles = stylex.create({
+  // On a phone, the room a page that fills the card keeps under itself
+  // (frame/page-panel.tsx `roomForDock`), so the App ends clear of the
+  // chat's box over the card's foot (frame/app-frame.tsx), as Grasp at
+  // work does (app-workspace.tsx `building`).
   canvas: {
     display: "flex",
     flexGrow: 1,
     justifyContent: "center",
     minHeight: 0,
     minWidth: 0,
+    paddingBlockEnd: { default: null, [media.maxSm]: space[8] },
   },
   // Round a device: the canvas's soft ground, a little of it on every
   // side, and its width, which a device that doesn't fit scales to.

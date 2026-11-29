@@ -36,13 +36,7 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  duration,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -157,12 +151,6 @@ const shownKey = (shown: ReadOnlyShown | undefined): string => {
   return "point" in shown ? `point:${shown.point}` : `version:${shown.version}`;
 };
 
-// What comes over the preview comes in softly.
-const fadeIn = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
-});
-
 const styles = stylex.create({
   // A state in place of the preview, on the page's soft ground.
   place: {
@@ -214,7 +202,6 @@ const styles = stylex.create({
     paddingBottom: space[8],
   },
   stage: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -230,18 +217,6 @@ const styles = stylex.create({
     },
   },
   strip: { flexShrink: 0 },
-  // Over the preview's bottom corner, fading in: nothing under the
-  // person's pointer moves for it.
-  corner: {
-    position: "absolute",
-    insetInlineEnd: space[3],
-    insetBlockEnd: space[3],
-    // A width of its own, as the frame's notice has (page-frame.tsx).
-    width: `min(${size.toastWidth}, 100% - 2 * ${space[3]})`,
-    animationName: { default: fadeIn, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
-  },
   padded: { padding: space[4] },
 });
 
@@ -445,40 +420,37 @@ const PreviewState = ({
 );
 
 /**
- * Over the preview, once a call of it was refused as its test data
+ * Above the preview, once a call of it was refused as its test data
  * doesn't fit the draft's data model: core applies the change to the
  * test data only once it is reset (core's sealed-previews.ts), in Data.
- * Over its bottom corner, never in a row above it: it comes with a call
- * the person made, or a write of Grasp's, and goes at the draft's next
- * write, so a row would move the page under their pointer each time; a
- * corner leaves the rest of the page's foot to use.
+ * A band of its own across the canvas's top, as the tip and the
+ * read-only bar stand, never over the App: over it, it covered the App's
+ * own content.
  */
 const StaleTestData = ({ app }: { app: string }) => {
   const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.corner)}>
-      <Alert variant="warning">
-        <AlertTitle>{t`The example data doesn't fit the change`}</AlertTitle>
-        <AlertDescription>
-          <Trans>
-            Reset the example data in Data to try the change. Your team&apos;s
-            records aren&apos;t touched.
-          </Trans>
-        </AlertDescription>
-        <AlertAction>
-          <Button size="xs" variant="outline" asChild>
-            <Link
-              params={{ app }}
-              replace
-              search={(held) => ({ project: held.project, view: "data" })}
-              to="/apps/$app"
-            >
-              {t`Open Data`}
-            </Link>
-          </Button>
-        </AlertAction>
-      </Alert>
-    </div>
+    <Alert appearance="banner" style={styles.strip} variant="warning">
+      <AlertTitle>{t`The example data doesn't fit the change`}</AlertTitle>
+      <AlertDescription>
+        <Trans>
+          Reset the example data in Data to try the change. Your team&apos;s
+          records aren&apos;t touched.
+        </Trans>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="xs" variant="outline" asChild>
+          <Link
+            params={{ app }}
+            replace
+            search={(held) => ({ project: held.project, view: "data" })}
+            to="/apps/$app"
+          >
+            {t`Open Data`}
+          </Link>
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 };
 
@@ -811,6 +783,9 @@ const PreviewArea = ({
         a tip put over it then would push the page down under their
         pointer, a click meant for the page landing on the tip. */}
       {shown === undefined && ready ? <MadeTip app={app.id} /> : null}
+      {staleAt === revision && shown === undefined && ready ? (
+        <StaleTestData app={app.id} />
+      ) : null}
       {/* Running unseen while Grasp sets it up, so it is there to fade
         in once its first version runs; and broken mid-turn, never the
         error while Grasp still works on it. */}
@@ -844,9 +819,6 @@ const PreviewArea = ({
           shown={shown}
         />
       </FrameCover>
-      {staleAt === revision && shown === undefined && ready ? (
-        <StaleTestData app={app.id} />
-      ) : null}
     </div>
   );
 };
