@@ -5,6 +5,7 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { deadline, unlessAborted } from "../core.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoaded } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -56,14 +57,20 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
   // made again when their connection drops: each start is a sign-in flow
   // of its own.
   loader: async ({ context: { core } }): Promise<Loaded<{ url: string }>> => {
+    // Within a few seconds all told, as a page's read is.
+    const signal = deadline();
     try {
-      const started = await core.withSession(
-        async (session) =>
-          await session.connections.start({
-            provider: "microsoft",
-            scope: "personal",
-            returnTo: "/connectors",
-          })
+      const started = await unlessAborted(
+        core.withSession(
+          async (session) =>
+            await session.connections.start({
+              provider: "microsoft",
+              scope: "personal",
+              returnTo: "/connectors",
+            }),
+          signal
+        ),
+        signal
       );
       window.location.assign(started.url);
       return { state: "ready", data: started };

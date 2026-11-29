@@ -21,6 +21,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { droppedChangeText } from "../core-dropped-error.ts";
 import { isFileGone } from "../error-reports.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { ErrorState } from "../frame/page-states.tsx";
@@ -244,7 +245,6 @@ export const SettingRow = ({
   status = "idle",
   onRetry,
   failed,
-  dropped = false,
   children,
 }: {
   /** The setting's name, in sentence case. */
@@ -263,18 +263,16 @@ export const SettingRow = ({
   onRetry?: () => void;
   /** Said when the save failed, in place of "Your choice is kept": what is kept. */
   failed?: string;
-  /**
-   * The save's connection dropped before core answered (`useCoreAction`'s
-   * `dropped`): it may have gone through, so `error`, which says so, is
-   * the row's one sentence, in place of its own that it didn't save.
-   */
-  dropped?: boolean;
   /** The control, labelled by the row's name through the Field. */
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  // A save that may have gone through says only that, in its status.
-  const unconfirmed = dropped && status === "failed" ? error : undefined;
+  // A save whose connection dropped may have gone through: its error says
+  // so (`changeFailureText`), and is then the row's one sentence, in place
+  // of its own that it didn't save, which would contradict it. Told from
+  // the error itself, so no row can leave it out.
+  const unconfirmed =
+    status === "failed" && error === droppedChangeText() ? error : undefined;
   const row = (
     <Field orientation="responsive">
       <FieldContent>

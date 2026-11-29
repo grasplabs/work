@@ -108,61 +108,55 @@ const heldCallsOf = async (
 /** How long a read that couldn't show everything waits to be made again. */
 const againMs = 5000;
 
-/** What connect holds of the step's calls `ids` now, or none when that can't be read. */
-const actionsOf = async (
-  session: Session,
-  ids: ReadonlySet<string>
-): Promise<PendingAction[] | undefined> => {
-  if (ids.size === 0) {
-    return [];
-  }
+/**
+ * `read` on the session, or why it couldn't be: core's reason, or that
+ * Grasp can't be reached. A read, so made once more on the next connection
+ * when the one it went on drops (`Repeat`); only then, its failure
+ * classified, does it become a refusal, so a drop is never shown as one.
+ */
+const gotFrom = async <T,>(
+  core: CoreConnection,
+  read: (session: Session) => Promise<T>
+): Promise<Got<T>> => {
   try {
-    const listed = await session.pendingActions.list();
-    return listed.filter(({ id }) => ids.has(id));
-  } catch {
-    return undefined;
+    return {
+      found: await core.withSession(read, undefined, { repeatable: true }),
+    };
+  } catch (error) {
+    return { refused: failureText(error) };
   }
 };
 
-/** `work`'s result, or why it was refused. */
-const gotOf = async <T,>(work: Promise<T>): Promise<Got<T>> =>
-  await work.then(
-    (found) => ({ found }),
-    (error: unknown) => ({ refused: failureText(error) })
-  );
-
 /**
  * What waits in chat `chatId`: its step, what connect holds of its calls
- * now, and its App writes, each refused on its own. Outside the
- * component, as the React Compiler can't compile `try`.
+ * now (none when that can't be read), and its App writes, each read and
+ * refused on its own. Outside the component, as the React Compiler can't
+ * compile `try`.
  */
 const readWaiting = async (
   core: CoreConnection,
   chatId: string
 ): Promise<Read> => {
-  try {
-    return await core.withSession(
-      async (session) => {
-        const [step, calls] = await Promise.all([
-          gotOf(session.chats.heldStep(chatId)),
-          gotOf(heldCallsOf(session, chatId)),
-        ]);
-        const actions =
-          "found" in step
-            ? await actionsOf(
-                session,
-                new Set(step.found?.calls.map(({ id }) => id))
-              )
-            : undefined;
-        return { step, actions, calls };
-      },
-      undefined,
-      { repeatable: true }
-    );
-  } catch (error) {
-    const refused = { refused: failureText(error) };
-    return { step: refused, actions: undefined, calls: refused };
+  const [step, calls] = await Promise.all([
+    gotFrom(core, async (session) => await session.chats.heldStep(chatId)),
+    gotFrom(core, async (session) => await heldCallsOf(session, chatId)),
+  ]);
+  if (!("found" in step)) {
+    return { step, actions: undefined, calls };
   }
+  const ids = new Set(step.found?.calls.map(({ id }) => id));
+  if (ids.size === 0) {
+    return { step, actions: [], calls };
+  }
+  const listed = await gotFrom(
+    core,
+    async (session) => await session.pendingActions.list()
+  );
+  const actions =
+    "found" in listed
+      ? listed.found.filter(({ id }) => ids.has(id))
+      : undefined;
+  return { step, actions, calls };
 };
 
 /**

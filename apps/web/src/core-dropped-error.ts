@@ -21,6 +21,14 @@ export class CoreDroppedError extends Error {
 }
 
 /**
+ * What a change whose connection dropped before core answered says
+ * (`changeFailureText`): that it may have gone through. A row that says
+ * its save failed in words of its own says this alone (`SettingRow`).
+ */
+export const droppedChangeText = (): string =>
+  t`The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.`;
+
+/**
  * What the person reads of a change that failed (`useCoreAction`, and
  * every change made outside it): core's reason, with its reference; or,
  * when its connection dropped before core answered, that it may have gone
@@ -29,6 +37,4 @@ export class CoreDroppedError extends Error {
  * (`readWithin`).
  */
 export const changeFailureText = (error: unknown): string =>
-  error instanceof CoreDroppedError
-    ? t`The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.`
-    : failureText(error);
+  error instanceof CoreDroppedError ? droppedChangeText() : failureText(error);

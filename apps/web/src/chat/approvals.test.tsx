@@ -32,6 +32,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { WaitingForYou } from "./waiting-for-you.tsx";
 
 // The calls one step of the chat's code holds for its person, against
@@ -218,8 +219,9 @@ type Answer = (
  * only from `begin` on; `stall` keeps core's step from answering until the
  * function it returns is called; `appDecline` answers a decline of an App
  * write; `run` starts or ends the chat's turn; `changed` says what waits
- * changed, as core's `ChatUpdate.held` does. Shown, it waits out the pause
- * its arrival holds, as a person reading it does.
+ * changed, as core's `ChatUpdate.held` does. `dropsFirstAppsRead` drops
+ * the connection under the first read of the App writes. Shown, it waits
+ * out the pause its arrival holds, as a person reading it does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -231,6 +233,7 @@ const shown = async (
     appFailure,
     appDecline,
     later: holdsLater = false,
+    dropsFirstAppsRead = false,
   }: {
     answer?: Answer;
     running?: boolean;
@@ -239,6 +242,7 @@ const shown = async (
     appFailure?: string;
     appDecline?: () => Promise<void>;
     later?: boolean;
+    dropsFirstAppsRead?: boolean;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -249,8 +253,9 @@ const shown = async (
   let ended = holdsLater;
   let stalled: Promise<boolean> | undefined;
   const refusing: { actions?: string; apps?: string } = {};
-  // How many times the page read what connect holds.
+  // How many times the page read what connect holds, and the App writes.
   let lists = 0;
+  let appReads = 0;
   const step: ChatHeldStep = {
     step: "call-1",
     calls: actions.map(({ id }) => ({
@@ -276,7 +281,11 @@ const shown = async (
         return ended ? null : step;
       },
       heldCalls: async () => {
+        appReads += 1;
         await Promise.resolve();
+        if (dropsFirstAppsRead && appReads === 1) {
+          throw droppedUnder();
+        }
         if (refusing.apps !== undefined) {
           throw new Error(refusing.apps);
         }
@@ -320,11 +329,7 @@ const shown = async (
       },
     },
   };
-  const core = {
-    withSession: async <T,>(
-      work: (reached: typeof session) => Promise<T>
-    ): Promise<T> => await work(session),
-  };
+  const core = { withSession: withSessionOn(session) };
   const bumps: (() => void)[] = [];
   const runs: ((on: boolean) => void)[] = [];
   const router = createRouter({
@@ -361,6 +366,7 @@ const shown = async (
     carriedOn,
     step,
     lists: () => lists,
+    appReads: () => appReads,
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
@@ -1222,6 +1228,21 @@ describe("a step's held calls", () => {
         "Approve: Make a change in this App",
       ],
     });
+  });
+
+  it("read the App writes again on the next connection when the one their read went on drops, and show them, never as refused", async () => {
+    const { appReads } = await shown([], {
+      apps: [{ ...note, expiresAt: tomorrow() }],
+      dropsFirstAppsRead: true,
+    });
+
+    expect({
+      reads: appReads(),
+      shown: marks().includes("Notes"),
+      refused: pageText().includes(
+        "The writes to Apps waiting here can't be shown right now."
+      ),
+    }).toStrictEqual({ reads: 2, shown: true, refused: false });
   });
 
   it("show nothing of the App writes while their read is refused, only that they can't be shown, read them again a moment later, and show them once a read lists them", async () => {
