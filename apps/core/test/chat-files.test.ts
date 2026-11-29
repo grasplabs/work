@@ -1010,4 +1010,68 @@ describe("pictures attached to a question", slow, () => {
       answered: "No picture.",
     });
   });
+
+  it("leave no bytes of a file removed while a second attach of it under the same key was still storing them, whichever lands first", async () => {
+    const ann = await signedInApi(idp, "user");
+    const { FILES: files } = env;
+    // Each put waits until the test lets that many through: by flags, as
+    // workerd won't let one request wait on another's promise.
+    const gate = { puts: 0, released: 0 };
+    env.FILES = new Proxy(files, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (property === "put" && typeof value === "function") {
+          return async (...args: unknown[]): Promise<unknown> => {
+            gate.puts += 1;
+            const turn = gate.puts;
+            while (gate.released < turn) {
+              // oxlint-disable-next-line no-await-in-loop -- polls the gate
+              await scheduler.wait(20);
+            }
+            return await Reflect.apply(value, target, args);
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+    /** Attaches one file twice under one key, and removes it before or after the second put lands. */
+    const twice = async (secondLandsFirst: boolean) => {
+      const chat = await startedChat(ann, "Files");
+      const key = crypto.randomUUID();
+      const file = { name: "notes.txt", bytes: utf8("Plain words.") };
+      const before = gate.puts;
+      const first = ann.api.chats.attachFile(chat.id, file, key);
+      await vi.waitFor(() => {
+        expect(gate.puts).toBe(before + 1);
+      });
+      const second = outcome(ann.api.chats.attachFile(chat.id, file, key));
+      await vi.waitFor(() => {
+        expect(gate.puts).toBe(before + 2);
+      });
+      gate.released = before + (secondLandsFirst ? 2 : 1);
+      const { id } = await first;
+      const stored = secondLandsFirst ? await second : undefined;
+      await ann.api.chats.removeFile(chat.id, id);
+      gate.released = before + 2;
+      return { second: stored ?? (await second) };
+    };
+    try {
+      const removedFirst = await twice(false);
+      const landedFirst = await twice(true);
+      expect({
+        removedFirst,
+        landedFirst,
+        kept: await keptInBucket(ann),
+      }).toStrictEqual({
+        removedFirst: { second: "agent.file_not_found" },
+        landedFirst: { second: "ok" },
+        kept: [],
+      });
+    } finally {
+      gate.released = Number.POSITIVE_INFINITY;
+      env.FILES = files;
+    }
+  });
 });

@@ -764,9 +764,15 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             actorOf(person)
           );
         } catch (error) {
-          // The chat went meanwhile, its bytes erased maybe before these
-          // landed: this put is the last, so they go after it.
-          if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+          // The chat or the file went meanwhile (removed while this put of
+          // a second attach under its key was on its way), its bytes
+          // deleted maybe before these landed: this put is the last, so
+          // they go after it.
+          const code = agentErrors.codeOf(error);
+          if (
+            code === "agent.chat_not_found" ||
+            code === "agent.file_not_found"
+          ) {
             await deleteChatFile(this.#env, ref, begun.id);
           }
           throw error;
