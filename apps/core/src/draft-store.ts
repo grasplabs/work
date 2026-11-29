@@ -156,7 +156,7 @@ export const targetTypes: Readonly<Record<SubjectKind, string>> = {
 };
 
 /** Most checkpoints one `checkpoints` call answers. */
-export const checkpointsPerPage = 50;
+const checkpointsPerPage = 50;
 
 /** Most chats one `chats` call answers: those that wrote last. */
 const chatsPerAnswer = 100;
