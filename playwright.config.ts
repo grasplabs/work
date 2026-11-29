@@ -15,6 +15,7 @@ import {
   coreInspectorPort,
   corePort,
   connectConfig,
+  coreConfig,
   idpInspectorPort,
   idpOrigin,
   idpPort,
@@ -80,9 +81,10 @@ const ci = process.env.CI === "true";
 /**
  * Whether the stack's code and its migrated empty state are built already
  * (`GRASP_E2E_PREBUILT=true`): CI builds them once, in a job of its own,
- * for every part's stack (`vp run e2e:build`, e2e/build.ts), so a part
- * only starts it. Locally it builds each time, as the checkout changes
- * between runs.
+ * for every part's stack (`vp run e2e:build`, e2e/build.ts): the release
+ * as main builds it, whose static files and core's bundle the stack runs.
+ * A part only starts it. Locally it builds each time, as the checkout
+ * changes between runs, with `vp run dev`, from core's source.
  */
 const prebuilt = process.env.GRASP_E2E_PREBUILT === "true";
 
@@ -322,6 +324,10 @@ export default defineConfig({
         E2E_MIGRATED_STATE: migratedStateDir,
         // Core's dev script runs connect with it (e2e/connect-config.ts).
         CONNECT_WRANGLER_CONFIG: connectConfig,
+        // Prebuilt, core is the release's bundle as it ships, run without
+        // bundling (e2e/build.ts); otherwise its source, as `vp run dev`
+        // bundles it.
+        ...(prebuilt ? { CORE_WRANGLER_CONFIG: coreConfig } : {}),
         // Core signs each connector call's capability and connect checks
         // it: from the environment, which wrangler gives both Workers, as
         // a `--var` reaches core alone.

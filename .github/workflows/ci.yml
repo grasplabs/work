@@ -540,14 +540,26 @@ jobs:
           EVENT: ${{ github.event_name }}
 
   # The e2e stack, built once for every e2e part (`node e2e/build.ts`, run
-  # directly, not through `vp run`): the frontend in development mode with
-  # the App compiler,
-  # the extractor and the docs beside it, core's generated modules,
-  # connect's build, and the stack's empty state with every migration
-  # applied. Each part built it for itself, about 80 s of its 3 to 6
-  # minutes (November 2026); now it only starts it (GRASP_E2E_PREBUILT,
-  # playwright.config.ts). Chromium's headless shell is cached here too,
-  # by Playwright's version, for the parts to restore.
+  # directly, not through `vp run`): the release, built by main's own
+  # command (`vp run release:build`, as the release job builds it), its
+  # static files and core's bundle as it ships, and the stack's empty
+  # state with every migration applied. So the journeys run on the bytes a
+  # release ships (e2e/build.ts says what of connect doesn't). Each part
+  # built the stack for itself, about 80 s of its 3 to 6 minutes (November
+  # 2026); now it only starts it (GRASP_E2E_PREBUILT, playwright.config.ts).
+  # Chromium's headless shell is cached here too, by Playwright's version,
+  # for the parts to restore.
+  #
+  # In the merge queue it keeps what that release ships: its manifest
+  # without the id and time the build gave itself (`release-tested`,
+  # scripts/release/release-digest.ts). Its commit is the one that lands on
+  # main (the queue squash-merges the commit it tested), and main publishes
+  # its own build of it only when that build ships the same
+  # (release-as-tested, below). Only the manifest is kept for main, never
+  # the bytes: main still builds the release it publishes. There it
+  # installs the dependencies from the registry, not from the cache main's
+  # runs save, which main's release build restores: a poisoned cache would
+  # otherwise be in both builds and make them agree.
   e2e-build:
     name: e2e-build
     if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
@@ -558,12 +570,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache: ${{ github.event_name != 'merge_group' }}
       - uses: ./.github/actions/playwright-browser
         with:
           save: true
-      # The parts wait for it: every build at once (e2e/build.ts).
-      # Then the parallel parts' tests, listed once for all seven
-      # (scripts/e2e-parts.ts). The same count as e2e's matrix, below:
+      # The parts wait for it: the release and the migrations at once
+      # (e2e/build.ts). Then the parallel parts' tests, listed once for all
+      # seven (scripts/e2e-parts.ts). The same count as e2e's matrix, below:
       # change both together. Each part checks that it got as many lists
       # as its name says, so a part the lists left out fails, not skips.
       - run: node e2e/build.ts && node scripts/e2e-parts.ts --all 7
@@ -576,6 +590,7 @@ jobs:
             apps/connect/dist
             packages/compiler/dist
             apps/core/.wrangler/e2e-state-migrated
+            e2e/dist/core
             e2e/dist/parts
           if-no-files-found: error
           # The state sits under .wrangler.
@@ -586,6 +601,17 @@ jobs:
           # Mostly minified code and wasm: the fastest level packs it
           # nearly as small.
           compression-level: 1
+      - if: github.event_name == 'merge_group'
+        run: node scripts/release/release-digest.ts tested e2e/dist/release "$RUNNER_TEMP/release-tested/manifest.json"
+      # As long as main keeps its own release artifact, for a re-run of its
+      # push. A re-run of this job uploads its own, in its own attempt.
+      - if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-tested
+          path: ${{ runner.temp }}/release-tested/manifest.json
+          if-no-files-found: error
+          retention-days: 14
 
   # The journeys (playwright.config.ts) in parts, a runner and a stack
   # each, every part on the stack e2e-build built. Playwright runs a
@@ -894,12 +920,17 @@ jobs:
   # every blob against the manifest. For a pull request or the merge queue,
   # that's all: part of the required `check` (above). On a push to main
   # it's the commit's only build: the bundle is the run's `release` artifact, which publish-release publishes as
-  # it is, so the release an admin rolls out is the one CI tested, byte
-  # for byte.
+  # it is, once release-as-tested (below) found it to ship what the merge
+  # queue's build of the commit shipped: the release its e2e stack ran on,
+  # core and the static files as they are (connect ran from its source).
+  # The artifact by its id, so the jobs after read this upload and no
+  # other job's.
   release:
     name: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -927,6 +958,7 @@ jobs:
       # release:build reads. The download checks the artifact's digest, and
       # each job that uses it checks every file against the manifest again.
       - if: github.event_name == 'push'
+        id: upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -1009,6 +1041,84 @@ jobs:
     with:
       stage: staging
 
+  # Main's build of the release must ship what the merge queue's build of
+  # the same commit shipped, the one its e2e stack ran on (e2e-build):
+  # core and the static files as they are; connect ran from its source.
+  # The queue squash-merges the commit it tested, so main's commit is that
+  # one, and the release build is reproducible: the same tree and checkout
+  # path give the same bytes. Every module, migration and static file is
+  # in the manifest by its hash, and the comparison covers all of it
+  # (scripts/release/release-digest.ts). The manifest alone: that each
+  # blob is the bytes its hash names is checked by publish-release
+  # (release:upload) and the admin's import, as before.
+  #
+  # Nothing is published, the run fails and the alert (below) says why,
+  # when the two builds differ (the log lists what differs, and what to
+  # do), and when the merge queue has no passed run with that release for
+  # this commit: a merge outside the queue (an organisation owner's bypass)
+  # publishes nothing itself; the next merge through the queue publishes
+  # its changes, as with any commit not published.
+  #
+  # What it covers: the `release` artifact main built, by its id, is what
+  # the queue tested; publish-release reads the same id. So it catches a
+  # runner or a cache that changed main's build alone, or anything that
+  # acts only on main's build. Not: a bad dependency or a bad commit, which
+  # both builds share, nor one compromised account, as merging needs no
+  # approval. Nor what runs after it: publish-release runs the repo's
+  # dependencies while it holds the storage key, and one that acts only
+  # there isn't caught. A job of its own that runs none of them: the
+  # comparison script is the released commit's own (it compares builds,
+  # not intent), on GitHub's Node. The tested release comes from the merge
+  # queue's passed run of ci.yml on this very commit, which only the queue
+  # starts: a pull request's run has another commit, and a fork's never
+  # runs in the queue. It is read as data, and can only hold a release
+  # back, never choose what's published. `actions: read` is for that run's
+  # artifact; the job holds no secret.
+  release-as-tested:
+    name: release-as-tested
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            scripts/release/release-digest.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.release.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release
+      # The queue's newest `release-tested` of its passed run on this
+      # commit (a re-run of e2e-build uploads its own), by its id.
+      - run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&status=success" --jq '.workflow_runs[0].id // empty')
+          artifact=""
+          if [ -n "$run" ]; then
+            artifact=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?name=release-tested" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at) | .id // empty')
+          fi
+          if [ -z "$artifact" ]; then
+            echo "::error title=release-as-tested::not published: no merge-queue run for this commit; the next merge through the queue publishes its changes."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/tested.zip"
+          unzip -q "$RUNNER_TEMP/tested.zip" -d "$RUNNER_TEMP/tested"
+          node scripts/release/release-digest.ts compare "$RUNNER_TEMP/release" "$RUNNER_TEMP/tested/manifest.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   # Every merge to main is a release: built once (the release job),
   # verified against its manifest and published to staging's releases
   # bucket, where the staging admin imports it and rolls it out to
@@ -1027,7 +1137,7 @@ jobs:
   # be published, and its changes ship in the next release.
   publish-release:
     name: publish-release
-    needs: [release, deploy-platform]
+    needs: [release, deploy-platform, release-as-tested]
     # Only for main's head, together with its platform deploy: a push main
     # has moved past publishes nothing, and the newer push's release carries
     # its changes (Deploy platform's `current`).
@@ -1050,9 +1160,10 @@ jobs:
           set -euo pipefail
           echo "R2_BUCKET=$(vp exec node scripts/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
           echo "R2_ENDPOINT=$(vp exec node scripts/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
+      # The upload release-as-tested compared, by its id.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          artifact-ids: ${{ needs.release.outputs.artifact-id }}
           path: release-out
       - uses: ./.github/actions/load-1password
         with:
@@ -1094,7 +1205,15 @@ jobs:
   # and only this job's count: anyone may open an issue with its title.
   alert:
     name: alert
-    needs: [check, release, deploy-platform, publish-release, test-caches]
+    needs:
+      [
+        check,
+        release,
+        release-as-tested,
+        deploy-platform,
+        publish-release,
+        test-caches,
+      ]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && contains(fromJSON('["push", "schedule"]'), github.event_name) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1122,8 +1241,13 @@ jobs:
             green=$(gh run list --workflow ci.yml --event "$EVENT" --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
             range="no green run to compare with"
             [ -z "$green" ] || range="$SERVER/$GH_REPO/compare/$green...$GITHUB_SHA"
-            printf 'Latest failed run: %s\n\nFailed jobs:\n%s\n\nCommits since the last green run: %s\n\nThis issue closes by itself when a run passes again.\n' \
-              "$run" "${jobs:-"- (none listed)"}" "$range" > body.md
+            # release-as-tested holding a release back isn't a broken build.
+            held=""
+            if [ "$(jq -r '.["release-as-tested"].result' <<< "$NEEDS")" = failure ]; then
+              held=$'\n\nrelease-as-tested held this release back, which is not a broken build: either the commit has no merge-queue run (merged outside the queue), and the next merge through the queue publishes its changes, or main\'s build of the release differs from the one the merge queue tested, and the job\'s log lists what differs and what to do.'
+            fi
+            printf 'Latest failed run: %s\n\nFailed jobs:\n%s%s\n\nCommits since the last green run: %s\n\nThis issue closes by itself when a run passes again.\n' \
+              "$run" "${jobs:-"- (none listed)"}" "$held" "$range" > body.md
             if [ -n "$issue" ]; then
               gh issue edit "$issue" --body-file body.md
             else
