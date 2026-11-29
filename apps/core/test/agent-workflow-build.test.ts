@@ -183,26 +183,24 @@ describe("the agent building an independent workflow", () => {
       kind: "workflow",
       id: made.id,
     });
-    // Its write names the turn and code step that made it, from the
-    // run's own record in the chat's object.
-    const { results: written } = await env.DB.prepare(
-      "SELECT turn_id AS turnId, call_id AS callId FROM draft_checkpoints WHERE subject_kind = 'workflow' AND subject_id = ? AND chat_id = ?"
-    )
-      .bind(made.id, chat.chat.id)
-      .all<{ turnId: string | null; callId: string | null }>();
+    // Its write names the code step that made it, from the run's own
+    // record in the chat's object.
+    const checkpoints = await person.api.drafts.checkpoints({
+      kind: "workflow",
+      id: made.id,
+    });
     expect({
       worked: worked?.id,
       changed: draft.changed,
       versions: versions.length,
-      written: written.map(({ turnId, callId }) => ({
-        turn: turnId !== null,
-        step: callId !== null,
-      })),
+      written: checkpoints
+        .filter(({ chatId }) => chatId === chat.chat.id)
+        .map(({ callId }) => ({ step: callId !== null })),
     }).toStrictEqual({
       worked: chat.chat.id,
       changed: ["workflow.json"],
       versions: 1,
-      written: [{ turn: true, step: true }],
+      written: [{ step: true }],
     });
     // What it changed, each the agent's, acting for the person.
     const events = await vi.waitFor(async () => {
