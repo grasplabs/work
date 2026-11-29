@@ -872,7 +872,15 @@ export const reviewedPersonColumns: Readonly<
   "core.app_webhook_deliveries": ["person_id"],
   "core.app_webhooks": ["approved_by", "created_by"],
   "core.app_workflow_bindings": ["bound_by", "removed_by"],
-  "core.apps": ["archived_by", "owner_id", "removed_by", "status_changed_by"],
+  // `draft_made_live_by`: who made its live version live, the company's
+  // record as its publish's audit event is.
+  "core.apps": [
+    "archived_by",
+    "draft_made_live_by",
+    "owner_id",
+    "removed_by",
+    "status_changed_by",
+  ],
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
@@ -989,7 +997,12 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_resource_run_controls": ["principal_id"],
   "core.workflow_resource_runs": ["principal_id"],
   "core.workflow_resource_versions": ["author_id"],
-  "core.workflow_resources": ["name_released_by", "owner_id"],
+  // `draft_made_live_by`: as `core.apps`'.
+  "core.workflow_resources": [
+    "draft_made_live_by",
+    "name_released_by",
+    "owner_id",
+  ],
   "core.workflow_run_controls": ["requested_by"],
   "core.workflow_run_files": ["opened_by"],
   "core.workflow_runs": ["started_by"],

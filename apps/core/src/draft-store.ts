@@ -13,10 +13,8 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { and, desc, eq, isNotNull, lt, lte, max, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
-import { drainObjectOutbox } from "./audit-outbox.ts";
 import migrations from "./db/draft-store/migrations/migrations.js";
 import {
-  auditOutbox,
   base,
   baseFiles,
   blobs,
@@ -24,6 +22,7 @@ import {
   draft,
 } from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
+import { ObjectOutbox } from "./object-outbox.ts";
 
 // The draft of one App or workflow, kept in that subject's own object (a
 // workflow's: draft-watch.ts): its revision, its checkpoints and their
@@ -173,9 +172,6 @@ const maxRowBytes = 7_000_000;
 
 /** Where the store keeps that it was erased: never cleared. */
 const erasedKey = "draft.erased";
-
-/** The pauses before an audit drain that left events is tried again. */
-const auditRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** How often `#follow` reads the draft again after a change meanwhile. */
 const followTries = 3;
@@ -362,13 +358,12 @@ const describedOf = async (
 
 export class DraftStore {
   readonly #ctx: DurableObjectState;
-  readonly #env: Env;
   readonly #subject: Subject;
   readonly #versions: Versions;
   /** Told the revision each change left the draft at, once it landed. */
   readonly #revised: (revision: number) => void;
   readonly #db;
-  #auditRetryMs = auditRetryMs.first;
+  readonly #outbox: ObjectOutbox;
 
   constructor(
     ctx: DurableObjectState,
@@ -379,11 +374,11 @@ export class DraftStore {
   ) {
     migrateOnWake(ctx, migrations);
     this.#ctx = ctx;
-    this.#env = env;
     this.#subject = subject;
     this.#versions = versions;
     this.#revised = revised;
     this.#db = drizzle(ctx.storage);
+    this.#outbox = new ObjectOutbox(ctx, env);
   }
 
   /** The draft as its builders see it (`DraftMeta`). */
@@ -687,30 +682,13 @@ export class DraftStore {
       }
       this.#ctx.storage.kv.put(erasedKey, true);
     });
-    await this.drainAudit();
+    // Its audit outbox stays until the log has it.
+    await this.#outbox.drain();
   }
 
-  /**
-   * Hands what the store audited to the log: tried again later by the
-   * object's alarm while any is left. `loneNotes`: as
-   * `drainObjectOutbox` takes it.
-   */
-  async drainAudit(loneNotes = 0): Promise<void> {
-    const left = await drainObjectOutbox(
-      this.#env,
-      this.#ctx.storage.sql,
-      loneNotes
-    );
-    if (left === 0) {
-      this.#auditRetryMs = auditRetryMs.first;
-      return;
-    }
-    const retryMs = this.#auditRetryMs;
-    this.#auditRetryMs = Math.min(retryMs * 2, auditRetryMs.most);
-    const set = await this.#ctx.storage.getAlarm();
-    if (set === null || set > Date.now() + retryMs) {
-      await this.#ctx.storage.setAlarm(Date.now() + retryMs);
-    }
+  /** Hands what the store audited to the log (object-outbox.ts): its object's alarm. */
+  async drainAudit(loneNotes: number): Promise<void> {
+    await this.#outbox.drain(loneNotes);
   }
 
   /**
@@ -729,7 +707,7 @@ export class DraftStore {
   /** After a change landed: its followers told, its audit drained. */
   #landed(): void {
     this.#revised(this.#row()?.revision ?? 0);
-    this.#ctx.waitUntil(this.drainAudit());
+    this.#outbox.deliverSoon();
   }
 
   #row(): Row | undefined {
@@ -891,24 +869,15 @@ export class DraftStore {
       .run();
   }
 
-  /** Adds `entry`'s event to the outbox. Within `#commit`. */
+  /** Adds the event of a change of the draft to the outbox. Within `#commit`. */
   #audit(
     actor: AuditActor,
     action: "draft.saved" | "draft.restored" | "draft.discarded",
     detail: Record<string, AuditDetailValue>
   ): void {
-    const event = createAuditEvent(
-      entryOf(actor, action, this.#subject, detail),
-      "core"
+    this.#outbox.add(
+      createAuditEvent(entryOf(actor, action, this.#subject, detail), "core")
     );
-    this.#db
-      .insert(auditOutbox)
-      .values({
-        id: event.id,
-        event: JSON.stringify(event),
-        createdAt: new Date(),
-      })
-      .run();
   }
 
   /** Drops every content no checkpoint holds any more. Within `#commit`. */

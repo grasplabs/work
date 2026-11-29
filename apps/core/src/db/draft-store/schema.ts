@@ -81,13 +81,4 @@ export const baseFiles = sqliteTable("base_files", {
   content: text().notNull(),
 });
 
-/**
- * Audit events of changes here, each stored in the same transaction as its
- * change, until the object has delivered it to the audit log
- * (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
+export { auditOutbox } from "../object-outbox.ts";

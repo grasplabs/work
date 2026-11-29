@@ -1,3 +1,4 @@
+import { createAuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -29,7 +30,7 @@ import {
   eraseDeletedDrafts,
   workflowKind,
 } from "../src/workflow-resources.ts";
-import { allEvents } from "./audit-events.ts";
+import { allEvents, loggedEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
@@ -514,6 +515,66 @@ describe("a workflow's draft in its own object", () => {
       late: "draft.conflict",
       read: "workflow.resource_unavailable",
       rows: [0, 0, 0],
+    });
+  });
+
+  it("keeps what it audited through its erase, until the log has it", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
+    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    // An event its outbox still holds as the erase begins.
+    const held = createAuditEvent(
+      {
+        actor: { type: "system" },
+        action: "draft.saved",
+        target: { type: "workflow_resource", id: workflow.id },
+        detail: {},
+      },
+      "core"
+    );
+    await runInDurableObject(object, (_object, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)",
+        held.id,
+        JSON.stringify(held),
+        Date.now()
+      );
+    });
+    await object.erase();
+    const logged = await loggedEvents();
+
+    expect(logged.some(({ id }) => id === held.id)).toBeTruthy();
+  });
+
+  it("refuses a change once its audit outbox holds as much as it may, nothing landed", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    // The log out of reach for long: the outbox at its bound.
+    await runInDurableObject(object, (_object, state) => {
+      for (let at = 0; at < 10_000; at += 1) {
+        state.storage.sql.exec(
+          "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, '{}', 0)",
+          `held-${String(at)}`
+        );
+      }
+    });
+    const refused = await outcome(
+      editWorkflowDraft(env, ada, workflow.id, {
+        revision,
+        source: greetingOf(undefined, "Unaudited"),
+      })
+    );
+    const landed = await rowsOf(workflow.id, "checkpoints");
+    await runInDurableObject(object, (_object, state) => {
+      state.storage.sql.exec("DELETE FROM audit_outbox");
+    });
+
+    expect({ refused: refused === "ok", landed }).toStrictEqual({
+      refused: false,
+      landed: 0,
     });
   });
 
