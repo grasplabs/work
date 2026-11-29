@@ -68,10 +68,8 @@ import { inList } from "../db/d1.ts";
 //   all of its files: the permission says that the workflow works on its
 //   runs' files, and the run, never the alias, is what scopes them.
 // - Data leaving through a file: it has no way out but the run's own
-//   bindings, each approved and decided again on every call; a restricted
-//   run's actions still make no connector call (resource-calls.ts). A
-//   file is its run's alone, and a run's restricted mode is fixed at its
-//   start, so data a restricted run read and wrote to a file stays there.
+//   bindings, each approved and decided again on every call. A file is
+//   its run's alone.
 // - Two writers of one file, or a write mixed into another task's: a file
 //   is opened, written and finished by one `keepFile` alone, each piece
 //   under a key of its call's; the file records the step that opened it

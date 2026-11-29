@@ -455,20 +455,24 @@ const visitsOf = (
 /**
  * Whether a side effect waits for its person. One a person is there for
  * (`interactive`) waits for them to confirm it on a view of the exact
- * input (R7), a read that visits a web address too (`visitsOf`). So does
- * every one of a context that read restricted data (R12), whatever it is:
- * what it sends may carry that data, so the person it acts for decides,
- * warned. A workflow run's other side effects come
- * from reviewed code or pass a decision, and run. The held action a
- * person just confirmed (`held`) runs. Every side effect of a turn nobody
- * was there for (`unattended`) is held, whoever makes it.
+ * input (R7), a read that visits a web address too (`visitsOf`). A
+ * workflow run's side effects come from reviewed code or pass a decision,
+ * and run. The held action a person just confirmed (`held`) runs. Every
+ * side effect of a turn nobody was there for (`unattended`) is held,
+ * whoever makes it.
+ *
+ * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
+ * core a release behind still signs a call of a context in the retired
+ * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
+ * deploy: held, as that release expects, so nothing it holds back goes
+ * out unconfirmed meanwhile. This release's core never signs it.
  */
 const mustHold = (
   { restricted, unattended, authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean =>
   held === undefined &&
-  (restricted || unattended || authority.mode === "interactive");
+  (restricted === true || unattended || authority.mode === "interactive");
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -1122,9 +1126,9 @@ export const requireHeldFiles = async (
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
  * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`), or of a restricted context, is held for
- * the person instead (`pending`), unless it is the held action `held`
- * they just confirmed.
+ * web address too, `visitsOf`), or of a turn nobody was there for, is
+ * held for the person instead (`pending`), unless it is the held action
+ * `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */

@@ -4347,13 +4347,12 @@ const fileOnVersion = async (
 
 /**
  * Why a noted source is not handed over after all, one of a fixed set:
- * its record restricted since, deleted or gone, its details past their
+ * its record deleted or gone, its details past their
  * retention, its reader no longer a member, its reader no longer holding
  * the role it was read under (a run's person, its workflow), or nothing of
  * it to keep (a question of no words).
  */
 export type HandOverSkip =
-  | "restricted"
   | "deleted"
   | "past_retention"
   | "not_a_member"

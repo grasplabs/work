@@ -42,7 +42,6 @@ import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
-import { person, startingApp } from "./workflow-calls.ts";
 import {
   builder,
   definitionOf,
@@ -59,7 +58,6 @@ import {
 //
 // - Readers wider than the producer's: a run's result recalled by anyone
 //   but the person it acted for.
-// - Restricted content handed over: a run started in restricted mode.
 // - Duplicates: the same run handed over twice is two versions.
 // - Content in the audit log.
 // - What was erased, or is gone, added after all: a key erased while its
@@ -70,8 +68,8 @@ import {
 //   the Brain can't key, a noting that fails.
 // - A note that keeps failing holding up the log: one event's, more
 //   held than a batch, every note refused, two drains at once (GRA-1875).
-// - A noted hand-over that ends in no outcome, or in two: a run gone,
-//   restricted or past its retention records nothing; an attempt whose
+// - A noted hand-over that ends in no outcome, or in two: a run gone or
+//   past its retention records nothing; an attempt whose
 //   answer was lost, or that failed after its outcome, records it again;
 //   one that failed between its add and its outcome records none.
 //   (An answer without readers
@@ -496,7 +494,7 @@ const loggedOf = async (
 };
 
 describe("what core hands over to the new Brain", () => {
-  it("hands a run's result over once it ended, for the person it acted for alone, and nothing of a run started in restricted mode", async () => {
+  it("hands a run's result over once it ended, for the person it acted for alone", async () => {
     const [owner, actedFor, admin, outsider] = await Promise.all([
       builder(),
       builder("user"),
@@ -515,21 +513,6 @@ describe("what core hands over to the new Brain", () => {
     });
     const { runId } = await start(actedFor, workflow.id);
     const run = await ended(actedFor, workflow.id, runId);
-    // A run started in restricted mode, by the same means otherwise.
-    const [ada, adaAdmin] = await Promise.all([
-      person("builder"),
-      person("admin"),
-    ]);
-    const held = word();
-    const heldFlow = await published(
-      ada,
-      definitionOf([], { value: { status: held } })
-    );
-    const starter = await startingApp(ada, adaAdmin, heldFlow.id, {
-      restricted: true,
-    });
-    const heldId = await starter.start();
-    const heldRun = await ended(ada, heldFlow.id, heldId);
 
     await handOverNow();
     // Handed over again, as a repeat would: still its one version.
@@ -537,17 +520,13 @@ describe("what core hands over to the new Brain", () => {
     await handOverNow();
 
     expect({
-      status: [run.status, heldRun.status],
+      status: run.status,
       actedFor: await recalled(actedFor.userId, secret),
       others: await whoRecalls([owner, admin, outsider], secret),
-      held: await recalled(ada.userId, held),
-      heldEnded: await endingsFor(heldId ?? ""),
     }).toStrictEqual({
-      status: ["completed", "completed"],
+      status: "completed",
       actedFor: [{ source: { producer: "run", id: runId }, version: 1 }],
       others: [false, false, false],
-      held: [],
-      heldEnded: ["brain.source.handover_skipped:restricted"],
     });
   });
 

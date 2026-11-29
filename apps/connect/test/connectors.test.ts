@@ -164,61 +164,28 @@ describe("a native connector", () => {
     ).toStrictEqual([{ method: "POST", body: '{"subject":"Paid"}' }]);
   });
 
-  it("reads for a restricted context, and holds its side effects before any token is read", async () => {
+  it("holds a side effect from chat before any token is read", async () => {
     const connection = await connectionTo("sample");
     // Any read of this token now refreshes it at the provider.
     await drizzle(env.DB)
       .update(connectionTokens)
       .set({ accessExpiresAt: new Date(Date.now() + 1000) })
       .where(eq(connectionTokens.connectionId, connection.id));
-    const restricted = { restricted: true, origin: chatOrigin };
-    const agent = agentFor(connection.person.userId);
-    const mailbox = "invoices@acme.test";
-    const held = await Promise.all([
-      outcome(
-        callAs(
-          agent,
-          {
-            connectionId: connection.id,
-            action: "items.send",
-            input: { mailbox, subject: "Payroll" },
-            idempotencyKey: "run-1:send",
-          },
-          restricted
-        )
-      ),
-      outcome(
-        callAs(
-          agentFor(connection.person.userId, "agent-chat", "interactive"),
-          {
-            connectionId: connection.id,
-            action: "items.send",
-            input: { mailbox, subject: "Payroll" },
-            idempotencyKey: "chat-1:send",
-          },
-          restricted
-        )
-      ),
-    ]);
+    const result = await callAs(
+      agentFor(connection.person.userId, "agent-chat", "interactive"),
+      {
+        connectionId: connection.id,
+        action: "items.send",
+        input: { mailbox: "invoices@acme.test", subject: "Payroll" },
+        idempotencyKey: "chat-1:send",
+      },
+      { origin: chatOrigin }
+    );
     expect({
-      held,
+      held: result.pending?.id === undefined ? "ran" : "held",
       refreshed: providers.tokenRequests("refresh_token"),
       sent: api.sent,
-    }).toStrictEqual({
-      // A run's fails retryably; chat's comes back as held.
-      held: ["connect.held", "ok"],
-      refreshed: [],
-      sent: [],
-    });
-    // A read the connector declares still goes out.
-    const read = await callAs(
-      agent,
-      { connectionId: connection.id, action: "items.list", input: { mailbox } },
-      restricted
-    );
-    expect(JSON.parse(read.output)).toStrictEqual({
-      items: [{ id: `${mailbox}/item-1`, subject: "Invoice" }],
-    });
+    }).toStrictEqual({ held: "held", refreshed: [], sent: [] });
   });
 
   it("that says its provider rate limited it frees its key, so a retry writes once", async () => {

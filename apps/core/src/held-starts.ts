@@ -67,8 +67,7 @@ import { startResourceRun } from "./workflows/resource-runs.ts";
 //   agent's grant, the person's role and the input as a start would
 //   (`decideWorkflowStart`), so a start that couldn't run is refused at
 //   once; confirming starts it through `startWorkflow` as the agent acting
-//   for the person, all of it read again as it is admitted, and a chat
-//   that read restricted data meanwhile starts a restricted run.
+//   for the person, all of it read again as it is admitted.
 // - A start held twice, or confirmed twice: one per chat and key, decided
 //   once, in the statement that decides it; the start it makes is keyed as
 //   the agent's (`chat:<chat>:<key>`), so a confirmation sent again is the

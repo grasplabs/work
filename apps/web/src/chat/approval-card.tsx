@@ -30,7 +30,7 @@ import {
   DetailsToggle,
   EndsAt,
   nameOf,
-  PrivateLine,
+  WarningLine,
   Status,
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
@@ -186,7 +186,9 @@ const CallRow = ({
             <Trans>It runs once the rest is decided.</Trans>
           </ItemDescription>
         ) : null}
-        {waiting && call.private ? <PrivateLine /> : null}
+        {waiting && call.warning !== undefined ? (
+          <WarningLine warning={call.warning} />
+        ) : null}
         {waiting && call.withheld !== undefined ? (
           <ItemDescription>
             <span id={ids.held}>

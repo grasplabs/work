@@ -42,9 +42,8 @@ import { detailsRemoved } from "./retention.ts";
 //   run is touched: its input is read, never its bindings or parameters.
 // - Reading an input the tester may not see. Only runs whose details the
 //   tester sees are taken, as `resourceRunFor` decides it: their own runs,
-//   or every run for the organization's admins. Never a restricted run's
-//   (restricted.ts): what it read stays where it was read. Never a run
-//   whose input retention removed, or whose retention, as the deployment
+//   or every run for the organization's admins. Never a run whose input
+//   retention removed, or whose retention, as the deployment
 //   has it now, is over.
 // - Handing an input to another builder. A test run of an item is read
 //   only by its tester (`candidateRunFor`): its row is written with the
@@ -74,8 +73,8 @@ interface SourceRun {
 
 /**
  * The newest runs of `workflow` whose input `by` may test the draft on,
- * at most `items`: their own (any run for an admin), not restricted, with
- * their input still kept.
+ * at most `items`: their own (any run for an admin), with their input
+ * still kept.
  */
 const recentRuns = async (
   env: Env,
@@ -101,8 +100,6 @@ const recentRuns = async (
       and(
         eq(runs.workflowResourceId, workflow),
         isAdmin(by.role) ? undefined : eq(runs.principalId, by.userId),
-        eq(runs.restricted, false),
-        eq(receipts.restricted, false),
         isNotNull(receipts.input),
         isNull(receipts.detailsRemovedAt)
       )

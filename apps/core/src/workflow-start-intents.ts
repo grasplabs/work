@@ -54,13 +54,8 @@ import { isStaleRefusal, receiptOf, refusedForNow } from "./workflow-starts.ts";
 //   chat, read by that same statement (`agentAllowedSql`). A
 //   mutation's start, dispatched later, is decided then: authority lost
 //   since the commit starts nothing, and the refusal is audited.
-// - Restricted data carried into a run: a start of an App that read
-//   restricted data, now or from its outbox, starts a restricted run,
-//   which keeps that for good (workflow-starts.ts, `restrictedStart`), so
-//   connect holds its side effects for the person, the model rules apply
-//   to it, and any App it calls is restricted first. An agent in a
-//   restricted chat restricts the App before it writes there
-//   (agent-apps.ts), and the start reads the agent's chat too.
+// - What the agent's chat read carried into a run: the start reads the
+//   agent's chat too (workflow-starts.ts, `chatPinsOf`).
 // - A benign change racing a dispatch (a parameter edit, a member added):
 //   the admitting statement refuses a start whose decision went stale as
 //   `workflow.start_denied`, so the dispatch decides again before it
@@ -147,8 +142,7 @@ export const requireLive = (signal: AbortSignal): void => {
 };
 
 /**
- * Starts the workflow App `authority` binds under `alias`, in restricted
- * mode while the App or `agent`'s chat is (see the header), audited
+ * Starts the workflow App `authority` binds under `alias`, audited
  * naming `agent`. Stops,
  * starting nothing, once `requireGoing` (a call's cancel or deadline, a
  * dispatch's hand-over) throws, asked again just before it is admitted.

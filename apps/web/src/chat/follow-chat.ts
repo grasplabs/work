@@ -91,7 +91,7 @@ export const emptyView: ChatView = {
   tools: [],
   running: false,
   queued: [],
-  provenance: { sources: [], restricted: false },
+  provenance: { sources: [] },
   stopped: null,
   held: 0,
   worked: 0,

@@ -124,7 +124,7 @@ describe("chat agent", () => {
       outcome: "answered",
       answer: "You are the person this chat belongs to.",
       // It read nothing: nothing to label it with.
-      provenance: { sources: [], restricted: false },
+      provenance: { sources: [] },
       // In Grasp's own app: no chat app's check line, nor its text.
       check: null,
       channelText: null,

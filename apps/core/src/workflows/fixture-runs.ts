@@ -311,7 +311,6 @@ export const fixtureActivation = async (
         principal: row.principal,
         invoker: { type: "app", id: row.appId, appVersion: row.appVersion },
         bindings: new Map(),
-        restricted: false,
         fixture: true,
       },
       // As many model calls as a run of the version may make: each is

@@ -705,7 +705,7 @@ export const startAppBinding = async (
   requires: SQL = sql`1`,
   /** Asked just before the start is admitted: throws to start nothing. */
   beforeAdmit?: () => void,
-  /** The agent whose call made it, whose chat's restricted mode it takes. */
+  /** The agent whose call made it, whose chat's reads it takes. */
   agent: StartingAgent | null = null,
   /** The App files it may hand its run: a page's start's only (GRA-885). */
   files?: StartFiles

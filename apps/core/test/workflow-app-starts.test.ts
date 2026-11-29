@@ -1489,13 +1489,13 @@ describe("what a start rechecks, and records", () => {
     }).toStrictEqual({ answer: "delivered", bound: ["within"] });
   });
 
-  it("starts a restricted App's runs restricted, now and from its outbox, and its unrestricted starts not", async () => {
+  it("starts an App's runs as any other, now and from its outbox, though a core a release behind put it in restricted mode", async () => {
     const fx = await fixture();
     const before = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
+    // As a core a release behind still marks it, for 15 minutes after a
+    // deploy, or did before restricted mode was retired.
     await appHost(env, fx.app).restrict();
-    // Dispatched after the App read restricted data: what it staged may
-    // carry it.
     await delivered(fx.store);
     const after = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
     const { results } = await env.DB.prepare(
@@ -1503,7 +1503,6 @@ describe("what a start rechecks, and records", () => {
     )
       .bind(fx.app)
       .all<{ key: string; receipt: number; run: number }>();
-    const admitted = await detailsOf("workflow.start.admitted", fx.workflowId);
     expect({
       calls: [before.ok, staged.ok, after.ok],
       pinned: results.map(({ key, receipt, run }) => ({
@@ -1511,16 +1510,16 @@ describe("what a start rechecks, and records", () => {
         receipt,
         run,
       })),
-      audited: admitted.map((detail) => detail?.restricted),
       outbox: await settledOf(fx.store),
     }).toStrictEqual({
       calls: [true, true, true],
+      // Written false on every row, so a core a release behind reading
+      // them holds nothing of these runs.
       pinned: [
         { kind: "action", receipt: 0, run: 0 },
-        { kind: "commit", receipt: 1, run: 1 },
-        { kind: "action", receipt: 1, run: 1 },
+        { kind: "commit", receipt: 0, run: 0 },
+        { kind: "action", receipt: 0, run: 0 },
       ],
-      audited: [false, true, true],
       outbox: [{ settled: true, undeliverable: null }],
     });
   });

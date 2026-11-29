@@ -56,7 +56,6 @@ const action: PendingAction = {
   appVersion: 3,
   mode: "interactive",
   context: { type: "app", appId: app },
-  restricted: false,
   permissionId: "permission-1",
   connectionId: "connection-1",
   connectionName: "Microsoft 365",

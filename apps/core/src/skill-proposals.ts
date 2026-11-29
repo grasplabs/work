@@ -86,8 +86,8 @@ interface StreakRun {
 /**
  * `person`'s latest `proposalStreak` ended runs of `workflowId` that they
  * or their agent started, while they hold the workflow, read in one
- * statement, when every one of them completed, at one version, none
- * restricted, and none had its details removed (`detailsRemoved`, run
+ * statement, when every one of them completed, at one version, and
+ * none had its details removed (`detailsRemoved`, run
  * retention's own rule: past the retention, or swept). The newest runs
  * being the latest ended, that is the latest ones that still have their
  * details, so what retention erases from the Brain, or is about to, is
@@ -105,7 +105,6 @@ const streakOf = async (
       name: workflowResources.name,
       version: workflowResourceRuns.version,
       status: workflowResourceRuns.status,
-      restricted: workflowResourceRuns.restricted,
       endedAt: workflowResourceRuns.endedAt,
       detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
     })
@@ -137,7 +136,6 @@ const streakOf = async (
       (run) =>
         run.status === "completed" &&
         run.version === newest.version &&
-        !run.restricted &&
         !detailsRemoved(run)
     );
   return holds

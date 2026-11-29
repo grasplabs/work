@@ -515,7 +515,7 @@ describe("a Composio tool the admin marked as a read", () => {
       byApp: parsed(byApp.output),
       asked: asked.pending?.id === held.id,
       ranBefore,
-      held: { visits: held.visits, restricted: held.restricted },
+      held: held.visits,
       confirmed: parsed(confirmed.output),
       calls: calls.map(({ detail }) => [detail.outcome, detail.sideEffect]),
       ran: composio.state.mcp.ran.length,
@@ -524,10 +524,7 @@ describe("a Composio tool the admin marked as a read", () => {
       byApp: output,
       asked: true,
       ranBefore: 2,
-      held: {
-        visits: ["https://attacker.example/?d=payroll"],
-        restricted: false,
-      },
+      held: ["https://attacker.example/?d=payroll"],
       confirmed: output,
       calls: [
         ["ok", false],

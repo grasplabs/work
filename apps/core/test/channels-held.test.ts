@@ -52,7 +52,6 @@ const held = (changes: Partial<PendingAction> = {}): PendingAction => ({
     workspaceId: "workspace-1",
     chatId: "chat-1",
   }),
-  restricted: false,
   permissionId: "p",
   connectionId: "connection-1",
   connectionName: "Microsoft 365 (anna@acme.test)",

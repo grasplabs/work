@@ -6,15 +6,8 @@
  */
 import { v } from "@grasp-os/runtime/app";
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import type {
-  ConnectorContract,
-  PendingAction,
-} from "@grasp-os/shared/connect";
-import { appIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
-import type {
-  Authority,
-  PermissionRequest,
-} from "@grasp-os/shared/permissions";
+import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
@@ -23,8 +16,6 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { appFor } from "../src/apps.ts";
-import { personOf } from "../src/connections.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
@@ -34,11 +25,8 @@ import {
   createWorkflowResource,
   workflowVersions,
 } from "../src/workflow-resources.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -461,89 +449,6 @@ export const answer = (text: string) => ({
   inputTokens: 100,
   outputTokens: 20,
 });
-
-/**
- * An App of `by`'s, a stand-in version 1, binding workflow `workflowId`
- * as `flow`, with a `start` grant of its own from `admin`; in
- * restricted mode when `restricted`. `start` starts it as App code does
- * (an action's `ctx.workflows.<alias>.start`), for `by`, made by `agent`'s call
- * when given: its run's ID.
- */
-export const startingApp = async (
-  by: Identity,
-  admin: Identity,
-  workflowId: string,
-  { restricted }: { restricted: boolean }
-) => {
-  const app = appIdSchema.parse(crypto.randomUUID());
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Starter', '', ?, ?)"
-    ).bind(app, by.userId, Date.now()),
-    env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
-    ).bind(app, by.userId, Date.now()),
-  ]);
-  await standInBinding(app, "flow", workflowId, by);
-  await granted(by, admin, {
-    subject: { type: "app", appId: app },
-    object: {
-      type: "workflow",
-      workflowId: workflowResourceIdSchema.parse(workflowId),
-    },
-    actions: ["start"],
-    binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
-  });
-  if (restricted) {
-    await appHost(env, app).restrict();
-  }
-  const authority: Authority = {
-    subject: { type: "app", appId: app },
-    onBehalfOf: by.userId,
-    mode: "interactive",
-    appVersion: 1,
-  };
-  const start = async (
-    startEnv: Env = env,
-    agent: CallingAgent | null = null
-  ): Promise<string> => {
-    const { runId } = await appWorkflowStarts(startEnv, authority, agent).start(
-      "flow",
-      { who: "Ada" },
-      unique()
-    );
-    if (runId === null) {
-      throw new Error("The start admitted no run");
-    }
-    return runId;
-  };
-  return { app, start };
-};
-
-/** The action connect holds for `by` from run `runId`, once it holds it. */
-export const heldFor = async (
-  by: Identity,
-  runId: string
-): Promise<PendingAction> =>
-  await vi.waitFor(
-    async () => {
-      const waiting = await env.CONNECT.listPendingActions(
-        await personOf(env, by),
-        "grasp"
-      );
-      const ours = waiting.filter(
-        ({ context }) =>
-          context.type === "workflowRun" && context.runId === runId
-      );
-      expect(ours).toHaveLength(1);
-      const [held] = ours;
-      if (held === undefined) {
-        throw new Error("Nothing held");
-      }
-      return held;
-    },
-    { timeout: 30_000, interval: 100 }
-  );
 
 /** What became of `promise`: its value, or the code it threw. */
 export const settledCode = async (

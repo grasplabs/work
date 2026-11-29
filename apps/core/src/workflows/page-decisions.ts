@@ -26,7 +26,6 @@ import {
   confirmDecision,
   reviewDecision,
 } from "../decisions/decisions.ts";
-import { appHost } from "../durable-objects.ts";
 
 // An App's pages answering the decisions of the runs the App started of
 // the independent workflows it binds (`pages` in session-rpc.ts, through
@@ -91,12 +90,7 @@ const answersThrough = async (
  * A run's decision is the App's to answer only while:
  * - the App started its run (its start receipt names the App);
  * - the frame's release pins the run's workflow version for an alias the
- *   App's binding still names it under, as the inbox lists it;
- * - the run's restricted mode is the App's: a restricted run's only
- *   through a restricted App (what it holds never out through one that
- *   isn't), and an unrestricted run's only through an App that isn't
- *   (an answer a restricted App's page composes may carry what it
- *   read, as its sends may: page-workflows.ts).
+ *   App's binding still names it under, as the inbox lists it.
  * Who may answer, until when, against
  * which context and with which confirmation is the decision service's
  * (`answerDecision`), as on the decision's own page.
@@ -123,7 +117,6 @@ const appDecision = async (
       : await drizzle(env.DB)
           .select({
             id: workflowDecisions.id,
-            restricted: workflowResourceRuns.restricted,
             workflowId: workflowResourceRuns.workflowResourceId,
             version: workflowResourceRuns.version,
           })
@@ -148,7 +141,6 @@ const appDecision = async (
   if (
     release === undefined ||
     independent === undefined ||
-    independent.restricted !== (await appHost(env, app).isRestricted()) ||
     !(await answersThrough(env, app, release, independent))
   ) {
     throw decisionErrors.create("decision.not_found");

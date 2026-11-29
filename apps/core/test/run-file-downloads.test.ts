@@ -1,5 +1,3 @@
-import { agentIdSchema } from "@grasp-os/shared/ids";
-import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileContentPath } from "@grasp-os/shared/run-files";
@@ -8,13 +6,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
-import type { StartInvoker } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { sweepGraceMs } from "../src/workflows/run-files.ts";
@@ -33,8 +27,8 @@ import {
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Downloading a run's finished files from its run sheet (GRA-1306), from
-// its threat model (workflows/run-file-downloads.ts): through core's own route only, for the run's person
-// and, unless the run is restricted, the organization's admins; nobody
+// its threat model (workflows/run-file-downloads.ts): through core's own
+// route only, for the run's person and the organization's admins; nobody
 // else, and no file but a finished one of that run, while its details
 // last; only from the page itself; always an attachment of its checked
 // type that runs nothing; each chunk's bytes as written; and each
@@ -93,11 +87,10 @@ const chunksOf = (size: number): Uint8Array[] => {
   );
 };
 
-/** Runs workflow `id` once for `by` (or as `invoker`), to its end: the run and its file. */
+/** Runs workflow `id` once for `by`, to its end: the run and its file. */
 const ranOnce = async (
   by: Member,
   id: string,
-  invoker?: StartInvoker,
   /** How many bytes the file holds, or none for `written`. */
   size = 0
 ): Promise<{ run: string; file: string }> => {
@@ -108,7 +101,7 @@ const ranOnce = async (
   });
   const { runId } = await startWorkflow(
     env,
-    invoker ?? { type: "person", person: by.identity },
+    { type: "person", person: by.identity },
     id,
     { expected: 1, args: { doc: { id: handed.id } }, key: unique() },
     undefined,
@@ -165,44 +158,6 @@ const downloadsOf = async (file: string) => {
     (event) =>
       event.action === "workflow.file.downloaded" && event.detail?.file === file
   );
-};
-
-/** A restricted start of workflow `id` by `by`'s agent: a start naming no chat. */
-const agentOf = async (
-  by: Member,
-  admin: Member,
-  id: string
-): Promise<StartInvoker> => {
-  const agentId = agentIdSchema.parse(`agent-${unique()}`);
-  const asked = await requestPermission(
-    env,
-    by.identity,
-    {
-      subject: { type: "agent", agentId },
-      object: { type: "workflow", workflowId: id },
-      actions: ["start"],
-      binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
-    } satisfies PermissionRequest,
-    {
-      app: async (named: string, role: "user" | "builder") =>
-        await appFor(env, by.identity, named, role),
-      resource: async (
-        ref: Parameters<typeof requireResourceRole>[2],
-        needed: Parameters<typeof requireResourceRole>[3]
-      ) => {
-        await requireResourceRole(env, by.identity, ref, needed);
-      },
-    }
-  );
-  await grantPermission(env, admin.identity, asked.id, { version: null });
-  return {
-    type: "agent",
-    authority: {
-      subject: { type: "agent", agentId },
-      onBehalfOf: by.userId,
-      mode: "interactive",
-    },
-  };
 };
 
 describe(
@@ -290,9 +245,8 @@ describe(
       });
     });
 
-    it("go to nobody else: not another member who sees the run, staff, someone signed out or another site, nor a restricted run's to an admin", async () => {
-      const [admin, ada, bob, carol] = await Promise.all([
-        member("admin"),
+    it("go to nobody else: not another member who sees the run, staff, someone signed out or another site", async () => {
+      const [ada, bob, carol] = await Promise.all([
         member("builder"),
         member("user"),
         member("builder"),
@@ -310,12 +264,6 @@ describe(
       });
       const { run, file } = await ranOnce(ada, id);
       const path = runFileContentPath(id, run, file);
-      const restricted = await ranOnce(ada, id, await agentOf(ada, admin, id));
-      const restrictedPath = runFileContentPath(
-        id,
-        restricted.run,
-        restricted.file
-      );
       const staff = await signedIn(idp, "grasp-staff", staffPerson());
       const adaListed = await ada.api.workflowResources.runFiles(id, run);
       const { core: staffCore } = await openRpc(staff);
@@ -336,9 +284,6 @@ describe(
         sameSite: await statusOf(ada.session, path, "same-site"),
         // No `Sec-Fetch-Site` at all: not from the page.
         unsaid: await statusOf(ada.session, path, null),
-        // A restricted run's file: its person alone.
-        restrictedOwn: await statusOf(ada.session, restrictedPath),
-        restrictedAdmin: await statusOf(admin.session, restrictedPath),
         // Listed on the run sheet as for the download.
         listed: {
           ada: adaListed?.map(({ id: listedId, name, type }) => ({
@@ -348,10 +293,6 @@ describe(
           })),
           carol: await carol.api.workflowResources.runFiles(id, run),
           bob: await outcome(bob.api.workflowResources.runFiles(id, run)),
-          restrictedAdmin: await admin.api.workflowResources.runFiles(
-            id,
-            restricted.run
-          ),
           // Staff reach nothing in the workspace, its runs' files included.
           staff: staffListed,
         },
@@ -363,13 +304,10 @@ describe(
         crossSite: 403,
         sameSite: 403,
         unsaid: 403,
-        restrictedOwn: 200,
-        restrictedAdmin: 404,
         listed: {
           ada: [{ listedId: file, name: "notes.html", type: "text/markdown" }],
           carol: null,
           bob: "workflow.run_unavailable",
-          restrictedAdmin: null,
           staff: "role.forbidden",
         },
       });
@@ -469,7 +407,7 @@ describe(
         reader: Member,
         meanwhile: (made: { run: string; file: string }) => Promise<unknown>
       ) => {
-        const made = await ranOnce(ada, id, undefined, size);
+        const made = await ranOnce(ada, id, size);
         const chunks = await env.DB.prepare(
           "SELECT count(*) AS n FROM workflow_run_file_chunks WHERE file_id = ?"
         )

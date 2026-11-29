@@ -20,8 +20,7 @@ import { msg } from "@lingui/core/macro";
 //   (`frameGesture`, page-files.ts: activation reaching the page from
 //   the focused frame, never the page's own, one per click), taken as the
 //   message arrives. Without one, or for an App whose data an admin didn't
-//   classify `ordinary`, or that read restricted data (core's `confirm`),
-//   the page asks in its own dialog, naming the origin core checked, in
+//   classify `ordinary` (core's `confirm`), the page asks in its own dialog, naming the origin core checked, in
 //   ASCII, and then the whole URL; the frame puts nothing of its own in it. An
 //   activation that lapsed while core answered asks too, rather than open
 //   a window the browser would block.
@@ -68,8 +67,8 @@ const pageRefusal = (
 
 /**
  * What the person is asked about a link core decided: its origin, and when
- * core says so (`confirm`: the App's data isn't `ordinary`, or it read
- * restricted data), the whole URL, so they see what it would carry out.
+ * core says so (`confirm`: the App's data isn't `ordinary`), the whole
+ * URL, so they see what it would carry out.
  */
 const asked = ({
   origin,

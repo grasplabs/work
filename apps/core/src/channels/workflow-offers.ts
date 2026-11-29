@@ -16,7 +16,7 @@ import { memberOf } from "../auth/identity.ts";
 import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
-import { isRestricted } from "../restricted.ts";
+import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { acceptedInput, pinned, startWorkflow } from "../workflow-starts.ts";
 import { startOfferCard } from "./cards.tsx";
@@ -52,8 +52,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   whole, on the workflow's version live as it is pressed, as for every
 //   start: an offer names the workflow, never a version, and one published
 //   since checks the input again (refused if it no longer takes it).
-// - Data from a restricted chat carried into a run: a restricted chat
-//   offers nothing (`permission.restricted`), and a chat others share has
+// - Data from a chat others share carried into a run: such a chat has
 //   no workflows API at all (workspace.ts).
 // - A stale card: an offer is good for a day unpressed.
 //
@@ -99,9 +98,10 @@ export const shownValues = (
 /**
  * Offers workflow `workflowId` with `input` to the person the chat's
  * agent acts for, as `scope` says, for the chat's answer to put on a card.
- * Only in a chat app's chat, never a restricted one; only a workflow they
- * could start themselves whose owner lets people ask for it, with input
- * its live version's contract takes, few and short enough for a card;
+ * Only in a chat app's chat that is its agent's (work-contexts.ts); only
+ * a workflow they could start themselves whose owner lets people ask for
+ * it, with input its live version's contract takes, few and short enough
+ * for a card;
  * the card itself offers Start only where it shows every value whole
  * (cards.tsx `startOfferCard`). Starts nothing.
  */
@@ -115,9 +115,7 @@ export const offerStart = async (
   if (scope.via === undefined || scope.via === "web") {
     throw permissionErrors.create("permission.context_invalid");
   }
-  if (await isRestricted(env, chatAuthority(scope), chatContext(scope))) {
-    throw permissionErrors.create("permission.restricted");
-  }
+  await requireWorkContext(env, chatAuthority(scope), chatContext(scope));
   const workflow = await requireWorkflowRole(env, person, workflowId, "user");
   const [open] = await drizzle(env.DB)
     .select({ askable: workflowResources.askable })

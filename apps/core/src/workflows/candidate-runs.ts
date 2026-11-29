@@ -591,7 +591,6 @@ const loadedCandidateRun = async (
         invoker: { type: "person", id: row.principalId, appVersion: null },
         // None frozen: every call is answered from its fixtures.
         bindings: new Map(),
-        restricted: false,
         candidate: new Map([
           // The Brain's reads by default, under its alias, unless the
           // draft declares a permission there (GRA-2228).

@@ -522,20 +522,13 @@ export interface WaitViewer {
   readonly userId: string;
   /** Grasp staff answer no client's decision (decisions.ts). */
   readonly staff?: boolean;
-  /**
-   * Whether the run's restricted mode is the App's: only then is a
-   * decision of it the App's page's to answer (page-decisions.ts,
-   * `appDecision`).
-   */
-  readonly sameRestriction: boolean;
 }
 
 /**
  * `waits` with each decision's `canRespond` the viewer's (spec 10.7.2):
  * whether they may answer it there now, as the decision service has it
- * (`answerableByNow`: eligible, still pending), never for staff, and only
- * where the run's restricted mode is the App's. Read in one statement for
- * every decision listed.
+ * (`answerableByNow`: eligible, still pending), never for staff. Read in
+ * one statement for every decision listed.
  */
 export const withRespond = async (
   env: Env,
@@ -547,11 +540,7 @@ export const withRespond = async (
     const parsed = decisionWaitSchema.safeParse(wait);
     return parsed.success ? [parsed.data.id] : [];
   });
-  if (
-    decisions.length === 0 ||
-    viewer.staff === true ||
-    !viewer.sameRestriction
-  ) {
+  if (decisions.length === 0 || viewer.staff === true) {
     return [...waits];
   }
   const db = drizzle(env.DB);

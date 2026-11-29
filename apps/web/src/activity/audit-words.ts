@@ -174,6 +174,7 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "permission.granted", text: msg`Granted a permission` },
   { action: "permission.revoked", text: msg`Revoked a permission` },
   { action: "permission", text: msg`Changed a permission` },
+  // No longer recorded (restricted mode was retired), but past records stay.
   {
     action: "context.restricted",
     text: msg`Read restricted sources, and is held to them`,

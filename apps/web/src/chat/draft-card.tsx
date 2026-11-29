@@ -23,7 +23,7 @@ import {
   DetailsToggle,
   EndsAt,
   nameOf,
-  PrivateLine,
+  WarningLine,
   SummaryList,
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
@@ -344,7 +344,9 @@ export const DraftView = ({
       {call.summary === undefined ? null : (
         <SummaryList summary={call.summary} />
       )}
-      {call.private ? <PrivateLine /> : null}
+      {call.warning === undefined ? null : (
+        <WarningLine warning={call.warning} />
+      )}
       <FailureLine>{call.failure}</FailureLine>
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
       <div {...stylex.props(styles.foot)}>

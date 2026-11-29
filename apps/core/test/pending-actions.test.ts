@@ -2,11 +2,12 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectResult, PendingAction } from "@grasp-os/shared/connect";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { bindingsFor } from "../src/bindings.ts";
-import { restrict } from "../src/restricted.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -25,11 +26,11 @@ import {
 // Side effects from chat, as a person sees and decides them through core
 // (threat model R7, CN8). Connect holds the write; core shows it only to
 // the person it acts for and runs it only on their word, after checking
-// the agent's permission, its chat's restricted mode and the person again.
+// the agent's permission, its chat and the person again.
 // The ways it can fail come first: the write goes out before the person
 // confirms; confirming twice sends twice; someone else confirms it (another
 // member, Grasp staff, a person who was removed); it is confirmed after its
-// permission was revoked or its chat read restricted data.
+// permission was revoked.
 
 const idp = mockIdp();
 
@@ -216,41 +217,34 @@ describe("a side effect an agent asks for in chat", () => {
     ]);
   });
 
-  it("warns once its chat read restricted data, and records the confirmation as restricted", async () => {
-    const { owner, agent, chat, mail, send } = await setUp();
+  it("warns that where it came from couldn't be checked once its chat is another agent's, and is refused then", async () => {
+    const { owner, chat, mail, send } = await setUp();
     await send();
-    await restrict(
-      env,
-      authoritySchema.parse({
-        subject: agent,
-        onBehalfOf: owner.userId,
-        mode: "interactive",
-      }),
-      chat,
-      ["collection-payroll"]
+    const before = await heldFor(owner);
+    // Another agent answers in the chat now.
+    await runInDurableObject(
+      workspace(env, chat.workspaceId),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE chats SET agent_id = ? WHERE id = ?",
+          `agent-${unique()}`,
+          chat.chatId
+        );
+      }
     );
-    const held = await heldFor(owner);
-    const confirmed = await confirm(owner, held);
+    const after = await heldFor(owner);
+
     expect({
-      warned: held.restricted,
-      confirmed,
+      before: before.warning,
+      after: after.warning,
+      confirmed: await confirm(owner, after),
       sent: await mail.did(),
     }).toStrictEqual({
-      warned: true,
-      confirmed: "ok",
-      sent: { calls: 1, sent: [invoiceMail] },
+      before: undefined,
+      after: "unknown",
+      confirmed: "permission.context_invalid",
+      sent: { calls: 0, sent: [] },
     });
-    const events = await eventsOf(held.id, 3);
-    // Held before the chat was restricted; confirmed and sent after.
-    expect(
-      events
-        .map(({ action, detail }) => `${action} ${String(detail.restricted)}`)
-        .toSorted()
-    ).toStrictEqual([
-      "connection.action.confirmed true",
-      "connection.call true",
-      "connection.call undefined",
-    ]);
   });
 
   it("is dropped when its person declines it, recorded under them", async () => {

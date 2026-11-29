@@ -479,7 +479,7 @@ const causeOf = async (
     { id: run.id, rootRunId: run.rootRunId, depth: run.depth },
     admission
   );
-  return { runId: run.id, restricted: run.restricted, place };
+  return { runId: run.id, place };
 };
 
 /**

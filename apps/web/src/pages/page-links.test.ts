@@ -154,18 +154,18 @@ describe("a page's link port", () => {
     });
   });
 
-  it("asks too when the click's activation lapsed while core answered, or the App read restricted data", async () => {
+  it("asks too when the click's activation lapsed while core answered, or core wants each link confirmed", async () => {
     const lapsed = pageWith({ clicked: true, stillActive: false });
-    const restricted = pageWith({ clicked: true });
+    const confirming = pageWith({ clicked: true });
 
     await answerTo(open(), coreDeciding({}).channel, lapsed.page);
     await answerTo(
       open(),
       coreDeciding({ confirm: true }).channel,
-      restricted.page
+      confirming.page
     );
 
-    expect([lapsed.seen.confirmed, restricted.seen.confirmed]).toStrictEqual([
+    expect([lapsed.seen.confirmed, confirming.seen.confirmed]).toStrictEqual([
       // Lapsed throughout: asked again once core recorded the open, and
       // once more when even the dialog's Open gave none to open with.
       [
@@ -173,7 +173,7 @@ describe("a page's link port", () => {
         "https://help.example.com",
         "https://help.example.com",
       ],
-      // Restricted: the whole URL is shown too.
+      // Confirmed by core's wish: the whole URL is shown too.
       ["https://help.example.com https://help.example.com/guide"],
     ]);
   });
@@ -406,7 +406,7 @@ describe("a page's link port", () => {
     port2.close();
   });
 
-  it("asks again, showing the whole URL, when the App read restricted data after the person saw only the origin", async () => {
+  it("asks again, showing the whole URL, when core wants the link confirmed by the time it opens, after the person saw only the origin", async () => {
     let calls = 0;
     const channel: LinkChannel = {
       check: async (_resource, url) =>

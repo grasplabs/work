@@ -4,7 +4,6 @@ import { decidersSchema } from "@grasp-os/shared/decisions";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf, isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
-import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { runIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -367,10 +366,8 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   state kept. More than a workflow's state takes in all fails the step,
 //   a test run's too. A refused write (too large, a run that ended) fails
 //   the step, after its call's effect as `workflow.failed_after_effect`.
-//   A test run, a draft's or one an App's test started, writes nothing,
-//   and nor does a restricted run, whose state would carry what it read
-//   to the workflow's other runs (restricted.ts): its skip is audited
-//   (`workflow.state.withheld`). What a value holds is the build's to
+//   A test run, a draft's or one an App's test started, writes nothing.
+//   What a value holds is the build's to
 //   decide: its builder seals each key's expression, as they seal what a
 //   run writes to an App's data, so state is the company's record of what
 //   the workflow's runs computed, which every later run of it reads,
@@ -2034,15 +2031,13 @@ class SealedRun implements SealedRunKind {
    * whose record the host and this run accepted, its lease held, never a
    * failed, refused, caught or held one. Under the step's idempotency key,
    * the same on every attempt, round and replay, so it lands once
-   * (workflow-state.ts). A test run writes nothing, and nor does a
-   * restricted one, whose state would flow to the workflow's other runs
-   * (restricted.ts): its skip is audited (`workflow.state.withheld`).
-   * The write's refusal fails the step: after its call took effect, as
+   * (workflow-state.ts). A test run writes nothing. The write's refusal
+   * fails the step: after its call took effect, as
    * `workflow.failed_after_effect`.
    */
   async stepRecording(attempt: StepAttempt): Promise<StepError | undefined> {
     const values = this.#keeps.get(attempt);
-    const { calling, runId, workflowId } = this.run;
+    const { calling, runId } = this.run;
     if (
       values === undefined ||
       calling.candidate !== undefined ||
@@ -2051,23 +2046,6 @@ class SealedRun implements SealedRunKind {
       return undefined;
     }
     const { step } = attempt;
-    if (calling.restricted) {
-      const db = drizzle(this.#env.DB);
-      await auditedBatch(this.#env, db, [
-        outboxed(db, {
-          actor: { type: "system" },
-          action: "workflow.state.withheld",
-          target: { type: "workflow_run", id: runId },
-          detail: {
-            workflow: workflowId,
-            ...(step.length <= identifierMaxLength ? { step } : {}),
-            keys: Object.keys(values).length,
-            reason: "restricted",
-          },
-        }),
-      ]);
-      return undefined;
-    }
     // What it keeps, the workflow's builders and admins read, and every
     // later run of it: never once the run may no longer read what it read
     // (resource-reads.ts: a version erased or narrowed, a memory a

@@ -3723,8 +3723,8 @@ const agentModel = async (
  * onWait)` is the same for an agent loop: a model that streams and calls
  * tools. The session is refused up front, before the loop keeps or sends
  * anything, and each request is admitted again by the rules as they stand
- * then (the context's restricted mode, what `provenance` says it has read
- * by then), sent and audited like a call's. A request fails once its
+ * then (the context, what `provenance` says it has read by then), sent
+ * and audited like a call's. A request fails once its
  * provider goes silent for too long, never for how long it streams, and
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`).

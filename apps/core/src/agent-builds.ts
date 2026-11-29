@@ -32,7 +32,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -93,12 +92,12 @@ import { isPlainData } from "./plain-data.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
-import { isRestricted } from "./restricted.ts";
 import {
   buildOnSave,
   draftLintBuild,
   draftServerBuild,
 } from "./save-builds.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await env.build.write(app, { ... })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
@@ -151,9 +150,8 @@ import {
 // for them, and grants nothing (what the App asks for waits for an admin,
 // and a version goes live only when a builder publishes it). Asking
 // for one instead stopped every admin and builder from making an App in a
-// new deployment, where nothing can grant one. A chat
-// that read restricted data writes no App code: what it read would reach
-// everyone who builds the App. Every call is audited as `agent.call`, and
+// new deployment, where nothing can grant one. Every call is audited as
+// `agent.call`, and
 // what changes an App (`app.created`, `app.draft.defined`,
 // `permission.requested`) as the agent acting for the person.
 
@@ -654,8 +652,8 @@ const tidied = async (
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });
 
 /**
- * The chat's person as an App build acts for them: refused from a chat
- * that read restricted data, and with the chat's agent as the actor the
+ * The chat's person as an App build acts for them, in a chat that is its
+ * agent's (work-contexts.ts), with the chat's agent as the actor the
  * audit log records for what it changes, in this chat.
  */
 export const buildingAs = async (
@@ -664,9 +662,7 @@ export const buildingAs = async (
   person: Member
 ): Promise<Acting> => {
   const authority = chatAuthority(scope);
-  if (await isRestricted(env, authority, chatContext(scope))) {
-    throw permissionErrors.create("permission.restricted");
-  }
+  await requireWorkContext(env, authority, chatContext(scope));
   return {
     ...person,
     actor: delegateActorOf(authority),
@@ -1150,7 +1146,7 @@ export const turnCheck = async (
       ? { drafts: at }
       : { drafts: at, notice: `${turnCheckNote}\n${JSON.stringify(failed)}` };
   } catch (error) {
-    // Refused (restricted since, or no longer a builder), or the check
+    // Refused (no longer a builder), or the check
     // couldn't run: the turn answers as it is, and publishing checks again.
     log.warn("agent.turn_check_failed", errorFields(error));
     return undefined;
@@ -1268,8 +1264,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
 
   /**
    * Runs one build call as the chat's person, with the agent as the audit
-   * log's actor for what it changes: only from a chat that hasn't read
-   * restricted data.
+   * log's actor for what it changes.
    */
   async #build<T>(
     method: string,

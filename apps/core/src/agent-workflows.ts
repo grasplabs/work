@@ -52,8 +52,6 @@ import { listResourceRuns } from "./workflows/resource-runs.ts";
 // - A start held or run twice: the agent names a key of its own, which
 //   core scopes to the chat; the same key in the chat is the same held
 //   start, and its run the same run.
-// - Restricted data carried into a run: a chat that read restricted data
-//   starts a restricted run, for good (`restrictedStart`).
 // - A start nobody can trace: every call is audited as the agent acting
 //   for its person (`agent.call`), holding as `workflow.start.held`,
 //   the person's decision as theirs, and the start as
@@ -252,7 +250,7 @@ workflows: {
    * starts until they press it; then it runs as them, and they are told here
    * when it ends. Offer only what they asked for, with values from what they
    * said; say in your answer that the card is there. At most 10 values,
-   * shown whole. Refused in a chat that read restricted data.
+   * shown whole.
    */
   offer(workflow: string, args: unknown): Promise<{ offer: string; workflow: string; version: number }>;
   /**
