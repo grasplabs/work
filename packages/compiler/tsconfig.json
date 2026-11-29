@@ -10,6 +10,8 @@
     "ultracite-config.ts",
     "oxc-wasm/glue.ts",
     "oxc-wasm/wasm.ts",
+    "pinned-wasm.ts",
+    "tsrs-wasm",
     "build-harness.ts",
     "build-heap.ts",
     "build-*.test.ts",

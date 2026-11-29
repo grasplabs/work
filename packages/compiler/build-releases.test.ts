@@ -51,6 +51,7 @@ describe("the compiler's build", { timeout: 120_000 }, () => {
         compilerAssets.checker,
         compilerAssets.types,
         compilerAssets.tsrsWasm,
+        compilerAssets.tsrsNotice,
       ].toSorted()
     );
     // The same sources are the same release, under any NODE_ENV.

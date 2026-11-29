@@ -429,7 +429,7 @@ export interface TypeCheckRun {
   readonly diagnostics: Diagnostic[];
   /** How many files it read: the App's, the kit's it reached, its tsconfig. */
   readonly files: number;
-  /** tsrs's peak WebAssembly memory, in bytes, its 80 MiB shadow stack included. */
+  /** tsrs's peak WebAssembly memory, in bytes, its 8 MiB shadow stack included (tsrs-wasm/build.sh). */
   readonly memoryBytes: number;
 }
 

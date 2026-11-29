@@ -53,6 +53,7 @@ import {
   production,
 } from "./build-package-builder.ts";
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
+import { NodeModule } from "./pinned-wasm.ts";
 import { serverSdkImports } from "./src/app-code.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
@@ -78,6 +79,7 @@ import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { compilerOptions, serverLibs } from "./src/type-check.ts";
 import type { KitTypes } from "./src/type-check.ts";
+import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
 
 const root = import.meta.dirname;
@@ -1248,13 +1250,13 @@ const kitOptions = {
 /**
  * tsrs, the checker App code is checked with (type-check.ts), which every
  * build-time check and emit of the kit runs on too: its WebAssembly, as
- * the package ships it, compiled once.
+ * pinned (tsrs-wasm/: tsrs's own build with a smaller stack), compiled
+ * once.
  */
-const tsrsBytes = readFileSync(require.resolve("@tsrs/wasm/tsrs.wasm"));
-const tsrsModule: unknown = Reflect.construct(WebAssembly.Module, [tsrsBytes]);
-if (!(tsrsModule instanceof WebAssembly.Module)) {
-  throw new TypeError("tsrs's WebAssembly didn't compile");
-}
+const tsrsBytes = await tsrsWasm();
+const tsrsModule = new NodeModule(tsrsBytes);
+/** What a release ships beside it: what it changes, tsrs's NOTICE and LICENSE. */
+const tsrsNotice = tsrsWasmNotice();
 
 /** The errors of tsrs's `tsc -p <config>` over `host`. */
 const tsrs = (host: HostFileSystem, config: string): TscDiagnostic[] => {
@@ -2342,8 +2344,6 @@ const buildAppCompiler = async (
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
   const checker = await buildChecker();
-  // The WebAssembly the type checker runs, as the package ships it.
-  const tsrsWasm = tsrsBytes;
   // The WebAssembly the builder's esbuild runs, as the package ships it.
   const esbuild = esbuildWasm();
   // oxc's transform and parser, which the compiler's isolate runs, and
@@ -2375,7 +2375,8 @@ const buildAppCompiler = async (
     .update(esbuild)
     .update(checker)
     .update(typesJson)
-    .update(tsrsWasm)
+    .update(tsrsBytes)
+    .update(tsrsNotice)
     .digest("hex")
     .slice(0, 16);
   writeRelease(assets, version, {
@@ -2392,7 +2393,8 @@ const buildAppCompiler = async (
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesJson,
-    [compilerAssets.tsrsWasm]: tsrsWasm,
+    [compilerAssets.tsrsWasm]: tsrsBytes,
+    [compilerAssets.tsrsNotice]: tsrsNotice,
   });
   // Core imports only the version; the rest it reads from its static
   // assets when it starts a build, so it never loads them otherwise. The
