@@ -359,11 +359,6 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
-          {/* What the preview is doing, beside its controls, never over the
-              App: there while it shows, so nothing moves as it speaks. */}
-          {view === "preview" && preview !== undefined ? (
-            <FrameStatusLine status={status} />
-          ) : null}
           {/* The preview's own controls stand with the actions, never on a
               row of their own: they give way first where the bar narrows. */}
           {view === "preview" && preview !== undefined ? (
@@ -395,6 +390,14 @@ const WorkspaceBar = ({
       }
       back={back}
       name={app.name}
+      // What the preview is doing, up against its controls, never over
+      // the App: there while it shows, so a screen reader hears each
+      // change and nothing moves as it speaks.
+      status={
+        view === "preview" && preview !== undefined ? (
+          <FrameStatusLine status={status} />
+        ) : undefined
+      }
       state={
         members === undefined && !archived ? undefined : (
           <span {...stylex.props(styles.state)}>

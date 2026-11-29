@@ -59,10 +59,27 @@ const PRINT = "@media print";
 const NARROW_BAR = "@container bar (width < 42rem)";
 
 const styles = stylex.create({
-  status: { display: "flex", alignItems: "center", gap: space[2] },
+  // The room the bar has free and no more: none of its own to start
+  // from (`flexBasis`), so it takes nothing from what stands beside it
+  // as it comes and goes; its words up against the bar's end, cut short
+  // where the room runs out.
+  status: {
+    display: "flex",
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    alignItems: "center",
+    justifyContent: "safe flex-end",
+    gap: space[2],
+    minWidth: 0,
+    overflow: "hidden",
+  },
+  mark: { display: "flex", flexShrink: 0 },
   // Where the workspace's bar is narrow (item-shell.tsx), the status's
   // words give way to its spinner, said to a screen reader still.
   words: {
+    minWidth: 0,
+    textOverflow: "ellipsis",
     position: { default: "static", [NARROW_BAR]: "absolute" },
     width: { default: "auto", [NARROW_BAR]: size.hairline },
     height: { default: "auto", [NARROW_BAR]: size.hairline },
@@ -163,8 +180,8 @@ const runs = (state: PageState): boolean =>
  * What a frame is doing (`status`), in a bar beside the page, never over
  * it: a spinner while its preview works on what it shows, and a few
  * words. Always there, empty while it does nothing, so a screen reader
- * hears each change; it takes room the bar has free, so nothing moves as
- * it comes and goes.
+ * hears each change; it takes only room the bar has free, so nothing
+ * moves as it comes and goes.
  */
 export const FrameStatusLine = ({
   status,
@@ -174,7 +191,11 @@ export const FrameStatusLine = ({
   const words = useStatusWords(status);
   return (
     <output {...stylex.props(styles.status)}>
-      {status === "fixing" || status === "behind" ? <Spinner /> : null}
+      {status === "fixing" || status === "behind" ? (
+        <span {...stylex.props(styles.mark)}>
+          <Spinner />
+        </span>
+      ) : null}
       {words === undefined ? null : (
         <span {...stylex.props(styles.words)}>
           <Text as="span" size="xs" color="muted">
