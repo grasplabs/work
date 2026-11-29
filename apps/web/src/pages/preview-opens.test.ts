@@ -62,13 +62,11 @@ const tabWhoseOpens = (
 };
 
 describe("a preview opened as its route is entered", () => {
-  it("is taken once, by the frame of that preview, on the tab's one connection", async () => {
+  it("is taken once, by the frame of that preview alone, on the tab's one connection", async () => {
     const tab = tabWhoseOpens(
       async (app, point) => await Promise.resolve(bundleOf(app, point))
     );
-    openPreviewEarly(tab.core, { app: notes }, 0);
-    openPreviewEarly(tab.core, { app: notes, point: 2 }, 0);
-
+    openPreviewEarly(tab.core, { app: notes }, { now: 0 });
     const otherApp = await takeEarlyOpen(tab.core, { app: "invoices" }, 10);
     const checkpoint = await takeEarlyOpen(
       tab.core,
@@ -80,18 +78,55 @@ describe("a preview opened as its route is entered", () => {
 
     expect({
       otherApp,
-      checkpoint: checkpoint?.artifact,
+      checkpoint,
       first: first?.artifact,
       second,
       asked: tab.asked,
       connections: tab.connections(),
     }).toStrictEqual({
       otherApp: undefined,
-      checkpoint: "artifact-2",
+      checkpoint: undefined,
       first: "artifact-now",
       second: undefined,
-      asked: ["notes", "notes@2"],
+      asked: ["notes"],
       connections: 1,
+    });
+  });
+
+  it("opens nothing again while the workspace stays on it, and opens another App or checkpoint it moves to", async () => {
+    const tab = tabWhoseOpens(
+      async (app, point) => await Promise.resolve(bundleOf(app, point))
+    );
+    openPreviewEarly(tab.core, { app: notes }, { now: 0 });
+    await takeEarlyOpen(tab.core, { app: notes }, 10);
+    // Another of its views, then a checkpoint of it, then another App.
+    openPreviewEarly(tab.core, { app: notes }, { unlessLast: true, now: 20 });
+    openPreviewEarly(
+      tab.core,
+      { app: notes, point: 2 },
+      { unlessLast: true, now: 30 }
+    );
+    const checkpoint = await takeEarlyOpen(
+      tab.core,
+      { app: notes, point: 2 },
+      40
+    );
+    openPreviewEarly(
+      tab.core,
+      { app: "invoices" },
+      { unlessLast: true, now: 50 }
+    );
+    await takeEarlyOpen(tab.core, { app: "invoices" }, 60);
+    // Back to it later: a visit opens it again.
+    openPreviewEarly(tab.core, { app: notes }, { now: 70 });
+    await takeEarlyOpen(tab.core, { app: notes }, 80);
+
+    expect({
+      checkpoint: checkpoint?.artifact,
+      asked: tab.asked,
+    }).toStrictEqual({
+      checkpoint: "artifact-2",
+      asked: ["notes", "notes@2", "invoices", "notes"],
     });
   });
 
@@ -99,7 +134,7 @@ describe("a preview opened as its route is entered", () => {
     const tab = tabWhoseOpens(
       async (app) => await Promise.resolve(bundleOf(app))
     );
-    openPreviewEarly(tab.core, { app: notes }, 0);
+    openPreviewEarly(tab.core, { app: notes }, { now: 0 });
     await expect(
       takeEarlyOpen(tab.core, { app: notes }, 30_000)
     ).resolves.toBeUndefined();
@@ -110,7 +145,7 @@ describe("a preview opened as its route is entered", () => {
       await Promise.resolve();
       throw appErrors.create("app.not_found");
     });
-    openPreviewEarly(tab.core, { app: notes }, 0);
+    openPreviewEarly(tab.core, { app: notes }, { now: 0 });
     await expect(
       takeEarlyOpen(tab.core, { app: notes }, 10)
     ).resolves.toBeUndefined();

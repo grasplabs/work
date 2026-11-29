@@ -23,7 +23,6 @@ import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
-import type { Session } from "../core.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { frameActs } from "./frame-acts.ts";
 import {
@@ -261,6 +260,9 @@ const forCore = (value: unknown): never =>
   // page only binds the call to the page's own App.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
+
+/** A signed-in session's API, as the page's link to core gives it. */
+type Session = Awaited<ReturnType<FrameLink["session"]>>;
 
 /** Runs `run` on the link's signed-in session. */
 const on = async <T>(
@@ -1129,6 +1131,8 @@ interface FrameSource<Bundle extends FrameCode> {
   open: (session: Session) => Promise<Bundle>;
   /** How long `open` may take before the start gives up (`timed-out`). */
   openMs: number;
+  /** The tab's connection, which the frame goes over (`tabLink`). */
+  core: CoreConnection;
   /**
    * What the frame's bridge reaches on the tab's `link`: `refused` stops
    * the frame (core no longer hands its build the data, or the browser's
@@ -1156,14 +1160,12 @@ interface FrameSource<Bundle extends FrameCode> {
 export type FrameStart = Omit<PreviewStart, "modules" | "cold">;
 
 /**
- * Runs what `source` opens in `frame`, over the tab's connection `core`:
- * loads the frame's document for the build core opened, and hands the
- * frame its bridge. Tells the page what to show with `onState`, and the
+ * Runs what `source` opens in `frame`: loads the frame's document for the
+ * build core opened, and hands the frame its bridge. Tells the page what to show with `onState`, and the
  * App's name with `onOpened`. Returns a function that stops it all.
  */
 const runFrame = <Bundle extends FrameCode>(
   frame: HTMLIFrameElement,
-  core: CoreConnection,
   source: FrameSource<Bundle>,
   onState: (state: PageState) => void,
   onOpened: (appName: string) => void
@@ -1221,7 +1223,7 @@ const runFrame = <Bundle extends FrameCode>(
   // The session ending stops the frame, signed out or not, as it stops
   // every frame of the tab: nothing of the person's stays on the page, in a
   // frame or its bridge, for whoever uses the browser next.
-  const joined = tabLink(core, (why) => {
+  const joined = tabLink(source.core, (why) => {
     fail(
       why === "signed-out"
         ? { status: "signed-out" }
@@ -1414,17 +1416,6 @@ const runFrame = <Bundle extends FrameCode>(
   return stop;
 };
 
-/** Core's bundle of App `app`'s page, opened on `session`. */
-const openedPage = async (session: Session, app: string): Promise<PageBundle> =>
-  await session.pages.open(app);
-
-/** Core's bundle of the preview `opening` names, opened on `session`. */
-const openedPreview = async (
-  session: Session,
-  { app, point, version }: PreviewOpening
-): Promise<PreviewBundle> =>
-  await session.apps.preview.open(app, point, version);
-
 /**
  * What the page runs for the pages of `app`, for one frame: its bridge
  * reaches the App (`appTarget`), and the page checks on it while it runs.
@@ -1434,9 +1425,9 @@ export const appPage = (
   confirm: ConfirmDecision,
   confirmLink: ConfirmLink,
   opening: PageOpening
-): FrameSource<PageBundle> => ({
+): Omit<FrameSource<PageBundle>, "core"> => ({
   openMs: pageLimits.openMs,
-  open: async (session) => await openedPage(session, app),
+  open: async (session) => await session.pages.open(app),
   connect: (link, bundle, refused, cleanups, acted = () => false) => {
     const hold = holdFrame(link, bundle);
     cleanups.push(() => {
@@ -1562,8 +1553,7 @@ export const runPage = (
 ): (() => void) =>
   runFrame(
     frame,
-    core,
-    appPage(app, confirm, confirmLink, opening),
+    { ...appPage(app, confirm, confirmLink, opening), core },
     onState,
     onOpened
   );
@@ -1591,7 +1581,7 @@ export const previewPage = (
   onState: (state: PageState) => void,
   revisions?: DraftRevisions
 ): {
-  source: FrameSource<PreviewBundle>;
+  source: Omit<FrameSource<PreviewBundle>, "core">;
   stateOf: (state: PageState) => void;
 } => {
   // Shown over `running` while it lasts: the frame shows the last version
@@ -1611,7 +1601,7 @@ export const previewPage = (
     stateOf,
     source: {
       open: async (session) =>
-        await openedPreview(session, { app, point, version }),
+        await session.apps.preview.open(app, point, version),
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
       connect: (link, bundle, _refused, cleanups) => {
@@ -1751,21 +1741,20 @@ export const runPreview = (
     onState,
     revisions
   );
-  // Taken as the frame starts; its open waits for it once, then opens
-  // afresh when there was none, or it failed.
-  let early: Promise<PreviewBundle | undefined> | undefined = takeEarlyOpen(
-    core,
-    opening
-  );
+  // Taken by the frame's first open, never by a frame stopped before it
+  // opened (as React's first mount of it in development is): its open
+  // opens afresh when there was none, or it failed, and so does each try
+  // after.
+  let tried = false;
   return runFrame(
     frame,
-    core,
     {
       ...source,
+      core,
       open: async (session) => {
-        const taken = await early;
-        early = undefined;
-        return taken ?? (await source.open(session));
+        const early = tried ? undefined : takeEarlyOpen(core, opening);
+        tried = true;
+        return (await early) ?? (await source.open(session));
       },
       // Told on the tab's connection, not the frame's way to it, which a
       // start that failed has let go of already.

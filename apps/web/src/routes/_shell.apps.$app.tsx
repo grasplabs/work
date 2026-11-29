@@ -126,32 +126,48 @@ const validateSearch = (
       : undefined,
 });
 
+/** What the workspace's preview opens on, of the route's match. */
+interface WorkspaceMatch {
+  context: { core: CoreConnection; identity: Identity };
+  loaderData?: Loaded<{ app: ViewedApp }> | undefined;
+  search: AppSearch;
+}
+
 /**
  * Coming to the workspace of an App the person builds, its preview opens
  * now, beside the first render and the reads the frame waits for
  * (pages/preview-opens.ts), unless it shows what the team sees. Only a
- * visit opens, never the card's preload as it is pointed at.
+ * visit opens, never the card's preload as it is pointed at. A workspace
+ * that stays (`stays`: another view, or straight from another App's
+ * workspace, which the router counts as staying) opens again only for
+ * another App or another state of it.
  */
-const openWorkspacePreview = ({
-  context: { core, identity },
-  loaderData,
-  search,
-}: {
-  context: { core: CoreConnection; identity: Identity };
-  loaderData?: Loaded<{ app: ViewedApp }> | undefined;
-  search: AppSearch;
-}): void => {
+const openWorkspacePreview = (
+  { context: { core, identity }, loaderData, search }: WorkspaceMatch,
+  stays: boolean
+): void => {
   if (
     loaderData?.state === "ready" &&
     buildsApp(loaderData.data.app, identity) &&
     !loaderData.data.app.archived &&
     search.env === undefined
   ) {
-    openPreviewEarly(core, {
-      app: loaderData.data.app.id,
-      ...shownOf(search),
-    });
+    openPreviewEarly(
+      core,
+      { app: loaderData.data.app.id, ...shownOf(search) },
+      { unlessLast: stays }
+    );
   }
+};
+
+/** The workspace entered: its preview opens (`openWorkspacePreview`). */
+const enterWorkspace = (match: WorkspaceMatch): void => {
+  openWorkspacePreview(match, false);
+};
+
+/** The workspace stays: its preview opens for another App or state alone. */
+const stayInWorkspace = (match: WorkspaceMatch): void => {
+  openWorkspacePreview(match, true);
 };
 
 export const Route = createFileRoute("/_shell/apps/$app")({
@@ -168,7 +184,8 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   // is pointed at, fresh for the router's half a minute); loading the App
   // again (`invalidate`) always does.
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
-  onEnter: openWorkspacePreview,
+  onEnter: enterWorkspace,
+  onStay: stayInWorkspace,
   loader: async ({ context: { core }, params, deps: { project } }) =>
     await loadFromCore(core, async (session) => {
       const [app, contents, inProject] = await Promise.all([

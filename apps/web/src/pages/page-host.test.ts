@@ -6,10 +6,18 @@ import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import type { CoreApi } from "@grasp-os/shared/rpc";
 import { RpcSession, RpcStub, RpcTarget } from "capnweb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { wait } from "../core.ts";
+import type { Session } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
 import {
   appPage,
@@ -948,6 +956,12 @@ const droppingOnce = () => {
   return { ...tab, asked };
 };
 
+/** The preview `open` opens on `link`, as a frame's start opens it. */
+const openedOn = async (
+  link: FrameLink,
+  open: (session: Session) => Promise<PreviewBundle>
+): Promise<PreviewBundle> => await link.retrying(open);
+
 describe("a preview on the tab's connection", () => {
   it("opens, and takes the draft's next write, on the connection the shell has, opening no other", async () => {
     const asked: string[] = [];
@@ -990,7 +1004,7 @@ describe("a preview on the tab's connection", () => {
       },
       revisions
     );
-    const opened = await tab.link.retrying(source.open);
+    const opened = await openedOn(tab.link, source.open);
     const cleanups: (() => void)[] = [];
     const { target } = source.connect(
       tab.link,
@@ -1136,12 +1150,19 @@ describe("a preview stopped as it leaves the tab's connection", () => {
     process.on("unhandledRejection", onUnhandled);
     try {
       const preview = new PreviewCore();
+      const ports: MessagePort[] = [];
+      onTestFinished(() => {
+        for (const port of ports) {
+          port.close();
+        }
+      });
       const core = new CoreConnection({
         onSessionEnded: () => {
           // Nobody signs out here.
         },
         connect: () => {
           const { port1, port2 } = new MessageChannel();
+          ports.push(port1, port2);
           // oxlint-disable-next-line no-new -- the session serves core's side
           new RpcSession(portTransport(port1), preview);
           return new RpcSession<CoreApi>(portTransport(port2)).getRemoteMain();
