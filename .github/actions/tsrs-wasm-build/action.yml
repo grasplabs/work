@@ -65,6 +65,12 @@ runs:
         set -euo pipefail
         if gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
           digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE" --jq '.assets[] | select(.name == "tsrs.wasm") | .digest')
+          # A release without its module is a publish that stopped halfway:
+          # the next one can't create it again.
+          if [ -z "$digest" ]; then
+            echo "::error::$RELEASE exists but has no tsrs.wasm (a publish that didn't finish): delete it (gh release delete $RELEASE --cleanup-tag --repo $GITHUB_REPOSITORY) and run the Build tsrs WASM workflow again"
+            exit 1
+          fi
           echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
         fi
     - shell: bash

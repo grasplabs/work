@@ -9,7 +9,8 @@
 # compares. Needs git, rustup, Node.js, curl, jq and openssl.
 #
 # What the bytes depend on, each fixed by the commit or here: the source
-# at the commit pin.json names (fetched by commit, as a tag can move);
+# at the commit pin.json names (fetched by commit, and only while it is
+# the commit tsrs's tag `v<version>` names);
 # tsrs's Rust toolchain (its rust-toolchain.toml, an exact version) and
 # Cargo.lock (`--locked`); its tools/wasm/build.sh, which sets the release
 # profile, the target and the flags and runs wasm-opt; binaryen 133's
@@ -55,9 +56,26 @@ version="$(node "$here/release.ts" --version)"
 work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
 
+# The commit must be tsrs's own tag of the catalog's version, as tsrs
+# serves it now: any commit is fetchable by its ID (a pull request's
+# among them), and a check run from the fetched source would let the
+# source vouch for itself. An annotated tag counts by its commit.
+upstream=https://github.com/oxc-project/tsrs.git
+tag="v${version%%-*}"
+if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "pin.json's tsrs, $commit, isn't a commit ID: set it to the commit of tsrs's tag $tag" >&2
+  exit 1
+fi
+tagged="$(git ls-remote "$upstream" "refs/tags/$tag" "refs/tags/$tag^{}" |
+  sort -k 2 | tail -n 1 | cut -f 1)"
+if [ "$tagged" != "$commit" ]; then
+  echo "pin.json's tsrs is $commit, but tsrs's tag $tag is ${tagged:-missing}: set pin.json's tsrs to the tag's commit" >&2
+  exit 1
+fi
+
 git init --quiet "$work/tsrs"
 cd "$work/tsrs"
-git fetch --quiet --depth 1 https://github.com/oxc-project/tsrs.git "$commit"
+git fetch --quiet --depth 1 "$upstream" "$commit"
 git checkout --quiet FETCH_HEAD
 source="$(node npm/build.mjs --print-version)"
 if [ "$source" != "$version" ]; then

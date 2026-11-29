@@ -136,6 +136,8 @@ export const compilerAssets = {
   types: "types.json",
   /** tsrs's WebAssembly, the type checker's, as pinned (tsrs-wasm/). */
   tsrsWasm: "tsrs.wasm",
+  /** What tsrs.wasm changes from tsrs's own module, and tsrs's NOTICE and LICENSE (tsrs-wasm/wasm.ts). */
+  tsrsNotice: "tsrs.wasm.NOTICE.txt",
 } as const;
 
 /** Where a release keeps a kit file's code (`KitFiles`), in its directory. */

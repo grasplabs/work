@@ -421,7 +421,10 @@ jobs:
   # tsrs.wasm: the same, when its build, its pin, or the catalog's
   # @tsrs/wasm (its version) changed (.github/actions/tsrs-wasm-build):
   # so a version bump fails until the module is built from that version's
-  # source and pinned. A few minutes of Rust.
+  # source and pinned. A few minutes of Rust. Only on a pull request or
+  # in the merge queue, never in a full run on main: the build runs the
+  # build scripts of tsrs's whole dependency tree, which have no business
+  # where main's caches are written.
   wasm:
     name: wasm
     if: github.event_name != 'push'
@@ -439,7 +442,6 @@ jobs:
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             echo "embed=true" >> "$GITHUB_OUTPUT"
             echo "oxc=true" >> "$GITHUB_OUTPUT"
-            echo "tsrs=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! git diff --quiet HEAD^1 HEAD -- packages/embed/rust packages/embed/build.sh packages/embed/src/embed.wasm packages/embed/src/wasm-sha256.ts; then

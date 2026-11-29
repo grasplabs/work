@@ -79,7 +79,7 @@ import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { compilerOptions, serverLibs } from "./src/type-check.ts";
 import type { KitTypes } from "./src/type-check.ts";
-import { tsrsWasm } from "./tsrs-wasm/wasm.ts";
+import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
 
 const root = import.meta.dirname;
@@ -1255,6 +1255,8 @@ const kitOptions = {
  */
 const tsrsBytes = await tsrsWasm();
 const tsrsModule = new NodeModule(tsrsBytes);
+/** What a release ships beside it: what it changes, tsrs's NOTICE and LICENSE. */
+const tsrsNotice = tsrsWasmNotice();
 
 /** The errors of tsrs's `tsc -p <config>` over `host`. */
 const tsrs = (host: HostFileSystem, config: string): TscDiagnostic[] => {
@@ -2374,6 +2376,7 @@ const buildAppCompiler = async (
     .update(checker)
     .update(typesJson)
     .update(tsrsBytes)
+    .update(tsrsNotice)
     .digest("hex")
     .slice(0, 16);
   writeRelease(assets, version, {
@@ -2391,6 +2394,7 @@ const buildAppCompiler = async (
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesJson,
     [compilerAssets.tsrsWasm]: tsrsBytes,
+    [compilerAssets.tsrsNotice]: tsrsNotice,
   });
   // Core imports only the version; the rest it reads from its static
   // assets when it starts a build, so it never loads them otherwise. The

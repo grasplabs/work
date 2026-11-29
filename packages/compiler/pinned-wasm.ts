@@ -3,10 +3,10 @@
  * publishes as an asset of a pre-release of its own (oxc-wasm/, tsrs-wasm/):
  * downloaded once into the compiler's node_modules, by release, by
  * whatever needs it first (build.ts, the repo's tests; in CI, each job's
- * setup, .github/actions/wasm), never by an install, so installing needs
- * no token; never built on an install, a pull request or a release. A
- * release build bundles it into the compiler's assets, so a deployment
- * never downloads it.
+ * setup, .github/actions/oxc-wasm and tsrs-wasm), never by an install, so
+ * installing needs no token; never built on an install, a pull request
+ * or a release. A release build bundles it into the compiler's assets,
+ * so a deployment never downloads it.
  *
  * A fresh clone needs nothing to download it: the asset's public address
  * takes no token. With `GITHUB_TOKEN` set, it comes through GitHub's API
@@ -38,6 +38,8 @@ export interface PinnedWasm {
   readonly workflow: string;
   /** Its pin.json, by path in the repo. */
   readonly pin: string;
+  /** What to do when its release isn't there, besides running the workflow. */
+  readonly missing?: string;
 }
 
 const releaseSchema = z.object({
@@ -58,10 +60,11 @@ const download = async ({
   file,
   release,
   workflow,
+  missing,
 }: PinnedWasm): Promise<Uint8Array> => {
   const unavailable = (status: number): Error =>
     new Error(
-      `Could not download ${file} of the release ${release} of grasplabs/work (${status}). Was the ${workflow} workflow run for this pin? If the repo is private, set GITHUB_TOKEN to a token that reads it (GITHUB_TOKEN=$(gh auth token)).`
+      `Could not download ${file} of the release ${release} of grasplabs/work (${status}). Was the ${workflow} workflow run for this pin?${missing === undefined ? "" : ` ${missing}`} If the repo is private, set GITHUB_TOKEN to a token that reads it (GITHUB_TOKEN=$(gh auth token)).`
     );
   const bytesOf = async (response: Response): Promise<Uint8Array> => {
     if (!response.ok) {
@@ -111,13 +114,19 @@ const pinned = (wasm: PinnedWasm, bytes: Uint8Array): Uint8Array => {
   return bytes;
 };
 
-/** `wasm`'s bytes, downloaded first if they aren't kept yet. */
+/**
+ * `wasm`'s bytes, downloaded first if they aren't kept yet, or if the
+ * kept file isn't the pinned one (a pin changed back, a file cut short).
+ */
 export const pinnedWasmBytes = async (
   wasm: PinnedWasm
 ): Promise<Uint8Array> => {
   const kept = pinnedWasmPath(wasm);
   if (existsSync(kept)) {
-    return pinned(wasm, readFileSync(kept));
+    const bytes = readFileSync(kept);
+    if (sha256(bytes) === wasm.sha256) {
+      return bytes;
+    }
   }
   const bytes = pinned(wasm, await download(wasm));
   mkdirSync(path.dirname(kept), { recursive: true });

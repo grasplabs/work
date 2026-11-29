@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -13,6 +14,7 @@ import type { HostFileSystem } from "@tsrs/wasm/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { baseline, versionIn } from "./build-harness.ts";
+import { NodeModule } from "./pinned-wasm.ts";
 import { compilerAssets } from "./src/kit.ts";
 import {
   appCodeTarget,
@@ -31,6 +33,10 @@ import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 // finds what parsing every declaration file whole finds.
 
 const tsrs = await tsrsWasmModule();
+/** tsrs's own module, as its package ships it: what ours must check alike. */
+const tsrsOwn = new NodeModule(
+  readFileSync(fileURLToPath(import.meta.resolve("@tsrs/wasm/tsrs.wasm")))
+);
 
 let kit: KitTypes = { files: {}, resolved: {} };
 
@@ -233,8 +239,15 @@ const fixtures: [string, () => Fixture, string[]][] = [
   ],
 ];
 
-/** What tsrs says of `fixture`'s files over the kit, its declarations parsed lazily or whole. */
-const checked = ({ files, options }: Fixture, lazy: boolean) => {
+/**
+ * What tsrs says of `fixture`'s files over the kit, its declarations
+ * parsed lazily or whole, on `module` (ours unless said).
+ */
+const checked = (
+  { files, options }: Fixture,
+  lazy: boolean,
+  module: WebAssembly.Module = tsrs
+) => {
   const app: Record<string, string> = {
     "/tsconfig.json": JSON.stringify({
       compilerOptions: { ...options, skipLibCheck: true },
@@ -245,7 +258,7 @@ const checked = ({ files, options }: Fixture, lazy: boolean) => {
     app[`/${file}`] = text;
   }
   const { exitCode, reply } = runTsc(
-    tsrs,
+    module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
     checkFileSystem(kit.files, app),
     lazy ? { env: tsrsEnvironment } : {}
@@ -327,6 +340,18 @@ describe(
               ...new Set(lazily.diagnostics.map(({ fileName }) => fileName)),
             ],
           }).toStrictEqual({ lazily: checked(files, false), wrong });
+        }
+      );
+    });
+
+    describe("the type checker's module (tsrs-wasm/)", () => {
+      it.each(fixtures)(
+        "finds what tsrs's own module finds, in the same order: %s",
+        (_name, fixture) => {
+          const files = fixture();
+          expect(checked(files, true)).toStrictEqual(
+            checked(files, true, tsrsOwn)
+          );
         }
       );
     });
