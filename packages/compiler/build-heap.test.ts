@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { atLimits } from "./app-at-limits.ts";
 import {
   baseline,
   removeScratch,
@@ -15,7 +16,8 @@ import { compilerAssets } from "./src/kit.ts";
 
 // Every built-in blueprint's pages, its preview and its server code, and
 // those of core's tests' own (apps/core/test/fixtures/blueprints/), so
-// there is one to build while the release ships none, built one after
+// there is one to build while the release ships none, and of `hello`
+// grown to the App's limits (app-at-limits.ts), built one after
 // another in one release's compiler, as a shared isolate builds them
 // (build-heap.ts), under Node, whose V8 is workerd's, in a heap of
 // `heapMb`; then each type-checked in the release's checker alone,
@@ -47,11 +49,12 @@ const heapMb = 128;
  * What a check may take, heap and WebAssembly together, in MB: above the
  * 128 MB past which Cloudflare replaces an isolate after its call (the
  * checker keeps nothing, so a replaced one costs a start), well below the
- * about 256 MB at which it ends one mid-call. Measured in November 2026:
- * `hello` 125–155 MB, the six built-ins shipped until then 128–159 MB,
- * nearly all of it tsrs's WebAssembly memory for the kit's types, its
- * 80 MiB shadow stack included: past the 128 MB line, so each check of a
- * page costs a fresh isolate.
+ * about 256 MB at which it ends one mid-call. Measured in November 2026,
+ * with lazy declaration parsing (type-check.ts): `hello`'s pages 141 MB,
+ * its server code 129 MB, an App at its limits 163 MB, nearly all of it
+ * tsrs's WebAssembly memory for the kit's types, its 80 MiB shadow stack
+ * included: past the 128 MB line, so each check of a page costs a fresh
+ * isolate.
  */
 const checkMb = 192;
 
@@ -74,18 +77,24 @@ const harnessRun = (args: string[]): string =>
     { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
   );
 
-/** Every built-in core ships, and its tests' own: each folder with its manifest, by name. */
-const builtIns = folders
-  .flatMap((folder) =>
-    readdirSync(folder, { withFileTypes: true })
-      .filter(
-        (entry) =>
-          entry.isDirectory() &&
-          existsSync(path.join(folder, entry.name, "blueprint.json"))
-      )
-      .map(({ name }) => name)
-  )
-  .toSorted();
+/**
+ * Every built-in core ships, and its tests' own: each folder with its
+ * manifest, by name; then the App at its limits, which the harness adds.
+ */
+const builtIns = [
+  ...folders
+    .flatMap((folder) =>
+      readdirSync(folder, { withFileTypes: true })
+        .filter(
+          (entry) =>
+            entry.isDirectory() &&
+            existsSync(path.join(folder, entry.name, "blueprint.json"))
+        )
+        .map(({ name }) => name)
+    )
+    .toSorted(),
+  atLimits,
+];
 
 const every = <T>(each: (blueprint: string, target: string) => T): T[] =>
   builtIns.flatMap((blueprint) =>
@@ -115,15 +124,25 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
       harnessRun(["build", release, files, answers]),
       z.object({ blueprint: z.string(), target: z.string(), ok: z.boolean() })
     );
-    const checked = linesOf(
+    const checks = linesOf(
       harnessRun(["check", release, answers]),
       z.object({
         blueprint: z.string(),
         target: z.string(),
         ok: z.boolean(),
         totalMb: z.number(),
+        checkMs: z.number(),
+        files: z.number(),
       })
-    ).map(({ blueprint, target, ok, totalMb }) => ({
+    );
+    // What each check took, for whoever reads the run: its time is this
+    // machine's, so it is said, never held to a bound.
+    for (const { blueprint, target, checkMs, files: read, totalMb } of checks) {
+      console.info(
+        `${blueprint} ${target}: checked in ${checkMs} ms, ${read} files read, ${totalMb} MB`
+      );
+    }
+    const checked = checks.map(({ blueprint, target, ok, totalMb }) => ({
       blueprint,
       target,
       ok,

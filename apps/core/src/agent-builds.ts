@@ -24,6 +24,7 @@ import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -70,6 +71,7 @@ import {
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
+import { timedStage, withStages } from "./build-stages.ts";
 import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
@@ -707,96 +709,104 @@ export const saveDraftChanges = async (
     definition?: AppDefinition;
   },
   admit?: () => Promise<void>
-): Promise<{ changed: string[]; revision: number }> => {
-  const definitionAt = async (version: number | null) =>
-    await definitionToBuildOn(env, id, version);
-  const filesAt = async (version: number | null) =>
-    await filesOf(env, appKind, id, { base: version, changes: {} });
-  // A draft left over an older version (a write that landed while a
-  // publish went live, a roll back) reads as its base while it changes
-  // anything, and as the live version once it changes nothing. So only
-  // what both have is no change: either way the draft reads the same.
-  const liveVersion = await appKind.liveBase(env, id);
-  const overLive = liveVersion === draft.base;
-  const base = await filesAt(draft.base);
-  const live = overLive ? base : await filesAt(liveVersion);
-  // The base's definition, read once: what the draft's own falls back to,
-  // and what it is no copy of once it is the same again (and the live
-  // version's, as the files are).
-  const baseDefinition = await definitionAt(draft.base);
-  const liveDefinition = overLive
-    ? baseDefinition
-    : await definitionAt(liveVersion);
-  let own: AppDefinition;
-  if (definition !== undefined) {
-    own = definition;
-  } else if (draft.definition === null) {
-    own = baseDefinition?.definition ?? emptyDefinition(name);
-  } else {
-    ({ definition: own } = await readStored({ definition: draft.definition }));
-  }
-  // Changed in place (`applyChanges`): the draft as it is written, its
-  // TypeScript fixed and formatted first (`tidied`).
-  // The code generated from the definition is kept as generated, never
-  // tidied: every commit must hold it exactly so.
-  const generated = Object.entries(changes).filter(([path]) =>
-    generatedPaths.has(path)
-  );
-  const code = Object.entries(changes).filter(
-    ([path]) => !generatedPaths.has(path)
-  );
-  const written = applyChanges(
-    files,
-    {
-      // A change of the definition alone has no code to tidy.
-      ...(code.length === 0 && generated.length > 0
-        ? {}
-        : await tidied(env, id, Object.fromEntries(code))),
-      ...Object.fromEntries(generated),
-    },
-    own
-  );
-  refuseAppWorkflows(
-    written.flatMap(([path, content]) => (content === null ? [] : [path]))
-  );
-  // Only what differs is kept: a path written back as the base and the
-  // live version have it (a deleted file that isn't there, too) is a
-  // change no more. A draft holds at most the base's paths and the files
-  // it adds, which the App's limits bound. So with its definition: theirs
-  // again is none of its own.
-  const noChange = ([path, content]: [string, string | null]) =>
-    (content ?? undefined) === base.get(path) &&
-    (content ?? undefined) === live.get(path);
-  const kept = written.filter((change) => !noChange(change));
-  const unchanged = written.flatMap((change) =>
-    noChange(change) ? [change[0]] : []
-  );
-  const ownText = definitionText(own);
-  const saved = await saveDraft(
-    env,
-    appKind,
-    id,
-    draft,
-    {
-      changes: Object.fromEntries(kept),
-      unchanged,
-      definition:
-        baseDefinition?.text === ownText && liveDefinition?.text === ownText
-          ? null
-          : ownText,
-    },
-    writer,
-    admit
-  );
-  const changed = new Set([
-    ...Object.keys(draft.changes),
-    ...kept.map(([path]) => path),
-  ]);
-  for (const path of unchanged) {
-    changed.delete(path);
-  }
-  return { changed: [...changed].toSorted(), revision: saved.revision };
-};
+): Promise<{ changed: string[]; revision: number }> =>
+  // The write's own stages, for the line of the change it makes
+  // (drafts.ts `build.gate`): its tidy, and how long it took to land.
+  await withStages({}, async () => {
+    const definitionAt = async (version: number | null) =>
+      await definitionToBuildOn(env, id, version);
+    const filesAt = async (version: number | null) =>
+      await filesOf(env, appKind, id, { base: version, changes: {} });
+    // A draft left over an older version (a write that landed while a
+    // publish went live, a roll back) reads as its base while it changes
+    // anything, and as the live version once it changes nothing. So only
+    // what both have is no change: either way the draft reads the same.
+    const liveVersion = await appKind.liveBase(env, id);
+    const overLive = liveVersion === draft.base;
+    const base = await filesAt(draft.base);
+    const live = overLive ? base : await filesAt(liveVersion);
+    // The base's definition, read once: what the draft's own falls back to,
+    // and what it is no copy of once it is the same again (and the live
+    // version's, as the files are).
+    const baseDefinition = await definitionAt(draft.base);
+    const liveDefinition = overLive
+      ? baseDefinition
+      : await definitionAt(liveVersion);
+    let own: AppDefinition;
+    if (definition !== undefined) {
+      own = definition;
+    } else if (draft.definition === null) {
+      own = baseDefinition?.definition ?? emptyDefinition(name);
+    } else {
+      ({ definition: own } = await readStored({
+        definition: draft.definition,
+      }));
+    }
+    // Changed in place (`applyChanges`): the draft as it is written, its
+    // TypeScript fixed and formatted first (`tidied`).
+    // The code generated from the definition is kept as generated, never
+    // tidied: every commit must hold it exactly so.
+    const generated = Object.entries(changes).filter(([path]) =>
+      generatedPaths.has(path)
+    );
+    const code = Object.entries(changes).filter(
+      ([path]) => !generatedPaths.has(path)
+    );
+    const written = applyChanges(
+      files,
+      {
+        // A change of the definition alone has no code to tidy.
+        ...(code.length === 0 && generated.length > 0
+          ? {}
+          : await timedStage(
+              "tidyMs",
+              async () => await tidied(env, id, Object.fromEntries(code))
+            )),
+        ...Object.fromEntries(generated),
+      },
+      own
+    );
+    refuseAppWorkflows(
+      written.flatMap(([path, content]) => (content === null ? [] : [path]))
+    );
+    // Only what differs is kept: a path written back as the base and the
+    // live version have it (a deleted file that isn't there, too) is a
+    // change no more. A draft holds at most the base's paths and the files
+    // it adds, which the App's limits bound. So with its definition: theirs
+    // again is none of its own.
+    const noChange = ([path, content]: [string, string | null]) =>
+      (content ?? undefined) === base.get(path) &&
+      (content ?? undefined) === live.get(path);
+    const kept = written.filter((change) => !noChange(change));
+    const unchanged = written.flatMap((change) =>
+      noChange(change) ? [change[0]] : []
+    );
+    const ownText = definitionText(own);
+    const saved = await saveDraft(
+      env,
+      appKind,
+      id,
+      draft,
+      {
+        changes: Object.fromEntries(kept),
+        unchanged,
+        definition:
+          baseDefinition?.text === ownText && liveDefinition?.text === ownText
+            ? null
+            : ownText,
+      },
+      writer,
+      admit
+    );
+    const changed = new Set([
+      ...Object.keys(draft.changes),
+      ...kept.map(([path]) => path),
+    ]);
+    for (const path of unchanged) {
+      changed.delete(path);
+    }
+    return { changed: [...changed].toSorted(), revision: saved.revision };
+  });
 
 /**
  * The definition of the App's draft of `app`, as an operation changes
@@ -1215,6 +1225,34 @@ const callOrder = (count: number) => {
   };
 };
 
+/**
+ * Why a `calls` list failed: the error of its first call that threw
+ * (`failure`, at its place in the list), its code and details kept, its
+ * message naming the call, and in `details` which call it was and the
+ * answers of every call before it, which ran and whose changes stay.
+ */
+const failedList = (
+  { at, error }: { at: number; error: unknown },
+  method: string,
+  answers: readonly DraftCall[]
+): Error => {
+  const coded = isExpectedError(error) ? error : undefined;
+  return Object.assign(
+    new Error(
+      `Call ${at + 1} of the list (${method}) failed: ${messageOf(error)}`
+    ),
+    {
+      code: coded?.code ?? "internal.unexpected",
+      details: {
+        ...coded?.details,
+        call: at,
+        method,
+        answers: answers.slice(0, at),
+      },
+    }
+  );
+};
+
 /** Building Apps, as a chat's code does it. */
 export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
   /**
@@ -1572,11 +1610,28 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * once: queries side by side, and each mutation or action alone, after
    * every call listed before it and before any listed after it
    * (`callOrder`). Each call's answer, in the order listed; rejected as
-   * the first call in that order that threw, after which no call starts
-   * and none that waited on it runs its function.
+   * the first call in that order that threw (`failedList`), after which
+   * no call starts and none that waited on it runs its function. A list
+   * that isn't one (past {@link maxCalls}, an item that names no
+   * function) is refused as a malformed `call` is: audited, once the
+   * run's check passed.
    */
   async calls(app: unknown, calls: unknown): Promise<DraftCall[]> {
-    const listed = appErrors.parse("app.invalid", callsSchema, calls);
+    const parsed = callsSchema.safeParse(calls);
+    if (!parsed.success) {
+      return await this.#build(
+        "build.calls",
+        // oxlint-disable-next-line require-await -- refused as it starts
+        async (): Promise<DraftCall[]> => {
+          throw appErrors.create("app.invalid", {
+            issues: issuesOf(parsed.error),
+          });
+        },
+        undefined,
+        app
+      );
+    }
+    const listed = parsed.data;
     const order = callOrder(listed.length);
     const answers: DraftCall[] = [];
     const failures: { at: number; error: unknown }[] = [];
@@ -1603,7 +1658,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     );
     const [first] = failures.toSorted((a, b) => a.at - b.at);
     if (first !== undefined) {
-      throw first.error;
+      throw failedList(first, listed[first.at]?.method ?? "", answers);
     }
     return answers;
   }
@@ -2024,8 +2079,11 @@ build: {
    * mutation or action only after every call listed before it, and before
    * any listed after it, so the store changes in the order listed and a
    * query reads what came before it. Each call's answer, in the order
-   * listed; rejected as the first call in that order that threw. Use it to
-   * try several functions, or to add example records, at once.
+   * listed; rejected as the first call in that order that threw: its
+   * \`code\`, a \`message\` that names the call, and \`details\` with \`call\`
+   * (its place in the list, from 0), \`method\` and \`answers\` (those of
+   * the calls before it, whose changes stay). Use it to try several
+   * functions, or to add example records, at once.
    */
   calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
     ({ ok: true; answer: unknown } | { ok: false; code: string; message: string })[]

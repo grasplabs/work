@@ -32,6 +32,7 @@ import type {
   IndexUse,
   PlanField,
 } from "@grasp-os/shared/data-model";
+import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 
 import { catalogOf, planSchemaChange } from "./schema-changes.ts";
@@ -690,19 +691,57 @@ const singleDetail = (operation: unknown): Record<string, string | null> => {
   return { op: data.op, table, alias, ...bound };
 };
 
+/** What ends a list of names cut at an identifier's length (`listWithin`). */
+const listCut = "…";
+
 /**
- * An audit's detail of `operation`, or of operations made as one: their
- * ops, in order, with the table and alias of the first.
+ * `names` joined by commas, within an identifier's length: whole names
+ * only, as many as fit, then `listCut` where the rest would be.
+ */
+const listWithin = (names: readonly string[]): string => {
+  const all = names.join(",");
+  if (all.length <= identifierMaxLength) {
+    return all;
+  }
+  const kept: string[] = [];
+  let { length } = listCut;
+  for (const name of names) {
+    // The name and the comma after it.
+    length += name.length + 1;
+    if (length > identifierMaxLength) {
+      break;
+    }
+    kept.push(name);
+  }
+  return [...kept, listCut].join(",");
+};
+
+/**
+ * An audit's detail of `operation`, or of operations made as one, in one
+ * event: its op, table, alias and workflow, each as a list of every
+ * operation's, in order, joined by commas, within an identifier's length
+ * (`listWithin`: whole names, the cut marked). An operation that names no
+ * table, alias or workflow leaves its place empty; a list of which none
+ * names one is null (a workflow left out). `changes` counts them, so a
+ * cut list still says how many.
  */
 export const operationDetail = (
   operation: unknown
-): Record<string, string | null> => {
-  if (Array.isArray(operation)) {
-    const details = operation.map(singleDetail);
-    return {
-      ...details[0],
-      op: details.map(({ op }) => op ?? "?").join(","),
-    };
+): Record<string, string | number | null> => {
+  if (!Array.isArray(operation)) {
+    return singleDetail(operation);
   }
-  return singleDetail(operation);
+  const details = operation.map(singleDetail);
+  const listOf = (key: string, none: string): string | null =>
+    details.every((detail) => (detail[key] ?? null) === null)
+      ? null
+      : listWithin(details.map((detail) => detail[key] ?? none));
+  const workflow = listOf("workflow", "");
+  return {
+    changes: details.length,
+    op: listWithin(details.map(({ op }) => op ?? "?")),
+    table: listOf("table", ""),
+    alias: listOf("alias", ""),
+    ...(workflow === null ? {} : { workflow }),
+  };
 };

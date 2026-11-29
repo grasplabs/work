@@ -10,6 +10,8 @@ import { dataErrors } from "@grasp-os/shared/stores";
 import { DurableObject } from "cloudflare:workers";
 
 import { appKind } from "./apps.ts";
+import { withStages } from "./build-stages.ts";
+import type { StageFields } from "./build-stages.ts";
 import { emptyThrowawayStore } from "./data-stores.ts";
 import { isPageModules } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
@@ -268,27 +270,33 @@ export class AppPreview extends DurableObject<Env> {
    * With `packages`, what changed is the App's approved packages, which
    * its builds bundle: built anew at the draft's revision.
    */
-  async prepare({ packages }: { packages?: true } = {}): Promise<void> {
+  async prepare({ packages }: { packages?: true } = {}): Promise<
+    StageFields | undefined
+  > {
     if (packages === true) {
       this.#results.drop();
     }
-    await this.#results.prepare(async () => {
+    return await this.#results.prepare(async () => {
       try {
-        await this.#prepareNow();
+        return await this.#prepareNow();
       } catch (error) {
         // The draft or its staging couldn't be read: the next to ask builds.
         log.warn("preview.unprepared", {
           appId: this.#app,
           ...errorFields(error),
         });
+        return { appId: this.#app, outcome: "unread" };
       }
     });
   }
 
-  /** The build of the draft as it is now, unless it is built (`prepare`). */
-  async #prepareNow(): Promise<void> {
+  /**
+   * The build of the draft as it is now, unless it is built (`prepare`):
+   * its line, or undefined when there was nothing to build.
+   */
+  async #prepareNow(): Promise<StageFields | undefined> {
     if (this.#results.discarded) {
-      return;
+      return undefined;
     }
     const draft = await readDraft(this.env, { kind: "app", id: this.#app });
     const { revision } = draft;
@@ -299,7 +307,7 @@ export class AppPreview extends DurableObject<Env> {
       ((kept.revision === revision && (await this.#builtFor(kept, revision))) ||
         this.#results.failure(revision)?.own === true)
     ) {
-      return;
+      return undefined;
     }
     // One line per build, whatever its outcome: how long each stage took,
     // so a slow change can be told from the logs. Nothing of the person's.
@@ -308,30 +316,32 @@ export class AppPreview extends DurableObject<Env> {
     // What decides the build as it starts, before it reads the App's
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
-    const { generation } = this.#results;
-    const line: Record<string, string | number> = {
-      appId: this.#app,
-      revision,
-    };
+    const generation = this.#results.begin();
+    const line: StageFields = { appId: this.#app, revision };
     try {
-      const built = await draftPreview(
-        this.env,
-        this.#app,
-        {
-          shown: async (fallback) => await this.#shownOf(draft, fallback),
-          keepReferences: (references) => {
-            if (!this.#results.discarded) {
-              this.keepReferences(references);
-            }
-          },
-          referencesKept: () => this.referencesKept(),
-          // Its own seals: never a call of this object back into itself.
-          sealer: async (env, seal) => await this.#seals.seal(env, seal),
-          // Only a build of the toolchain now stands in for pages that
-          // don't build (`PreviewResults.fail`).
-          keepsLast: kept?.toolchain === sealedBy,
-        },
-        timed
+      // Its compiler's and type checker's stages, noted as they run.
+      const built = await withStages(
+        line,
+        async () =>
+          await draftPreview(
+            this.env,
+            this.#app,
+            {
+              shown: async (fallback) => await this.#shownOf(draft, fallback),
+              keepReferences: (references) => {
+                if (!this.#results.discarded) {
+                  this.keepReferences(references);
+                }
+              },
+              referencesKept: () => this.referencesKept(),
+              // Its own seals: never a call of this object back into itself.
+              sealer: async (env, seal) => await this.#seals.seal(env, seal),
+              // Only a build of the toolchain now stands in for pages that
+              // don't build (`PreviewResults.fail`).
+              keepsLast: kept?.toolchain === sealedBy,
+            },
+            timed
+          )
       );
       const { staged, failed, ...result } = built;
       this.#results.keep(result, generation);
@@ -360,23 +370,23 @@ export class AppPreview extends DurableObject<Env> {
           ...errorFields(error),
         });
       }
-    } finally {
-      const { draftMs = 0, sealMs = 0, buildMs = 0, ...rest } = took;
-      log.info("preview.prepare", {
-        ...line,
-        draftMs,
-        sealMs,
-        // The build waits on the seal for the references it imports.
-        pageBuildMs: buildMs - sealMs,
-        ...rest,
-        ms: Date.now() - started,
-      });
     }
+    const { draftMs = 0, sealMs = 0, buildMs = 0, ...rest } = took;
+    Object.assign(line, {
+      draftMs,
+      sealMs,
+      // The build waits on the seal for the references it imports.
+      pageBuildMs: buildMs - sealMs,
+      ...rest,
+      ms: Date.now() - started,
+    });
+    log.info("preview.prepare", line);
     // The App was removed as it built: what it staged goes too, after what
     // the removal deleted (app-removal.ts).
     if (this.#results.discarded) {
       await deletePreviewModules(this.env, this.#app);
     }
+    return line;
   }
 
   /**

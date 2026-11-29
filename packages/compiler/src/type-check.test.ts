@@ -52,7 +52,7 @@ const checked = (
   files: Record<string, string>,
   target?: TypeTarget
 ): string[] =>
-  typeCheck(tsrs, kit, typeCheckRequest(files, target)).map(
+  typeCheck(tsrs, kit, typeCheckRequest(files, target)).diagnostics.map(
     ({ file, line, column, rule }) =>
       `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}`
   );
@@ -153,7 +153,7 @@ describe("what a check counts", () => {
         },
         given
       )
-    );
+    ).diagnostics;
     expect(diagnostic?.message).toBe(
       "Type 'number' is not assignable to type 'string'."
     );
@@ -168,7 +168,7 @@ describe("what a check counts", () => {
           },
           given
         )
-      ).map(({ message }) => message)
+      ).diagnostics.map(({ message }) => message)
     ).toStrictEqual([
       `Type 'typeof import("/node_modules/given/index")' is not assignable to type 'number'.`,
     ]);
@@ -179,7 +179,11 @@ describe("what a check counts", () => {
       typeCheck(tsrs, kit, {
         files: { "fine.ts": "export const fine = 1;\n" },
         options: { ...given.options, strict: "yes" },
-      }).map(({ file, rule, severity }) => ({ file, rule, severity }))
+      }).diagnostics.map(({ file, rule, severity }) => ({
+        file,
+        rule,
+        severity,
+      }))
     ).toStrictEqual([{ file: undefined, rule: "TS5024", severity: "error" }]);
   });
 
@@ -189,19 +193,18 @@ describe("what a check counts", () => {
       { ".kit/node_modules/given/index.d.ts": "export type Given = 2;\n" },
       { "tsconfig.json": "{}" },
       { "/absolute.ts": "export {};\n" },
+      // Paths that lead into the kit as its file system reads them.
+      { "node_modules\\given\\index.d.ts": "export type Given = 2;\n" },
+      { "src/../node_modules/given/index.d.ts": "export type Given = 2;\n" },
+      { "./src/given.ts": "export type Given = 2;\n" },
     ];
     expect(
       strays.map((files) =>
-        typeCheck(tsrs, kit, typeCheckRequest(files, given)).map(
+        typeCheck(tsrs, kit, typeCheckRequest(files, given)).diagnostics.map(
           ({ rule, severity }) => `${rule} ${severity}`
         )
       )
-    ).toStrictEqual([
-      ["check error"],
-      ["check error"],
-      ["check error"],
-      ["check error"],
-    ]);
+    ).toStrictEqual(strays.map(() => ["check error"]));
   });
 });
 
@@ -271,7 +274,7 @@ export const total = (ctx: number, row: number, spare: number): number => {
         },
         given
       )
-    );
+    ).diagnostics;
 
     expect(found).toStrictEqual([]);
   });

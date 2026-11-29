@@ -417,9 +417,9 @@ export const Route = createFileRoute("/writer")({ component: Writer });
         )
       ).typeCheck;
     const checker = startTypeChecker(env.LOADER, env.ASSETS);
-    await expect(callStub(checker, "check", [request])).resolves.toStrictEqual(
-      []
-    );
+    await expect(callStub(checker, "check", [request])).resolves.toMatchObject({
+      diagnostics: [],
+    });
 
     // The fastest of a few runs: a shared runner's pauses (other jobs,
     // garbage collection) only ever add time. A warm check takes about

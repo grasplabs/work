@@ -157,6 +157,9 @@ const titlesOf = async (person: Person, app: AppId): Promise<unknown> =>
 const callsAt = (bundle: PreviewBundle): PreviewAt =>
   bundle.refresh === undefined ? bundle.revision : shownAt(bundle.refresh);
 
+/** How long a test waits for what the draft's preview builds in the background. */
+const previewLanding = { timeout: 60_000, interval: 100 };
+
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
@@ -284,6 +287,72 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         heard: { mine: [opened, written], "also mine": [opened, written] },
         outsider: "app.not_found",
       });
+    });
+  });
+
+  it("logs one line for each change of the draft, every stage of it timed, naming the App and the revision and nothing of its code", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const subject = { kind: "app" as const, id: app };
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const said = `Gated ${crypto.randomUUID()}`;
+
+    // A builder's own write: tidied as it is saved, as a chat's is.
+    const { revision } = await builder.api.drafts.write(
+      subject,
+      await revisionOf(builder, app),
+      { "src/routes/index.tsx": deskSaying(said) }
+    );
+
+    const line = await vi.waitFor(() => {
+      const found = logged.mock.calls
+        .map(
+          ([fields]: unknown[]) =>
+            z.record(z.string(), z.unknown()).safeParse(fields).data
+        )
+        .find(
+          (fields) =>
+            fields?.event === "build.gate" &&
+            fields.appId === app &&
+            fields.revision === revision
+        );
+      if (found === undefined) {
+        throw new Error("No line of the change yet");
+      }
+      return found;
+    }, previewLanding);
+    const timed = [
+      "tidyMs",
+      "writeMs",
+      "pushMs",
+      "draftMs",
+      "sealMs",
+      "pagesCompileMs",
+      "pageBuildMs",
+      "stageMs",
+      "buildMs",
+      "ms",
+    ];
+    expect({
+      outcome: line.outcome,
+      pages: line.pagesBuild,
+      untimed: timed.filter((stage) => typeof line[stage] !== "number"),
+      // Words and numbers alone: no file, path or text of the App's.
+      values: Object.values(line).every(
+        (value) =>
+          typeof value === "number" ||
+          (typeof value === "string" && value.length <= 64)
+      ),
+      code: JSON.stringify(line).includes(said),
+    }).toStrictEqual({
+      outcome: "built",
+      pages: "built",
+      untimed: [],
+      values: true,
+      code: false,
     });
   });
 
@@ -899,6 +968,100 @@ const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
     },
   });
 
+/** R2 as `withHeldHead` holds it. */
+interface HeldHead {
+  /** Holds the first `head` of a key put since. */
+  readonly arm: () => void;
+  /** Answers once a `head` of `key` since `arm` was answered. */
+  readonly answered: (key: string) => Promise<void>;
+  /** Answers once the held `head` was asked. */
+  readonly reached: () => Promise<void>;
+  /** Lets the held `head` go on. */
+  readonly release: () => void;
+}
+
+/** Answers once `done` holds, as the object it waits on gets on. */
+const until = async (done: () => boolean): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      expect(done()).toBeTruthy();
+    },
+    { timeout: 120_000 }
+  );
+};
+
+/**
+ * Runs `test` with R2's `head`s noted, and the first of a key put since
+ * `arm` held until `release`: a look whether a frame just staged still
+ * is. In every isolate of the test's runtime, the preview object's
+ * included; released and put back however it ends.
+ */
+const withHeldHead = async <T>(
+  test: (r2: HeldHead) => Promise<T>
+): Promise<T> => {
+  const { FILES: files } = env;
+  const put = new Set<string>();
+  const answered = new Set<string>();
+  const state = { armed: false, reached: false, released: false };
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (property === "put") {
+        return async (key: string, ...rest: unknown[]): Promise<unknown> => {
+          const done: unknown = await Reflect.apply(value, target, [
+            key,
+            ...rest,
+          ]);
+          if (state.armed) {
+            put.add(key);
+          }
+          return done;
+        };
+      }
+      if (property === "head") {
+        return async (key: string): Promise<unknown> => {
+          if (put.has(key) && !state.reached) {
+            state.reached = true;
+            while (!state.released) {
+              // oxlint-disable-next-line no-await-in-loop -- one look after the other
+              await scheduler.wait(5);
+            }
+          }
+          const head: unknown = await Reflect.apply(value, target, [key]);
+          if (state.armed) {
+            answered.add(key);
+          }
+          return head;
+        };
+      }
+      return (...args: unknown[]): unknown =>
+        Reflect.apply(value, target, args);
+    },
+  });
+  try {
+    return await test({
+      arm: () => {
+        state.armed = true;
+      },
+      answered: async (key) => {
+        await until(() => answered.has(key));
+      },
+      reached: async () => {
+        await until(() => state.reached);
+      },
+      release: () => {
+        state.released = true;
+      },
+    });
+  } finally {
+    state.released = true;
+    env.FILES = files;
+  }
+};
+
 /** A package for a page: a component on the kit's React. */
 const chartPackage = async (): Promise<string> => {
   const name = named("chart");
@@ -1333,6 +1496,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
     let first: DependencyRequest;
     let second: DependencyRequest | undefined;
+    let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
       await writeDraftNow(builder, app, {
@@ -1352,7 +1516,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         const told = preview.prepare({ packages: true });
         await preview.referencesKept();
         sandbox.release();
-        await building;
+        // The ask before the change is answered by the build after it,
+        // which kept what it built: an open then waits for nothing.
+        const said = await building;
+        const { waited } = await preview.opened();
+        answered = { outcome: said?.outcome, waited };
         await told;
       });
     } finally {
@@ -1364,10 +1532,64 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       graphs: first.graphHash === second?.graphHash,
       bundled: graphsOf(await loadFrame(opened)),
       waited: opened.cold,
+      answered,
     }).toStrictEqual({
       graphs: false,
       bundled: [second?.graphHash],
       waited: undefined,
+      answered: { outcome: "built", waited: false },
+    });
+  });
+
+  it("hands an ask that joined a build the build after a change of the App's approved packages that came as the next pass found the draft built", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const before = await apps.preview.open(app);
+    const preview = previewOf(app);
+    const { APP_PREVIEWS: previews } = env;
+    // The write's own build of the preview reaches nothing: the test asks
+    // for each build as the race needs it.
+    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+    let written: number;
+    try {
+      written = await writeDraftNow(builder, app, {
+        "src/routes/index.tsx": deskSaying("Newest"),
+        "server/notes.ts": resealedNotes(),
+      });
+    } finally {
+      env.APP_PREVIEWS = previews;
+    }
+    const { taken, said } = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) =>
+        await withHeldHead(async (r2) => {
+          // The draft's build, held at the inspection of its server code.
+          const building = preview.prepare();
+          await sandbox.reached();
+          r2.arm();
+          // A frame asks for the draft's revision: it finds the last build
+          // kept behind, and joins the build under way.
+          const asked = answer(preview.prepared(written));
+          await r2.answered(frameKey(before.artifact));
+          await preview.referencesKept();
+          sandbox.release();
+          await building;
+          // The pass the join asked for finds the draft built, and looks
+          // whether its frame is staged: the packages change as it looks.
+          await r2.reached();
+          const told = preview.prepare({ packages: true });
+          await preview.referencesKept();
+          r2.release();
+          return { taken: await asked, said: await told };
+        })
+    );
+
+    // The build after the change, never the one it dropped.
+    const rebuilt: unknown = expect.objectContaining({ revision: written });
+    expect({ taken, said: said?.outcome }).toStrictEqual({
+      taken: rebuilt,
+      said: "built",
     });
   });
 
