@@ -199,6 +199,7 @@ export const releaseFiles = [
   compilerAssets.checker,
   compilerAssets.types,
   compilerAssets.tsrsWasm,
+  compilerAssets.tsrsNotice,
 ].toSorted();
 
 /**
