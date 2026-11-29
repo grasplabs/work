@@ -164,6 +164,52 @@ const mistyped = serverCode.replace('column: "todo" }', 'column: "later" }');
 const calling = (app: string) =>
   `export default async (self, env) => await env.build.call(${JSON.stringify(app)}, "cards.list", {});`;
 
+/**
+ * Code that adds two cards to the draft of `app`'s preview in one list of
+ * calls, reading the cards after each, and calls a function there isn't:
+ * each call's answer, the cards by title.
+ */
+const examples = (app: string) =>
+  `export default async (self, env) => {
+    const answers = await env.build.calls(${JSON.stringify(app)}, [
+      { method: "cards.create", args: { title: "First" } },
+      { method: "cards.list", args: {} },
+      { method: "cards.create", args: { title: "Second" } },
+      { method: "cards.list", args: {} },
+      { method: "cards.list" },
+      { method: "cards.missing" },
+    ]);
+    return answers.map((called) =>
+      !called.ok ? called.code : Array.isArray(called.answer) ? called.answer.map(({ title }) => title) : typeof called.answer
+    );
+  };`;
+
+/**
+ * Code that adds a card in a list of calls whose next call throws (an
+ * input past what plain data may be), before a card after it: what the
+ * list threw, and the cards by title then.
+ */
+const failing = (app: string) =>
+  `export default async (self, env) => {
+    let deep = {};
+    for (let level = 0; level < 300; level += 1) {
+      deep = { deep };
+    }
+    let refused;
+    try {
+      await env.build.calls(${JSON.stringify(app)}, [
+        { method: "cards.create", args: { title: "Third" } },
+        { method: "cards.list", args: deep },
+        { method: "cards.create", args: { title: "Fourth" } },
+        { method: "cards.list", args: {} },
+      ]);
+    } catch (error) {
+      refused = error.code ?? error.message;
+    }
+    const listed = await env.build.call(${JSON.stringify(app)}, "cards.list", {});
+    return { refused, titles: listed.answer.map(({ title }) => title) };
+  };`;
+
 /** What a code step returned, as JSON. */
 const returned = (text: string | undefined): unknown =>
   z.unknown().parse(returnedOf(text));
@@ -203,6 +249,8 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         files: { "server/cards.ts": serverCode },
       }),
       codeStep(calling(app.id)),
+      codeStep(examples(app.id)),
+      codeStep(failing(app.id)),
       says("The board is drafted.")
     );
     const chat = await startedChat(builder, "App changes");
@@ -216,7 +264,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       stub,
       chat.id
     );
-    const [typed, fixed] = await codeResults(stub, chat.id);
+    const [typed, fixed, tried, failed] = await codeResults(stub, chat.id);
     // Each call of the draft, as the chat's steps show it: on the App, the
     // one that failed as failed, so a page knows when examples were added.
     const calls = await runInDurableObject(stub, (_instance, state) =>
@@ -272,15 +320,52 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         .split("\n")
         .some((line) => line.startsWith("server/cards.ts:16: ")),
     }).toStrictEqual({ code: "version.build_failed", located: true });
-    expect(calls).toStrictEqual([
-      { target: { type: "app", id: app.id }, outcome: "failed" },
-      { target: { type: "app", id: app.id }, outcome: "ok" },
-    ]);
+    const onApp = (outcome: string) => ({
+      target: { type: "app", id: app.id },
+      outcome,
+    });
+    expect({
+      first: calls.slice(0, 2),
+      // Each call of the list a call of its own, recorded as it ends.
+      listed: calls
+        .slice(2)
+        .map(({ target, outcome }) => ({ target, outcome }))
+        .toSorted((a, b) => a.outcome.localeCompare(b.outcome)),
+    }).toStrictEqual({
+      first: [onApp("failed"), onApp("ok")],
+      listed: [
+        onApp("failed"),
+        ...Array.from({ length: 7 }, () => onApp("ok")),
+        // The call that threw, and the two it cancelled.
+        ...Array.from({ length: 3 }, () => onApp("refused")),
+      ],
+    });
     expect({
       called: returned(fixed?.text),
+      // In the order listed: each card added after the reads before it,
+      // and read by every read after it.
+      tried: returned(tried?.text),
       // The turn's check of the draft, as it answered, found nothing.
+      // A call that throws fails the list: nothing after it changes the
+      // store, the cards it added before it stay.
+      failed: returned(failed?.text),
       checks: turnChecks(provider),
-    }).toStrictEqual({ called: { ok: true, answer: [] }, checks: [] });
+    }).toStrictEqual({
+      called: { ok: true, answer: [] },
+      failed: {
+        refused: "app.invalid",
+        titles: ["First", "Second", "Third"],
+      },
+      tried: [
+        "string",
+        ["First"],
+        "string",
+        ["First", "Second"],
+        ["First", "Second"],
+        "function.not_found",
+      ],
+      checks: [],
+    });
     expect(
       drafts.map(({ subject, changed }) => ({ app: subject.id, changed }))
     ).toStrictEqual([

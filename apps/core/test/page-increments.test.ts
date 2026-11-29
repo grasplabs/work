@@ -1,7 +1,8 @@
+import { buildFiles, pageIncrementKeys } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { buildCachePrefix } from "../src/build-cache.ts";
+import { buildCachePrefix, cacheKeyOf } from "../src/build-cache.ts";
 import { buildPages } from "../src/pages.ts";
 
 // What a pages build reuses of earlier ones (GRA-958, build-cache.ts and
@@ -11,7 +12,8 @@ import { buildPages } from "../src/pages.ts";
 // stale transform, a file whose import changed shape passed), a record
 // core didn't keep or one kept under another file's key, a preview's
 // transform served to production, and an incremental build that differs
-// from one from nothing.
+// from one from nothing. A build keeps its records in the background, so
+// a test that reuses them waits for them to land (`modulesKept`).
 
 /** Files of this test's own, so nothing else built them: a page and two components. */
 const appFiles = (badge = "New", tag = crypto.randomUUID()) => ({
@@ -103,6 +105,28 @@ const forget = async (what: "builds" | "all"): Promise<void> => {
   }
 };
 
+/**
+ * Resolves once R2 holds the record of every module of `files`' first
+ * pages build, which it keeps in the background (build-cache.ts).
+ */
+const modulesKept = async (files: Record<string, string>): Promise<void> => {
+  const keys = await pageIncrementKeys(buildFiles(files), false);
+  const kept = await Promise.all(
+    Object.values(keys.modules).map(
+      async (key) => await cacheKeyOf("module", [key])
+    )
+  );
+  await vi.waitFor(
+    async () => {
+      for (const key of kept) {
+        // oxlint-disable-next-line no-await-in-loop -- few records, read in turn
+        await expect(env.FILES.head(key)).resolves.not.toBeNull();
+      }
+    },
+    { timeout: 10_000, interval: 50 }
+  );
+};
+
 /** A build of `files` from nothing: no whole build, no part of one kept. */
 const fromNothing = async (files: Record<string, string>) => {
   await forget("all");
@@ -131,6 +155,7 @@ describe("a pages build reusing earlier ones", () => {
     const first = await metricsOf(
       async () => await buildPages(env, files, "app-test")
     );
+    await modulesKept(files);
     const changed = {
       ...files,
       "src/components/badge.tsx": appFiles("Fresh", tag)[
@@ -179,6 +204,7 @@ describe("a pages build reusing earlier ones", () => {
     const tag = crypto.randomUUID();
     const files = appFiles("New", tag);
     await buildPages(env, files, "app-test");
+    await modulesKept(files);
     const [desk] = await moduleRecordKeys("src/routes/index.tsx", tag);
     const [card] = await moduleRecordKeys("src/components/card.tsx", tag);
     if (desk === undefined || card === undefined) {
@@ -236,6 +262,7 @@ describe("a pages build reusing earlier ones", () => {
 `,
     };
     await buildPages(env, files, "app-test");
+    await modulesKept(files);
     const again = await metricsOf(
       async () =>
         await buildPages(

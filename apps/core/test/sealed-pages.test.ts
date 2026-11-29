@@ -3,7 +3,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   heldManifest,
@@ -94,38 +94,62 @@ const isCachedBuild = (key: string): boolean =>
 /**
  * Rewrites every entry cached in R2 that `isEntry` picks and holds `word`,
  * as someone who can write to the bucket but doesn't hold core's secret
- * could, keeping what it was written with: how many it rewrote.
+ * could, keeping what it was written with: how many it rewrote. A build
+ * keeps its entries in the background, so it goes over the bucket again
+ * until it has rewritten one and the last few passes found none left
+ * holding `word`: an entry that landed late is rewritten too, never left
+ * to stand beside the rewritten ones.
  */
 const poisonCache = async (
   word: string,
   isEntry: (key: string) => boolean = isCachedBuild
 ): Promise<number> => {
-  let poisoned = 0;
-  let cursor: string | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const page = await env.FILES.list({ cursor, include: ["customMetadata"] });
-    for (const { key, customMetadata } of page.objects) {
-      if (!isEntry(key)) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one after another
-      const object = await env.FILES.get(key);
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const text = (await object?.text()) ?? "";
-      if (text.includes(word)) {
+  const pass = async (): Promise<number> => {
+    let poisoned = 0;
+    let cursor: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      const page = await env.FILES.list({
+        cursor,
+        include: ["customMetadata"],
+      });
+      for (const { key, customMetadata } of page.objects) {
+        if (!isEntry(key)) {
+          continue;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        const object = await env.FILES.get(key);
         // oxlint-disable-next-line no-await-in-loop -- see above
-        await env.FILES.put(
-          key,
-          text.replaceAll(word, "PWNED"),
-          customMetadata === undefined ? {} : { customMetadata }
-        );
-        poisoned += 1;
+        const text = (await object?.text()) ?? "";
+        if (text.includes(word)) {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await env.FILES.put(
+            key,
+            text.replaceAll(word, "PWNED"),
+            customMetadata === undefined ? {} : { customMetadata }
+          );
+          poisoned += 1;
+        }
       }
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor !== undefined);
-  return poisoned;
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor !== undefined);
+    return poisoned;
+  };
+  let poisoned = 0;
+  let quiet = 0;
+  return await vi.waitFor(
+    async () => {
+      const now = await pass();
+      poisoned += now;
+      quiet = now === 0 ? quiet + 1 : 0;
+      expect({ any: poisoned > 0, quiet: quiet >= 3 }).toStrictEqual({
+        any: true,
+        quiet: true,
+      });
+      return poisoned;
+    },
+    { timeout: 10_000, interval: 100 }
+  );
 };
 
 /** An App running `files`, and who builds it. */

@@ -119,13 +119,10 @@ export const memberOf = async (
   database: D1Database,
   userId: string
 ): Promise<Member | undefined> => {
-  const [role, memberTeams] = await Promise.all([
-    memberRole(database, userId),
-    teamsOf(database, userId),
-  ]);
-  return role === undefined
-    ? undefined
-    : { userId, role, teams: memberTeams, staff: false };
+  // In one round trip, of one snapshot.
+  const db = drizzle(database);
+  const [membership, memberTeams] = await db.batch(memberReads(db, userId));
+  return memberFrom(userId, membership, memberTeams);
 };
 
 /**

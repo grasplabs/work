@@ -16,6 +16,7 @@ import { consentCode } from "./connect-providers.ts";
 import { connectionIn, envOf, reached } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
+import { writes } from "./racing-db.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -666,7 +667,7 @@ describe("changing a member's role", () => {
       get: (target, key) => {
         if (key === "batch") {
           return async (statements: D1PreparedStatement[]) => {
-            if (!overtaken) {
+            if (!overtaken && writes(statements)) {
               overtaken = true;
               await second.api.members.setRole(person.userId, "builder");
             }

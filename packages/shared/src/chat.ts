@@ -524,6 +524,7 @@ export const definitionToolNames = [
   "bindWorkflow",
   "moveField",
   "renameFunction",
+  "changeDefinition",
 ] as const;
 
 /**

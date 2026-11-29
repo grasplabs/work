@@ -116,7 +116,7 @@ const passOn = (target: object, key: string | symbol): unknown => {
 
 /**
  * `db`, but with `meanwhile` run once, right after the first statement
- * whose SQL `at` matches has run: another request's writes landing
+ * whose SQL `at` matches has run, alone or in a batch: another request's writes landing
  * between two of the removal's own reads and its write.
  */
 const interleaved = (
@@ -126,6 +126,7 @@ const interleaved = (
 ): D1Database => {
   let ran = false;
   const real = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  const queries = new WeakMap<D1PreparedStatement, string>();
   const after = async <T>(query: string, answer: Promise<T>): Promise<T> => {
     const value = await answer;
     if (!ran && at(query)) {
@@ -174,6 +175,7 @@ const interleaved = (
       },
     });
     real.set(wrapped, statement);
+    queries.set(wrapped, query);
     return wrapped;
   };
   return new Proxy(db, {
@@ -182,9 +184,15 @@ const interleaved = (
         return (query: string) => wrap(target.prepare(query), query);
       }
       if (key === "batch") {
+        // A check's reads come in a batch too (app-access.ts `appRoleReads`).
         return async (statements: D1PreparedStatement[]) =>
-          await target.batch(
-            statements.map((statement) => real.get(statement) ?? statement)
+          await after(
+            statements
+              .map((statement) => queries.get(statement) ?? "")
+              .join("\n"),
+            target.batch(
+              statements.map((statement) => real.get(statement) ?? statement)
+            )
           );
       }
       return passOn(target, key);

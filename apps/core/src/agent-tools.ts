@@ -14,9 +14,15 @@ import {
   union,
   unknown as anything,
 } from "@earendil-works/pi-schema";
-import type { Schema, Static, Validator } from "@earendil-works/pi-schema";
+import type {
+  Properties,
+  Schema,
+  Static,
+  Validator,
+} from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
+import type { definitionToolNames } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -24,6 +30,7 @@ import { z } from "zod";
 import type { DedicatedToolName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
+import { maxDefinitionOperations } from "./app-definition.ts";
 import { searchBrainFor } from "./brain-search.ts";
 import {
   codeLimits,
@@ -64,8 +71,8 @@ const maxLineChars = 300;
  */
 type ToolStepDetails = CodeStepDetails & { files?: Record<string, string> };
 
-/** Records that the call left the agent knowing `content` at `path`: its hash. */
-type Know = (path: string, content: string) => Promise<string>;
+/** Records that the call left the agent knowing the content at `path` whose SHA-256 is `hash`. */
+type Know = (path: string, hash: string) => void;
 
 /** What a tool runs on: the turn's APIs, whom it acts for, and its runs. */
 export interface ToolDeps {
@@ -115,9 +122,8 @@ const callAs = async (
   let failure: string | undefined;
   let end: CodeRunEnd;
   const files: Record<string, string> = {};
-  const know: Know = async (path, content) => {
-    files[path] = await sha256Hex(content);
-    return files[path];
+  const know: Know = (path, hash) => {
+    files[path] = hash;
   };
   try {
     guard();
@@ -317,11 +323,8 @@ const functionParameter = (description: string) =>
   str({ minLength: 1, maxLength: 512, description });
 
 /** The definition change `operation` of `app`, as `env.build.define` makes it. */
-const define = async (
-  scope: AgentScope,
-  app: string,
-  operation: Record<string, unknown>
-) => await exports.BuildApi({ props: scope }).define(app, operation);
+const define = async (scope: AgentScope, app: string, operation: unknown) =>
+  await exports.BuildApi({ props: scope }).define(app, operation);
 
 /** One of the tools here, as `dedicatedTools` makes it for a turn. */
 interface Definition<P extends Schema> {
@@ -506,29 +509,190 @@ const linesWith = (
   return more === 0 ? { matches } : { matches, leftOut: more };
 };
 
+/**
+ * What each definition tool takes besides the App, by its name, which is
+ * the operation it makes (`env.build.define`'s `op`), and what it says of
+ * itself: a tool of its own each, and an item of `changeDefinition`'s.
+ */
+const definitionOperations = {
+  addTable: {
+    description: `Adds a table to the App's data model, with its fields (each a type by name) and its access (who reads and who writes its records; nobody until you say).`,
+    parameters: {
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its name: a letter, then letters, digits or _.",
+      }),
+      fields: opt({
+        ...map(typeParameter),
+        description: "Its fields: each one's type, by its name.",
+      }),
+      access: opt(obj(accessProperties)),
+    },
+  },
+  addField: {
+    description: `Adds a field to a table.`,
+    parameters: {
+      table: tableParameter,
+      name: str({ minLength: 1, maxLength: 64 }),
+      type: typeParameter,
+      answer: answerParameter,
+    },
+  },
+  changeField: {
+    description: `Changes a field's type. Widening it (a higher max, a value more, optional) keeps every record as it is; narrowing it checks every record as the version is published.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+      type: typeParameter,
+      answer: answerParameter,
+    },
+  },
+  renameField: {
+    description: `Renames a field: it keeps its ID, so its indexes, row rules and the values the App's records hold follow it, those moving to the new name as the version is published.`,
+    parameters: {
+      table: tableParameter,
+      field: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "The field, by its name now.",
+      }),
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its new name.",
+      }),
+    },
+  },
+  renameTable: {
+    description: `Renames a table: it keeps its ID, so its records, indexes, row rules and every field that refers to it (\`v.id\`) follow it, the table taking the new name as the version is published. Change the code that names it (\`ctx.db.query("…")\`) to the new name.`,
+    parameters: {
+      table: tableParameter,
+      name: str({
+        minLength: 1,
+        maxLength: 64,
+        description: "Its new name.",
+      }),
+    },
+  },
+  setAccess: {
+    description: `Sets who reaches a table's records: its \`read\` and \`write\` access, and its row rules. The store enforces them on every read and write, whichever server function reads or writes. \`sensitive\` keeps the table's values out of its change history and records every read of it in the audit log.`,
+    parameters: {
+      table: tableParameter,
+      access: obj(accessProperties, {}),
+      sensitive: opt(bool()),
+    },
+  },
+  addIndex: {
+    description: `Adds an index a query orders and pages a table by (\`.withIndex(name)\`): its fields in order, scalar ones or \`_createdAt\`/\`_updatedAt\`. With \`search\`, the table's one full-text search index instead, over its text fields (\`ctx.db.search(table, text)\`).`,
+    parameters: {
+      table: tableParameter,
+      name: opt(
+        str({
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Its name, which `.withIndex(name)` reads; a search index has none.",
+        })
+      ),
+      fields: arr(str({ minLength: 1, maxLength: 64 }), {
+        minItems: 1,
+        maxItems: 8,
+      }),
+      search: opt(bool()),
+    },
+  },
+  addPermission: {
+    description: `Adds something the App reaches outside itself, written as code declares it: \`permission.ai({ maxOutputTokens: 2000 })\`, \`permission.connection("mail", { contract: "microsoft-365.mail@1", actions: ["send"] })\`, \`permission.workflow("triage", { args: v.object({...}), returns: v.object({...}) })\`, \`permission.grasp()\` (the platform's statistics), \`permission.brain({...})\`, \`permission.files({ operations: [...] })\`, \`permission.links({ origins: [...] })\`, or \`people\` (reading the organization's people). Every server function may then use it, as its kind allows (\`ctx.connections.<alias>\`, \`ctx.ai\`, \`ctx.workflows.<alias>\`). It grants nothing: an admin binds or grants each.`,
+    parameters: {
+      permission: str({ minLength: 1, maxLength: 20_000 }),
+    },
+  },
+  bindWorkflow: {
+    description: `Binds workflow \`workflow\` under the App's workflow permission \`alias\` (added first with \`addPermission\`), with this draft: declares the events its pages and mutations send, the listen tasks waiting on them and the decisions people answer, as the workflow's live version has them, so \`workflows.<alias>\` in \`@server/_generated/api\` names them, and binds the workflow once the App version this draft becomes is published, in the same step. Its starts run the workflow's live version, so bind only what the person asked for. Bind it again to declare what a new version of the workflow added. \`events\`, \`listens\` and \`decisions\`, each optional, declare only those of the live version by name (a listen task only with its declared events): leave out what the App no longer uses, so the workflow can drop it once this is published.`,
+    parameters: {
+      alias: str({ minLength: 1, maxLength: 64 }),
+      workflow: str({ minLength: 1, maxLength: 256 }),
+      events: opt(arr(str({ minLength: 1 }))),
+      listens: opt(arr(str({ minLength: 1 }))),
+      decisions: opt(arr(str({ minLength: 1 }))),
+    },
+  },
+  moveField: {
+    description: `Moves a field to its place among its table's fields (\`to\`, from 0): the order the schema and the App's Data view list them in. Nothing a record holds changes.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+      to: int({ minimum: 0 }),
+    },
+  },
+  renameFunction: {
+    description: `Renames a query or mutation, keeping its stable ID, so the workflows calling it keep calling it under its new name. Each one the code exports gets an ID as it is committed, and one gone loses it: code alone can't tell a rename from a function removed and another added, so say a rename with this, and move or rename the export in the code to the new path in the same turn.`,
+    parameters: {
+      function: functionParameter("Its path now."),
+      name: functionParameter("Its new path."),
+    },
+  },
+  removeTable: {
+    description: `Removes a table from the App's data model. Its records stay in the App's store, never dropped, but no function reads them any more; a table another table links to (\`v.id\`) can't go until that link does.`,
+    parameters: { table: tableParameter },
+  },
+  removeField: {
+    description: `Removes a field from a table. Its values stay in the records, never dropped. Refused while an index, the search index or a row rule reads it: remove or change those first.`,
+    parameters: {
+      table: tableParameter,
+      field: fieldParameter,
+    },
+  },
+  removeIndex: {
+    description: `Removes an index by its name, or, with \`search\`, the table's search index.`,
+    parameters: {
+      table: tableParameter,
+      name: opt(str({ minLength: 1, maxLength: 64 })),
+      search: opt(bool()),
+    },
+  },
+  removePermission: {
+    description: `Removes a permission the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
+    parameters: {
+      alias: str({ minLength: 1, maxLength: 64 }),
+    },
+  },
+} satisfies Record<
+  Exclude<(typeof definitionToolNames)[number], "changeDefinition">,
+  { description: string; parameters: Properties }
+>;
+
+/** The definition tools' operations, by name, in the order they are offered. */
+const definitionOperationNames = Object.keys(definitionOperations).filter(
+  (op): op is keyof typeof definitionOperations =>
+    Object.hasOwn(definitionOperations, op)
+);
+
 /** The tools, each with the API it calls, before a turn's runs are given. */
 const definitions = (known: Map<string, string>) => {
   /**
-   * Records, after a write of `paths` of the draft of `app` that made
-   * `revision`, what the draft holds at each now, as saved (fixed and
-   * formatted): known only while no other write landed since, else read
-   * again before the next replace.
+   * Records what a write of `paths` of the draft of `app` saved there
+   * (fixed and formatted), by the SHA-256 the write answered for each
+   * (`saved`): the draft at the write's revision, so the next replace or
+   * edit is checked against it without reading the draft again. Someone
+   * else's write since is found then, as the file differs from it
+   * (`requireAsKnown`). A path the write answered no hash for is known no
+   * more, to be read again first.
    */
-  const knowWritten = async (
-    scope: AgentScope,
+  const knowSaved = (
     app: string,
     paths: readonly string[],
-    revision: number,
+    saved: Readonly<Record<string, string>> | undefined,
     know: Know
-  ): Promise<void> => {
-    const after = await draftOf(scope, app);
+  ): void => {
     for (const path of paths) {
-      const content = after.files[path];
-      if (after.revision === revision && content !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one hash at a time
-        known.set(fileKey(app, path), await know(path, content));
-      } else {
+      const hash = saved?.[path];
+      if (hash === undefined) {
         known.delete(fileKey(app, path));
+      } else {
+        known.set(fileKey(app, path), hash);
+        know(path, hash);
       }
     }
   };
@@ -578,7 +742,9 @@ const definitions = (known: Map<string, string>) => {
       }),
       run: async (scope, { app, path, fromLine, toLine }, _guard, know) => {
         const { content } = await fileOf(scope, app, path);
-        known.set(fileKey(app, path), await know(path, content));
+        const hash = await sha256Hex(content);
+        known.set(fileKey(app, path), hash);
+        know(path, hash);
         return fileLines(content, fromLine, toLine);
       },
     }),
@@ -615,10 +781,10 @@ const definitions = (known: Map<string, string>) => {
           );
         }
         await requireAsKnown(app, draft.files, paths);
-        const written = await exports
+        const { saved, ...written } = await exports
           .BuildApi({ props: scope })
           .write(app, files, { revision: draft.revision });
-        await knowWritten(scope, app, paths, written.revision, know);
+        knowSaved(app, paths, saved, know);
         return written;
       },
     }),
@@ -657,233 +823,46 @@ const definitions = (known: Map<string, string>) => {
         // Only over the revision just read: another's write, a discard or a
         // restore since refuses the edit rather than writing the old file
         // over it.
-        const written = await exports
+        const { saved, ...written } = await exports
           .BuildApi({ props: scope })
           .write(
             app,
             { [path]: content.replace(oldText, () => newText) },
             { revision }
           );
-        await knowWritten(scope, app, [path], written.revision, know);
+        knowSaved(app, [path], saved, know);
         return written;
       },
     }),
-    tool({
-      name: "addTable",
-      api: "build",
-      description: `Adds a table to the App's data model, with its fields (each a type by name) and its access (who reads and who writes its records; nobody until you say).`,
-      parameters: obj({
-        app: appParameter,
-        name: str({
-          minLength: 1,
-          maxLength: 64,
-          description: "Its name: a letter, then letters, digits or _.",
+    ...definitionOperationNames.map((op) =>
+      tool({
+        name: op,
+        api: "build",
+        description: definitionOperations[op].description,
+        parameters: obj({
+          app: appParameter,
+          ...definitionOperations[op].parameters,
         }),
-        fields: opt({
-          ...map(typeParameter),
-          description: "Its fields: each one's type, by its name.",
-        }),
-        access: opt(obj(accessProperties)),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "addTable", ...input }),
-    }),
+        run: async (scope, { app, ...input }) =>
+          await define(scope, app, { op, ...input }),
+      })
+    ),
     tool({
-      name: "addField",
+      name: "changeDefinition",
       api: "build",
-      description: `Adds a field to a table.`,
+      description: `Makes up to ${maxDefinitionOperations} of the definition tools' changes as one change of the App's definition: \`changes\`, each a tool's input without \`app\`, with \`op\` the tool's name (\`{ op: "addField", table: "notes", name: "due", type: "v.timestamp().optional()" }\`). Each is checked as its own tool checks it, in order, each on the definition the ones before it left, and they are saved together, or none of them when any is refused. Answers as the tools do, for all of them at once. For a new App's tables, fields, indexes, access and permissions in one call.`,
       parameters: obj({
         app: appParameter,
-        table: tableParameter,
-        name: str({ minLength: 1, maxLength: 64 }),
-        type: typeParameter,
-        answer: answerParameter,
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "addField", ...input }),
-    }),
-    tool({
-      name: "changeField",
-      api: "build",
-      description: `Changes a field's type. Widening it (a higher max, a value more, optional) keeps every record as it is; narrowing it checks every record as the version is published.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        field: fieldParameter,
-        type: typeParameter,
-        answer: answerParameter,
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "changeField", ...input }),
-    }),
-    tool({
-      name: "renameField",
-      api: "build",
-      description: `Renames a field: it keeps its ID, so its indexes, row rules and the values the App's records hold follow it, those moving to the new name as the version is published.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        field: str({
-          minLength: 1,
-          maxLength: 64,
-          description: "The field, by its name now.",
-        }),
-        name: str({
-          minLength: 1,
-          maxLength: 64,
-          description: "Its new name.",
-        }),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "renameField", ...input }),
-    }),
-    tool({
-      name: "renameTable",
-      api: "build",
-      description: `Renames a table: it keeps its ID, so its records, indexes, row rules and every field that refers to it (\`v.id\`) follow it, the table taking the new name as the version is published. Change the code that names it (\`ctx.db.query("…")\`) to the new name.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        name: str({
-          minLength: 1,
-          maxLength: 64,
-          description: "Its new name.",
-        }),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "renameTable", ...input }),
-    }),
-    tool({
-      name: "setAccess",
-      api: "build",
-      description: `Sets who reaches a table's records: its \`read\` and \`write\` access, and its row rules. The store enforces them on every read and write, whichever server function reads or writes. \`sensitive\` keeps the table's values out of its change history and records every read of it in the audit log.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        access: obj(accessProperties, {}),
-        sensitive: opt(bool()),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "setAccess", ...input }),
-    }),
-    tool({
-      name: "addIndex",
-      api: "build",
-      description: `Adds an index a query orders and pages a table by (\`.withIndex(name)\`): its fields in order, scalar ones or \`_createdAt\`/\`_updatedAt\`. With \`search\`, the table's one full-text search index instead, over its text fields (\`ctx.db.search(table, text)\`).`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        name: opt(
-          str({
-            minLength: 1,
-            maxLength: 64,
-            description:
-              "Its name, which `.withIndex(name)` reads; a search index has none.",
-          })
+        changes: arr(
+          union(
+            definitionOperationNames.map((op) =>
+              obj({ op: lit(op), ...definitionOperations[op].parameters })
+            )
+          ),
+          { minItems: 1, maxItems: maxDefinitionOperations }
         ),
-        fields: arr(str({ minLength: 1, maxLength: 64 }), {
-          minItems: 1,
-          maxItems: 8,
-        }),
-        search: opt(bool()),
       }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "addIndex", ...input }),
-    }),
-    tool({
-      name: "addPermission",
-      api: "build",
-      description: `Adds something the App reaches outside itself, written as code declares it: \`permission.ai({ maxOutputTokens: 2000 })\`, \`permission.connection("mail", { contract: "microsoft-365.mail@1", actions: ["send"] })\`, \`permission.workflow("triage", { args: v.object({...}), returns: v.object({...}) })\`, \`permission.grasp()\` (the platform's statistics), \`permission.brain({...})\`, \`permission.files({ operations: [...] })\`, \`permission.links({ origins: [...] })\`, or \`people\` (reading the organization's people). Every server function may then use it, as its kind allows (\`ctx.connections.<alias>\`, \`ctx.ai\`, \`ctx.workflows.<alias>\`). It grants nothing: an admin binds or grants each.`,
-      parameters: obj({
-        app: appParameter,
-        permission: str({ minLength: 1, maxLength: 20_000 }),
-      }),
-      run: async (scope, { app, permission }) =>
-        await define(scope, app, { op: "addPermission", permission }),
-    }),
-    tool({
-      name: "bindWorkflow",
-      api: "build",
-      description: `Binds workflow \`workflow\` under the App's workflow permission \`alias\` (added first with \`addPermission\`), with this draft: declares the events its pages and mutations send, the listen tasks waiting on them and the decisions people answer, as the workflow's live version has them, so \`workflows.<alias>\` in \`@server/_generated/api\` names them, and binds the workflow once the App version this draft becomes is published, in the same step. Its starts run the workflow's live version, so bind only what the person asked for. Bind it again to declare what a new version of the workflow added. \`events\`, \`listens\` and \`decisions\`, each optional, declare only those of the live version by name (a listen task only with its declared events): leave out what the App no longer uses, so the workflow can drop it once this is published.`,
-      parameters: obj({
-        app: appParameter,
-        alias: str({ minLength: 1, maxLength: 64 }),
-        workflow: str({ minLength: 1, maxLength: 256 }),
-        events: opt(arr(str({ minLength: 1 }))),
-        listens: opt(arr(str({ minLength: 1 }))),
-        decisions: opt(arr(str({ minLength: 1 }))),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "bindWorkflow", ...input }),
-    }),
-    tool({
-      name: "moveField",
-      api: "build",
-      description: `Moves a field to its place among its table's fields (\`to\`, from 0): the order the schema and the App's Data view list them in. Nothing a record holds changes.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        field: fieldParameter,
-        to: int({ minimum: 0 }),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "moveField", ...input }),
-    }),
-    tool({
-      name: "renameFunction",
-      api: "build",
-      description: `Renames a query or mutation, keeping its stable ID, so the workflows calling it keep calling it under its new name. Each one the code exports gets an ID as it is committed, and one gone loses it: code alone can't tell a rename from a function removed and another added, so say a rename with this, and move or rename the export in the code to the new path in the same turn.`,
-      parameters: obj({
-        app: appParameter,
-        function: functionParameter("Its path now."),
-        name: functionParameter("Its new path."),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "renameFunction", ...input }),
-    }),
-    tool({
-      name: "removeTable",
-      api: "build",
-      description: `Removes a table from the App's data model. Its records stay in the App's store, never dropped, but no function reads them any more; a table another table links to (\`v.id\`) can't go until that link does.`,
-      parameters: obj({ app: appParameter, table: tableParameter }),
-      run: async (scope, { app, table }) =>
-        await define(scope, app, { op: "removeTable", table }),
-    }),
-    tool({
-      name: "removeField",
-      api: "build",
-      description: `Removes a field from a table. Its values stay in the records, never dropped. Refused while an index, the search index or a row rule reads it: remove or change those first.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        field: fieldParameter,
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "removeField", ...input }),
-    }),
-    tool({
-      name: "removeIndex",
-      api: "build",
-      description: `Removes an index by its name, or, with \`search\`, the table's search index.`,
-      parameters: obj({
-        app: appParameter,
-        table: tableParameter,
-        name: opt(str({ minLength: 1, maxLength: 64 })),
-        search: opt(bool()),
-      }),
-      run: async (scope, { app, ...input }) =>
-        await define(scope, app, { op: "removeIndex", ...input }),
-    }),
-    tool({
-      name: "removePermission",
-      api: "build",
-      description: `Removes a permission the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
-      parameters: obj({
-        app: appParameter,
-        alias: str({ minLength: 1, maxLength: 64 }),
-      }),
-      run: async (scope, { app, alias }) =>
-        await define(scope, app, { op: "removePermission", alias }),
+      run: async (scope, { app, changes }) => await define(scope, app, changes),
     }),
     tool({
       name: "searchFiles",

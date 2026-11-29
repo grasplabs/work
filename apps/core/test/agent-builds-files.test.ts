@@ -245,6 +245,59 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("knows a file as its own write saved it, and still refuses an edit over another builder's change since", async () => {
+    const { builder, existing, chat } = await setUp((app) => [
+      // Edited after by what the write saved, unread since.
+      toolStep("writeFile", { app, files: { "AGENTS.md": "# Mine\n" } }),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Mine",
+        newText: "# Ours",
+      }),
+      says("Written."),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Theirs",
+        newText: "# Ours",
+      }),
+      says("Stopped."),
+    ]);
+    await chat.ask("Name the notes");
+    // Another builder's chat changes the file after the agent wrote it.
+    const draft = await readDraft(env, { kind: "app", id: existing });
+    await saveDraft(
+      env,
+      appKind,
+      appIdSchema.parse(existing),
+      { ...draft, base: 1 },
+      { changes: { "AGENTS.md": "# Theirs\n" }, unchanged: [] },
+      await agentWriting(builder, crypto.randomUUID())
+    );
+
+    await chat.ask("Rename them");
+
+    const [written, edited, refused] = await toolResults(
+      chat.stub,
+      chat.chat.id
+    );
+    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    expect({
+      written: [written?.tool, written?.isError],
+      edited: [edited?.tool, edited?.isError],
+      refused: [refused?.tool, refused?.isError],
+      says: refused?.text.includes("changed in the draft since you last read"),
+      draft: changes,
+    }).toStrictEqual({
+      written: ["writeFile", false],
+      edited: ["editFile", false],
+      refused: ["editFile", true],
+      says: true,
+      draft: { "AGENTS.md": "# Theirs\n" },
+    });
+  });
+
   it("hands the agent a file's text as it is, quotes, backslashes and all, and edits it by that same text", async () => {
     // Quotes, backslashes, a tab, accents and an emoji: what JSON escapes.
     const text =

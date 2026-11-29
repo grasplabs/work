@@ -17,7 +17,14 @@ import {
   tryEach,
   findApp,
 } from "./agent-builds-harness.ts";
-import { buildingApisIn, codeResults, codeStep, says } from "./agent-chat.ts";
+import {
+  buildingApisIn,
+  codeResults,
+  codeStep,
+  says,
+  toolResults,
+  toolStep,
+} from "./agent-chat.ts";
 import { definedWith, redefined } from "./app-definitions.ts";
 import { commitApp, published, release, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -166,6 +173,84 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         ["changeField", "notes"],
         ["renameField", "notes"],
         ["setAccess", "notes"],
+      ],
+    });
+  });
+
+  it("makes several definition changes in one call, each checked as its own tool would, and saves all of them or none", async () => {
+    const invoices = {
+      op: "addTable",
+      name: "invoices",
+      fields: { amount: "v.number()" },
+      access: { read: "appMembers", write: "appMembers" },
+    };
+    const due = {
+      op: "addField",
+      table: "invoices",
+      name: "due",
+      type: "v.timestamp().optional()",
+    };
+    const { chat, existing } = await setUp((app) => [
+      // The last change names a table there isn't: none of them is made.
+      toolStep("changeDefinition", {
+        app,
+        changes: [
+          invoices,
+          due,
+          {
+            op: "addField",
+            table: "payments",
+            name: "paid",
+            type: "v.boolean()",
+          },
+        ],
+      }),
+      toolStep("changeDefinition", {
+        app,
+        changes: [
+          invoices,
+          due,
+          {
+            op: "addIndex",
+            table: "invoices",
+            name: "by_due",
+            fields: ["due"],
+          },
+        ],
+      }),
+      says("Defined."),
+    ]);
+
+    await chat.ask("Track the invoices");
+
+    const [refused, made] = await toolResults(chat.stub, chat.chat.id);
+    const events = await allEvents();
+    const defined = events.filter(
+      ({ action, detail }) =>
+        action === "agent.call" &&
+        detail.chat === chat.chat.id &&
+        detail.method === "build.define"
+    );
+    const { tables } = await draftDefinitionOf(existing);
+    expect({
+      refused: [
+        refused?.text.includes('"ok":false'),
+        refused?.text.includes("payments"),
+      ],
+      made: made?.text.includes('"ok":true'),
+      tables: tables.map(({ name, fields }) => [
+        name,
+        fields.map((field) => field.name),
+      ]),
+      // One call each, of every change in it.
+      audited: defined.map(({ detail }) => [detail.op, detail.ok]),
+    }).toStrictEqual({
+      refused: [true, true],
+      made: true,
+      tables: [["invoices", ["amount", "due"]]],
+      audited: [
+        ["addTable,addField,addField", false],
+        ["addTable,addField,addIndex", true],
       ],
     });
   });

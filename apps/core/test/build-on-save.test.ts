@@ -74,9 +74,15 @@ describe("building on save", { timeout: 60_000 }, () => {
     expect(builds).toStrictEqual({
       pages: { status: "ok", diagnostics: [] },
     });
-    // Opening it loads what the save built.
-    await expect(buildPages(unbuilt, files, "app-test")).resolves.toMatchObject(
-      { ok: true }
+    // Opening it loads what the save built, once it is kept (in the
+    // background).
+    await vi.waitFor(
+      async () => {
+        await expect(
+          buildPages(unbuilt, files, "app-test")
+        ).resolves.toMatchObject({ ok: true });
+      },
+      { timeout: 10_000, interval: 50 }
     );
   });
 
