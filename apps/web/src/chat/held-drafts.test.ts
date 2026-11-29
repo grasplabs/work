@@ -80,7 +80,10 @@ describe(draftOf, () => {
     ]);
   });
 
-  it("makes no draft of a call whose tool doesn't say what it makes, or whose input doesn't read as that", () => {
+  it("makes no draft of a call whose tool doesn't say what it makes, or whose input doesn't read as that, a day or time not on the calendar too", () => {
+    const event = (start: string) =>
+      draftOf(held("event", { subject: "S", start, end: "2026-12-04T15:00" }));
+    const task = (due: string) => draftOf(held("task", { title: "T", due }));
     expect([
       draftOf(
         held(undefined, { to: ["ben@acme.test"], subject: "S", body: "B" })
@@ -88,6 +91,19 @@ describe(draftOf, () => {
       draftOf(held("email", { to: "ben@acme.test", subject: "S", body: "B" })),
       draftOf(held("event", { subject: "S", start: "tomorrow", end: "later" })),
       draftOf({ description: held("task", {}).description, input: "not json" }),
-    ]).toStrictEqual([undefined, undefined, undefined, undefined]);
+      event("2026-12-04T25:00"),
+      event("2026-02-30T10:00"),
+      task("2026-13-01"),
+      task("2026-02-30"),
+    ]).toStrictEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

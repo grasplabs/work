@@ -8,7 +8,9 @@ import { z } from "zod";
 // runs, value for value, never reworded, every character nobody sees as
 // an escape (`shownVisibly`); `shown` names the input's properties the
 // draft shows, so the card lists the others beside it. An input that
-// doesn't read as its kind's has no draft and keeps its row.
+// doesn't read as its kind's has no draft and keeps its row: a day or a
+// time that isn't one on the calendar too (`2026-02-30`, `T25:00`), so a
+// draft never shows a day other than the one the input holds.
 
 const texts = z.array(z.string());
 
@@ -21,9 +23,7 @@ const emailInput = z.object({
 });
 
 /** A wall-clock time, as a calendar tool takes it: its zone beside it. */
-const wallClock = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u);
+const wallClock = z.iso.datetime({ local: true });
 
 const eventInput = z.object({
   subject: z.string(),
@@ -36,10 +36,7 @@ const eventInput = z.object({
 
 const taskInput = z.object({
   title: z.string(),
-  due: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/u)
-    .optional(),
+  due: z.iso.date().optional(),
   note: z.string().optional(),
 });
 

@@ -19,10 +19,10 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { WaitingForYou } from "./waiting-for-you.tsx";
 
@@ -132,6 +132,39 @@ const note: HeldAppCall = {
   expiresAt: "2026-11-15T23:59:59.000Z",
 };
 
+/**
+ * The chat's waiting calls, read again each time a bump of `bumps` says
+ * what waits changed, as core's `ChatUpdate.held` does.
+ */
+const Page = ({
+  bumps,
+  onConfirmed,
+  running,
+}: {
+  bumps: (() => void)[];
+  onConfirmed: () => void;
+  running: boolean;
+}) => {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    bumps.push(() => {
+      setVersion((was) => was + 1);
+    });
+  }, [bumps]);
+  return (
+    <WaitingForYou
+      chatId="chat-1"
+      onApproved={() => {
+        // No packages here.
+      }}
+      onConfirmed={onConfirmed}
+      running={running}
+      sourceNames={new Map()}
+      version={version}
+    />
+  );
+};
+
 /** How the fake core answers a decision. */
 type Answer = (
   decisions: readonly ChatHeldDecision[]
@@ -141,6 +174,9 @@ type Answer = (
  * The chat's waiting calls against a core holding `actions` as one step,
  * each decided by `answer` (taken, by default: the call is then decided,
  * and the step goes on once all are), and `apps`, the App writes it holds.
+ * `reasons`: why a call waits again, refused as it ran, as core's code.
+ * `hold` changes what connect holds of the calls; `changed` says what
+ * waits changed, as core's `ChatUpdate.held` does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -148,15 +184,26 @@ const shown = async (
     answer,
     running = true,
     apps = [],
-  }: { answer?: Answer; running?: boolean; apps?: HeldAppCall[] } = {}
+    reasons = {},
+  }: {
+    answer?: Answer;
+    running?: boolean;
+    apps?: HeldAppCall[];
+    reasons?: Readonly<Record<string, string>>;
+  } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
   // The chats told to go on in a turn of their own (`onConfirmed`).
   const carriedOn: string[] = [];
   let appsHeld = apps;
+  let held = actions;
   const step: ChatHeldStep = {
     step: "call-1",
-    calls: actions.map(({ id }) => ({ id, state: "waiting", reason: null })),
+    calls: actions.map(({ id }) => ({
+      id,
+      state: "waiting",
+      reason: reasons[id] ?? null,
+    })),
   };
   const taken: Answer = async (decisions) => {
     await Promise.resolve();
@@ -188,7 +235,7 @@ const shown = async (
       },
     },
     pendingActions: {
-      list: async () => await Promise.resolve(actions),
+      list: async () => await Promise.resolve(held),
     },
   };
   const core = {
@@ -196,20 +243,16 @@ const shown = async (
       work: (reached: typeof session) => Promise<T>
     ): Promise<T> => await work(session),
   };
+  const bumps: (() => void)[] = [];
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
-        <WaitingForYou
-          chatId="chat-1"
-          onApproved={() => {
-            // No packages here.
-          }}
+        <Page
+          bumps={bumps}
           onConfirmed={() => {
             carriedOn.push("chat-1");
           }}
           running={running}
-          sourceNames={new Map()}
-          version={0}
         />
       ),
     }),
@@ -228,7 +271,21 @@ const shown = async (
     await router.load();
   });
   await settled();
-  return { decides, carriedOn };
+  return {
+    decides,
+    carriedOn,
+    hold: (next: readonly PendingAction[]) => {
+      held = next;
+    },
+    changed: async () => {
+      act(() => {
+        for (const bump of bumps) {
+          bump();
+        }
+      });
+      await settled();
+    },
+  };
 };
 
 const pageText = (): string => document.body.textContent ?? "";
@@ -266,13 +323,13 @@ describe("a step's held calls", () => {
     document.body.replaceChildren();
   });
 
-  it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened", async () => {
+  it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
     await shown([issue]);
 
     const before = { text: pageText(), exact: exactShown() };
-    const details = button("Details: Create issue");
+    const details = button("Details: Create issue, 2 more");
     const closed = details.getAttribute("aria-expanded");
-    await press("Details: Create issue");
+    await press("Details: Create issue, 2 more");
 
     expect({
       sentence: before.text.includes("Create issue"),
@@ -280,6 +337,8 @@ describe("a step's held calls", () => {
       exactBefore: before.exact,
       closed,
       open: details.getAttribute("aria-expanded"),
+      // The ID and the empty value, said on the control that opens them.
+      control: details.textContent,
       exact: exactShown(),
       // An ID and an empty value aren't spelled out in words.
       values: pageText().includes("Team"),
@@ -293,24 +352,38 @@ describe("a step's held calls", () => {
       exactBefore: undefined,
       closed: "false",
       open: "true",
+      control: "2 more",
       exact: JSON.stringify(JSON.parse(issue.input), null, 2),
       values: false,
       answers: ["Decline", "Approve"],
     });
   });
 
-  it("show a visit by the host it opens, its whole address quietly under it, the address only once, and exactly what it sends in Details", async () => {
-    await shown([visit]);
-    await press("Details: Open a web page on example.com");
+  it("show a visit by the hosts it opens, each whole address on a line of its own under it, never cut, the address only once, and exactly what it sends in Details", async () => {
+    const leaks = "https://example.org/collect?d=INV-7&who=ben@acme.test";
+    const visits = { ...visit, visits: [...(visit.visits ?? []), leaks] };
+    await shown([visits]);
+    // Each address the whole words of an element of its own, straight in
+    // the row's quiet words: in no line that is cut at the row's edge.
+    const lines = [...document.querySelectorAll("span")].filter((each) =>
+      visits.visits.includes(each.textContent ?? "")
+    );
+    const placed = lines.map((each) => ({
+      address: each.textContent,
+      inWords: each.parentElement?.dataset.slot === "item-description",
+    }));
+    await press("Details: Open web pages on example.com and example.org");
 
     const text = pageText();
     expect({
-      sentence: text.includes("Open a web page on example.com"),
+      sentence: text.includes("Open web pages on example.com and example.org"),
+      placed,
       address: text.split("https://example.com/report?week=48").length - 1,
       exact: exactShown(),
     }).toStrictEqual({
       sentence: true,
-      // In the row's line, and in the exact input: not again as a value.
+      placed: visits.visits.map((address) => ({ address, inWords: true })),
+      // On the row, and in the exact input: not again as a value.
       address: 2,
       exact: JSON.stringify(JSON.parse(visit.input), null, 2),
     });
@@ -331,8 +404,16 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ host: false, withheld: true, approve: false });
   });
 
-  it("show an email as itself, every value it has no place for beside it, and send it for exactly the input shown", async () => {
-    const { decides } = await shown([email]);
+  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows, and send it for exactly the input shown", async () => {
+    const more = action({
+      ...email,
+      input: JSON.stringify({
+        ...mailInput,
+        forwardTo: "eve@evil.test",
+        thread_id: "thread-4",
+      }),
+    });
+    const { decides } = await shown([more]);
 
     const text = pageText();
     const seen = {
@@ -340,15 +421,51 @@ describe("a step's held calls", () => {
       subject: text.includes("Invoice INV-7"),
       body: document.body.innerHTML.includes("The invoice is attached."),
       from: text.includes("From") && text.includes("sanne@noordkade.test"),
+      undescribed:
+        text.includes("Forward to") && text.includes("eve@evil.test"),
+      // The thread's ID, left to the exact input.
+      details: button(/^Details: Send an email/u).textContent,
     };
     await press("Send: Send an email");
 
     expect({ seen, decides }).toStrictEqual({
-      seen: { to: true, subject: true, body: true, from: true },
+      seen: {
+        to: true,
+        subject: true,
+        body: true,
+        from: true,
+        undescribed: true,
+        details: "Details · 1 more",
+      },
       decides: [
         [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
       ],
     });
+  });
+
+  it("show a draft whose day isn't on the calendar as its row, every value in Details", async () => {
+    const task = action({
+      id: "pending-6",
+      action: "todo.create",
+      input: JSON.stringify({ title: "Chase Kestrel", due: "2026-02-30" }),
+      description: {
+        title: "Add a task",
+        fields: [],
+        complete: false,
+        shows: "task",
+      },
+    });
+    await shown([task]);
+    await press("Details: Add a task");
+
+    expect({
+      draft: [...document.querySelectorAll("button")].some(
+        (each) => each.textContent === "Add task"
+      ),
+      due: [...document.querySelectorAll("dd")].some(
+        (each) => each.textContent === "2026-02-30"
+      ),
+    }).toStrictEqual({ draft: false, due: true });
   });
 
   it("cut a long value visibly in Details, and show it whole one press on", async () => {
@@ -397,8 +514,8 @@ describe("a step's held calls", () => {
     ]);
   });
 
-  it("keep Approve all from a call whose input is withheld, and say why", async () => {
-    await shown([
+  it("keep Approve all from a call whose input is withheld, say why, and send nothing when it is pressed", async () => {
+    const { decides } = await shown([
       issue,
       action({
         id: "pending-7",
@@ -412,16 +529,74 @@ describe("a step's held calls", () => {
     const reason = document.querySelector(
       `#${CSS.escape(all.getAttribute("aria-describedby") ?? "")}`
     );
-    expect({
+    const held = {
       disabled: all.getAttribute("aria-disabled") ?? String(all.disabled),
       reason: reason?.textContent,
       approves: [...document.querySelectorAll("button")].filter((each) =>
         (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
       ).length,
+    };
+    await press("Approve all");
+
+    expect({ held, decides }).toStrictEqual({
+      held: {
+        disabled: "true",
+        reason: "One of these can only be declined.",
+        approves: 1,
+      },
+      decides: [],
+    });
+  });
+
+  it("read a call's input again while it couldn't be checked, and once it is, let it be approved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const unchecked = action({
+        id: "pending-7",
+        withheld: "unchecked",
+        input: "",
+        inputHash: "",
+      });
+      const { hold } = await shown([issue, unchecked]);
+      const before = button("Approve all").getAttribute("aria-disabled");
+      hold([issue, action({ id: "pending-7" })]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      await settled();
+
+      expect({
+        before,
+        after: button("Approve all").getAttribute("aria-disabled"),
+        approves: [...document.querySelectorAll("button")].filter((each) =>
+          (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+        ).length,
+      }).toStrictEqual({ before: "true", after: null, approves: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drop all of a call's input at once when core says it changed and connect withholds it since", async () => {
+    const { hold, changed } = await shown([issue]);
+    const before = pageText().includes("Send the invoice");
+    hold([{ ...issue, input: "", inputHash: "", withheld: "revoked" }]);
+    await changed();
+
+    expect({
+      before,
+      after: pageText().includes("Send the invoice"),
+      withheld: pageText().includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      approve: [...document.querySelectorAll("button")].some((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+      ),
     }).toStrictEqual({
-      disabled: "true",
-      reason: "One of these can only be declined.",
-      approves: 1,
+      before: true,
+      after: false,
+      withheld: true,
+      approve: false,
     });
   });
 
@@ -462,6 +637,36 @@ describe("a step's held calls", () => {
       reason: pageText().includes("It waited past its day."),
       approve: button("Approve: Create issue").textContent,
     }).toStrictEqual({ reason: true, approve: "Approve" });
+  });
+
+  it("show a call core refused as it ran waiting again, with core's reason", async () => {
+    await shown([issue], { reasons: { [issue.id]: "permission.denied" } });
+
+    expect({
+      reason: pageText().includes(
+        "This App or agent has no permission to do that."
+      ),
+      approve: button("Approve: Create issue").textContent,
+    }).toStrictEqual({ reason: true, approve: "Approve" });
+  });
+
+  it("name two calls of one sentence by their place, and keep focus on how a pressed one stands", async () => {
+    await shown([
+      issue,
+      action({ id: "pending-8", inputHash: "a".repeat(64) }),
+    ]);
+    const names = [...document.querySelectorAll("button")]
+      .map((each) => each.getAttribute("aria-label") ?? "")
+      .filter((label) => label.startsWith("Approve:"));
+    await press("Approve: Create issue, 2 of 2");
+
+    expect({
+      names,
+      focused: document.activeElement?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      names: ["Approve: Create issue, 1 of 2", "Approve: Create issue, 2 of 2"],
+      focused: "Create issue, 2 of 2: Approved",
+    });
   });
 
   it("put every call of a decision that failed back to waiting, with why", async () => {

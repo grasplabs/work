@@ -35,11 +35,14 @@ import type { SourceName } from "./sources.tsx";
 // the turn's code step holds (`chats.heldStep`), each with what connect
 // holds of it (`pendingActions`: its tool, its exact input), decided by
 // one `chats.decide` for a press or for Approve all; and the writes to
-// Apps the chat holds (`chats.heldCalls`), decided one by one. Read again
-// whenever core says what waits changed (`ChatUpdate.held`, which every
-// decision, the step's waiting and its end bump). A press flips its call
-// at once, before core answers, and back with core's reason when core
-// refuses it; nothing is read again for it, and nothing pauses. Once
+// Apps the chat holds (`chats.heldCalls`), decided one by one. Read again,
+// what connect holds of each call too, whenever core says what waits
+// changed (`ChatUpdate.held`, which every decision, the step's waiting and
+// its end bump), and a moment later while a call's input couldn't be
+// checked (`withheld: "unchecked"`), so a call whose input was withheld
+// since drops it at once, and one checked since shows it. A press flips
+// its call at once, before core answers, and back with core's reason when
+// core refuses it; nothing is read again for it, and nothing pauses. Once
 // nothing waits and the turn no longer runs, the card goes: what came of
 // it the agent says.
 
@@ -72,15 +75,17 @@ const heldCallsOf = async (
   return calls;
 };
 
+/** How long a call whose input couldn't be checked waits to be read again. */
+const uncheckedAgainMs = 5000;
+
 /**
- * What waits in chat `chatId`: its step, what connect holds of those of
- * its calls the page doesn't know yet (`known`), and its App writes.
- * Outside the component, as the React Compiler can't compile `try`.
+ * What waits in chat `chatId`: its step, what connect holds of its calls
+ * now, and its App writes. Outside the component, as the React Compiler
+ * can't compile `try`.
  */
 const readWaiting = async (
   core: CoreConnection,
-  chatId: string,
-  known: ReadonlySet<string>
+  chatId: string
 ): Promise<Read | { refused: string }> => {
   try {
     return await core.withSession(async (session) => {
@@ -91,9 +96,8 @@ const readWaiting = async (
           (error: unknown) => ({ refused: failureText(error) })
         ),
       ]);
-      const unknown = (step?.calls ?? []).some(({ id }) => !known.has(id));
       const ids = new Set(step?.calls.map(({ id }) => id));
-      const listed = unknown ? await session.pendingActions.list() : [];
+      const listed = ids.size > 0 ? await session.pendingActions.list() : [];
       const actions = listed.filter(({ id }) => ids.has(id));
       return {
         step,
@@ -474,17 +478,14 @@ const Approvals = ({
   // Whether the turn ran when last drawn: once it no longer does and
   // nothing waits, the card goes.
   const [ran, setRan] = useState(running);
-  // The calls whose details the page has: no need to read them again.
-  const knownNow = useEffectEvent(
-    () => new Set(group?.actions.map(({ id }) => id))
-  );
   const forget = useEffectEvent((ids: readonly string[]) => {
     presses.forget(ids);
   });
   useEffect(() => {
     let current = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const readNow = async (): Promise<void> => {
-      const found = await readWaiting(core, chatId, knownNow());
+      const found = await readWaiting(core, chatId);
       if (!current) {
         return;
       }
@@ -502,6 +503,11 @@ const Approvals = ({
           step.calls.filter(({ reason }) => reason !== null).map(({ id }) => id)
         );
       }
+      if (found.actions.some(({ withheld }) => withheld === "unchecked")) {
+        again = setTimeout(() => {
+          setReads((count) => count + 1);
+        }, uncheckedAgainMs);
+      }
       setApps((was) => [
         ...was.filter(({ id }) => !found.calls.some((call) => call.id === id)),
         ...found.calls,
@@ -510,6 +516,7 @@ const Approvals = ({
     void readNow();
     return () => {
       current = false;
+      clearTimeout(again);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `version` and `reads` say when to read again
   }, [core, chatId, version, reads]);

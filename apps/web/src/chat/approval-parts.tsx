@@ -14,7 +14,7 @@ import {
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatDate, formatList, formatTime } from "../format.ts";
 import type { HeldDraft } from "./held-drafts.ts";
@@ -121,6 +121,11 @@ export interface CardCall {
   where: { name: string; provider: string; logo: string | null };
   /** What it does, in a sentence. */
   what: string;
+  /**
+   * How its controls name it, when its sentence alone doesn't tell it from
+   * another call of its card (approval-card.tsx); else its sentence.
+   */
+  name?: string;
   /** A visit's web addresses, each whole. */
   addresses?: readonly string[];
   /** The chat read what only its person may read, and this could pass it on. */
@@ -138,6 +143,24 @@ export interface CardCall {
   withheld?: InputWithheld;
   state: CallState;
 }
+
+/** How a call's controls name it, for a screen reader and a voice command. */
+export const nameOf = (call: CardCall): string => call.name ?? call.what;
+
+/**
+ * A ref for what takes focus once `focus` holds: where focus goes after a
+ * press, as the pressed button goes (the call's status, or its answers
+ * again when core refused it), never to the page's start.
+ */
+export const useFocused = <T extends HTMLElement>(focus: boolean) => {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (focus) {
+      ref.current?.focus();
+    }
+  }, [focus]);
+  return ref;
+};
 
 /** The person's answer to one call. */
 export interface CallDecision {
@@ -298,9 +321,18 @@ export const SummaryList = ({ summary }: { summary: Summary }) => {
   );
 };
 
-/** How a decided call stands: one quiet badge. */
-export const Status = ({ state, name }: { state: CallState; name: string }) => {
+/** How a decided call stands: one quiet badge, where focus goes once it is pressed (`focus`). */
+export const Status = ({
+  state,
+  name,
+  focus,
+}: {
+  state: CallState;
+  name: string;
+  focus: boolean;
+}) => {
   const { t } = useLingui();
+  const ref = useFocused<HTMLOutputElement>(focus);
   let words = t`Approved`;
   let badge = (
     <Badge icon={CheckIcon} variant="success">
@@ -323,25 +355,32 @@ export const Status = ({ state, name }: { state: CallState; name: string }) => {
     words = t`Decided`;
     badge = <Badge>{words}</Badge>;
   }
-  return <output aria-label={t`${name}: ${words}`}>{badge}</output>;
+  return (
+    <output aria-label={t`${name}: ${words}`} ref={ref} tabIndex={-1}>
+      {badge}
+    </output>
+  );
 };
 
 /**
  * What opens a call's Details, named for the call: a quiet chevron at the
  * end of a row's sentence (`inline`), or "Details" and its chevron in a
- * draft's foot.
+ * draft's foot. `more`: how many of the input's values its words leave to
+ * the exact input (`Summary.more`), said on it, so none goes unsaid.
  */
 export const DetailsToggle = ({
   open,
   onToggle,
   controls,
   name,
+  more,
   inline = false,
 }: {
   open: boolean;
   onToggle: () => void;
   controls: string;
   name: string;
+  more: number;
   inline?: boolean;
 }) => {
   const { t } = useLingui();
@@ -350,17 +389,39 @@ export const DetailsToggle = ({
       <Icon icon={ChevronDownIcon} />
     </span>
   );
+  if (inline && more === 0) {
+    return (
+      <Button
+        aria-controls={controls}
+        aria-expanded={open}
+        aria-label={t`Details: ${name}`}
+        onClick={onToggle}
+        size="icon-xs"
+        variant="ghost"
+      >
+        {chevron}
+      </Button>
+    );
+  }
+  let words = t`Details`;
+  if (more > 0) {
+    words = inline
+      ? t({ message: `${more} more`, context: "values only in Details" })
+      : t`Details · ${more} more`;
+  }
   return (
     <Button
       aria-controls={controls}
       aria-expanded={open}
-      aria-label={t`Details: ${name}`}
+      aria-label={
+        more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
+      }
       onClick={onToggle}
-      size={inline ? "icon-xs" : "sm"}
+      size={inline ? "xs" : "sm"}
       variant="ghost"
     >
-      {inline ? chevron : <Trans>Details</Trans>}
-      {inline ? null : chevron}
+      {words}
+      {chevron}
     </Button>
   );
 };
@@ -400,22 +461,29 @@ export const DetailsPanel = ({
   );
 };
 
-/** Decline and Approve for one call; Approve by its own words, as a draft names it. */
+/**
+ * Decline and Approve for one call; Approve by its own words, as a draft
+ * names it. Decline takes focus as they come back (`focus`).
+ */
 export const Answers = ({
   call,
   onDecide,
+  focus,
   approve,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
+  focus: boolean;
   approve?: string;
 }) => {
   const { t } = useLingui();
-  const { what } = call;
+  const what = nameOf(call);
+  const decline = useFocused<HTMLButtonElement>(focus);
   return (
     <>
       <Button
         aria-label={t`Decline: ${what}`}
+        ref={decline}
         onClick={() => {
           onDecide([{ id: call.id, approve: false }]);
         }}

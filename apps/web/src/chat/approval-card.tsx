@@ -29,6 +29,7 @@ import {
   DetailsPanel,
   DetailsToggle,
   EndsAt,
+  nameOf,
   PrivateLine,
   Status,
 } from "./approval-parts.tsx";
@@ -69,6 +70,10 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  // A visit's address: whole, on a line of its own, broken anywhere it
+  // must be. What follows the host is where what it sends would sit, so
+  // it is never cut.
+  address: { display: "block", overflowWrap: "anywhere", hyphens: "none" },
 });
 
 /** Whether the person can still answer `call`. */
@@ -77,41 +82,55 @@ const isWaiting = (call: CardCall): boolean => call.state.is === "waiting";
 /**
  * The quiet line under a call's sentence, on one line, cut with an
  * ellipsis: the value that says most of it, and when it ends unanswered;
- * none when it has neither.
+ * none when it has neither. A visit says its addresses instead, each whole
+ * on a line of its own, the one row of more than two lines.
  */
 const Meta = ({ call }: { call: CardCall }) => {
-  let telling =
-    call.summary === undefined
+  const telling =
+    call.summary === undefined || call.addresses !== undefined
       ? undefined
       : tellingOf(call.summary, formatList);
-  if (call.addresses !== undefined) {
-    telling = formatList(call.addresses);
-  }
-  if (telling === undefined && call.endsAt === undefined) {
-    return null;
-  }
   return (
-    <ItemDescription>
-      <span {...stylex.props(styles.line)}>
-        {telling === undefined ? null : (
-          <span {...stylex.props(styles.value)}>{telling}</span>
-        )}
-        {telling !== undefined && call.endsAt !== undefined ? " · " : null}
-        {call.endsAt === undefined ? null : <EndsAt at={call.endsAt} />}
-      </span>
-    </ItemDescription>
+    <>
+      {call.addresses === undefined ? null : (
+        <ItemDescription>
+          {call.addresses.map((address, index) => (
+            // By place: an address may stand twice.
+            <span key={index} {...stylex.props(styles.address)}>
+              {address}
+            </span>
+          ))}
+        </ItemDescription>
+      )}
+      {telling === undefined && call.endsAt === undefined ? null : (
+        <ItemDescription>
+          <span {...stylex.props(styles.line)}>
+            {telling === undefined ? null : (
+              <span {...stylex.props(styles.value)}>{telling}</span>
+            )}
+            {telling !== undefined && call.endsAt !== undefined ? " · " : null}
+            {call.endsAt === undefined ? null : <EndsAt at={call.endsAt} />}
+          </span>
+        </ItemDescription>
+      )}
+    </>
   );
 };
 
-/** One call as a row: its mark, its sentence and quiet line, and its answers or how it stands. */
+/**
+ * One call as a row: its mark, its sentence and quiet line, and its
+ * answers or how it stands, which takes focus once it is pressed (`focus`).
+ */
 const CallRow = ({
   call,
   onDecide,
   alone,
+  focus,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
+  focus: boolean;
 }) => {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -138,7 +157,8 @@ const CallRow = ({
               <DetailsToggle
                 controls={detailsId}
                 inline
-                name={call.what}
+                more={call.summary?.more ?? 0}
+                name={nameOf(call)}
                 onToggle={() => {
                   setOpen(!open);
                 }}
@@ -172,9 +192,9 @@ const CallRow = ({
       </ItemContent>
       <ItemActions>
         {waiting ? (
-          <Answers call={call} onDecide={onDecide} />
+          <Answers call={call} focus={focus} onDecide={onDecide} />
         ) : (
-          <Status name={call.what} state={call.state} />
+          <Status focus={focus} name={nameOf(call)} state={call.state} />
         )}
       </ItemActions>
       {open && waiting ? (
@@ -191,39 +211,60 @@ const Call = ({
   call,
   onDecide,
   alone,
+  focus,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
+  focus: boolean;
 }) =>
   call.draft !== undefined && isWaiting(call) ? (
     <DraftView
       alone={alone}
       call={call}
       draft={call.draft}
+      focus={focus}
       onDecide={onDecide}
     />
   ) : (
-    <CallRow alone={alone} call={call} onDecide={onDecide} />
+    <CallRow alone={alone} call={call} focus={focus} onDecide={onDecide} />
   );
 
 /**
  * Every call one step holds: one alone as its row or draft, two or more
  * on one card, approved all at once from its corner. `onDecide` is told
  * each answer as it is pressed; the card shows what it is then given.
+ * Focus stays with the call last pressed, on how it stands now. Two calls
+ * of one sentence are named by their place too, so no two controls share
+ * a name.
  */
 export const ApprovalCard = ({
-  calls,
-  onDecide,
+  calls: given,
+  onDecide: decide,
 }: {
   calls: readonly CardCall[];
   onDecide: (decisions: CallDecision[]) => void;
 }) => {
   const { t } = useLingui();
   const heldId = useId();
+  const [pressed, setPressed] = useState<string>();
+  const onDecide = (decisions: CallDecision[]): void => {
+    setPressed(decisions[0]?.id);
+    decide(decisions);
+  };
+  const total = given.length;
+  const calls = given.map((call, index) => {
+    const { what } = call;
+    const place = index + 1;
+    return given.some((other) => other !== call && other.what === what)
+      ? { ...call, name: t`${what}, ${place} of ${total}` }
+      : call;
+  });
   const [only] = calls;
   if (calls.length === 1 && only !== undefined) {
-    return <Call alone call={only} onDecide={onDecide} />;
+    return (
+      <Call alone call={only} focus={only.id === pressed} onDecide={onDecide} />
+    );
   }
   const waiting = calls.filter(isWaiting);
   const count = waiting.length;
@@ -267,7 +308,13 @@ export const ApprovalCard = ({
       <CardContent flush>
         <ItemGroup separated>
           {calls.map((call) => (
-            <Call alone={false} call={call} key={call.id} onDecide={onDecide} />
+            <Call
+              alone={false}
+              call={call}
+              focus={call.id === pressed}
+              key={call.id}
+              onDecide={onDecide}
+            />
           ))}
         </ItemGroup>
       </CardContent>

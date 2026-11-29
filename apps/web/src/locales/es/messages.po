@@ -922,6 +922,11 @@ msgctxt "connections the person can't see"
 msgid "{more} more"
 msgstr "{more} más"
 
+#: src/chat/approval-parts.tsx
+msgctxt "values only in Details"
+msgid "{more} more"
+msgstr "{more} más"
+
 #: src/projects/project-view.tsx
 msgid "{name} · {count}"
 msgstr "{name} · {count}"
@@ -1758,6 +1763,10 @@ msgstr "{waiting} en espera"
 #: src/connections/integrations-band.tsx
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 msgstr "{waits, plural, one {# app espera a un administrador} other {# apps esperan a un administrador}}"
+
+#: src/chat/approval-card.tsx
+msgid "{what}, {place} of {total}"
+msgstr "{what}, {place} de {total}"
 
 #: src/apps/draft-changes.tsx
 msgid "{what}, as {binding} in its code: {actions}"
@@ -6099,6 +6108,10 @@ msgctxt "what else an answer to a decision says"
 msgid "Details"
 msgstr "Detalles"
 
+#: src/chat/approval-parts.tsx
+msgid "Details · {more} more"
+msgstr "Detalles · {more} más"
+
 #: src/connections/support-details.tsx
 msgid "Details for support: {reason} (release {release}, connect {version})"
 msgstr "Detalles para soporte: {reason} (versión {release}, connect {version})"
@@ -6114,6 +6127,10 @@ msgstr "Detalles del evento {seq}"
 #: src/chat/approval-parts.tsx
 msgid "Details: {name}"
 msgstr "Detalles: {name}"
+
+#: src/chat/approval-parts.tsx
+msgid "Details: {name}, {more} more"
+msgstr "Detalles: {name}, {more} más"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
