@@ -88,13 +88,15 @@ export interface PublishSteps {
   /**
    * Makes `draft` the subject's next version, its files `files`, checked
    * and built as its kind builds one: its number. A version whose check
-   * or build fails is never made live, and the failure is thrown.
+   * or build fails is never made live, and the failure is thrown. When
+   * the version live is `outdated`, the draft holds the same files as it,
+   * committed again as a version of their own.
    */
   build: (
     env: Env,
     by: Identity,
     id: string,
-    built: { draft: DraftState; files: Map<string, string> }
+    built: { draft: DraftState; files: Map<string, string>; outdated: boolean }
   ) => Promise<number>;
   /**
    * Makes `version` live over `basedOn` (null for none), audited as
@@ -114,6 +116,13 @@ export interface PublishSteps {
       alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
     }
   ) => Promise<string>;
+  /**
+   * Whether `version` of subject `id`, live, was sealed in a format this
+   * release doesn't read: its draft is then published unchanged, the same
+   * source sealed as a new version on this release. A kind without it
+   * never publishes an unchanged draft.
+   */
+  outdated?: (env: Env, id: string, version: number) => Promise<boolean>;
 }
 
 /**
@@ -167,15 +176,29 @@ const nothing = async (): Promise<BatchItem<"sqlite">[]> =>
   await Promise.resolve([]);
 
 /**
+ * Whether `live`, the version live of subject `id` (null for none), is
+ * outdated (`PublishSteps.outdated`): its draft is then published
+ * unchanged, the same source sealed again as a new version.
+ */
+const outdatedLive = async (
+  env: Env,
+  kind: SubjectKind,
+  id: string,
+  live: number | null
+): Promise<boolean> =>
+  live !== null && (await kinds[kind].outdated?.(env, id, live)) === true;
+
+/**
  * Publishes the draft of the subject `input` names, at `revision`, the
  * one `by` read, for `by`, who may write it (`DraftKind.editable`):
  * checked, built as its next version and made live over the version live
  * now, the draft emptied over it with the batch that does. Refused with
  * `draft.conflict` once the draft moved past `revision` or another
- * version went live, `draft.empty` when it changes nothing, and as its
- * kind's build refuses it, with nothing made live. A draft left over an
- * older version that holds nothing the live one hasn't is emptied, and
- * the live version answered.
+ * version went live, `draft.empty` when it changes nothing (unless the
+ * version live is outdated, `PublishSteps.outdated`), and as its kind's
+ * build refuses it, with nothing made live. A draft left over an older
+ * version that holds nothing the live one hasn't is emptied, and the live
+ * version answered.
  */
 export const publish = async (
   env: Env,
@@ -196,7 +219,10 @@ export const publish = async (
   // live, or restored from before one) is published as it reads, over the
   // version live: never a dead end, nothing of it lost.
   const draft = await rebasedOnto(env, kind, id, read, liveBase);
-  if (!changesAnything(draft)) {
+  const outdated =
+    !changesAnything(draft) &&
+    (await outdatedLive(env, kind.kind, id, basedOn));
+  if (!changesAnything(draft) && !outdated) {
     if (!changesAnything(read)) {
       throw draftErrors.create("draft.empty");
     }
@@ -215,7 +241,11 @@ export const publish = async (
     return { subject, version: basedOn, label };
   }
   const files = await filesOf(env, kind, id, draft);
-  const version = await kinds[kind.kind].build(env, by, id, { draft, files });
+  const version = await kinds[kind.kind].build(env, by, id, {
+    draft,
+    files,
+    outdated,
+  });
   const at = new Date();
   const label = await kinds[kind.kind].activate(env, by, id, {
     version,

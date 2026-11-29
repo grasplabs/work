@@ -297,6 +297,7 @@ const createShippedWorkflows = async (
       const version = await workflowSteps.build(env, by, workflow.id, {
         draft: { base: null, changes: {}, definition: null, revision: 0 },
         files: new Map([[workflowFile, definition]]),
+        outdated: false,
       });
       // oxlint-disable-next-line no-await-in-loop -- after it is built
       await workflowSteps.activate(env, by, workflow.id, {

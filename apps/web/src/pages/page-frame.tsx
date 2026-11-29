@@ -550,6 +550,7 @@ const FramedPage = ({
   onRunning,
   onFix,
   onStatus,
+  onPublish,
 }: {
   source: FrameSource;
   /** The App's preview's: the draft's newest revision (`FrameProps`). */
@@ -579,6 +580,8 @@ const FramedPage = ({
   onFix?: FrameFix;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
+  /** Publishes the App's draft as it is (`PageFrameProps`). */
+  onPublish?: () => Promise<boolean>;
 }) => {
   const [state, setState] = useState<PageState>({ status: "loading" });
   const status = statusOf(state);
@@ -775,6 +778,7 @@ const FramedPage = ({
           <div {...stylex.props(styles.failure)}>
             <FrameFailure
               onFix={fixOf(onFix, ended, path)}
+              onPublish={onPublish}
               onRetry={reload}
               preview={source.preview === true}
               state={ended}
@@ -826,6 +830,12 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /**
+   * Publishes the App's draft as it is, for one who builds it: offered
+   * where its version was published before a Grasp update (`FrameFailure`);
+   * whether it went live, so the frame starts again on it.
+   */
+  onPublish?: () => Promise<boolean>;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -850,6 +860,7 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
+  onPublish,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
@@ -864,6 +875,7 @@ export const PageFrame = ({
       {...(onReload === undefined ? {} : { onReload })}
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onStatus === undefined ? {} : { onStatus })}
+      {...(onPublish === undefined ? {} : { onPublish })}
     />
   );
 };

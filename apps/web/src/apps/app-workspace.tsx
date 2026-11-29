@@ -23,6 +23,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
+import { toast } from "@grasp-os/ui/components/toast";
 import {
   AppWindowIcon,
   ArchiveIcon,
@@ -54,6 +55,7 @@ import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
+import { publishFailureText, settled } from "../drafts/publish-errors.ts";
 import {
   ShareWithTeam,
   showsUnpublishedChanges,
@@ -72,6 +74,7 @@ import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
 import { useVersionPushes } from "../pages/use-version-pushes.ts";
+import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
@@ -853,7 +856,10 @@ const PreviewArea = ({
  * as /apps/$app runs it, as the person, on its real data; nothing while
  * the team has no version. For its builders (`building`), a version with
  * no page (an App of workflows alone) asks what the App should do
- * instead, until the App's next version.
+ * instead, until the App's next version; and a version published before
+ * a Grasp update offers Publish again while the draft has no changes,
+ * which publishes it as it is (core seals the same source on this
+ * release); changes are published from the bar, as ever.
  */
 const LivePreview = ({
   app,
@@ -866,15 +872,31 @@ const LivePreview = ({
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
   width: PreviewWidth;
-  building?: { running: boolean };
+  building?: { running: boolean; changing: boolean };
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
+  const router = useRouter();
   const pushes = useVersionPushes([app.id])[app.id] ?? 0;
   // The version pushes after which core found no page to run.
   const [endedAt, setEndedAt] = useState<number>();
   const { name } = app;
+  const publishAgain = async (): Promise<boolean> => {
+    const subject = { kind: "app", id: app.id } as const;
+    const published = await settled(core, async (session) => {
+      const { revision } = await session.drafts.get(subject);
+      return await session.drafts.publish(subject, revision);
+    });
+    if (!published.ok) {
+      toast.error(publishFailureText(published.error));
+      return false;
+    }
+    await router.invalidate({ sync: true });
+    toast.success(t`${name} is live`);
+    return true;
+  };
   if (building !== undefined && endedAt === pushes) {
     return <NoPageYet app={app.id} running={building.running} />;
   }
@@ -901,6 +923,9 @@ const LivePreview = ({
           }
         }}
         onStatus={onStatus}
+        {...(building === undefined || building.running || building.changing
+          ? {}
+          : { onPublish: publishAgain })}
       />
     </PreviewCanvas>
   );
@@ -1278,7 +1303,7 @@ const Building = ({
             <LivePreview
               app={app}
               at={page}
-              building={{ running }}
+              building={{ running, changing }}
               key={`live/${reloads}`}
               onStatus={setStatus}
               width={width}

@@ -5,15 +5,19 @@ import {
   toBase64,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { sealedPage } from "../src/app-releases.ts";
 import { derivedHmacKey } from "../src/derived-keys.ts";
 import { frameAccess, stageFrame } from "../src/page-frame.ts";
+import { pageArtifact } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
+import { rewritePages } from "./app-releases-harness.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -32,9 +36,12 @@ import { signedInApi } from "./sign-in.ts";
 // organisation, so public, under the hash of their bytes, and kept by any
 // cache for a year. The ways it could fail, and what each test holds:
 //
-// - Other bytes at a file's address (a bucket written without core's
-//   secret, a file kept for a release since gone): never served, and
+// - Other bytes at a file's address, or bytes put under a name of their
+//   own hash (a bucket written without core's secret): never served, and
 //   gone, so nothing caches them; the import fails, and the frame with it.
+// - An older release's file gone from where it was kept, or refused
+//   there: kept again from the build's own code at the build's next open,
+//   so the page starts again.
 // - Anything else under the kit's path: a 404 no cache keeps.
 // - A file of the kit's an App or a person's data could reach: none, a
 //   file is code alone, and needs no token or session.
@@ -170,6 +177,53 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       swapped: { status: 404, cache: "no-store", left: false },
       framed: "Not found",
     });
+  });
+
+  it("serves no bytes put under the name of their own hash without core's secret", async () => {
+    const code = `export const planted = "${crypto.randomUUID()}";\n`;
+    const file = await sha256Hex(code);
+    const key = `kit-files/${file}.js`;
+    await env.FILES.put(key, code);
+    const planted = await routed(`${pageKitPath}/${file}.js`);
+
+    expect({
+      status: planted.status,
+      cache: planted.headers.get("cache-control"),
+      left: (await env.FILES.head(key)) !== null,
+    }).toStrictEqual({ status: 404, cache: "no-store", left: false });
+  });
+
+  it("keeps again, at the next open, a file of an older release's kit gone from where it was kept, and the page starts", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Kit files" });
+    await release(builder, app, files);
+    // Its version sealed on a release whose kit had a file this one's
+    // hasn't.
+    const id = appIdSchema.parse(app);
+    const sealed = await sealedPage(env, id, 1);
+    const older = `export const older = "${crypto.randomUUID()}";\n`;
+    const file = await sha256Hex(older);
+    const code = {
+      ...sealed.code,
+      kit: { ...sealed.code.kit, "kit~older": file },
+      kitCode: { ...sealed.code.kitCode, [file]: older },
+    };
+    await rewritePages(
+      id,
+      JSON.stringify({ code, artifact: await pageArtifact("production", code) })
+    );
+    const opened = await builder.api.pages.open(app);
+    await env.FILES.delete(`kit-files/${file}.js`);
+    const lost = await loadFrame(opened);
+    const reopened = await loadFrame(await builder.api.pages.open(app));
+
+    expect({
+      lost: lost?.modules["kit~older"],
+      started:
+        reopened !== null &&
+        !Object.values(reopened.modules).includes("Not found"),
+      kept: reopened?.modules["kit~older"],
+    }).toStrictEqual({ lost: "Not found", started: true, kept: older });
   });
 
   it("answers nothing but a file under the kit's path", async () => {

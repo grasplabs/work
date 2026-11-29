@@ -1165,6 +1165,12 @@ export interface DraftCommit {
   files: Map<string, string>;
   /** Null for a draft of an App with no version that holds none. */
   definition: AppDefinition | null;
+  /**
+   * Whether it may be `parent` again, the same files and definition: a
+   * version live in a format this release doesn't read, sealed again
+   * (publish.ts `PublishSteps.outdated`).
+   */
+  again: boolean;
 }
 
 /**
@@ -1172,13 +1178,14 @@ export interface DraftCommit {
  * `by`, one of its builders publishing it (app-publish.ts): not live
  * yet, which the publish makes it. Its files were built as they were
  * checked. A version committed meanwhile takes the number:
- * `draft.conflict`.
+ * `draft.conflict`; one that is its parent again, `draft.empty`, unless
+ * it is to be (`again`).
  */
 export const commitDraft = async (
   env: Env,
   by: Acting,
   app: unknown,
-  { parent, version, files, definition }: DraftCommit
+  { parent, version, files, definition, again }: DraftCommit
 ): Promise<AppVersion> => {
   const { id: appId, name } = await editableApp(env, by, app);
   const latest =
@@ -1190,7 +1197,7 @@ export const commitDraft = async (
     await import("./app-workflow-bindings.ts");
   await requireRecordableBindings(env, by, committed, carried[0] ?? null);
   const stored = await storedVersion(env, appId, files, committed, carried);
-  if (sameVersion(stored, latest)) {
+  if (!again && sameVersion(stored, latest)) {
     throw draftErrors.create("draft.empty");
   }
   const { tree, json } = stored;

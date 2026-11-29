@@ -357,6 +357,7 @@ export const reach = action({
       version: await nextVersion(env, fixture.app),
       files: await filesOf(env, appKind, fixture.app, changes),
       definition: defined?.definition ?? null,
+      again: false,
     };
     await expect(
       failure(

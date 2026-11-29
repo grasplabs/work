@@ -1,4 +1,9 @@
-import { graphsOfModules, kitFileCode } from "@grasp-os/compiler";
+import {
+  graphsOfModules,
+  kitFileCode,
+  kitFiles,
+  kitPreviewFiles,
+} from "@grasp-os/compiler";
 import {
   fromBase64Url,
   fromHex,
@@ -46,10 +51,10 @@ import { pageFramePolicy } from "./security-headers.ts";
 // bootstrap below) by their hashes, the build's App modules by the
 // directory core serves them from, `/page-modules/<scope>/`, where core
 // serves exactly those bytes (with its imports of the App's other modules
-// carrying the address's query, below), and each of the kit's files it
-// loads by its own address, `/_kit/<hash>.js` (`kitFileResponse`). No
+// carrying the address's query, below), and the kit's by the directory
+// core serves its files from, `/_kit/` (`kitFileResponse`). No
 // `'unsafe-inline'`, no `data:` or `blob:`, no eval. So code that comes from anywhere but the build
-// doesn't run, even when the build's own code lets it in: HTML an App's
+// or the kit doesn't run, even when the build's own code lets it in: HTML an App's
 // server sends that the page renders (an `onerror` attribute, a
 // `<script>`), a module the page imports from a string (`import("data:…")`,
 // or the address of another build's module), `eval` or `new Function`, a
@@ -57,14 +62,18 @@ import { pageFramePolicy } from "./security-headers.ts";
 // frame runs; a change to the App's server changes data, never code.
 //
 // A source ending in `/` matches every path under it (CSP3), so the
-// policy stays a few sources however many App modules a build loads:
-// naming each module's address made a header of 16 KB for a page with
-// the data table, past what proxies and Node take, when the kit was a
-// hundred modules a page. The kit is a few files a page now (and one per
-// icon, a few hundred bytes each), each named. A directory allows exactly
-// what an exact address would only because each directory holds one
-// build's code and nothing else, and never changes. How a looser
-// `script-src` could be abused, and what closes each way:
+// policy stays a few sources, a few hundred bytes, however many modules
+// and kit files a build loads: naming each address made a header of 16 KB
+// for a page with the data table, past what proxies and Node take, when
+// the kit was a hundred modules a page, and would again for a page of a
+// hundred icons, each a kit file of its own. The App's directory allows
+// exactly what naming each module would, because it holds one build's
+// code and nothing else, and never changes. The kit's allows any file of
+// the kit's, which is no more: each is the platform's own code, public
+// and the same for every App and organisation, which App code could
+// write for itself as it can any code, and nothing an App or anyone's
+// data puts there. How a looser `script-src` could be abused, and what
+// closes each way:
 //
 // - Another App's build, another version's (an older one, say), or another
 //   App's preview: each is its own scope, a hash of exactly its code (a
@@ -74,9 +83,13 @@ import { pageFramePolicy } from "./security-headers.ts";
 //   bytes (`stagedMac`), so nothing is ever served under a directory but
 //   what was staged for it. The same code is the same artifact, so a
 //   scope never holds a second build's modules.
-// - Another kit's files, an older release's or the preview kit's: the
-//   policy names each kit file of this build alone, never the kit's
-//   directory, and a file's address is the hash of its bytes.
+// - Code put under the kit's directory: core serves there only this
+//   release's kit files, from its static assets, which only a deploy
+//   writes, and files of an older release's kit it archived from a build
+//   it staged, under its MAC (`archiveKitFiles`); bytes written to the
+//   bucket under a name of their own hash, without core's secret, are
+//   refused (`archivedKitFile`). The import map still names each file
+//   the frame loads with its SHA-256.
 // - A draft's other writes, in a frame of one version of it opened
 //   read-only: the draft's writes share their preview's scope, so a frame
 //   that takes no updates is staged under a scope of its own build alone
@@ -88,9 +101,11 @@ import { pageFramePolicy } from "./security-headers.ts";
 //   as another (`%2e%2e/`, `..%2F`, an escaped `\`): the URL parser makes
 //   `%2e%2e` a `..` and resolves it before the policy sees it, and core
 //   answers every other path under `/page-modules/` that isn't exactly a
-//   module's address with a 404 (`modulePath`), never another module.
+//   module's address with a 404 (`modulePath`), never another module,
+//   and every other path under `/_kit/` that isn't exactly a file's
+//   (`kitFileAddress`).
 // - A redirect, which browsers match on the host alone: nothing under
-//   `/page-modules/` redirects, a 404 or 403 included.
+//   `/page-modules/` or `/_kit/` redirects, a 404 or 403 included.
 //
 // Browsers match a policy's addresses on scheme, host and port too, so
 // the policy names the deployment's own origin as people reach it
@@ -424,14 +439,17 @@ export const hasFrameAccess = async (
 // another so, as no two modules that import each other can name each
 // other's `blob:` address, and would need a loader of our own.
 //
-// The kit's files need no MAC: each is named by the SHA-256 of its bytes,
-// and the MAC'd manifest names which the frame loads. Core serves a file
-// from the release's own static assets, which only a deploy writes, or
-// from where it keeps older releases' (`archiveKitFiles`), only when its
-// bytes hash to its name (`kitFileResponse`); so it never serves other
-// bytes at a file's address, and the import map names each file's
-// SHA-256 as its integrity too. A file it can't serve so is a 404, and
-// the frame's import of it fails: the page never starts.
+// A kit file is named by the SHA-256 of its bytes, and the MAC'd manifest
+// names which the frame loads. Core serves one from the release's own
+// static assets as they are, unhashed: only a deploy writes them, and
+// the build named each file by its bytes. An older release's file it
+// serves from where it archived it (`archiveKitFiles`, which hashes each
+// file before it puts it), only under core's MAC and only when its bytes
+// hash to its name (`archivedKitFile`). The import map names each file's
+// SHA-256 as its integrity, so the browser checks the bytes it got too.
+// A file core can't serve so is a 404, and the frame's import of it
+// fails: the page never starts, and its next open archives the file
+// again (`stageFrame`).
 
 const hashPattern = /^[0-9a-f]{64}$/u;
 
@@ -837,7 +855,22 @@ const kitFileAddress = new RegExp(
 /** Where core keeps the kit's files of releases since gone (`archiveKitFiles`), in its bucket. */
 const kitArchiveKey = (file: string): string => `kit-files/${file}.js`;
 
-/** The kit's files this isolate has seen kept (`archiveKitFiles`). */
+/** What an archived kit file's MAC is for (`archiveKitFiles`), as `manifestPurpose`. */
+const kitFilePurpose = "grasp-os kit file";
+
+/** Every file of this release's kits, the preview kit's too: served from its static assets. */
+const releaseKitFiles = async (assets: Fetcher): Promise<Set<string>> => {
+  const [kit, preview] = await Promise.all([
+    kitFiles(assets),
+    kitPreviewFiles(assets),
+  ]);
+  return new Set([
+    ...Object.values(kit.files),
+    ...Object.values(preview.files),
+  ]);
+};
+
+/** This release's kit files this isolate has archived (`archiveKitFiles`). */
 const kitArchived = new Set<string>();
 
 /**
@@ -846,35 +879,48 @@ const kitArchived = new Set<string>();
  * build open across a deploy loads one on demand from there, and so does
  * a version sealed on this release, or a draft's last build, which opens
  * at once while the next release builds it again. In the organisation's
- * own bucket, under the hash of their bytes (each checked here), and
- * never deleted: each release adds the few files that changed, of a kit
- * of a few MB.
+ * own bucket, under the hash of their bytes (checked before each is put)
+ * and core's MAC over that name, and never deleted: each release adds the
+ * few files that changed, of a kit of a few MB.
+ *
+ * Run at every open of a build (`stageFrame`), so an archived file gone
+ * or refused (`archivedKitFile`) is put again from the build's own code:
+ * a file of this release's, served from its static assets until the next,
+ * once per isolate; an older release's, whose frame loads it from here,
+ * by one `head` each time.
  */
 const archiveKitFiles = async (
   env: Env,
   code: Record<string, string>
 ): Promise<void> => {
+  const release = await releaseKitFiles(env.ASSETS);
   await Promise.all(
     Object.entries(code)
-      .filter(([file]) => !kitArchived.has(file))
+      .filter(([file]) => !(release.has(file) && kitArchived.has(file)))
       .map(async ([file, text]) => {
-        const bytes = encoder.encode(text);
-        if ((await sha256HexOfBytes(bytes)) !== file) {
-          throw new Error(`The kit's file ${file} holds other bytes.`);
-        }
         const key = kitArchiveKey(file);
-        if ((await env.FILES.head(key)) === null) {
-          await env.FILES.put(key, bytes);
+        const mac = await stagedMac(env, kitFilePurpose, file);
+        const kept = await env.FILES.head(key);
+        if (kept?.customMetadata?.mac !== mac) {
+          const bytes = encoder.encode(text);
+          if ((await sha256HexOfBytes(bytes)) !== file) {
+            throw new Error(`The kit's file ${file} holds other bytes.`);
+          }
+          await env.FILES.put(key, bytes, { customMetadata: { mac } });
         }
-        kitArchived.add(file);
+        if (release.has(file)) {
+          kitArchived.add(file);
+        }
       })
   );
 };
 
 /**
- * The kit's file `file` as another release kept it (`archiveKitFiles`):
- * only bytes whose SHA-256 is its name, so nothing else is ever served at
- * its address. Other bytes are logged and deleted.
+ * The kit's file `file` as core archived it (`archiveKitFiles`): only
+ * under core's MAC over its name, and only bytes whose SHA-256 is that
+ * name, so nothing else is ever served at its address. Anything else is
+ * logged and deleted; the next open of a build that loads it archives it
+ * again.
  */
 const archivedKitFile = async (
   env: Env,
@@ -892,12 +938,12 @@ const archivedKitFile = async (
   }
   if (
     bytes !== undefined &&
+    (await isStagedMac(env, kitFilePurpose, file, kept.customMetadata?.mac)) &&
     (await sha256HexOfBytes(new Uint8Array(bytes))) === file
   ) {
     return bytes;
   }
   log.error("page_frame.kit_file_corrupt", { file });
-  kitArchived.delete(file);
   await env.FILES.delete(key);
   return undefined;
 };
@@ -954,7 +1000,7 @@ export const kitFileResponse = async (
 const kitFileIntegrity = (file: string): string =>
   `sha256-${toBase64(fromHex(file) ?? new Uint8Array())}`;
 
-/** Stages all of a build (`stageFrame`), its manifest last. */
+/** Stages all of a build's App modules and its manifest (`stageFrame`), the manifest last. */
 const stageAll = async (
   env: Env,
   artifact: string,
@@ -967,10 +1013,7 @@ const stageAll = async (
   }: { preview?: boolean; scope?: string; now: Date; vouch: string }
 ): Promise<void> => {
   const app = appModules(code, scope);
-  await Promise.all([
-    stageModules(env, app, now),
-    archiveKitFiles(env, code.kitCode),
-  ]);
+  await stageModules(env, app, now);
   const manifest: FrameManifest = {
     entry: code.entry,
     runtime: code.runtime,
@@ -1032,8 +1075,8 @@ const stagingMs = 60 * 1000;
 /**
  * Keeps a build where its frame loads it, once (whether it staged it now):
  * a build whose manifest is kept, recently (`frameVouchMs`), as staged in
- * full under core's key now, is staged already, and nothing else is read
- * or hashed. Otherwise its App modules
+ * full under core's key now, is staged already, and nothing else of it is
+ * read or hashed but its kit files (below). Otherwise its App modules
  * under `scope` (its artifact, or its preview's, `previewFrame`) at their
  * addresses (`stageModules`), each only when not kept so already
  * (`keep`), and the build's manifest
@@ -1046,8 +1089,9 @@ const stagingMs = 60 * 1000;
  * again in full. Opens of one build at once in this isolate share one
  * staging (`sharedRun`); in two isolates both write the same bytes. A
  * chat's preview's build is staged as one (`preview`), which only its
- * policy says. The kit's files it names are kept for after this release
- * (`archiveKitFiles`) before its manifest is.
+ * policy says. The kit's files it names are archived at every open
+ * (`archiveKitFiles`), staged already or not, before its manifest is
+ * staged: one gone since is put again, or the open fails.
  */
 export const stageFrame = async (
   env: Env,
@@ -1057,7 +1101,11 @@ export const stageFrame = async (
 ): Promise<boolean> =>
   await sharedRun(stagingsRunning, artifact, stagingMs, async () => {
     const now = options.now ?? new Date();
-    if (await frameStaged(env, artifact, now)) {
+    const [staged] = await Promise.all([
+      frameStaged(env, artifact, now),
+      archiveKitFiles(env, code.kitCode),
+    ]);
+    if (staged) {
       return false;
     }
     const vouch = await stagedMac(env, stagedPurpose, artifact);
@@ -1760,16 +1808,17 @@ interface FrameKit {
 
 /**
  * The kit's files of `manifest`, each at its own address on `origin`
- * (`kitFileResponse`), with its hash for integrity; the policy names
- * each, and the document asks for all but those only an `import()` does.
+ * (`kitFileResponse`), with its hash for integrity; the policy names the
+ * directory they are served from (see the top), and the document asks for
+ * all but those only an `import()` does.
  */
 const kitOf = (
   origin: string,
   { kit, lazyKit }: Pick<FrameManifest, "kit" | "lazyKit">
 ): FrameKit => {
   const lazy = new Set(lazyKit);
-  const addressOf = (file: string): string =>
-    `${origin}${pageKitPath}/${file}.js`;
+  const directory = `${origin}${pageKitPath}/`;
+  const addressOf = (file: string): string => `${directory}${file}.js`;
   const files = [...new Set(Object.values(kit))].map((file) => ({
     address: addressOf(file),
     integrity: kitFileIntegrity(file),
@@ -1780,7 +1829,7 @@ const kitOf = (
       Object.entries(kit).map(([name, file]) => [name, addressOf(file)])
     ),
     files,
-    scripts: files.map(({ address }) => address),
+    scripts: [directory],
   };
 };
 
@@ -1829,7 +1878,7 @@ const legacyKit = async (
  * (no manifest) gets a document that runs nothing. The kit's files come
  * in its import map, by the flat names of the modules they hold, and the
  * page's module by its address, with a token for its scope in its query.
- * Its policy names the App's directory and each of the kit's files.
+ * Its policy names the App's directory and the kit's.
  */
 export const pageFrameResponse = async (
   env: Env,
@@ -1933,8 +1982,8 @@ export const pageFrameResponse = async (
     css: manifest.css,
   });
   // The document's own inline scripts by hash, the App's modules by the
-  // directory that holds them and nothing else, and each of the kit's
-  // files (see the top).
+  // directory that holds them and nothing else, and the kit's files by
+  // theirs (see the top).
   const scripts = [
     await hashSource(bootstrap),
     await hashSource(importMap),

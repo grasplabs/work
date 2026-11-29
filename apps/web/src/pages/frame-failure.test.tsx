@@ -13,8 +13,9 @@ import type { PageState } from "./page-host.ts";
 
 // What an App's frame shows once its page failed: the frame's failed page,
 // headed under the App's own heading, saying why, with Try again and, for
-// a preview its draft broke, Fix with Grasp; no way to Chat, as the App's
-// bar stands around it.
+// a preview its draft broke, Fix with Grasp, or for a version published
+// before a Grasp update, Publish again to who builds it; no way to Chat,
+// as the App's bar stands around it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -23,7 +24,8 @@ let root: Root | undefined;
 const shown = (
   state: Extract<PageState, { status: "failed" | "signed-out" }>,
   preview: boolean,
-  onFix?: () => void
+  onFix?: () => void,
+  onPublish?: () => Promise<boolean>
 ) => {
   const retries = { count: 0 };
   const host = document.createElement("div");
@@ -34,6 +36,7 @@ const shown = (
       <I18nProvider i18n={i18n}>
         <FrameFailure
           onFix={onFix}
+          onPublish={onPublish}
           onRetry={() => {
             retries.count += 1;
           }}
@@ -96,6 +99,41 @@ describe("an App's frame whose page failed", () => {
       button(host, "Fix with Grasp")?.click();
     });
     expect(fixes.count).toBe(1);
+  });
+
+  it("offers who builds it Publish again for a version published before a Grasp update, and tries again once it published", async () => {
+    const published = { count: 0 };
+    const publish = async () => {
+      published.count += 1;
+      return await Promise.resolve(true);
+    };
+    const { host, retries } = shown(
+      { status: "failed", reason: "outdated" },
+      false,
+      undefined,
+      publish
+    );
+    expect(host.querySelector("h2")?.textContent).toBe(
+      "This version can't open"
+    );
+    await act(async () => {
+      button(host, "Publish again")?.click();
+      await Promise.resolve();
+    });
+    expect({
+      published: published.count,
+      retried: retries.count,
+    }).toStrictEqual({ published: 1, retried: 1 });
+  });
+
+  it("offers Publish again for nothing else that failed", () => {
+    const { host } = shown(
+      { status: "failed", reason: "corrupt" },
+      false,
+      undefined,
+      async () => await Promise.resolve(true)
+    );
+    expect(button(host, "Publish again")).toBeUndefined();
   });
 
   it("offers no fix where the draft did not cause it", () => {
