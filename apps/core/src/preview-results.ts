@@ -173,9 +173,10 @@ export class PreviewResults {
   /**
    * Runs `once`, the build of the draft as it is now, until the draft
    * stopped changing under it: joined by every ask while it runs, which it
-   * runs once more for. Answers each ask with what the first build begun
-   * after it that kept what it built said of itself (its stages, `once`'s
-   * answer; undefined for none, the App removed); `once` never throws.
+   * runs once more for. Answers each ask with what the first pass begun
+   * after it that no `drop` overtook said of itself (its stages, `once`'s
+   * answer; undefined for none, the draft built already or the App
+   * removed); `once` never throws.
    */
   async prepare(
     once: () => Promise<StageFields | undefined>
@@ -196,13 +197,16 @@ export class PreviewResults {
         do {
           this.#again = false;
           asked = this.#asking.splice(0);
+          const noted = this.#generation;
           this.#begun = undefined;
           // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
           const said = await once();
           // A build that what decides it changed under (`drop`) kept
-          // nothing: the next build, which that change asked for, answers
-          // its asks too.
-          if (this.#begun === undefined || this.#begun === this.#generation) {
+          // nothing, and a pass that found the draft built found what that
+          // change dropped: the next build, which that change asked for,
+          // answers their asks too. A pass that built is judged by the
+          // generation it began at, after the draft's read.
+          if ((this.#begun ?? noted) === this.#generation) {
             for (const answer of asked.splice(0)) {
               answer(said);
             }
