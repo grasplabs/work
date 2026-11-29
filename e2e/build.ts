@@ -1,33 +1,50 @@
 /**
  * Builds the e2e stack once, for CI's parts to start
- * (`GRASP_E2E_PREBUILT=true`, playwright.config.ts): core's code as its dev
- * script builds it (`dev:build`), and the stack's empty state with every
- * migration applied (`dev:migrate`, e2e/stack.ts's `migratedStateDir`),
- * which each stack starts from a copy of. Applying them took about 12 s of
- * each part's start (November 2026).
+ * (`GRASP_E2E_PREBUILT=true`, playwright.config.ts): the release, built as
+ * main builds it to publish (`release:build`,
+ * scripts/release/build-release.ts, into `releaseDir`), core's modules as
+ * that release ships them, with the Wrangler config that runs them
+ * without bundling (`coreBundleDir`), and the stack's empty state with
+ * every migration applied (`dev:migrate`, e2e/stack.ts's
+ * `migratedStateDir`), which each stack starts from a copy of. Applying
+ * them took about 12 s of each part's start (November 2026).
  *
  *   vp run e2e:build
  *
- * Every build runs at once, each into its own folder: the frontend's,
- * core's (what it writes into the built frontend goes beside it, copied
- * in after, as the frontend's build empties its folder first), connect's
- * and the migrations. One after another they took 94 s of e2e-build on a
- * CI runner, the parts' start (November 2026). The SDK docs are built
- * too: an App's chat reads them (e2e/app-built.e2e.ts).
+ * So the journeys run on the bytes a release ships: the frontend's static
+ * files, the App compiler, the extractor and the SDK docs among them (an
+ * App's chat reads the docs, e2e/app-built.e2e.ts), which the build
+ * leaves in apps/web/dist, and core's bundle, minified and bundled as
+ * Cloudflare gets it. Wrangler dev bundling core itself built it with
+ * `NODE_ENV` development and wrapped it in middleware of its own. Connect
+ * runs from its source, with Linear's fake beside it in its isolate
+ * (e2e/connect-entry.ts), which no release carries; the release build
+ * leaves its connectors built (apps/connect/dist). CI keeps the release's
+ * digest (scripts/release/release-digest.ts, e2e-build in ci.yml), and
+ * main publishes its own build of the commit only if it is these bytes.
+ *
+ * The release builds beside the migrations; the release build runs its
+ * own builds at once (build-release.ts).
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { z } from "zod";
 
+import { parseJsonc } from "../scripts/jsonc.ts";
 import {
-  buildSteps,
-  frontendDist,
-  lastBuildStep,
-} from "../apps/core/build-steps.ts";
-import { connectConfig, migratedStateDir } from "./stack.ts";
+  verifyRelease,
+  writeWorkerModules,
+} from "../scripts/release/manifest-lib.ts";
+import {
+  connectConfig,
+  coreBundleDir,
+  coreConfig,
+  migratedStateDir,
+  releaseDir,
+} from "./stack.ts";
 
 const root = path.join(import.meta.dirname, "..");
 const coreDir = path.join(root, "apps/core");
@@ -68,10 +85,6 @@ const run = async (
   }
 };
 
-const runStep = async (step: string): Promise<void> => {
-  await run(step);
-};
-
 /** The steps of one of core's scripts, as it runs them one after another. */
 const stepsOf = (script: string): string[] => {
   const command = coreScripts[script];
@@ -81,37 +94,72 @@ const stepsOf = (script: string): string[] => {
   return command.split("&&").map((step) => step.trim());
 };
 
+/** `to` from core's folder, so no checkout's path goes into a shell command. */
+const fromCore = (to: string): string => path.relative(coreDir, to);
+
+/** `to` from the core bundle's config, where Wrangler reads its paths from. */
+const fromBundle = (to: string): string => path.relative(coreBundleDir, to);
+
 /**
- * Where what core's build writes into the built frontend (the App
- * compiler, the extractor) is built meanwhile, to be copied in once the
- * frontend is built. Relative to core's folder, where the steps run, so
- * no checkout's path goes into a shell command.
+ * Core's Wrangler config, the release's modules as its Worker: its own
+ * (apps/core/wrangler.jsonc), with `main` the bundle's entry, nothing to
+ * bundle, and every other module found beside it by core's rules, which
+ * Wrangler's own defaults (`.sql`, `.wasm`) don't then name a second time.
+ * Paths relative to the config, so a part's checkout may be anywhere.
  */
-const besideFrontendFromCore = "../../e2e/dist/frontend";
-const besideFrontend = path.join(coreDir, besideFrontendFromCore);
+const bundleConfig = (mainModule: string): Record<string, unknown> => {
+  // SAFETY: core's own config, an object.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const config = parseJsonc(
+    readFileSync(path.join(coreDir, "wrangler.jsonc"), "utf-8")
+  ) as Record<string, unknown> & {
+    rules: Record<string, unknown>[];
+    assets: { directory: string };
+    d1_databases: { migrations_dir: string }[];
+  };
+  return {
+    ...config,
+    $schema: undefined,
+    main: mainModule,
+    no_bundle: true,
+    find_additional_modules: true,
+    base_dir: ".",
+    rules: config.rules.map((rule) => ({ ...rule, fallthrough: false })),
+    assets: {
+      ...config.assets,
+      directory: fromBundle(path.join(coreDir, config.assets.directory)),
+    },
+    d1_databases: config.d1_databases.map((database) => ({
+      ...database,
+      migrations_dir: fromBundle(path.join(coreDir, database.migrations_dir)),
+    })),
+  };
+};
 
 if (import.meta.main) {
-  // dev:build is the frontend's build, core's `build`, connect's build.
-  const [frontend = "", ...afterFrontend] = stepsOf("dev:build");
-  const devBuild = afterFrontend.filter((step) => step !== "vp run build");
-  if (devBuild.length === afterFrontend.length) {
-    throw new Error("core's dev:build no longer runs `vp run build`");
+  for (const dir of [migratedStateDir, releaseDir, coreBundleDir]) {
+    rmSync(dir, { recursive: true, force: true });
   }
-  const coreBuild = [...Object.values(buildSteps), lastBuildStep];
-  rmSync(migratedStateDir, { recursive: true, force: true });
-  rmSync(besideFrontend, { recursive: true, force: true });
   // From core's folder, as every step of core's scripts runs.
   await run("node ../../e2e/connect-config.ts");
   await Promise.all([
-    run(frontend),
-    ...coreBuild.map(async (step) => {
-      await run(step.replaceAll(frontendDist, besideFrontendFromCore));
-    }),
-    ...devBuild.map(runStep),
+    // main's command (ci.yml's release job), from the repo's root.
+    run(
+      `vp -C ${fromCore(root)} run release:build --out ${path.relative(root, releaseDir)}`
+    ),
     run(stepsOf("dev:migrate").join(" && "), {
       DEV_PERSIST_TO: migratedStateDir,
       CONNECT_WRANGLER_CONFIG: connectConfig,
     }),
   ]);
-  cpSync(besideFrontend, path.join(coreDir, frontendDist), { recursive: true });
+  const release = await verifyRelease(releaseDir);
+  writeWorkerModules(release, "core", coreBundleDir);
+  const { mainModule } = release.manifest.workers.core ?? {};
+  if (mainModule === undefined) {
+    throw new Error("the release has no core");
+  }
+  writeFileSync(
+    coreConfig,
+    `${JSON.stringify(bundleConfig(mainModule), null, 2)}\n`
+  );
 }
