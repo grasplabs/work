@@ -21349,6 +21349,10 @@ msgstr "Votre navigateur ne laisse pas Grasp utiliser le micro. Autorisez-le dan
 msgid "Your browser is not letting me use the microphone. Allow it next to the address, and try again."
 msgstr "Votre navigateur ne me laisse pas utiliser le micro. Autorisez-le à côté de l’adresse, puis réessayez."
 
+#: src/pages/page-frame.tsx
+msgid "Your changes are coming…"
+msgstr "Vos modifications arrivent…"
+
 #: src/drafts/draft-history.tsx
 msgid "Your changes go back to how they were then, for everyone who builds it. What came after stays in its history."
 msgstr "Vos modifications reviennent à leur état d’alors, pour tous ceux qui le construisent. Ce qui est venu ensuite reste dans son historique."
@@ -21429,10 +21433,6 @@ msgstr "Les fichiers de votre export"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"
 msgstr "Vos instructions"
-
-#: src/pages/page-frame.tsx
-msgid "Your latest changes are on their way…"
-msgstr "Vos dernières modifications arrivent…"
 
 #: src/chat/failure.ts
 msgid "Your organization doesn't allow this model. Pick another one."

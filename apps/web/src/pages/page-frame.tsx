@@ -160,7 +160,7 @@ const useStatusWords = (
   }
   if (status === "behind") {
     // The page shown is the last that built: the newest comes in place.
-    return t`Your latest changes are on their way…`;
+    return t`Your changes are coming…`;
   }
   if (status === "updated") {
     // Only a page holding unsaved edits shows this: one with nothing

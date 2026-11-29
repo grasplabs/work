@@ -1490,7 +1490,7 @@ describe(AppWorkspace, () => {
     expect(seen).toStrictEqual({
       behind: {
         quiet: "",
-        said: "Your latest changes are on their way…",
+        said: "Your changes are coming…",
         sameLine: true,
         app: { said: "", frame: "shown" },
       },
