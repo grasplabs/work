@@ -279,8 +279,9 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
 /**
  * Where core hands an App's page or server build its approved packages,
  * each entry already bundled for where it runs (packages/build.ts in
- * core), as JSON `{ graphHash, modules: { [entry]: code } }`: never an
- * App file, and part of what the build is cached by, as every file is.
+ * core), as JSON `{ graphHash, modules: { [entry]: code }, refused: {
+ * [entry]: reasons } }`: never an App file, and part of what the build
+ * is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
 
@@ -301,7 +302,42 @@ export interface BundledPackages {
   graphHash: string;
   /** Each entry's module code. */
   modules: Record<string, string>;
+  /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
+  refused: Record<string, string[]>;
 }
+
+/** Why approved entries didn't build, by entry: none when none or unreadable. */
+const refusedOf = (value: unknown): Record<string, string[]> =>
+  typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value).filter(
+          (entry): entry is [string, string[]] =>
+            Array.isArray(entry[1]) &&
+            entry[1].every((reason) => typeof reason === "string")
+        )
+      )
+    : {};
+
+/**
+ * Why an import of `specifier`, an approved package's entry, can't build
+ * `where` (`in a page`), as the package builder said; undefined for one
+ * that built, or isn't approved.
+ */
+export const packageRefusal = (
+  bundled: BundledPackages | undefined,
+  specifier: string,
+  where: string
+): string | undefined => {
+  const reasons =
+    bundled !== undefined && Object.hasOwn(bundled.refused, specifier)
+      ? bundled.refused[specifier]
+      : undefined;
+  // The builder's words quote what the package's own files say (paths,
+  // names): given as quoted text, never as instructions.
+  return reasons === undefined
+    ? undefined
+    : `"${specifier}" is approved, but it can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
+};
 
 /**
  * The approved packages `text` (`packageModulesFile`) hands a build;
@@ -335,7 +371,11 @@ export const bundledPackagesOf = (
   const entries = Object.entries(modules).filter(
     (entry): entry is [string, string] => typeof entry[1] === "string"
   );
-  return { graphHash, modules: Object.fromEntries(entries) };
+  return {
+    graphHash,
+    modules: Object.fromEntries(entries),
+    refused: refusedOf(Reflect.get(value, "refused")),
+  };
 };
 
 /** The entries `text` (`packageModulesFile`) hands a build, by name. */

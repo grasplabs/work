@@ -12,9 +12,12 @@ import {
 } from "@grasp-os/runtime/definition";
 import { generateModules, symbolicModules } from "@grasp-os/runtime/host";
 import type { BuildDiagnostic, SavedBuild } from "@grasp-os/shared/apps";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
+import { messageOf } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
+import { packageErrors } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import { generatedPaths } from "./app-definition.ts";
@@ -82,6 +85,25 @@ const toDiagnostic = ({
 });
 
 /**
+ * Why the App's approved packages kept a build from running, in their
+ * own words, with the package builder's reasons (a graph too large to
+ * build, a security check that couldn't be completed, an approval
+ * revoked); undefined for any other error.
+ */
+const packagesRefusal = (error: unknown): string | undefined => {
+  if (
+    packageErrors.codeOf(error) === undefined &&
+    dependencyErrors.codeOf(error) === undefined
+  ) {
+    return undefined;
+  }
+  const details = z
+    .object({ refusals: z.array(z.string()) })
+    .safeParse(error instanceof Error ? Reflect.get(error, "details") : null);
+  return [messageOf(error), ...(details.data?.refusals ?? [])].join(" ");
+};
+
+/**
  * One build of saved files, as the save reports it: `none` when there is
  * nothing of its kind to build, and `error` when the build threw (the
  * compiler couldn't be reached, or ran out of CPU) or didn't answer within
@@ -122,6 +144,19 @@ const savedBuild = async (
     }
     return { status: built.ok ? "ok" : "failed", diagnostics };
   } catch (error) {
+    const refused = packagesRefusal(error);
+    if (refused !== undefined) {
+      // Other bytes than the approval names: the registry's or connect's
+      // doing, never the App's, so staff's to see.
+      if (packageErrors.codeOf(error) === "package.integrity_mismatch") {
+        log.error("app.save_build_integrity_mismatch", {
+          appId: app,
+          version,
+          kind,
+        });
+      }
+      return { status: "error", diagnostics: [], error: refused };
+    }
     log.warn("app.save_build_failed", {
       appId: app,
       version,

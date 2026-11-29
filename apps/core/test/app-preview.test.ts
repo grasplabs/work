@@ -25,7 +25,13 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
-import { named, publish, reportToOsv, rescannedUntil } from "./npm.ts";
+import {
+  named,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
 import { loadFrame, modulePartsOf, servedAll } from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
@@ -1140,7 +1146,7 @@ const revokedUnheard = [
       env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
       try {
         await reportToOsv(chart, "1.0.0", "MAL-2026-50101");
-        await rescannedUntil(request.id, new Date());
+        await rescannedUntil(request.id, rescanDue());
       } finally {
         env.APP_PREVIEWS = previews;
       }
@@ -1455,7 +1461,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     await previewOf(app).prepare();
     const approved = await apps.preview.open(app);
     await reportToOsv(chart, "1.0.0", "MAL-2026-50102");
-    await rescannedUntil(request.id, new Date());
+    await rescannedUntil(request.id, rescanDue());
     // The build the revocation started (packages/rescan.ts), waited for.
     await previewOf(app).prepare();
     const revoked = await apps.preview.open(app);

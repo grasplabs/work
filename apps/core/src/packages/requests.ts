@@ -274,6 +274,7 @@ export const propose = async (
       endedGeneration: null,
       endedReason: null,
       malwareCheckedAt: null,
+      malwareAttemptedAt: null,
       advisories: null,
     };
     const asked = [

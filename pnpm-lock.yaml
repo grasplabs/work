@@ -223,6 +223,9 @@ catalogs:
     chat:
       specifier: 4.43.0
       version: 4.43.0
+    cjs-module-lexer:
+      specifier: 2.3.0
+      version: 2.3.0
     class-variance-authority:
       specifier: 0.7.1
       version: 0.7.1
@@ -1266,6 +1269,9 @@ importers:
       '@tybys/wasm-util':
         specifier: 'catalog:'
         version: 0.10.4
+      cjs-module-lexer:
+        specifier: 'catalog:'
+        version: 2.3.0
       es-module-lexer:
         specifier: 'catalog:'
         version: 3.0.4
@@ -6953,6 +6959,9 @@ packages:
   cjs-module-lexer@1.2.3:
     resolution: {integrity: sha512-0TNiGstbQmCFwt4akjjBg5pLRTSyj/PkWQ1ZoO2zntmg9yLqSRxwEa4iCfQLGjqhiqBfOJa7W/E8wfGrTDmlZQ==}
 
+  cjs-module-lexer@2.3.0:
+    resolution: {integrity: sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==}
+
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
 
@@ -11344,7 +11353,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.1.1
-      undici: 7.30.1
+      undici: 7.30.2
       zod: 4.6.7
 
   '@ai-sdk/provider@4.0.35':
@@ -16358,6 +16367,8 @@ snapshots:
   citty@0.2.2: {}
 
   cjs-module-lexer@1.2.3: {}
+
+  cjs-module-lexer@2.3.0: {}
 
   class-variance-authority@0.7.1:
     dependencies:

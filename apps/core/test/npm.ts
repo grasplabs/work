@@ -12,9 +12,10 @@ import { expect } from "vite-plus/test";
 import { z } from "zod";
 
 import type { NpmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
-import { rescanPackages } from "../src/packages/rescan.ts";
+import { rescanMs, rescanPackages } from "../src/packages/rescan.ts";
 import {
   npmAdviseUrl,
+  npmAdvisoriesAnswerUrl,
   osvAnswerUrl,
   osvReportUrl,
   npmAskedUrl,
@@ -118,6 +119,24 @@ export const osvAnswers = async (
   });
 };
 
+/**
+ * The registry answers a bulk advisories request naming `name` with
+ * `status` and nothing readable, or with its own answers again for `null`.
+ */
+export const npmAdvisoriesAnswer = async (
+  name: string,
+  status: number | null
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  await providers.fetch(npmAdvisoriesAnswerUrl, {
+    method: "POST",
+    body: JSON.stringify({ name, status }),
+  });
+};
+
 /** The paths the fake registry was asked for so far, in order. */
 export const askedPaths = async (): Promise<string[]> => {
   const providers = testBinding("CONNECT_PROVIDERS");
@@ -214,6 +233,9 @@ export const manifestEntry = (
   path: "package/package.json",
   content: JSON.stringify({ name, version: "1.0.0", ...more }),
 });
+
+/** A time at which an approval just made is due a rescan. */
+export const rescanDue = (): Date => new Date(Date.now() + rescanMs + 60_000);
 
 /** Scans again until `request` was scanned at `at` or later, or was revoked. */
 export const rescannedUntil = async (

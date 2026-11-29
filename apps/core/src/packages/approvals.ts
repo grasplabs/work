@@ -184,14 +184,14 @@ const malwareAuditedMax = 25;
 
 /**
  * The audit entries of a refusal of `found` as known malware for
- * `subject`, `at` a resolve, an approval, a build or the clock's rescan:
+ * `subject`, `at` a resolve, an approval or the clock's rescan:
  * one per package and report, the first {@link malwareAuditedMax}.
  */
 export const malwareEntries = (
   actor: AuditActor,
   subject: DependencySubject,
   found: readonly MalwareFound[],
-  at: "resolve" | "approval" | "build" | "rescan"
+  at: "resolve" | "approval" | "rescan"
 ): AuditEntry[] =>
   found.slice(0, malwareAuditedMax).map((malware) => ({
     actor,
@@ -217,7 +217,7 @@ export const refuseMalware = async (
   actor: AuditActor,
   subject: DependencySubject,
   found: readonly [MalwareFound, ...MalwareFound[]],
-  at: "resolve" | "approval" | "build"
+  at: "resolve" | "approval"
 ): Promise<never> => {
   const db = drizzle(env.DB);
   const [first, ...rest] = malwareEntries(actor, subject, found, at).map(
@@ -234,20 +234,38 @@ export const refuseMalware = async (
 };
 
 /**
+ * When `row`'s graph was last found clean of malware: at its last rescan
+ * (rescan.ts), or, before any, as it was approved, which scans it first
+ * (requests.ts `refuseKnownMalware`). Undefined for a row never approved.
+ */
+export const lastCleanScan = (
+  row: Pick<Row, "malwareCheckedAt" | "decidedAt">
+): Date | undefined => row.malwareCheckedAt ?? row.decidedAt ?? undefined;
+
+/**
  * The lock of `subject`'s graph `graphHash` while it is the subject's
- * current approval, and that approval: the one way to a graph's packages
- * for a build or an export. `dependency.revoked` for a graph core
- * revoked; `dependency.approval_required` for anything else, one a later
- * approval replaced too.
+ * current approval, that approval and when it was last found clean
+ * (`lastCleanScan`): the one way to a graph's packages for a build or an
+ * export. `dependency.revoked` for a graph core revoked;
+ * `dependency.approval_required` for anything else, one a later approval
+ * replaced too.
  */
 export const approvedLock = async (
   env: Pick<Env, "DB">,
   subject: DependencySubject,
   graphHash: string
-): Promise<{ approval: string; lock: GraspLock }> => {
+): Promise<{
+  approval: string;
+  lock: GraspLock;
+  scannedAt: Date | undefined;
+}> => {
   const row = await latest(env, subject, "approved", graphHash);
   if (row) {
-    return { approval: row.id, lock: snapshotOf(row).lock };
+    return {
+      approval: row.id,
+      lock: snapshotOf(row).lock,
+      scannedAt: lastCleanScan(row),
+    };
   }
   const revoked = await latest(env, subject, "revoked", graphHash);
   throw dependencyErrors.create(

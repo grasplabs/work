@@ -98,6 +98,7 @@ import {
   pageReferences,
   pageRuntime,
 } from "./kit.ts";
+import type { BundledPackages } from "./kit.ts";
 import { addressModules } from "./module-addresses.ts";
 import { startOxc } from "./oxc.ts";
 import type { Transformed } from "./oxc.ts";
@@ -247,8 +248,15 @@ const referenceErrors = (
 const compileFile = (
   path: string,
   source: string,
-  files: ReadonlySet<string>,
-  typeFiles: ReadonlySet<string>,
+  {
+    files,
+    typeFiles,
+    bundled,
+  }: {
+    files: ReadonlySet<string>;
+    typeFiles: ReadonlySet<string>;
+    bundled?: BundledPackages;
+  },
   { unparsed, untyped }: { unparsed: Set<string>; untyped: Set<string> },
   refresh = false
 ):
@@ -279,7 +287,7 @@ const compileFile = (
     const message = site.typeOnly
       ? pageTypeImportError(site, path, typeFiles, kit)
       : (declarationValueImportError(site, path, { files, declarations }) ??
-        importError(site, path, files, kit));
+        importError(site, path, files, kit, bundled));
     if (message !== undefined) {
       errors.push(
         problem(
@@ -364,11 +372,22 @@ const transformSource = (
   {
     known,
     typeFiles,
-  }: { known: ReadonlySet<string>; typeFiles: ReadonlySet<string> },
+    bundled,
+  }: {
+    known: ReadonlySet<string>;
+    typeFiles: ReadonlySet<string>;
+    bundled?: BundledPackages;
+  },
   flags: { unparsed: Set<string>; untyped: Set<string> },
   preview: boolean
 ): { record: ModuleRecord } | { errors: Diagnostic[]; calls: string[] } => {
-  const result = compileFile(path, source, known, typeFiles, flags, preview);
+  const result = compileFile(
+    path,
+    source,
+    { files: known, typeFiles, bundled },
+    flags,
+    preview
+  );
   if (!("code" in result)) {
     return result;
   }
@@ -643,7 +662,8 @@ export const buildPagesIncrementally = async (
   // The App's approved packages, bundled by core: modules of the build,
   // never App files, so held to no App limit.
   const { [packageModulesFile]: bundled, ...given } = files;
-  const packages = packageModulesByName(bundledPackagesOf(bundled));
+  const approved = bundledPackagesOf(bundled);
+  const packages = packageModulesByName(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -719,7 +739,7 @@ export const buildPagesIncrementally = async (
     const result = transformSource(
       path,
       routed[path] ?? source,
-      { known, typeFiles },
+      { known, typeFiles, bundled: approved },
       { unparsed, untyped },
       preview
     );
@@ -974,7 +994,9 @@ const compileAppCodeFile = (
   /** Where the indexes its functions read are listed. */
   reads: IndexRead[] = [],
   /** Where the queries and mutations it exports are listed. */
-  functions: string[] = []
+  functions: string[] = [],
+  /** The App's approved packages, for why one of them didn't build for its server. */
+  bundled?: BundledPackages
 ): { code: string } | { errors: Diagnostic[] } => {
   // With its source map, so a stack trace of the module is read back to
   // the line of the file to fix (core's app-inspection.ts).
@@ -1018,7 +1040,7 @@ const compileAppCodeFile = (
     }
     const resolved = typeOnly
       ? typeImportErrorAsResult(path, specifier, typeFiles)
-      : appCodeImport(path, specifier, files);
+      : appCodeImport(path, specifier, files, bundled);
     return "error" in resolved
       ? [
           problem(
@@ -1079,9 +1101,8 @@ const buildAppCodeNoting = (
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
   // The App's approved packages, bundled by core for its isolate, which
   // has no network: each loads as a module of the build, by flat name.
-  const packages = packageModulesByName(
-    bundledPackagesOf(files[packageModulesFile])
-  );
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
   const errors: Diagnostic[] = [];
@@ -1114,7 +1135,8 @@ const buildAppCodeNoting = (
       unparsed,
       known,
       indexReads,
-      functions
+      functions,
+      approved
     );
     if ("code" in result) {
       modules[name] = result.code;

@@ -133,6 +133,10 @@ catalog:
   # Node's conditions, in the package builder's isolate.
   modern-tar: 0.8.6
   resolve.exports: 2.0.4
+  # The named exports of an approved package's CommonJS entry, read as
+  # Node reads them for an ES module's import (Node's own lexer), in the
+  # package builder's isolate.
+  cjs-module-lexer: 2.3.0
   # The import specifiers of an App's compiled modules, which the compiler
   # points at flat names and at each page module's content-hashed address:
   # Vite's lexer.

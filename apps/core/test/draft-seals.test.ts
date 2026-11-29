@@ -20,7 +20,13 @@ import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
-import { named, publish, reportToOsv, rescannedUntil } from "./npm.ts";
+import {
+  named,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   outcome,
@@ -594,7 +600,7 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       await draftSealKey(env, { app, ...(await sealOf(app, draft)) });
     const bundling = (await readCache(env, await keyNow())) ?? "";
     await reportToOsv(server, "1.0.0", "MAL-2026-50002");
-    await rescannedUntil(second.id, new Date());
+    await rescannedUntil(second.id, rescanDue());
     // Revoked, it is no approval: the draft's code, sealed again, can't
     // import it.
     const unapproved = await codeOf(draftRelease(env, app, draft));

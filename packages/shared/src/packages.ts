@@ -229,6 +229,8 @@ export const packageErrors = defineErrorFamily({
     "No version of a package meets what is asked of it and is at least three days old.",
   "package.quota": "The dependencies are larger than Grasp takes.",
   "package.refused": "The packages couldn't be built.",
+  "package.scan_overdue":
+    "The packages' security check couldn't be completed: no check for malware of theirs has succeeded in more than six hours. It is retried on its own; build again later.",
 });
 
 /**
@@ -245,8 +247,14 @@ export const packageMaturityMs = 3 * 24 * 60 * 60 * 1000;
 export const packageLimits = {
   /** A graph's tarballs together, as fetched: one call's values. */
   archiveBytes: 24 * 1024 * 1024,
-  /** What they unpack to, together. */
-  extractedBytes: 40 * 1024 * 1024,
+  /**
+   * Everything they decompress to, together: counted as gunzip makes it
+   * and never held, so an archive bomb ends here. Source maps, TypeScript
+   * sources, docs and other builds count only against this.
+   */
+  unpackedBytes: 256 * 1024 * 1024,
+  /** What a build holds of them, together: their JavaScript and JSON. */
+  codeBytes: 40 * 1024 * 1024,
 } as const;
 
 /**

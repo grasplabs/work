@@ -1,16 +1,26 @@
 import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { decideDependency } from "../src/packages/requests.ts";
+import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages } from "../src/pages.ts";
 import { rollback } from "../src/publish.ts";
+import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
-import { named, publish, reportToOsv, rescannedUntil } from "./npm.ts";
+import {
+  named,
+  npmAdvisoriesAnswer,
+  osvAnswers,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
 import { appWith, calledAs, seal, sweptAway } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { outcome } from "./sign-in.ts";
@@ -131,6 +141,37 @@ const approved = async (
   return request;
 };
 
+/** Approval `request` was last found clean `ms` ago. */
+const scannedAgo = async (request: string, ms: number): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
+  )
+    .bind(Date.now() - ms, request)
+    .run();
+};
+
+/** What `build` comes to while neither malware source answers for `names`. */
+const whileSourcesDown = async <T>(
+  names: readonly string[],
+  build: () => Promise<T>
+): Promise<T> => {
+  for (const name of names) {
+    // oxlint-disable-next-line no-await-in-loop -- one control call each
+    await Promise.all([osvAnswers(name, 503), npmAdvisoriesAnswer(name, 503)]);
+  }
+  try {
+    return await build();
+  } finally {
+    for (const name of names) {
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await Promise.all([
+        osvAnswers(name, null),
+        npmAdvisoriesAnswer(name, null),
+      ]);
+    }
+  }
+};
+
 /** What a build said of its imports, as one text. */
 const saidOf = (built: { ok: boolean } & object): string =>
   "diagnostics" in built ? JSON.stringify(built.diagnostics) : "";
@@ -170,6 +211,126 @@ describe("an App's approved packages", () => {
       onKitReact: true,
       doubled: { ok: true, value: 42 },
     });
+  });
+
+  it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets, null included", async () => {
+    const page = await chart();
+    const [plain, compiled, nulled] = [
+      named("plain-cjs"),
+      named("compiled-cjs"),
+      named("nulled-cjs"),
+    ];
+    const esModule =
+      'Object.defineProperty(exports, "__esModule", { value: true });\n';
+    await publish({
+      name: plain,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: { "index.js": `${esModule}exports.double = (n) => n * 2;` },
+    });
+    await publish({
+      name: compiled,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: {
+        "index.js": `${esModule}exports.default = { double: (n) => n * 2 };`,
+      },
+    });
+    await publish({
+      name: nulled,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: { "index.js": `${esModule}exports.default = null;` },
+    });
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import plain from ${JSON.stringify(plain)};
+import compiled from ${JSON.stringify(compiled)};
+import nulled from ${JSON.stringify(nulled)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) =>
+    plain.double(compiled.double(args.n)) + (nulled === null ? 0 : 1000),
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, plain, compiled, nulled]);
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+
+    const quadrupled = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+
+    expect(quadrupled).toMatchObject({ ok: true, value: 84 });
+  });
+
+  it("say on a save that a package's tarball isn't the one approved, logged for staff", async () => {
+    const name = named("swapped");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: { "index.js": "export const Bars = () => null;" },
+      integrity: `sha512-${"C".repeat(86)}==`,
+    });
+    const files = pageOnlyFiles(name);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name]);
+    const logged = vi.spyOn(console, "error");
+
+    const { pages } = await buildOnSave(
+      env,
+      { app: fixture.app, version: 0, files: files.files },
+      { profile: "production" }
+    );
+
+    expect({
+      status: pages.status,
+      logged: logged.mock.calls.some(
+        ([entry]: unknown[]) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          Reflect.get(entry, "event") === "app.save_build_integrity_mismatch"
+      ),
+    }).toStrictEqual({ status: "error", logged: true });
+    logged.mockRestore();
+  });
+
+  it("are imported by name from a CommonJS package, as Node imports one, its re-exports included", async () => {
+    const page = await chart();
+    const server = named("common");
+    await publish({
+      name: server,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: {
+        "index.js": 'module.exports = require("./lib/maths.js");',
+        "lib/maths.js":
+          "exports.double = (n) => n * 2;\nexports.reach = async () => 'never';",
+      },
+    });
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server]);
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+
+    const doubled = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+
+    expect(doubled).toMatchObject({ ok: true, value: 42 });
   });
 
   it("add up: a second request adds its package to the App's, and both stay usable", async () => {
@@ -298,20 +459,77 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     expect(reached.ok).toBeFalsy();
   });
 
-  it("are checked for malware on every build, a graph built and cached before refused at once once reported", async () => {
+  it("are built on their last clean scan while it is under six hours old, asking neither malware source: both may be down", async () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);
     const fixture = await appWith(files, "Charts");
-    await approved(fixture, [page, server]);
-    const first = await buildPages(env, files.files, fixture.app);
-    await reportToOsv(page, "1.0.0", "MAL-2026-50002");
+    const request = await approved(fixture, [page, server]);
+    await scannedAgo(request.id, 60 * 60 * 1000);
 
-    const again = await outcome(buildPages(env, files.files, fixture.app));
-
-    expect({ first: first.ok, again }).toStrictEqual({
-      first: true,
-      again: "dependency.malware",
+    const built = await whileSourcesDown([page, server], async () => {
+      const pages = await buildPages(env, files.files, fixture.app);
+      const code = await buildAppCode(env, files.files, fixture.app);
+      return { pages: pages.ok, code: code.ok };
     });
+
+    expect(built).toStrictEqual({ pages: true, code: true });
+  });
+
+  it("are refused once their last clean scan is over six hours old, as a security check that couldn't be completed", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    const request = await approved(fixture, [page, server]);
+    await buildPages(env, files.files, fixture.app);
+    await scannedAgo(request.id, cleanScanMaxAgeMs + 60 * 1000);
+
+    const built = await whileSourcesDown([page, server], async () => {
+      const build = await outcome(buildPages(env, files.files, fixture.app));
+      const { pages } = await buildOnSave(
+        env,
+        { app: fixture.app, version: 0, files: files.files },
+        { profile: "production" }
+      );
+      return {
+        build,
+        saved: pages.status,
+        said: pages.error?.includes("security check couldn't be completed"),
+      };
+    });
+
+    expect(built).toStrictEqual({
+      build: "package.scan_overdue",
+      saved: "error",
+      said: true,
+    });
+  });
+
+  it("say why an approved package can't run where the App imports it, as its pages and server code compile", async () => {
+    const name = named("nodeish");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          'import { readFileSync } from "fs";\nexport const Bars = () => null;\nexport const double = (n) => n * 2;\nexport const reach = () => readFileSync("x");',
+      },
+    });
+    const files = appFiles(name, name);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name]);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    const code = await buildAppCode(env, files.files, fixture.app);
+    const says = "needs Node.js's fs module";
+
+    // The builder's words, quoted: what the package's files said is in them.
+    const quoted = "The package builder said:";
+
+    expect({
+      pages: saidOf(pages).includes(says) && saidOf(pages).includes(quoted),
+      code: saidOf(code).includes(says) && saidOf(code).includes(quoted),
+    }).toStrictEqual({ pages: true, code: true });
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {
@@ -341,7 +559,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       )
         .bind(first.id)
         .first<{ status: string; scanned: number | null }>();
-    const at = new Date();
+    const at = rescanDue();
 
     await rescannedUntil(first.id, at);
     // Another release of the App goes: release 1 still bundles the graph.
@@ -399,7 +617,7 @@ export default appTest(schema, {
     await seal(fixture);
     await rollback(env, appKind, fixture.owner, fixture.app, 1);
     await reportToOsv(server, "1.0.0", "MAL-2026-50001");
-    await rescannedUntil(request.id, new Date());
+    await rescannedUntil(request.id, rescanDue());
 
     const called = await calledAs(
       fixture.owner,
