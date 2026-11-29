@@ -23,7 +23,12 @@ import type { z } from "zod";
 
 import { modelForRole, modelSettings, models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
-import { foldTeams, mapProblems, topThree } from "./opportunity-map-checks.ts";
+import {
+  foldTeams,
+  mapProblems,
+  themeProblems,
+  topThree,
+} from "./opportunity-map-checks.ts";
 import type { MapInput } from "./opportunity-map-checks.ts";
 import { onboardingStore } from "./store.ts";
 
@@ -250,7 +255,7 @@ const brief = (input: MapInput, analysis?: MapAnalysis): string => {
 const analystSystem = (language: string): string =>
   `You are the analyst on a strategy team auditing a company's work for AI and automation. You have the kickoff with its leadership, and what its people told in interviews: routines with their hours a week, claims about how teams work, and opinions held across the company.
 
-Sort the opportunities into three to five themes a board understands, each tied to a goal or a pain leadership named in the kickoff. Every opportunity with hours goes in exactly one theme. Then judge the effort of each opportunity: low when it needs no new system and no person approving, high when it needs several systems not yet connected or touches money, legal matters or customers, medium otherwise.
+Sort the opportunities into three to five themes a board understands, each tied to a goal or a pain leadership named in the kickoff. Every opportunity with hours goes in exactly one theme. A theme's title and claim are words leadership reads: write its ids only in its list of opportunities, never in the title or the claim. Then judge the effort of each opportunity: low when it needs no new system and no person approving, high when it needs several systems not yet connected or touches money, legal matters or customers, medium otherwise.
 
 ${rules(language)}`;
 
@@ -401,12 +406,26 @@ export const writeOpportunityMap = async (
   by: AuditActor
 ): Promise<OpportunityMapResult> => {
   const language = languageNames[input.locale];
-  const analysis = await ask(env, by, {
+  let analysis = await ask(env, by, {
     system: analystSystem(language),
     input: brief(input),
     schema: mapAnalysisSchema,
     maxTokens: 8000,
   });
+  // The writer can't put a theme right, so the analyst does, first.
+  for (let round = 1; round < mapReviewRoundsMax; round += 1) {
+    const wrong = themeProblems(input, analysis);
+    if (wrong.length === 0) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each round reads the last themes
+    analysis = await ask(env, by, {
+      system: analystSystem(language),
+      input: `${brief(input)}\n\n<themes>\n${asJson(analysis)}\n</themes>\n\n<problems>\n${wrong.map((one) => `- ${one}`).join("\n")}\n</problems>\n\nAnswer again with every problem put right. Keep what the problems don't touch.`,
+      schema: mapAnalysisSchema,
+      maxTokens: 8000,
+    });
+  }
   let draft = await ask(env, by, {
     system: writerSystem(language),
     input: `${brief(input, analysis)}\n\nWrite the deck.`,

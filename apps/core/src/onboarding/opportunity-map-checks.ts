@@ -315,12 +315,14 @@ interface Line {
   kickoffQuote: boolean;
 }
 
-const linesOf = (draft: MapDraft, analysis: MapAnalysis): Line[] => [
-  { where: "the headline", text: draft.headline, kickoffQuote: false },
-  ...analysis.themes.flatMap((theme, index) => [
+const themeLinesOf = (analysis: MapAnalysis): Line[] =>
+  analysis.themes.flatMap((theme, index) => [
     { where: `theme ${index + 1}`, text: theme.title, kickoffQuote: false },
     { where: `theme ${index + 1}`, text: theme.claim, kickoffQuote: false },
-  ]),
+  ]);
+
+const draftLinesOf = (draft: MapDraft): Line[] => [
+  { where: "the headline", text: draft.headline, kickoffQuote: false },
   ...draft.slides.flatMap((slide, index) => {
     const where = `slide ${index + 1} (${slide.kind})`;
     return [
@@ -334,6 +336,21 @@ const linesOf = (draft: MapDraft, analysis: MapAnalysis): Line[] => [
     ];
   }),
 ];
+
+/** An id as the writer is shown them, written into words leadership reads. */
+const idPattern = /\b(?:opportunity|claim|opinion|kickoff|team):[\w-]+/gu;
+
+/** The words of a line without the ids written in them. */
+const withoutIds = (text: string): string => text.replaceAll(idPattern, " ");
+
+/** Ids written into the words, where they belong in the sources. */
+const idProblems = (lines: readonly Line[]): string[] =>
+  lines
+    .filter(({ text }) => withoutIds(text) !== text)
+    .map(
+      ({ where }) =>
+        `${where} writes an id in its words; ids go in the sources, never in the text.`
+    );
 
 /** The ids the writer was shown, which a line may rest on. */
 const sourceIdsOf = (input: MapInput): Set<string> =>
@@ -354,12 +371,10 @@ const sourceIdsOf = (input: MapInput): Set<string> =>
  * Problems say where, never the words, for they go to staff and a line
  * may hold what the checks keep out.
  */
-const sourceProblems = (
+const themeSourceProblems = (
   input: MapInput,
-  draft: MapDraft,
   analysis: MapAnalysis
 ): string[] => {
-  const known = sourceIdsOf(input);
   const problems: string[] = [];
   const themed = new Map<string, number>();
   for (const [index, theme] of analysis.themes.entries()) {
@@ -381,6 +396,12 @@ const sourceProblems = (
       problems.push(`"${id}" has hours and is in no theme.`);
     }
   }
+  return problems;
+};
+
+const slideSourceProblems = (input: MapInput, draft: MapDraft): string[] => {
+  const known = sourceIdsOf(input);
+  const problems: string[] = [];
   for (const [index, slide] of draft.slides.entries()) {
     const where = `slide ${index + 1} (${slide.kind})`;
     for (const [at, point] of slide.points.entries()) {
@@ -430,14 +451,14 @@ const nameProblems = (input: MapInput, lines: readonly Line[]): string[] => {
     for (const name of input.names) {
       if (
         nameMarks(name).some(({ word, caseless }) =>
-          holdsWord(line.text, word, caseless)
+          holdsWord(withoutIds(line.text), word, caseless)
         )
       ) {
         problems.push(`${line.where} names someone on the staff list.`);
       }
     }
     for (const team of input.smallTeams) {
-      if (holdsWord(line.text, team, true)) {
+      if (holdsWord(withoutIds(line.text), team, true)) {
         problems.push(
           `${line.where} names the team "${team}", which has fewer than ${minTeamShown} people.`
         );
@@ -456,7 +477,7 @@ const numberProblems = (
   const held = allowedNumbers(input, analysis);
   const problems: string[] = [];
   for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
-    for (const written of writtenIn(line.text)) {
+    for (const written of writtenIn(withoutIds(line.text))) {
       if (!mayBe(written, held)) {
         problems.push(
           `${line.where} says ${written.value}, which no input holds.`
@@ -467,20 +488,40 @@ const numberProblems = (
   return problems;
 };
 
+/** The rules a line breaks, wherever it stands. */
+const lineProblems = (
+  input: MapInput,
+  analysis: MapAnalysis,
+  lines: readonly Line[]
+): string[] => [
+  ...idProblems(lines),
+  ...nameProblems(input, lines),
+  ...numberProblems(input, analysis, lines),
+];
+
 /**
- * Every problem with a draft, each as a sentence the writer is given to
- * put right; none for a draft that may be kept.
+ * Every problem with the analyst's themes, each as a sentence the analyst
+ * is given to put right; none for themes the writer may build on.
+ */
+export const themeProblems = (
+  input: MapInput,
+  analysis: MapAnalysis
+): string[] => [
+  ...themeSourceProblems(input, analysis),
+  ...lineProblems(input, analysis, themeLinesOf(analysis)),
+];
+
+/**
+ * Every problem with a draft, its themes among them, each as a sentence
+ * the writer is given to put right; none for a draft that may be kept.
  */
 export const mapProblems = (
   input: MapInput,
   analysis: MapAnalysis,
   draft: MapDraft
-): string[] => {
-  const lines = linesOf(draft, analysis);
-  return [
-    ...sourceProblems(input, draft, analysis),
-    ...quoteProblems(input, draft),
-    ...nameProblems(input, lines),
-    ...numberProblems(input, analysis, lines),
-  ];
-};
+): string[] => [
+  ...themeProblems(input, analysis),
+  ...slideSourceProblems(input, draft),
+  ...quoteProblems(input, draft),
+  ...lineProblems(input, analysis, draftLinesOf(draft)),
+];

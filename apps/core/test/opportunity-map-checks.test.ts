@@ -10,6 +10,7 @@ import {
   foldTeams,
   mapProblems,
   numbersIn,
+  themeProblems,
 } from "../src/onboarding/opportunity-map-checks.ts";
 import type { MapInput } from "../src/onboarding/opportunity-map-checks.ts";
 
@@ -221,6 +222,33 @@ describe("the opportunity map's checks", () => {
       draftOf(slide())
     );
     expect(none.join(" ")).toContain("in no theme");
+  });
+
+  it("refuses an id written into the words once, without reading its digits as figures", () => {
+    const withId = slide({
+      points: [
+        {
+          text: "Typing invoices (claim:c1, team:3f1d-4cb9-85b5) is slow.",
+          sources: ["claim:c1"],
+        },
+      ],
+    });
+    const problems = mapProblems(input, analysis, draftOf(withId));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("writes an id");
+    const themed: MapAnalysis = {
+      ...analysis,
+      themes: [
+        {
+          title: "Invoices without typing",
+          opportunities: ["opportunity:invoices"],
+          claim:
+            "Finance loses 31 hours a week [opportunity:invoices-9de59002].",
+        },
+      ],
+    };
+    expect(themeProblems(input, themed)).toHaveLength(1);
+    expect(themeProblems(input, analysis)).toStrictEqual([]);
   });
 
   it("refuses a team under five by name", () => {

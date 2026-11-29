@@ -121,7 +121,7 @@ export type MapDraft = z.infer<typeof mapDraftSchema>;
 /** The reviewer's answer: whether the draft is good enough to show leadership, and what to change if not. */
 export const mapReviewSchema = z.strictObject({
   pass: z.boolean(),
-  notes: z.array(z.string().trim().min(1).max(400)).max(12),
+  notes: z.array(z.string().trim().min(1).max(800)).max(12),
 });
 export type MapReview = z.infer<typeof mapReviewSchema>;
 
