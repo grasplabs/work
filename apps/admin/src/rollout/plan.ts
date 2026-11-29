@@ -41,10 +41,12 @@ import type { ChannelReleases, ClientFacts } from "./desired.ts";
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
   /**
-   * Runs out at once across the fleet: as many as a fresh window covers
-   * beyond the reserve, at `callsPerRun` each. Each organization's run
-   * writes the API's `Ratelimit` count to `api_budget` as each step ends
-   * (src/rollout/api-budget.ts), and the pass admits by it (`budgetRoom`).
+   * Runs out at once across the fleet: fewer than a fresh window covers
+   * beyond the reserve (40 at `callsPerRun` each), so a full window leaves
+   * the slots to bind. Each organization's run writes the API's
+   * `Ratelimit` count to `api_budget` as each step ends
+   * (src/rollout/api-budget.ts), and the pass admits by it (`budgetRoom`),
+   * so the budget binds as runs spend the window down.
    */
   maxInFlight: 16,
   /**
@@ -63,23 +65,17 @@ export const rolloutLimits = {
   /** Requests of the token's window kept back for staff pages, drift reads and provisioning. */
   budgetReserve: 200,
   /**
-   * The most requests one organization's run makes, each answered the
-   * first time: a run 34, and a run that restores 62, counted from the
-   * code (src/hosting/operation.ts). Its steps: `snapshot` 6 (each of the
-   * release's 2 databases found, its migrations read, a bookmark taken),
-   * `migrate` 7 (each found, read and migrated in one query, the models
-   * bucket listed), `install` 21 (each Worker's script read, read again
-   * past a new Durable Object migration, its settings read, uploaded,
-   * read back and its settings read again: 6 each; core's static files in
-   * a session and 8 requests of up to 8 MiB for its frontend whole, about
-   * 70 MB); the rest none. The restore 28: `snapshot` 4 and `migrate` 5,
-   * nothing to bookmark or migrate, both Workers 5 each (it never goes
-   * back past a Durable Object migration), the static files again 9. A
-   * database or bucket a release adds makes 2 more, a model file changed
-   * 1, and so does each retry and each read back that lags. 16 runs out
-   * at once make at most 992 of a fresh window's 1,000 beyond the reserve.
+   * The requests one organization's run is counted to make: 20 as measured
+   * on staging (792 calls over its first 40 runs, 28 and 29 November 2026,
+   * 2 retried installs among them, none restored), and a quarter more for
+   * a retry, a read back that lags, or a database, bucket or model file a
+   * release adds. A run that restores makes up to 28 more (counted from
+   * src/hosting/operation.ts); few do before 3 failures halt their
+   * rollout, and the count each step writes takes in what they spent. 16
+   * runs out at once count 400 of a fresh window's 1,000 beyond the
+   * reserve.
    */
-  callsPerRun: 62,
+  callsPerRun: 25,
 } as const;
 
 /**
@@ -138,7 +134,7 @@ export interface PassFacts {
 
 /** One rollout's organizations, counted. */
 export interface RolloutCounts {
-  /** Organizations following its channel that run its release. */
+  /** Organizations following its channel that run its release, none by a deploy of it that failed or of its own still out: probed healthy. */
   done: number;
   /** Organizations that failed on it since it started or was resumed, platform faults aside. */
   failed: number;
@@ -238,10 +234,18 @@ export const countsOf = (
     const { deploy } = organization;
     if (follows(organization, rollout.channel)) {
       following += 1;
-      // On the release, and not because a deploy of it failed part way.
+      // On the release, and not because a deploy of it failed part way,
+      // nor by this rollout's deploy still out (uploaded, its probe not
+      // passed yet): slow start counts one done once it's probed healthy.
       const failedOnRelease =
         deploy?.status === "failed" && deploy.releaseId === rollout.releaseId;
-      if (organization.running === rollout.releaseId && !failedOnRelease) {
+      const probing =
+        deploy?.rolloutId === rollout.id && deploy.status === "deploying";
+      if (
+        organization.running === rollout.releaseId &&
+        !failedOnRelease &&
+        !probing
+      ) {
         done += 1;
       }
     }

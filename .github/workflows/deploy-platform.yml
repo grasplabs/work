@@ -106,6 +106,24 @@ jobs:
     env:
       STAGE: ${{ inputs.stage }}
     steps:
+      # From CI: still main's head, asked again here, not taken from head's
+      # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
+      # doesn't re-run, so a re-run of an older push whose deploy failed
+      # would deploy the older platform over the newer one. Asked once the
+      # job holds its stage's group (concurrency, above), so a newer push's
+      # deploy goes after this one's. It fails the job, deploying nothing,
+      # and the publish after it waits for it, so nothing publishes either.
+      - name: Check the commit is still main's head
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::Not deploying $GITHUB_SHA: main's head is $head now, which deploys the platform itself"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

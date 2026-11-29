@@ -91,7 +91,7 @@
  * fingerprints.
  */
 import "@tanstack/react-start/server-only";
-import { log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 import {
   deploymentPrefix,
   platformWorkerName,
@@ -107,6 +107,7 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
+import { safeText } from "../alerts/alert.ts";
 import { coreAddressOf } from "../clients/core-address.ts";
 import type { ClientDispatcher, CoreAddress } from "../clients/core-address.ts";
 import { teamsBotOf, teamsBotVars } from "../clients/teams-bot.ts";
@@ -2229,18 +2230,18 @@ const sendUpload = async (
       async () => await targetMigrationState(api, target),
       (state) => isUploadLive(state, before, lastTag)
     );
-  // Its static files first, with a deadline of their own: they're named
-  // by their content and change nothing a script runs until its upload
-  // names them, so they need no mark (`sendHolding`) and don't spend the
-  // upload's. Each request checks this attempt still holds the client.
+  // Its static files first: they're named by their content and change
+  // nothing a script runs until its upload names them, so they need no
+  // mark (`sendHolding`) nor its limit, which thousands of them outlast,
+  // each read from R2 as it goes out (a release's 3,856 new files did on
+  // staging). The step's own timeout bounds them, and each request
+  // checks this attempt still holds the client, so one that timed out
+  // sends no more once its retry has taken it.
   const assets = workerAssets(store, worker);
   const assetsJwt =
     assets === undefined
       ? undefined
       : await uploadTargetAssets(api, target, assets, {
-          signal: AbortSignal.timeout(
-            context.sendTimeoutMs ?? defaultSendTimeoutMs
-          ),
           beforeSend: async () => {
             await assertHolds(db, loaded.held);
           },
@@ -3359,6 +3360,8 @@ export const runOperationPhase = async (
     return undefined;
   }
   const at: Reached = { step: firstSteps[phase] };
+  const clock = context.now ?? (() => new Date());
+  const startedAt = clock().getTime();
   let unstarted = true;
   try {
     // Before anything is read or asked of Cloudflare: an admin whose
@@ -3401,11 +3404,16 @@ export const runOperationPhase = async (
     // (src/hosting/provision.ts) included, stops the run here: recorded on
     // the operation with its step and code, audited, for its Setup to show.
     const code = operationErrorCode(error);
+    // What threw too, as a code (`unexpected` above all) can't say why.
     log.error("provision.failed", {
       operation: operation.id,
       clientId: held.clientId,
       step: at.step,
       error: code,
+      errorName: errorName(error),
+      errorMessage:
+        error instanceof Error ? safeText(error.message) : undefined,
+      elapsedMs: clock().getTime() - startedAt,
     });
     // A phase called out of order changed nothing: the operation keeps
     // how it stands, and why it last stopped.

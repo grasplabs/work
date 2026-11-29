@@ -328,16 +328,30 @@ describe("an operation's phases, its restore point and its probe", () => {
         outcomes[phase] = await runOperationPhase(context, held, phase);
       }
       // The router's map takes the write; the runner dies before it reads
-      // it back.
+      // it back, 1.2 s into the step.
+      let nowMs = Date.parse("2026-11-29T09:15:00Z");
       const put = env.ROUTER_HOSTS.put.bind(env.ROUTER_HOSTS);
       const lost = vi
         .spyOn(env.ROUTER_HOSTS, "put")
         .mockImplementationOnce(async (key, value) => {
           await put(key, value);
-          throw new Error("the runner died");
+          nowMs += 1200;
+          throw new Error("the runner died\n  with token=secret-value");
         });
-      outcomes.routeLost = await runOperationPhase(context, held, "route");
+      outcomes.routeLost = await runOperationPhase(
+        { ...context, now: () => new Date(nowMs) },
+        held,
+        "route"
+      );
       lost.mockRestore();
+      outcomes.routeLostLog = errors.mock.calls
+        .map(([line]: unknown[]) => line)
+        .findLast(
+          (line) =>
+            typeof line === "object" &&
+            line !== null &&
+            Reflect.get(line, "event") === "provision.failed"
+        );
       outcomes.route = await runOperationPhase(context, held, "route");
       outcomes.record = await runOperationPhase(context, held, "record");
     } finally {
@@ -356,6 +370,15 @@ describe("an operation's phases, its restore point and its probe", () => {
         install: undefined,
         probe: undefined,
         routeLost: { step: "route", code: "unexpected" },
+        // Why, besides its code: on one line, its credentials redacted.
+        routeLostLog: {
+          clientId,
+          step: "route",
+          error: "unexpected",
+          errorName: "Error",
+          errorMessage: "the runner died with token=[redacted]",
+          elapsedMs: 1200,
+        },
         route: undefined,
         record: undefined,
       },

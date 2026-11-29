@@ -1082,10 +1082,12 @@ export const fakeCloudflareApi = (token: string) => {
   /**
    * The token's rate limit as every answer reports it in its `Ratelimit`
    * header: requests left in its five-minute window, one fewer each call;
-   * null for answers that carry no header.
+   * null for answers that carry no header. `header`, when set, is the
+   * header every answer carries instead, as Cloudflare wrote it.
    */
-  const rateLimit: { remaining: number | null } = {
+  const rateLimit: { remaining: number | null; header: string | null } = {
     remaining: fullRateLimit,
+    header: null,
   };
   const planned = new Map<number, Failure>();
   /** Failures planned for the next call a test picks out, each once. */
@@ -1319,7 +1321,7 @@ export const fakeCloudflareApi = (token: string) => {
       response = new Response(response.body, response);
       response.headers.set(
         "ratelimit",
-        `"default";r=${rateLimit.remaining};t=300`
+        rateLimit.header ?? `"default";r=${rateLimit.remaining};t=300`
       );
     }
     // Answered, a failure too: the caller holds what it got back.
@@ -1627,6 +1629,7 @@ export const fakeCloudflareApi = (token: string) => {
     forgetDatabases();
     calls.length = 0;
     rateLimit.remaining = fullRateLimit;
+    rateLimit.header = null;
     planned.clear();
     matched.length = 0;
     interleaved.length = 0;

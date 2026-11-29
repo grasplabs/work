@@ -201,6 +201,46 @@ describe("retries", () => {
     });
   });
 
+  it("keeps only the token's own limit from the Ratelimit header, never another limit a call counted under", async () => {
+    const account = cloudflare.addAccount("Acme");
+    const fresh = cloudflareApi({
+      token,
+      retryDelayMs: 0,
+      failRateLimited: true,
+    });
+    /** What the client holds of the token's limit after an answer carrying `header`. */
+    const keptAfter = async (header: string) => {
+      cloudflare.rateLimit.header = header;
+      await getAccount(fresh, account.id);
+      const { rated, limit } = fresh.usage();
+      return {
+        rated,
+        remaining: limit?.remaining,
+        fullInMs:
+          limit === null
+            ? undefined
+            : limit.resetAt.getTime() - limit.at.getTime(),
+      };
+    };
+
+    // The first three as answers on staging carried them (migrate's R2
+    // calls, a large install's upload); the last, a list, as the API
+    // limits document the header.
+    expect({
+      token: await keptAfter('"default";r=1150;t=12'),
+      r2: await keptAfter('"rtwo_gw_apigw";r=1199;t=1'),
+      scripts: await keptAfter('"workers_script_modify";r=179999;t=1'),
+      both: await keptAfter(
+        '"workers_script_modify";r=179998;t=1, "default";r=1100;t=25'
+      ),
+    }).toStrictEqual({
+      token: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      r2: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      scripts: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      both: { rated: 2, remaining: 1100, fullInMs: 25_000 },
+    });
+  });
+
   it("retries a read after a server error or no answer", async () => {
     const account = cloudflare.addAccount("Acme");
     cloudflare.failCall(1, 502);

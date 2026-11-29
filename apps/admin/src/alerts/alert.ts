@@ -127,13 +127,13 @@ const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 const MAX_TEXT_CHARS = 300;
 
 /**
- * `text` as an alert may carry it to a service outside: every credential
- * in it redacted (over the whole text, so one split across lines is
- * caught), then on one line and cut to `MAX_TEXT_CHARS`. A code is meant
- * to be short, but one that's a raw error message must not fill a
- * message, nor an error's message that holds a document.
+ * `text` as an alert may carry it to a service outside, or a log line: every
+ * credential in it redacted (over the whole text, so one split across
+ * lines is caught), then on one line and cut to `MAX_TEXT_CHARS`. A code
+ * is meant to be short, but one that's a raw error message must not fill
+ * a message, nor an error's message that holds a document.
  */
-const safeText = (text: string): string => {
+export const safeText = (text: string): string => {
   const characters = Array.from(
     graphemes.segment(redact(text).replaceAll(/\s+/gu, " ").trim()),
     ({ segment }) => segment

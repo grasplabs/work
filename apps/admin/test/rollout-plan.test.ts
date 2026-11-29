@@ -250,6 +250,45 @@ describe("how many start at once", () => {
     ]);
   });
 
+  it("counts the first organization done once its deploy passed the probe, not once its Workers are uploaded, one restored after a failed probe as failed, and one on the release before as done", () => {
+    const passWith = (first: Organization) =>
+      planPass(factsOf([first, org("second")]));
+    // Its Workers run the release, its deploy still out (probing).
+    const uploaded = passWith({
+      ...deployed(org("first"), "r-stable", "deploying"),
+      running: release,
+    });
+    const probed = passWith(deployed(org("first"), "r-stable", "done"));
+    // The probe failed, and the restore put it back on the release before.
+    const restored = passWith(deployed(org("first"), "r-stable", "failed"));
+    // On the release already, catching up its shared secrets outside the
+    // rollout: it ran the release before.
+    const catchingUp = passWith({
+      ...org("first", { running: release, secretsBehind: true }),
+      deploy: {
+        releaseId: release,
+        status: "deploying",
+        error: null,
+        rolloutId: null,
+      },
+    });
+
+    expect({
+      uploaded: [uploaded.counts.get("r-stable"), idsOf(uploaded.admit)],
+      probed: [probed.counts.get("r-stable")?.done, idsOf(probed.admit)],
+      restored: [restored.counts.get("r-stable"), idsOf(restored.admit)],
+      catchingUp: [
+        catchingUp.counts.get("r-stable")?.done,
+        idsOf(catchingUp.admit),
+      ],
+    }).toStrictEqual({
+      uploaded: [{ done: 0, failed: 0, inFlight: 1, following: 2 }, []],
+      probed: [1, ["second"]],
+      restored: [{ done: 0, failed: 1, inFlight: 0, following: 2 }, ["second"]],
+      catchingUp: [1, ["second"]],
+    });
+  });
+
   it(`keeps at most ${rolloutLimits.maxInFlight} out across the fleet, runs out of any kind counted`, () => {
     const onIt = Array.from({ length: 30 }, (_, index) =>
       org(`on-${String(index).padStart(2, "0")}`, { running: release })
@@ -338,13 +377,14 @@ describe("how many start at once", () => {
     const unknown = { remaining: null, blockedUntil: null };
 
     expect({
-      // 448 left: 200 kept back, 62 a run, room for 4 out.
-      some: plan({ remaining: 448, blockedUntil: null }).admit.length,
-      busy: plan({ remaining: 448, blockedUntil: null }, 2).admit.length,
+      // 300 left: 200 kept back, 25 a run, room for 4 out.
+      some: plan({ remaining: 300, blockedUntil: null }).admit.length,
+      busy: plan({ remaining: 300, blockedUntil: null }, 2).admit.length,
       none: plan({ remaining: 199, blockedUntil: null }).admit.length,
-      short: plan({ remaining: 261, blockedUntil: null }).admit.length,
-      barely: plan({ remaining: 262, blockedUntil: null }).admit.length,
-      // A fresh window: 1,000 beyond the reserve, 16 runs of 62.
+      short: plan({ remaining: 224, blockedUntil: null }).admit.length,
+      barely: plan({ remaining: 225, blockedUntil: null }).admit.length,
+      // A fresh window: 1,000 beyond the reserve, 40 runs of 25, so the
+      // 16 slots bind.
       unknown: plan(unknown).admit.length,
       unknownBusy: plan(unknown, 10).admit.length,
       blocked: (({ blocked, admit }) => [blocked, admit])(
