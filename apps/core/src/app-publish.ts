@@ -5,6 +5,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { pageErrors } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -26,8 +27,10 @@ import {
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
+import type { DraftState } from "./drafts.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
+import { outlastedWait } from "./save-builds.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
 // publish and roll back (`appSteps`). Building a version seals its
@@ -204,6 +207,27 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
 ];
 
 /**
+ * The draft's `files` checked as a chat's agent's turn checks them
+ * (`checkFiles`), but for a build that outlasted the build wait: that is
+ * `page.build_slow`, to check again in a moment, never a check that fails
+ * with nothing to fix. A check is no reason for that wait to grow (pages.ts,
+ * `buildWaitMs`): the build runs on and keeps what it made, so the next
+ * check finds it.
+ */
+const checkedFiles = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState,
+  files: Map<string, string>
+): Promise<DraftCheck> => {
+  const checked = await checkFiles(env, app, draft, Object.fromEntries(files));
+  if ([checked.pages, checked.server, checked.lint].some(outlastedWait)) {
+    throw pageErrors.create("page.build_slow");
+  }
+  return checked;
+};
+
+/**
  * How an App's draft is published (publish.ts): checked as
  * a chat's agent's turn checks it (`checkFiles`, with what the App's
  * preview of it ran into), committed as it was checked as the App's next
@@ -214,11 +238,11 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
  */
 export const appSteps: PublishSteps = {
   check: async (env, _by, id, { draft, files }) => {
-    const checked = await checkFiles(
+    const checked = await checkedFiles(
       env,
       appIdSchema.parse(id),
       draft,
-      Object.fromEntries(files)
+      files
     );
     return { passed: checked.passed, problems: problemsOf(checked) };
   },
@@ -229,7 +253,7 @@ export const appSteps: PublishSteps = {
   build: async (env, by, id, { draft, files, outdated }) => {
     const app = appIdSchema.parse(id);
     const version = await nextVersion(env, app);
-    const check = await checkFiles(env, app, draft, Object.fromEntries(files));
+    const check = await checkedFiles(env, app, draft, files);
     if (!check.passed) {
       throw appErrors.create("app.draft_failed");
     }

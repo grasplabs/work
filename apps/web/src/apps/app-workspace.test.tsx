@@ -16,7 +16,11 @@ import type {
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
-import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
+import {
+  pageErrors,
+  pageFrameMounted,
+  pageFrameReady,
+} from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import type {
@@ -2226,6 +2230,72 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("takes only Try again's check once a check still building failed, never one asked for before it that lands after", async () => {
+    const before = Promise.withResolvers<Reviewed>();
+    const building = Promise.withResolvers<Reviewed>();
+    const retry = Promise.withResolvers<Reviewed>();
+    const answers = [before, before, building, building, retry, retry];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-retrying",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    // Opened, closed while its check runs, and opened again: that check
+    // is still building.
+    await press(publishButton());
+    await press(panelButton("Cancel"));
+    await press(publishButton());
+    await act(async () => {
+      building.reject(pageErrors.create("page.build_slow"));
+      await Promise.resolve();
+    });
+    await settled();
+    await press(panelButton("Try again"));
+    // The first check lands while Try again's runs.
+    await act(async () => {
+      before.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+    const retrying = {
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    await act(async () => {
+      retry.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      retrying,
+      checked: { facts: facts(), publish: off(panelButton("Publish")) },
+      left: answers.length,
+    }).toStrictEqual({
+      retrying: {
+        facts: ["None yet", "Only its builders", "Checking it…"],
+        publish: true,
+      },
+      checked: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        publish: false,
+      },
+      left: 0,
+    });
+  });
+
   it("shares the App from Share's dialog with whom the builder adds, publishing nothing, as its Sharing settings do", async () => {
     const fake = fakeApps({ currentVersion: 1 });
     const published: unknown[][] = [];
@@ -2496,6 +2566,50 @@ describe(AppWorkspace, () => {
       asked: true,
       before: [],
       calls: ["rollback invoice-desk 1 over 1 from 2"],
+    });
+  });
+
+  it("says the check is still building when core says so, never a list of no problems, and checks again on Try again", async () => {
+    // Core's build of the check outlasts its wait once, then is kept.
+    let building = true;
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-building",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () =>
+        building
+          ? await Promise.reject(pageErrors.create("page.build_slow"))
+          : await Promise.resolve(changesOf())
+    );
+    await settled();
+
+    await press(publishButton());
+    const slow = {
+      said: says("The App's pages are still building. Try again in a moment."),
+      problems: says("It can't be published yet"),
+      publish: off(panelButton("Publish")),
+    };
+    building = false;
+    await press(panelButton("Try again"));
+
+    expect({
+      slow,
+      again: {
+        facts: facts(),
+        said: says("still building"),
+        publish: off(panelButton("Publish")),
+      },
+    }).toStrictEqual({
+      slow: { said: true, problems: false, publish: true },
+      again: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        said: false,
+        publish: false,
+      },
     });
   });
 
