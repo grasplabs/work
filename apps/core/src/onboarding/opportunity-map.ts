@@ -197,6 +197,8 @@ const totalsOf = (input: MapInput) => {
     topThreeHoursPerWeek: mapHours(top),
     topThreeEurosPerYear: eurosPerYear(top),
     topThreeSharePercent: total > 0 ? Math.round((top / total) * 100) : 0,
+    hourlyCostEur: mapHourlyCostEur,
+    weeksPerYear: mapWeeksPerYear,
   };
 };
 
