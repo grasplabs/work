@@ -530,7 +530,7 @@ export const pendingActions = sqliteTable(
     permissionId: text("permission_id"),
     context: text().notNull(),
     /**
-     * RELEASE WINDOW (contract: drop column pending_actions.restricted).
+     * RELEASE WINDOW (contract after #2926: drop column pending_actions.restricted).
      * Restricted mode is retired (GRA-1940): nothing reads it, and every
      * row is written false. A connect a release behind still writes and
      * reads it while a deploy rolls out.

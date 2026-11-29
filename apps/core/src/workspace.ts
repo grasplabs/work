@@ -2966,7 +2966,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * RELEASE WINDOW (contract: delete). For up to 15 minutes after a
+   * RELEASE WINDOW (contract #2926: delete). For up to 15 minutes after a
    * deploy, a core a release behind still puts a chat in the retired
    * restricted mode here, as that release did; this release never calls
    * it, and reads nothing it set. `false`: no such chat.

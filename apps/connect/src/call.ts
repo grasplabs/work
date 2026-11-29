@@ -461,7 +461,7 @@ const visitsOf = (
  * side effect of a turn nobody was there for (`unattended`) is held,
  * whoever makes it.
  *
- * RELEASE WINDOW (contract: remove `restricted` here, with the claim). A
+ * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
  * core a release behind still signs a call of a context in the retired
  * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
  * deploy: held, as that release expects, so nothing it holds back goes

@@ -112,7 +112,7 @@ export const capabilityClaimsSchema = z.strictObject({
   /** A side effect's key; connect stores its result under it. */
   idempotencyKey: identifierSchema.nullable(),
   /**
-   * RELEASE WINDOW (contract: remove the field, and connect's holding by
+   * RELEASE WINDOW (contract #2926: remove the field, and connect's holding by
    * it). The retired restricted mode (GRA-1940): a core a release behind
    * still signs it for up to 15 minutes after a deploy, and an unknown
    * field would make its capability invalid; connect holds such a call's

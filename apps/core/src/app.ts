@@ -52,7 +52,7 @@ const appBucket = "app";
  */
 const serverLinesLimit = { burst: 200, perMinute: 200 } as const;
 /**
- * RELEASE WINDOW (contract: delete, with `isRestricted` and `restrict`).
+ * RELEASE WINDOW (contract #2926: delete, with `isRestricted` and `restrict`).
  * Where the App kept its restricted mode, retired (GRA-1940).
  */
 const restrictedKey = "restricted";
@@ -162,7 +162,7 @@ export class App extends DurableObject<Env> {
   }
 
   /**
-   * RELEASE WINDOW (contract: delete). For up to 15 minutes after a
+   * RELEASE WINDOW (contract #2926: delete). For up to 15 minutes after a
    * deploy, a core a release behind still reads and sets the App's
    * restricted mode here, as that release did; this release never calls
    * it, and reads nothing it set.
@@ -171,7 +171,7 @@ export class App extends DurableObject<Env> {
     return (await this.ctx.storage.get(restrictedKey)) === true;
   }
 
-  /** RELEASE WINDOW (contract: delete): see `isRestricted`. */
+  /** RELEASE WINDOW (contract #2926: delete): see `isRestricted`. */
   async restrict(): Promise<void> {
     if (await this.isRestricted()) {
       return;

@@ -175,6 +175,8 @@ const requireHeldFilesAllowed = async (
  * (`requireResourceRunEvidenceReadable`, `brain.revoked`): connect sends
  * the input it holds, which can carry what the run read (GRA-1999).
  */
+// RELEASE WINDOW (contract #2926: removes the run-held path, this check
+// with it). Nothing may change it until then.
 const requireHeldRunCallAllowed = async (
   env: Env,
   held: {

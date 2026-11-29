@@ -1858,6 +1858,10 @@ export class RunHost extends RpcTarget {
    * about five days at the platform's limit. A decline or a drop ends the
    * wait too: the step's next run fails with `connect.declined`.
    */
+  // RELEASE WINDOW (contract #2926: removes the run-held path, this wait
+  // with it): only a call signed `restricted` holds a run's side effect,
+  // so only a core a release behind, or a run held before the retirement
+  // (GRA-1940), reaches it. Nothing may change it until then.
   async #waitWhileHeld(
     step: string,
     prefix: string,

@@ -626,7 +626,7 @@ export const hold = async (
           inputHash: value(inputHash, "input_hash"),
           permissionId: value(permissionId, "permission_id"),
           context: value(context, "context"),
-          // False on every row: RELEASE WINDOW (contract: drop column
+          // False on every row: RELEASE WINDOW (contract after #2926: drop column
           // pending_actions.restricted). An insert from a select names
           // every column.
           restricted: value(0, "restricted"),
