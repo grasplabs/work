@@ -697,10 +697,11 @@ const singleDetail = (operation: unknown): Record<string, string | null> => {
  * operation's, in order, joined by commas, within an identifier's length.
  * An operation that names no table, alias or workflow leaves its place
  * empty; a list of which none names one is null (a workflow left out).
+ * `changes` counts them, so a list cut at its length still says how many.
  */
 export const operationDetail = (
   operation: unknown
-): Record<string, string | null> => {
+): Record<string, string | number | null> => {
   if (!Array.isArray(operation)) {
     return singleDetail(operation);
   }
@@ -714,6 +715,7 @@ export const operationDetail = (
           .slice(0, identifierMaxLength);
   const workflow = listOf("workflow", "");
   return {
+    changes: details.length,
     op: details
       .map(({ op }) => op ?? "?")
       .join(",")
