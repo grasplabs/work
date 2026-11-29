@@ -13,8 +13,9 @@
  * sets unless the App has declaration files of its own: then every file
  * is parsed whole and checked). What the checker decides is the same; the
  * rest of the preset (checker scheduling and history, lazy members) can
- * add or remove diagnostics in known cases (tsrs's docs/USAGE.md), so it
- * stays off. Every App fixture, kit demo and core test's check gave the
+ * add or remove diagnostics in known cases, and lazy declaration parsing
+ * is "separate from lazy checker members" (tsrs 0.20.1, docs/USAGE.md,
+ * "Performance options"), so the rest stays off. Every App fixture, kit demo and core test's check gave the
  * same diagnostics with it as without (November 2026), and it took a
  * check of the `hello` blueprint's pages from 130 MB of WebAssembly memory
  * to 114 MB, of an App at its limits from 167 MB to 134 MB.
@@ -207,11 +208,14 @@ const kitRoot = "/node_modules/";
  */
 const hiddenKitRoot = "/.kit/node_modules/";
 
-/** An App file a check reads: TypeScript, declarations included. */
-const checkedFile = /^(?!\/)(?:[^/]+\/)*[^/]+\.tsx?$/u;
+/** An App file a check reads: TypeScript, declarations included, by a path of `/` alone. */
+const checkedFile = /^(?!\/)(?:[^/\\]+\/)*[^/\\]+\.tsx?$/u;
 
-/** What no App file's path holds: a place the check's own files are. */
-const reservedSegment = /(?:^|\/)(?:node_modules|\.kit)(?:\/|$)/u;
+/**
+ * What no App file's path holds: a place the check's own files are, or a
+ * segment that would lead elsewhere as the file system reads it.
+ */
+const reservedSegment = /(?:^|\/)(?:node_modules|\.kit|\.{1,2})(?:\/|$)/u;
 
 const severities: Partial<Record<number, Diagnostic["severity"]>> = {
   0: "warning",
@@ -498,8 +502,9 @@ export const typeCheck = (
     {
       ...host,
       readFile: (path) => {
-        read.add(path);
-        return host.readFile(path);
+        const bytes = host.readFile(path);
+        read.add(normalized(path));
+        return bytes;
       },
     },
     {

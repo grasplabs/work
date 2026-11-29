@@ -193,6 +193,10 @@ describe("what a check counts", () => {
       { ".kit/node_modules/given/index.d.ts": "export type Given = 2;\n" },
       { "tsconfig.json": "{}" },
       { "/absolute.ts": "export {};\n" },
+      // Paths that lead into the kit as its file system reads them.
+      { "node_modules\\given\\index.d.ts": "export type Given = 2;\n" },
+      { "src/../node_modules/given/index.d.ts": "export type Given = 2;\n" },
+      { "./src/given.ts": "export type Given = 2;\n" },
     ];
     expect(
       strays.map((files) =>
@@ -200,12 +204,7 @@ describe("what a check counts", () => {
           ({ rule, severity }) => `${rule} ${severity}`
         )
       )
-    ).toStrictEqual([
-      ["check error"],
-      ["check error"],
-      ["check error"],
-      ["check error"],
-    ]);
+    ).toStrictEqual(strays.map(() => ["check error"]));
   });
 });
 
