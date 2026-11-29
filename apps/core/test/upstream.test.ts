@@ -165,6 +165,12 @@ describe("a page's watch of an object", () => {
     const subject = newSubject();
     const ended: string[] = [];
     const watches: Disposable[] = [];
+    // Every page opens at the same millisecond, as pages opened at once
+    // do on a Worker's clock, which stands still between I/O.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     for (let page = 0; page <= 20; page += 1) {
       // oxlint-disable-next-line no-await-in-loop -- in order, oldest first
       const watch = await follow(subject, "person", quiet, (code) => {
