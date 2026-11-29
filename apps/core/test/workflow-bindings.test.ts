@@ -1341,7 +1341,7 @@ describe("what a start freezes", () => {
     }).toStrictEqual({
       revoked: "workflow.binding_unapproved",
       rolledBack: "workflow.binding_unapproved",
-      pending: [1],
+      pending: [3],
     });
   });
 

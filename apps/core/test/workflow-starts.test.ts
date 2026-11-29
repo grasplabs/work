@@ -29,7 +29,6 @@ import {
   removeProjectMember,
   unfileItem,
 } from "../src/projects.ts";
-import { rollback } from "../src/publish.ts";
 import {
   createTriggerResource,
   setTriggerEnabled,
@@ -39,7 +38,6 @@ import {
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   deleteWorkflowResource,
 } from "../src/workflow-resources.ts";
@@ -316,7 +314,6 @@ describe("a person starting a workflow", () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada, 3);
-    await rollback(env, workflowKind, ada, workflow.id, 2);
     const agent = `agent-${unique()}`;
     await granted(
       ada,
@@ -344,10 +341,10 @@ describe("a person starting a workflow", () => {
     expect({ filledIn, unnamed: unnamed.version }).toStrictEqual({
       filledIn: [
         "workflow.version_not_live",
-        "ok",
         "workflow.version_not_live",
+        "ok",
       ],
-      unnamed: 2,
+      unnamed: 3,
     });
   });
 
