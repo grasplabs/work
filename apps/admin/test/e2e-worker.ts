@@ -18,8 +18,9 @@
  *   `POST /__e2e/seed-organizations` an organization's journeys' and
  *   `POST /__e2e/seed-create` the create journey's (test/e2e-seed.ts).
  *   `POST /__e2e/tick` runs the cron's rollout pass once.
- *   `POST /__e2e/approve` approves the move of Stable that waits, as a
- *   second staff member: the dev bypass is one person, who can't.
+ *   `POST /__e2e/approve` approves the change that waits, as a second
+ *   staff member: the dev bypass is one person, who can't. The move of
+ *   Stable, or with `?client=<id>` that organization's pin or move.
  *   `POST /__e2e/core` holds a seeded core's snapshot answer for a while,
  *   or lets it answer at once again, and answers how many snapshots it
  *   answered so far.
@@ -167,7 +168,15 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/approve" && request.method === "POST") {
-      await approveRequest(env, approver, await waitingRequest(env));
+      const client = url.searchParams.get("client");
+      await approveRequest(
+        env,
+        approver,
+        await waitingRequest(
+          env,
+          client === null ? "channel:stable" : `client:${client}`
+        )
+      );
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/seed-create" && request.method === "POST") {

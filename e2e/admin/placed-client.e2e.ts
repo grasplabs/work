@@ -73,14 +73,19 @@ test("staff pin a placed client, unpin it and offboard it", async ({
 }) => {
   const { clientId, releaseIds } = await seed(request);
   const [stable, newer] = releaseIds;
+  // It follows Stable: a pin or unpin waits for a second staff member,
+  // whom the dev bypass (one person) can't be, so the hook approves it.
   const pinning = async (releaseId: string | null): Promise<void> => {
     await visit(page, `/organizations/${clientId}/setup?tab=releases`);
     if (releaseId === null) {
       await page.getByRole("button", { name: "Unpin" }).click();
-      return;
+    } else {
+      await page.getByLabel("Pin it to").selectOption(releaseId);
+      await page.getByRole("button", { name: "Pin", exact: true }).click();
     }
-    await page.getByLabel("Pin it to").selectOption(releaseId);
-    await page.getByRole("button", { name: "Pin", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Review" })).toBeVisible();
+    const approved = await request.post(`/__e2e/approve?client=${clientId}`);
+    expect(approved.status()).toBe(204);
   };
   const hostingDone = async (releaseId: string): Promise<void> => {
     await doneOn(page, request, clientId, releaseId);
