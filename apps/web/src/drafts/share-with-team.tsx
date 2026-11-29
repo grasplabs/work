@@ -171,9 +171,13 @@ const useReview = (
   const [reads, setReads] = useState(0);
   const [read, setRead] = useState<{
     key: string;
-    /** Which read it was, counted as they are asked for. */
+    /**
+     * Which read it was, counted as they are asked for: no read asked for
+     * before it replaces it.
+     */
     asked: number;
-    read: ReviewRead;
+    /** None once Try again dropped it, until the read it asked for lands. */
+    read?: ReviewRead;
   }>();
   const asks = useRef(0);
   useEffect(() => {
@@ -202,9 +206,10 @@ const useReview = (
   }, [core, kind, id, revision, reads, reading]);
   return {
     read: read?.key === key ? read.read : undefined,
-    // The dialog says it is checking until the new read lands.
+    // The dialog says it is checking until the new read lands, which is
+    // the next asked for: none asked for before it may replace it.
     again: () => {
-      setRead(undefined);
+      setRead({ key, asked: asks.current + 1 });
       setReads((before) => before + 1);
     },
   };

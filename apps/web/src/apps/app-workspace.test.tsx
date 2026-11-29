@@ -2230,6 +2230,72 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("takes only Try again's check once a check still building failed, never one asked for before it that lands after", async () => {
+    const before = Promise.withResolvers<Reviewed>();
+    const building = Promise.withResolvers<Reviewed>();
+    const retry = Promise.withResolvers<Reviewed>();
+    const answers = [before, before, building, building, retry, retry];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-retrying",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    // Opened, closed while its check runs, and opened again: that check
+    // is still building.
+    await press(publishButton());
+    await press(panelButton("Cancel"));
+    await press(publishButton());
+    await act(async () => {
+      building.reject(pageErrors.create("page.build_slow"));
+      await Promise.resolve();
+    });
+    await settled();
+    await press(panelButton("Try again"));
+    // The first check lands while Try again's runs.
+    await act(async () => {
+      before.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+    const retrying = {
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    await act(async () => {
+      retry.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      retrying,
+      checked: { facts: facts(), publish: off(panelButton("Publish")) },
+      left: answers.length,
+    }).toStrictEqual({
+      retrying: {
+        facts: ["None yet", "Only its builders", "Checking it…"],
+        publish: true,
+      },
+      checked: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        publish: false,
+      },
+      left: 0,
+    });
+  });
+
   it("shares the App from Share's dialog with whom the builder adds, publishing nothing, as its Sharing settings do", async () => {
     const fake = fakeApps({ currentVersion: 1 });
     const published: unknown[][] = [];
