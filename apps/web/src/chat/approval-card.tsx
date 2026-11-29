@@ -126,16 +126,19 @@ const Meta = ({ call }: { call: CardCall }) => {
 /**
  * One call as a row: its mark, its sentence and quiet line, and its
  * answers or how it stands. `ids`: the IDs of its status and of why it can
- * only be declined, which the card names.
+ * only be declined, which the card names. Why a decision of it didn't go
+ * through can be dismissed once nothing of it can be answered.
  */
 const CallRow = ({
   call,
   onDecide,
+  onDismiss,
   alone,
   ids,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
+  onDismiss: (id: string) => void;
   alone: boolean;
   ids: CallIds;
 }) => {
@@ -198,7 +201,17 @@ const CallRow = ({
             </span>
           </ItemDescription>
         ) : null}
-        <FailureLine>{call.failure}</FailureLine>
+        <FailureLine
+          {...(waiting
+            ? {}
+            : {
+                onClose: () => {
+                  onDismiss(call.id);
+                },
+              })}
+        >
+          {call.failure}
+        </FailureLine>
       </ItemContent>
       <ItemActions>
         {waiting ? (
@@ -220,11 +233,13 @@ const CallRow = ({
 const Call = ({
   call,
   onDecide,
+  onDismiss,
   alone,
   ids,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
+  onDismiss: (id: string) => void;
   alone: boolean;
   ids: CallIds;
 }) =>
@@ -236,23 +251,32 @@ const Call = ({
       onDecide={onDecide}
     />
   ) : (
-    <CallRow alone={alone} call={call} ids={ids} onDecide={onDecide} />
+    <CallRow
+      alone={alone}
+      call={call}
+      ids={ids}
+      onDecide={onDecide}
+      onDismiss={onDismiss}
+    />
   );
 
 /**
  * Every call one step holds: one alone as its row or draft, two or more
  * on one card, approved all at once from its corner. `onDecide` is told
  * each answer as it is pressed; the card shows what it is then given.
- * Two calls of one sentence are named by their place too, so no two
- * controls share a name. Nothing over the rows comes or goes as a call
- * changes, so no control moves under the pointer.
+ * `onDismiss` is told a call's failure the person dismissed. Two calls
+ * of one sentence are named by their place too, so no two controls share
+ * a name. Nothing over the rows comes or goes as a call changes, so no
+ * control moves under the pointer.
  */
 export const ApprovalCard = ({
   calls: given,
   onDecide: decide,
+  onDismiss,
 }: {
   calls: readonly CardCall[];
   onDecide: (decisions: CallDecision[]) => void;
+  onDismiss: (id: string) => void;
 }) => {
   const { t } = useLingui();
   const prefix = useId();
@@ -290,7 +314,15 @@ export const ApprovalCard = ({
   });
   const [only] = calls;
   if (calls.length === 1 && only !== undefined) {
-    return <Call alone call={only} ids={idsOf(only)} onDecide={onDecide} />;
+    return (
+      <Call
+        alone
+        call={only}
+        ids={idsOf(only)}
+        onDecide={onDecide}
+        onDismiss={onDismiss}
+      />
+    );
   }
   const waiting = calls.filter(isWaiting);
   const count = waiting.length;
@@ -335,6 +367,7 @@ export const ApprovalCard = ({
               ids={idsOf(call)}
               key={call.id}
               onDecide={onDecide}
+              onDismiss={onDismiss}
             />
           ))}
         </ItemGroup>

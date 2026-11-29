@@ -143,23 +143,28 @@ const note: HeldAppCall = {
 
 /**
  * The chat's waiting calls, read again each time a bump of `bumps` says
- * what waits changed, as core's `ChatUpdate.held` does.
+ * what waits changed, as core's `ChatUpdate.held` does; its turn runs
+ * from the start if `running`, and as each of `runs` says since.
  */
 const Page = ({
   bumps,
+  runs,
   onConfirmed,
-  running,
+  running: from,
 }: {
   bumps: (() => void)[];
+  runs: ((on: boolean) => void)[];
   onConfirmed: () => void;
   running: boolean;
 }) => {
   const [version, setVersion] = useState(0);
+  const [running, setRunning] = useState(from);
   useEffect(() => {
     bumps.push(() => {
       setVersion((was) => was + 1);
     });
-  }, [bumps]);
+    runs.push(setRunning);
+  }, [bumps, runs]);
   return (
     <>
       {/* Where the person types: the chat's box, outside the card. */}
@@ -190,8 +195,8 @@ type Answer = (
  * `reasons`: why a call waits again, refused as it ran, as core's code.
  * `appFailure`: why core's confirmation of an App write fails once it took
  * the write, which then no longer waits. `hold` changes what connect holds
- * of the calls; `end` ends the step; `changed` says what waits changed, as
- * core's `ChatUpdate.held` does.
+ * of the calls; `end` ends the step; `run` starts or ends the chat's turn;
+ * `changed` says what waits changed, as core's `ChatUpdate.held` does.
  */
 const shown = async (
   actions: readonly PendingAction[],
@@ -270,11 +275,13 @@ const shown = async (
     ): Promise<T> => await work(session),
   };
   const bumps: (() => void)[] = [];
+  const runs: ((on: boolean) => void)[] = [];
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
         <Page
           bumps={bumps}
+          runs={runs}
           onConfirmed={() => {
             carriedOn.push("chat-1");
           }}
@@ -307,6 +314,15 @@ const shown = async (
     },
     end: () => {
       ended = true;
+    },
+    /** The chat's turn starts (`true`) or ends. */
+    run: async (on: boolean) => {
+      act(() => {
+        for (const set of runs) {
+          set(on);
+        }
+      });
+      await settled();
     },
     changed: async () => {
       act(() => {
@@ -500,13 +516,15 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ host: false, withheld: true, approves: [false] });
   });
 
-  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, and send it for exactly the input shown", async () => {
+  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {
     const endsAt = "2026-11-15T23:00:00.000Z";
+    const long = "jan.devries@noordkade-holding.example-mail-relay.test";
     const more = action({
       ...email,
       endsAt,
       input: JSON.stringify({
         ...mailInput,
+        cc: [long],
         forwardTo: "eve@evil.test",
         thread_id: "thread-4",
       }),
@@ -515,7 +533,13 @@ describe("a step's held calls", () => {
 
     const text = pageText();
     const seen = {
-      to: text.includes("ben@acme.test"),
+      // Each its own chip, never kept to one line or cut with an ellipsis.
+      recipients: [
+        ...document.querySelectorAll("dl:first-of-type dd > span"),
+      ].map((each) => ({
+        address: each.textContent,
+        cut: each instanceof HTMLElement && isCut(each),
+      })),
       subject: text.includes("Invoice INV-7"),
       body: document.body.innerHTML.includes("The invoice is attached."),
       from: text.includes("From") && text.includes("sanne@noordkade.test"),
@@ -529,7 +553,10 @@ describe("a step's held calls", () => {
 
     expect({ seen, decides }).toStrictEqual({
       seen: {
-        to: true,
+        recipients: [
+          { address: "ben@acme.test", cut: false },
+          { address: long, cut: false },
+        ],
         subject: true,
         body: true,
         from: true,
@@ -543,7 +570,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its place named", async () => {
+  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
     const event = (id: string, start: string) =>
       action({
         id,
@@ -552,7 +579,7 @@ describe("a step's held calls", () => {
         input: JSON.stringify({
           subject: "Review",
           start,
-          end: "2026-12-04T15:00",
+          end: "2027-01-08T15:00",
           timeZone: "Europe/Amsterdam",
           location: "Room 4",
         }),
@@ -565,8 +592,8 @@ describe("a step's held calls", () => {
         input: JSON.stringify({ title: "Chase Kestrel", due: "2026-02-30" }),
         description: describing("task"),
       }),
-      event("pending-7", "2026-12-04T14:00:00Z"),
-      event("pending-8", "2026-12-04T14:00:30"),
+      event("pending-7", "2027-01-08T14:00:00Z"),
+      event("pending-8", "2027-01-08T14:00:30"),
     ]);
     await press(/^Details: Add a task/u);
     await press(/^Details: Put an event in your calendar, 2 of 3/u);
@@ -579,9 +606,10 @@ describe("a step's held calls", () => {
         .map((each) => each.textContent)
         .filter((words) => words === "Add task" || words === "Create event"),
       due: values.has("2026-02-30"),
-      utc: values.has("2026-12-04T14:00:00Z"),
-      // The input's own wall-clock times, never moved to the reader's zone.
-      time: /2:00\sPM → 3:00\sPM/u.test(pageText()),
+      utc: values.has("2027-01-08T14:00:00Z"),
+      // The input's own day, with its year, and wall-clock times, never
+      // moved to the reader's zone.
+      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(pageText()),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
     }).toStrictEqual({
@@ -803,9 +831,9 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reasons: 2, all: "Approve all" });
   });
 
-  it("keep why a decision didn't go through on its card once nothing of it waits any more, the turn over too: an App write core took as it failed, a step that ended", async () => {
+  it("keep why a decision didn't go through on its card once nothing of it waits any more, the turn that held it over too, until the next turn ends or it is dismissed: an App write core took as it failed, a step that ended", async () => {
+    // The step waits inside the chat's running turn.
     const page = await shown([issue], {
-      running: false,
       apps: [note],
       appFailure: "The App couldn't make that change.",
       answer: async () => {
@@ -818,22 +846,42 @@ describe("a step's held calls", () => {
     await press("Approve: Make a change in this App");
     await press("Approve: Create issue");
     await page.changed();
+    await page.run(false);
+    const reasons = (): boolean[] =>
+      ["The App couldn't make that change.", "This step has ended."].map(
+        (reason) => pageText().includes(reason)
+      );
 
-    const text = pageText();
-    expect({
-      app: text.includes("The App couldn't make that change."),
-      step: text.includes("This step has ended."),
+    const turnOver = {
+      reasons: reasons(),
       answers: answersOf(),
       where: [...document.querySelectorAll("[role=img]")].map((each) =>
         each.getAttribute("aria-label")
       ),
-      carriedOn: page.carriedOn,
-    }).toStrictEqual({
-      app: true,
-      step: true,
-      answers: [],
-      where: ["Linear", "Notes"],
-      carriedOn: [],
+      carriedOn: [...page.carriedOn],
+    };
+    // Nothing of the step's call can be answered: only dismissed.
+    const stepReason = [...document.querySelectorAll("button")].find(
+      (each) => each.getAttribute("aria-label") === "Dismiss"
+    );
+    await act(async () => {
+      stepReason?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    const dismissed = reasons();
+    await page.run(true);
+    await page.run(false);
+
+    expect({ turnOver, dismissed, nextTurnOver: reasons() }).toStrictEqual({
+      turnOver: {
+        reasons: [true, true],
+        answers: [],
+        where: ["Linear", "Notes"],
+        carriedOn: [],
+      },
+      dismissed: [true, false],
+      nextTurnOver: [false, false],
     });
   });
 

@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -367,6 +368,7 @@ export const DetailsToggle = ({
   name,
   more,
   inline = false,
+  style,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -374,6 +376,7 @@ export const DetailsToggle = ({
   name: string;
   more: number;
   inline?: boolean;
+  style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
   const chevron = (
@@ -410,6 +413,7 @@ export const DetailsToggle = ({
       }
       onClick={onToggle}
       size={inline ? "xs" : "sm"}
+      style={style}
       variant="ghost"
     >
       {words}

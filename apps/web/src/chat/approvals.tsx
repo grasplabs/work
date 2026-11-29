@@ -396,21 +396,34 @@ const sameStep = (
 ): ChatHeldStep | null =>
   step !== null && step.step === group?.step ? step : null;
 
+/** Why a press didn't go through, and in which of the chat's turns. */
+interface Failure {
+  reason: string;
+  turn: number;
+}
+
 /** What the person pressed here, and why a press of theirs didn't go through. */
 interface Presses {
   choices: ReadonlyMap<string, Choice>;
-  failures: ReadonlyMap<string, string>;
+  failures: ReadonlyMap<string, Failure>;
+  /** How many of the chat's turns began while the card was drawn. */
+  turn: number;
 }
-
-const noPresses: Presses = { choices: new Map(), failures: new Map() };
 
 /**
  * The person's presses: each shown at once (`choose`), back with core's
  * reason when it was refused (`rollBack`), a call decided elsewhere as
  * that (`elsewhere`), a call that waits again as theirs again (`forget`).
+ * A reason lasts a turn's worth of time: the turn it is told in ends
+ * (`settle`) with it still shown, and the next one without it, unless the
+ * person dismisses it first (`dismiss`).
  */
 const usePresses = () => {
-  const [presses, setPresses] = useState<Presses>(noPresses);
+  const [presses, setPresses] = useState<Presses>({
+    choices: new Map(),
+    failures: new Map(),
+    turn: 0,
+  });
   const change = (
     ids: readonly string[],
     {
@@ -431,10 +444,10 @@ const usePresses = () => {
         if (reason === undefined) {
           failures.delete(id);
         } else {
-          failures.set(id, reason);
+          failures.set(id, { reason, turn: was.turn });
         }
       }
-      return { choices, failures };
+      return { ...was, choices, failures };
     });
   };
   return {
@@ -459,8 +472,32 @@ const usePresses = () => {
     forget: (ids: readonly string[]) => {
       change(ids);
     },
-    clear: () => {
-      setPresses(noPresses);
+    dismiss: (id: string) => {
+      setPresses((was) => {
+        const failures = new Map(was.failures);
+        failures.delete(id);
+        return { ...was, failures };
+      });
+    },
+    /** The calls whose reason was told in the turn that runs or ran last. */
+    lasting: (): ReadonlySet<string> =>
+      new Set(
+        [...presses.failures]
+          .filter(([, { turn }]) => turn === presses.turn)
+          .map(([id]) => id)
+      ),
+    begin: () => {
+      setPresses((was) => ({ ...was, turn: was.turn + 1 }));
+    },
+    /** The turn ended with nothing waiting: only its own reasons stay. */
+    settle: () => {
+      setPresses((was) => ({
+        choices: new Map(),
+        failures: new Map(
+          [...was.failures].filter(([, { turn }]) => turn === was.turn)
+        ),
+        turn: was.turn,
+      }));
     },
   };
 };
@@ -579,10 +616,21 @@ const Approvals = ({
     carrying.size === 0;
   if (running !== ran) {
     setRan(running);
-    if (settled) {
-      setGroup(undefined);
-      setApps([]);
-      presses.clear();
+    if (running) {
+      presses.begin();
+    } else if (settled) {
+      // Only the calls whose reason stays keep their place.
+      const lasting = presses.lasting();
+      setGroup((was) =>
+        was === undefined
+          ? undefined
+          : {
+              ...was,
+              actions: was.actions.filter(({ id }) => lasting.has(id)),
+            }
+      );
+      setApps((was) => was.filter(({ id }) => lasting.has(id)));
+      presses.settle();
     }
   }
   const decideStep = async (decisions: CallDecision[]): Promise<void> => {
@@ -662,7 +710,7 @@ const Approvals = ({
         action.endsAt
       ),
       refusal === null || refusal === undefined
-        ? presses.failures.get(action.id)
+        ? presses.failures.get(action.id)?.reason
         : reasonText(refusal),
       sourceNames,
       words
@@ -678,13 +726,12 @@ const Approvals = ({
         presses.choices.get(call.id),
         carrying.has(call.id)
       ),
-      presses.failures.get(call.id),
+      presses.failures.get(call.id)?.reason,
       words
     )
   );
   // A card stays while a decision of it didn't go through, nothing waiting
-  // on it and the turn over too, so its person sees why: until the next
-  // turn ends with nothing waiting.
+  // on it and the turn over too, so its person sees why (`usePresses`).
   const shows = (calls: readonly CardCall[]): boolean =>
     calls.length > 0 &&
     (!settled || calls.some(({ failure }) => failure !== undefined));
@@ -705,6 +752,9 @@ const Approvals = ({
           onDecide={(decisions) => {
             void decideStep(decisions);
           }}
+          onDismiss={(id) => {
+            presses.dismiss(id);
+          }}
         />
       ) : null}
       {shows(appCalls) ? (
@@ -712,6 +762,9 @@ const Approvals = ({
           calls={appCalls}
           onDecide={(decisions) => {
             void decideApps(decisions);
+          }}
+          onDismiss={(id) => {
+            presses.dismiss(id);
           }}
         />
       ) : null}

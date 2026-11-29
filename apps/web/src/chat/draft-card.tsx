@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
 import { Text } from "@grasp-os/ui/components/text";
@@ -87,6 +86,20 @@ const styles = stylex.create({
     hyphens: "none",
   },
   people: { display: "flex", flexWrap: "wrap", gap: space["1"] },
+  // A recipient as a label's chip, a pill (Badge's secondary label, which
+  // keeps to one line and cuts it): whole, its lines broken anywhere and
+  // its corners rounded as a status Badge's, so an address always shows
+  // to its end.
+  person: {
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    paddingInline: space.badgeLabelPadding,
+    paddingBlock: `calc((${size.badgeLabelHeight} - ${font.textSmLine}) / 2)`,
+    borderRadius: `calc(${size.badgeLabelHeight} / 2)`,
+    backgroundColor: colors.badgeSecondary,
+    fontWeight: font.weightMedium,
+    overflowWrap: "anywhere",
+  },
   // A message, a note: its own lines, whole.
   text: {
     margin: 0,
@@ -123,29 +136,33 @@ const styles = stylex.create({
     alignSelf: "center",
     color: colors.mutedForeground,
   },
+  // Decline and Details at the start, the action at the end, on every
+  // line the foot wraps to.
   foot: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: space["2"],
     paddingBlockStart: space["3"],
     borderBlockStartWidth: 1,
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
   },
-  // The foot's end: the action, and when it ends unanswered before it.
-  main: { marginInlineStart: "auto" },
+  start: { marginInlineEnd: "auto" },
 });
 
 /**
- * An event's time, as the page's language writes it: its day, then from
- * and to, each in UTC, the frame its wall-clock times are in (held-drafts.ts).
+ * An event's time, as the page's language writes it: its day, its year
+ * too (the value most easily wrong), then from and to, each in UTC, the
+ * frame its wall-clock times are in (held-drafts.ts).
  */
 const whenOf = (from: Date, to: Date): string => {
   const day = new Intl.DateTimeFormat(i18n.locale, {
     weekday: "short",
     day: "numeric",
     month: "short",
+    year: "numeric",
     timeZone: "UTC",
   });
   const time = new Intl.DateTimeFormat(i18n.locale, {
@@ -194,9 +211,9 @@ const People = ({ name, people }: { name: string; people: string[] }) =>
       <dd {...stylex.props(styles.value, styles.people)}>
         {people.map((person, index) => (
           // By place: an address may stand twice.
-          <Badge key={index} variant="secondary">
+          <span key={index} {...stylex.props(styles.person)}>
             {person}
-          </Badge>
+          </span>
         ))}
       </dd>
     </div>
@@ -345,9 +362,10 @@ export const DraftView = ({
             setOpen(!open);
           }}
           open={open}
+          style={styles.start}
         />
         {call.endsAt === undefined ? null : (
-          <Text as="span" color="muted" size="sm" style={styles.main}>
+          <Text as="span" color="muted" size="sm">
             <EndsAt at={call.endsAt} />
           </Text>
         )}
@@ -357,7 +375,6 @@ export const DraftView = ({
             onDecide([{ id: call.id, approve: true }]);
           }}
           size="sm"
-          {...(call.endsAt === undefined ? { style: styles.main } : {})}
           variant="success"
         >
           {make}
