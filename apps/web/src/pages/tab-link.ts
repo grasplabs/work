@@ -1,16 +1,18 @@
 import type { CoreConnection, SessionEnded } from "../core-connection.ts";
 import type { Session } from "../core.ts";
+import { isTransient, retrying } from "../core.ts";
 import { VersionFeed } from "./app-versions.ts";
 import type { VersionListener } from "./app-versions.ts";
-import { CoreLink, retryingOn } from "./core-link.ts";
 
 // How an App frame reaches core: over the tab's one connection, the
 // shell's own (core-connection.ts, spec 11.2), so a tab holds one
-// authenticated connection however many frames it opens, and one reading
-// of the person's session. Each frame still gets its own bridge and its
-// own way to its App on that connection (core's `pages.frame`), never
-// the connection itself, and closing a frame lets go of those, never of
-// the connection: it stays for the tab's life.
+// authenticated connection however many frames it opens, a running App's
+// page and a draft's preview alike, and one reading of the person's
+// session. Each frame still gets its own bridge and its own way to its
+// App on that connection (core's `pages.frame`), never the connection
+// itself, and closing a frame lets go of those, and in core of everything
+// the frame followed through them (its live queries, the callbacks its
+// calls passed), never of the connection: it stays for the tab's life.
 //
 // The connection is for one person. Once their session ends (signed out,
 // revoked, or someone else signed in on the browser), or a frame learns
@@ -20,6 +22,46 @@ import { CoreLink, retryingOn } from "./core-link.ts";
 // (page-host.ts).
 
 type Ended = (why: SessionEnded) => void;
+
+/**
+ * The pauses before trying again what a frame needs to start, such as its
+ * open: growing, but only a few, so a page whose core keeps failing says
+ * so. Jittered, so frames whose calls failed together, as when core
+ * restarts, don't all ask again at the same moment.
+ */
+const startRetryMs = [1000, 2000, 4000] as const;
+
+/**
+ * Runs `run` on the session `session` waits for, and a few times again,
+ * with a growing pause, while it fails in a way that may pass (core
+ * failing, or the connection breaking) and the frame is still `open`,
+ * which is checked again right before each `run`. After a break, the next
+ * try waits for the connection made again, for as long as that takes. Not
+ * getting a session at all fails at once: the frame left, or the person's
+ * session ended.
+ */
+const retryingOn = async <T>(
+  session: () => Promise<Session>,
+  run: (session: Session) => Promise<T>,
+  open: () => boolean
+): Promise<T> => {
+  let connected = false;
+  return await retrying(
+    async () => {
+      connected = false;
+      const current = await session();
+      // Checked in the turn `run` is called: a frame that left while the
+      // session came sends nothing.
+      if (!open()) {
+        throw new Error("The frame was stopped.");
+      }
+      connected = true;
+      return await run(current);
+    },
+    startRetryMs.map((ms) => ms / 2 + (Math.random() * ms) / 2),
+    (failure) => connected && open() && isTransient(failure)
+  );
+};
 
 /** Each tab connection's subscriptions to its Apps' versions. */
 const feeds = new WeakMap<CoreConnection, VersionFeed>();
@@ -111,27 +153,6 @@ export const tabLink = (core: CoreConnection, onEnded: Ended): Joined => {
     leave: () => {
       stopListening();
       left.abort(new Error("The frame was stopped."));
-    },
-  };
-};
-
-/**
- * A link of one frame's own, closed when the frame leaves: for a draft's
- * preview, as core keeps what the preview follows (its live queries, its
- * streams) per connection, with no capability of the frame's own to let
- * go of them, so only closing its connection when the preview stops
- * releases them. Ending it ends the preview alone.
- */
-export const ownLink = (onEnded: Ended): Joined => {
-  const link = new CoreLink(onEnded);
-  return {
-    link,
-    end: (why) => {
-      link.close();
-      onEnded(why);
-    },
-    leave: () => {
-      link.close();
     },
   };
 };

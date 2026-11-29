@@ -48,6 +48,8 @@ import { ChatPanel } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { CoreConnection } from "../core-connection.ts";
+import type { SessionEnded, Waiting } from "../core-connection.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -374,6 +376,14 @@ const opened = async (
     publish: async ({ id }: Subject, revision: number) =>
       liveOf(await publish(id, revision)),
   };
+  const tab = new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    watchPage: () => {
+      // The page never comes back here.
+    },
+  });
   const core = {
     withSession: async <T,>(
       action: (session: {
@@ -391,11 +401,17 @@ const opened = async (
         chats,
         pendingActions,
       }),
-    // The live App's page joins the tab's connection, which never
-    // answers here: it stays on its way.
-    onEnded: () => () => {},
-    session: async () => await Promise.withResolvers<never>().promise,
-    person: async () => await Promise.withResolvers<never>().promise,
+    // What a frame joins (tab-link.ts), the live App's page and the
+    // draft's preview alike: the tab's connection over the page's own
+    // socket, which a test's core answers (`socketsTo`).
+    onEnded: (onEnded: (why: SessionEnded) => void) => tab.onEnded(onEnded),
+    end: (why: SessionEnded) => {
+      tab.end(why);
+    },
+    session: async (signal?: AbortSignal, waiting?: Waiting) =>
+      await tab.session(signal, waiting),
+    person: async (signal?: AbortSignal, waiting?: Waiting) =>
+      await tab.person(signal, waiting),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
