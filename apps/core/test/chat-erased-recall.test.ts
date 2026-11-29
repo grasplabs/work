@@ -2239,7 +2239,9 @@ describe("what a chat's code read of an erased member's card", () => {
       ];
       await answeringProvider(() => replies.shift());
       const { chat, ask } = await chats.newChat();
-      // The chat's object refuses to keep a memory's pin with a run.
+      // The chat's object refuses to keep a memory's pin with a run, its
+      // tables made as it first serves the chat.
+      await chatObjectOf(chats.stub, chat.id).chatState();
       await runInDurableObject(
         chatObjectOf(chats.stub, chat.id),
         (_instance, state) => {
