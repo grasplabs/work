@@ -277,7 +277,7 @@ const connectCall = (
     where,
     what,
     ...(visits === undefined ? {} : { addresses: visits.map(shownVisibly) }),
-    private: action.privateRead === true,
+    ...(action.warning === undefined ? {} : { warning: action.warning }),
     ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
     ...(draft === undefined ? {} : { draft }),
     ...(shown
@@ -319,7 +319,6 @@ const keptCall = (
     id,
     where,
     what,
-    private: false,
     technical: "",
     ...(state.is === "waiting"
       ? { withheld: unread ? "unchecked" : "revoked" }
@@ -387,7 +386,7 @@ const appCall = (
     id: seen.id,
     what: words.app(seen.kind),
     // Held because the chat read what only its person may read (GRA-1843).
-    private: true,
+    warning: "privateRead",
     ...shown,
     state,
     ...(failure === undefined ? {} : { failure }),

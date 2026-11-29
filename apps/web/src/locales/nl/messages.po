@@ -20660,6 +20660,14 @@ msgstr "Waar de tijd naartoe gaat"
 msgid "Where the work passes on"
 msgstr "Waar het werk wordt doorgegeven"
 
+#: src/chat/held-writes.tsx
+msgid "Where this came from couldn't be checked: look at it closely before you confirm it"
+msgstr "Waar dit vandaan komt, kon niet worden gecontroleerd: bekijk het goed voordat je het bevestigt"
+
+#: src/chat/approval-parts.tsx
+msgid "Where this came from couldn't be checked. Look at it closely before you approve it."
+msgstr "Waar dit vandaan komt, kon niet worden gecontroleerd. Bekijk het goed voordat je het goedkeurt."
+
 #: src/interview/destination.tsx
 msgid "Where your lines go"
 msgstr "Waar je regels naartoe gaan"

@@ -813,6 +813,30 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
+    "refuses a held write once another agent took the chat over, and runs nothing",
+    slow,
+    async () => {
+      const notes = await heldNote();
+      // Another of the company's agents answers in the chat now.
+      await runInDurableObject(notes.chats.stub, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE chats SET agent_id = ? WHERE id = ?",
+          `agent-${unique()}`,
+          notes.chat.id
+        );
+      });
+
+      expect({
+        confirmed: await confirmedAsShown(notes),
+        after: await notes.titles(),
+      }).toStrictEqual({
+        confirmed: "permission.context_invalid",
+        after: [],
+      });
+    }
+  );
+
+  it(
     "takes exactly one of a confirm and a decline sent at once, and runs the write at most once",
     slow,
     async () => {

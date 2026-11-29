@@ -1939,12 +1939,13 @@ export interface PendingAction {
   /** The chat, App or run it came from. */
   context: WorkContext;
   /**
-   * Only as core lists it: from a chat that read what only its person may
-   * read by now (core's private-reads.ts), or from a context that can no
-   * longer be read. What it sends out may carry that: show the person a
-   * warning.
+   * Only as core lists it, what to warn the person of before they confirm
+   * it: `privateRead`, it comes from a chat that read what only its person
+   * may read by now (core's private-reads.ts), so what it sends out may
+   * carry that; `unknown`, where it comes from couldn't be checked (a
+   * context that can't be read, an App's action naming no version).
    */
-  privateRead?: true;
+  warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
    * (core's ungranted-reads.ts), held because it would visit a web address.

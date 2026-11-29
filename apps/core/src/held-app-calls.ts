@@ -11,7 +11,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import { readDenied } from "./agent-person.ts";
-import { chatAuthority } from "./agent-scope.ts";
+import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
@@ -21,6 +21,7 @@ import type { Member } from "./auth/identity.ts";
 import { workspace } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 import type { HeldAppCallRow } from "./workspace.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
@@ -208,6 +209,10 @@ const runConfirmed = async (
     }
   };
   await stillAllowed();
+  // The chat is still the hold's agent's to work in, as for its held
+  // connection calls: once another agent took the chat over, the write
+  // it held is refused (`permission.context_invalid`).
+  await requireWorkContext(env, authority, chatContext(scope));
   await appFor(env, person, app, "user");
   // The App's current version runs, as for any call: a hold names the App
   // and its request, never a version, so one published since takes it,

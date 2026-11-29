@@ -492,48 +492,50 @@ export const declinePendingAction = async (
 };
 
 /**
- * Whether `context` is a chat that read what only its person may read
- * (private-reads.ts `mustConfirmForOthers`); `true` for a context that can
- * no longer be read (work-contexts.ts).
+ * What to warn of a held action from `context` (`PendingAction.warning`):
+ * `privateRead` for a chat that read what only its person may read
+ * (private-reads.ts `mustConfirmForOthers`), `unknown` for a context that
+ * couldn't be checked (work-contexts.ts), nothing otherwise.
  */
-const privateOrUnknown = async (
+const warningFor = async (
   env: Env,
   authority: Authority,
   context: WorkContext
-): Promise<boolean> => {
+): Promise<PendingAction["warning"]> => {
   try {
     await requireWorkContext(env, authority, context);
-    return (
-      context.type === "chat" && (await mustConfirmForOthers(env, context))
-    );
+    return context.type === "chat" && (await mustConfirmForOthers(env, context))
+      ? "privateRead"
+      : undefined;
   } catch {
-    return true;
+    return "unknown";
   }
 };
 
 /**
- * `waiting`, each marked `privateRead` when its context is a chat that
- * read what only its person may read: the person is warned before
- * confirming what would now go out from there. A context that can no
- * longer be read is marked too. Each context (and the App or agent in it)
- * is looked up once, however many actions it holds.
+ * `waiting`, each with the warning its context calls for (`warningFor`),
+ * so the person is warned before confirming what would now go out from
+ * there. Each context (and the App or agent in it) is looked up once,
+ * however many actions it holds.
  */
-const withPrivateReads = async (
+const withWarnings = async (
   env: Env,
   userId: string,
   waiting: PendingAction[]
 ): Promise<PendingAction[]> => {
-  const lookups = new Map<string, Promise<boolean>>();
-  const privateNow = async (held: PendingAction): Promise<boolean> => {
+  const lookups = new Map<string, Promise<PendingAction["warning"]>>();
+  const warningNow = async (
+    held: PendingAction
+  ): Promise<PendingAction["warning"]> => {
     const key = JSON.stringify([held.subject, held.context, held.appVersion]);
     let lookup = lookups.get(key);
     if (lookup === undefined) {
       // An App's action names the version whose code asked for it; one
-      // that doesn't can't be confirmed, and is marked.
+      // that doesn't can't be confirmed, nor checked.
       lookup =
         held.subject.type === "app" && held.appVersion === null
-          ? Promise.resolve(true)
-          : privateOrUnknown(
+          ? Promise.resolve("unknown" as const)
+          : warningFor(
               env,
               authoritySchema.parse({
                 subject: held.subject,
@@ -550,9 +552,10 @@ const withPrivateReads = async (
     return await lookup;
   };
   return await Promise.all(
-    waiting.map(async (held) =>
-      (await privateNow(held)) ? { ...held, privateRead: true } : held
-    )
+    waiting.map(async (held) => {
+      const warning = await warningNow(held);
+      return warning === undefined ? held : { ...held, warning };
+    })
   );
 };
 
@@ -621,7 +624,7 @@ export class PendingActionsRpc
       );
       return await withInputsChecked(
         this.#env,
-        await withPrivateReads(this.#env, person.userId, waiting)
+        await withWarnings(this.#env, person.userId, waiting)
       );
     });
   }

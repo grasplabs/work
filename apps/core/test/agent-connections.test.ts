@@ -1837,11 +1837,11 @@ describe("a chat's reads", setUpTime, () => {
       async ({ step, held }) => {
         before = {
           // Warned on its card: the chat read what only its person may read.
-          held: held.map(({ connectionId, action, visits, privateRead }) => ({
+          held: held.map(({ connectionId, action, visits, warning }) => ({
             connectionId,
             action,
             visits,
-            privateRead,
+            warning,
           })),
           searched: await shared.searched(),
           did: await shared.did(),
@@ -1874,7 +1874,7 @@ describe("a chat's reads", setUpTime, () => {
             connectionId: shared.id,
             action: "mail.send",
             visits: undefined,
-            privateRead: true,
+            warning: "privateRead",
           },
         ],
         searched: [`${marker}-leak`],
@@ -1918,7 +1918,7 @@ describe("a chat's reads", setUpTime, () => {
           held: {
             connectionId: held?.connectionId,
             permissionId: held?.permissionId,
-            privateRead: held?.privateRead,
+            warning: held?.warning,
             visits: held?.visits,
             input: z.json().parse(JSON.parse(held?.input ?? "null")),
             others: listed.length - 1,
@@ -1965,7 +1965,7 @@ describe("a chat's reads", setUpTime, () => {
         held: {
           connectionId: web.id,
           permissionId: null,
-          privateRead: undefined,
+          warning: undefined,
           visits: [address],
           input: { url: address },
           others: 0,

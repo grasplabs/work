@@ -747,11 +747,21 @@ describe("a step's held calls", () => {
   });
 
   it("say the warning only for a call that could pass on what the chat read in private", async () => {
-    await shown([issue, action({ id: "pending-9", privateRead: true })]);
+    await shown([issue, action({ id: "pending-9", warning: "privateRead" })]);
 
     expect(
       pageText().split("This chat has read private information").length - 1
     ).toBe(1);
+  });
+
+  it("say that where a call came from couldn't be checked, never that the chat read private information", async () => {
+    await shown([issue, action({ id: "pending-9", warning: "unknown" })]);
+
+    expect({
+      unknown:
+        pageText().split("Where this came from couldn't be checked").length - 1,
+      privately: pageText().includes("This chat has read private information"),
+    }).toStrictEqual({ unknown: 1, privately: false });
   });
 
   it("approve every waiting call with one decision, each for the input it was shown", async () => {

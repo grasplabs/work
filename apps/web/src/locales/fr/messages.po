@@ -20660,6 +20660,14 @@ msgstr "Où va le temps"
 msgid "Where the work passes on"
 msgstr "Où le travail passe la main"
 
+#: src/chat/held-writes.tsx
+msgid "Where this came from couldn't be checked: look at it closely before you confirm it"
+msgstr "Impossible de vérifier d’où cela vient : examinez-le attentivement avant de le confirmer"
+
+#: src/chat/approval-parts.tsx
+msgid "Where this came from couldn't be checked. Look at it closely before you approve it."
+msgstr "Impossible de vérifier d’où cela vient. Examinez-le attentivement avant de l’approuver."
+
 #: src/interview/destination.tsx
 msgid "Where your lines go"
 msgstr "Où vont vos lignes"

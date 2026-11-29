@@ -2,10 +2,12 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectResult, PendingAction } from "@grasp-os/shared/connect";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { bindingsFor } from "../src/bindings.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -213,6 +215,36 @@ describe("a side effect an agent asks for in chat", () => {
         reason: "permission.denied",
       },
     ]);
+  });
+
+  it("warns that where it came from couldn't be checked once its chat is another agent's, and is refused then", async () => {
+    const { owner, chat, mail, send } = await setUp();
+    await send();
+    const before = await heldFor(owner);
+    // Another agent answers in the chat now.
+    await runInDurableObject(
+      workspace(env, chat.workspaceId),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE chats SET agent_id = ? WHERE id = ?",
+          `agent-${unique()}`,
+          chat.chatId
+        );
+      }
+    );
+    const after = await heldFor(owner);
+
+    expect({
+      before: before.warning,
+      after: after.warning,
+      confirmed: await confirm(owner, after),
+      sent: await mail.did(),
+    }).toStrictEqual({
+      before: undefined,
+      after: "unknown",
+      confirmed: "permission.context_invalid",
+      sent: { calls: 0, sent: [] },
+    });
   });
 
   it("is dropped when its person declines it, recorded under them", async () => {
