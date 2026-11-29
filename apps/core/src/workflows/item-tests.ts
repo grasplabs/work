@@ -249,7 +249,7 @@ export const startItemTest = async (
     input
   );
   // A draft moved past the revision refuses the test, not each item.
-  await draftText(env, by, workflow, revision);
+  await draftText(env, workflow, revision);
   const sources = await recentRuns(env, by, workflow.id, items);
   if (sources.length === 0) {
     throw workflowResourceErrors.create("workflow.item_test_empty");

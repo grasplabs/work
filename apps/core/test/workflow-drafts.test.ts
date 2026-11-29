@@ -3,10 +3,12 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
+import { wakeFor } from "../src/alarms.ts";
 import type { DraftChange, Writer } from "../src/draft-store.ts";
 import { draftWatch } from "../src/durable-objects.ts";
+import type { Drafted } from "../src/object-drafts.ts";
 import {
   chatsOfObject,
   checkpointsOfObject,
@@ -674,7 +676,7 @@ describe("a workflow's draft in its own object", () => {
     expect(logged.some(({ id }) => id === held.id)).toBeTruthy();
   });
 
-  it("refuses a change once its audit outbox holds as much as it may, nothing landed", async () => {
+  it("refuses a change once its audit outbox holds as much as it may, nothing landed, and still answers a read", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     const { revision } = await workflowDraft(env, ada, workflow.id);
@@ -694,67 +696,243 @@ describe("a workflow's draft in its own object", () => {
         source: greetingOf(undefined, "Unaudited"),
       })
     );
+    const read = await outcome(workflowDraft(env, ada, workflow.id));
     const landed = await rowsOf(workflow.id, "checkpoints");
     await runInDurableObject(object, (_object, state) => {
       state.storage.sql.exec("DELETE FROM audit_outbox");
     });
 
-    expect({ refused: refused === "ok", landed }).toStrictEqual({
-      refused: false,
+    expect({ refused, read, landed }).toStrictEqual({
+      refused: "audit.outbox_full",
+      read: "ok",
       landed: 0,
     });
   });
 
-  it("arms its alarm with a change it audits, and delivers what it holds at that alarm after a restart, or as it opens", async () => {
+  it("sets its alarm with a change it audits, which delivers it after the object went away, and clears it once nothing is held", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
     const subject = { kind: "workflow", id: workflow.id } as const;
-    const armed = await runInDurableObject(
-      draftWatch(env, subject),
+    const object = draftWatch(env, subject);
+    const before = await runInDurableObject(
+      object,
       async (_object, state) => await state.storage.getAlarm()
     );
-    /** An event committed with its change, its delivery cut short. */
-    const held = async () => {
-      const event = createAuditEvent(
-        {
-          actor: { type: "system" },
-          action: "draft.saved",
-          target: { type: "workflow_resource", id: workflow.id },
-          detail: {},
+    // The log out of reach as the change commits: nothing delivers it but
+    // the alarm the change set.
+    const reach = env.AUDIT_LOG;
+    Reflect.set(
+      env,
+      "AUDIT_LOG",
+      new Proxy(reach, {
+        get: (): never => {
+          throw new Error("The audit log is out of reach.");
         },
-        "core"
-      );
-      await runInDurableObject(draftWatch(env, subject), (_object, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)",
-          event.id,
-          JSON.stringify(event),
-          Date.now()
-        );
-      });
-      await runInDurableObject(draftWatch(env, subject), (_object, state) => {
-        state.abort("Restarted by the test");
-      }).catch(() => {
-        // Aborting fails the call that aborted: that is the restart.
-      });
-      return event.id;
-    };
-    const atAlarm = await held();
-    await runDurableObjectAlarm(draftWatch(env, subject));
-    const afterAlarm = await loggedEvents();
-    const atOpen = await held();
-    const { live } = await workflowDrafted(env, ada, workflow.id);
-    await draftWatch(env, subject).draft(live);
-    await vi.waitFor(async () => {
-      const logged = await loggedEvents();
-      expect(logged.some(({ id }) => id === atOpen)).toBeTruthy();
+      })
+    );
+    try {
+      await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
+    } finally {
+      Reflect.set(env, "AUDIT_LOG", reach);
+    }
+    const armed = await runInDurableObject(
+      object,
+      async (_object, state) => await state.storage.getAlarm()
+    );
+    await runInDurableObject(object, (_object, state) => {
+      state.abort("Gone before its delivery");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
     });
+    const fired = await runDurableObjectAlarm(draftWatch(env, subject));
+    const logged = await loggedEvents();
+    const after = await runInDurableObject(
+      draftWatch(env, subject),
+      async (_object, state) => ({
+        alarm: await state.storage.getAlarm(),
+        held: state.storage.sql.exec("SELECT id FROM audit_outbox").toArray()
+          .length,
+      })
+    );
 
     expect({
+      before,
       armed: armed !== null,
-      atAlarm: afterAlarm.some(({ id }) => id === atAlarm),
-    }).toStrictEqual({ armed: true, atAlarm: true });
+      fired,
+      delivered: logged.some(
+        ({ action, target }) =>
+          action === "draft.saved" && target?.id === workflow.id
+      ),
+      after,
+    }).toStrictEqual({
+      before: null,
+      armed: true,
+      fired: true,
+      delivered: true,
+      after: { alarm: null, held: 0 },
+    });
+  });
+
+  it("sets an object's one alarm for the soonest of its duties, and the next once that one is done", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    const soon = Date.now() + 60_000;
+    const later = soon + 60_000;
+    const alarms = await runInDurableObject(object, async (_object, state) => {
+      wakeFor(state, [() => later, () => soon, () => null]);
+      const first = await state.storage.getAlarm();
+      // The first duty done: the other's time stays.
+      wakeFor(state, [() => later, () => null]);
+      const second = await state.storage.getAlarm();
+      wakeFor(state, [() => null]);
+      return { first, second, none: await state.storage.getAlarm() };
+    });
+
+    expect(alarms).toStrictEqual({ first: soon, second: later, none: null });
+  });
+
+  it("moves a draft discarded as a publish went live onto the new version, empty, and carries a restore made then", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    /** Publishes the draft at `revision`, `meanwhile` landing after its batch and before any follow. */
+    const racing = async (
+      meanwhile: (before: Drafted) => Promise<unknown>,
+      revision: number
+    ) => {
+      const before = await workflowDrafted(env, ada, workflow.id);
+      const lossy = objectsFailing(
+        "activated",
+        () => new Error("Network connection lost.")
+      );
+      await publish(
+        {
+          ...lossy,
+          DB: new Proxy(env.DB, {
+            get: (target, name): unknown => {
+              if (name !== "batch") {
+                const value: unknown = Reflect.get(target, name);
+                return typeof value === "function" ? value.bind(target) : value;
+              }
+              return async (statements: D1PreparedStatement[]) => {
+                const result = await target.batch(statements);
+                if (activates(statements)) {
+                  await meanwhile(before);
+                }
+                return result;
+              };
+            },
+          }),
+        },
+        workflowKind,
+        ada,
+        workflow.id,
+        revision
+      );
+    };
+    // A discard, read before the publish, lands after its batch.
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const second = await workflowDraft(env, ada, workflow.id);
+    await racing(async (before) => {
+      await discardInObject(before, ada, second.revision);
+    }, second.revision);
+    const discarded = await draftOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
+    // A restore of the first version, read before the next publish, lands
+    // after its batch.
+    await saved(ada, workflow.id, greetingOf(undefined, "v3"));
+    const third = await workflowDraft(env, ada, workflow.id);
+    await racing(
+      async (before) =>
+        await restoreInObject(before, ada, { version: 1 }, third.revision),
+      third.revision
+    );
+    const { source } = await workflowDraft(env, ada, workflow.id);
+    const draft = await draftOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
+
+    expect({
+      discarded: { base: discarded.base, changed: discarded.changed },
+      restored: { base: draft.base, source },
+    }).toStrictEqual({
+      discarded: { base: 2, changed: [] },
+      restored: { base: 3, source: greetingOf(undefined, "v1") },
+    });
+  });
+
+  it("keeps its draft over the same version when two changes of what is live went by unheard, and follows a first call that only follows", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const two = await workflowDraft(env, ada, workflow.id);
+    await publish(env, workflowKind, ada, workflow.id, two.revision);
+    const mine = greetingOf(undefined, "Mine");
+    await saved(ada, workflow.id, mine);
+    const before = await checkpointsOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
+    // Back and forth by a release before, the object hearing nothing.
+    for (const version of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await env.DB.prepare(
+        "UPDATE workflow_resources SET current_version = ? WHERE id = ?"
+      )
+        .bind(version, workflow.id)
+        .run();
+    }
+    const { source } = await workflowDraft(env, ada, workflow.id);
+    const after = await checkpointsOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
+    // A workflow whose object first hears of it by being told to follow.
+    const fresh = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const { subject, live } = await workflowDrafted(env, ada, fresh.id);
+    await env.DB.prepare(
+      "UPDATE workflow_resources SET draft_generation = draft_generation + 1 WHERE id = ?"
+    )
+      .bind(fresh.id)
+      .run();
+    const now = await workflowDrafted(env, ada, fresh.id);
+    await draftWatch(env, subject).activated(now.live);
+    const late = await outcome(
+      draftWatch(env, subject).write(
+        live,
+        { ...whoOf(ada), chat: null, detail: {} },
+        {
+          over: 0,
+          key: crypto.randomUUID(),
+          changes: { "workflow.json": greetingOf(undefined, "Late") },
+        }
+      )
+    );
+
+    expect({
+      source,
+      checkpoints: after.length - before.length,
+      late,
+    }).toStrictEqual({ source: mine, checkpoints: 0, late: "draft.conflict" });
+  });
+
+  it("is erased when its workflow is deleted during a restore from a version, nothing of the restore left", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "Secret default"));
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const { revision } = await draftOfObject(drafted);
+    await Promise.all([
+      outcome(restoreInObject(drafted, ada, { version: 1 }, revision)),
+      deleteWorkflowResource(env, ada, workflow.id),
+    ]);
+
+    await expect(
+      Promise.all([
+        rowsOf(workflow.id, "draft"),
+        rowsOf(workflow.id, "checkpoints"),
+        rowsOf(workflow.id, "blobs"),
+      ])
+    ).resolves.toStrictEqual([0, 0, 0]);
   });
 
   it("is erased by the clock when its erasure at the deletion failed", async () => {

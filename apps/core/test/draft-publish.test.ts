@@ -780,18 +780,27 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const live = await builder.api.drafts.publish(subject, draft.revision);
 
     const files = await builder.api.versions.files(subject, 3);
+    // A version an admin revoked is never restored to be shared again.
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.apps.releases.revoke(app, 2, { reason: "Leaks" });
+    const { revision: now } = await builder.api.drafts.get(subject);
+    const revoked = await outcome(
+      builder.api.versions.restore(subject, 2, now)
+    );
     expect({
       restored: { revision: restored.revision, base: restored.base },
       draft: draft.changed,
       before,
       live: live.version,
       desk: files["src/routes/index.tsx"],
+      revoked,
     }).toStrictEqual({
       restored: { revision: revision + 1, base: 2 },
       draft: ["src/routes/index.tsx"],
       before: 2,
       live: 3,
       desk: deskSaying("Approve")["src/routes/index.tsx"],
+      revoked: "version.revoked",
     });
   });
 

@@ -2380,8 +2380,8 @@ const liveRunsSql = (id: string) => sql`(SELECT COUNT(*)
  * its versions, or a run of it hasn't ended: its builders terminate one
  * (workflows/resource-runs.ts) to delete it sooner. Only another
  * workflow's current version counts, so an older, immutable version can't keep a workflow from ever being deleted;
- * a workflow has no rollback of its own, and an App rolls back to a
- * binding by binding it again, so a removed App binding pins nothing.
+ * and an App binding removed pins nothing: an App that needs it again
+ * binds it again.
  */
 const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
   OR EXISTS (${pinningAppsSql(id)})
@@ -2418,9 +2418,10 @@ const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
 
 /**
  * Erases the drafts of deleted workflows whose erasure at their deletion
- * failed (`eraseDraft`), the longest owed first, a few at a time, each
- * failure logged and tried again at the next sweep: as an error once it
- * has been owed for a day.
+ * failed (`eraseDraft`), a few at a time, those never tried by the clock
+ * first, then the one tried longest ago, so a few that keep failing never
+ * keep the rest waiting. Each failure is noted and logged, as an error
+ * once it has been owed for a day.
  */
 export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
   const owed = await drizzle(env.DB)
@@ -2435,13 +2436,21 @@ export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
         isNull(workflowResources.draftErasedAt)
       )
     )
-    .orderBy(asc(workflowResources.deletedAt))
+    .orderBy(
+      asc(workflowResources.draftEraseTriedAt),
+      asc(workflowResources.deletedAt)
+    )
     .limit(draftErasuresPerSweep);
   for (const { id, deletedAt } of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one object at a time
       await eraseDraft(env, id);
     } catch (error) {
+      // oxlint-disable-next-line no-await-in-loop -- one object at a time
+      await drizzle(env.DB)
+        .update(workflowResources)
+        .set({ draftEraseTriedAt: new Date() })
+        .where(eq(workflowResources.id, id));
       const fields = { workflowId: id, ...errorFields(error) };
       if (
         deletedAt !== null &&

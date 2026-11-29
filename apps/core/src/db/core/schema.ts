@@ -4869,7 +4869,7 @@ export const workflowResources = sqliteTable(
      * its draft's object follows it (draft-store.ts, the fence): set in
      * the batch that makes a version live, after the trigger that clears
      * both whenever `current_version` changes, so a release that sets
-     * neither leaves them null. A roll back sets no revision.
+     * neither leaves them null.
      */
     draftFromRevision: integer("draft_from_revision"),
     draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
@@ -4882,6 +4882,8 @@ export const workflowResources = sqliteTable(
      * owed, or for a live workflow.
      */
     draftErasedAt: timestamp("draft_erased_at"),
+    /** When the clock last tried and failed to erase it: the others go first. */
+    draftEraseTriedAt: timestamp("draft_erase_tried_at"),
   },
   (table) => [
     // Listing reads a person's own workflows by owner (`listWorkflowResources`).
@@ -4952,8 +4954,7 @@ export const workflowResourceVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N`, as an App's version
      * (`app_versions.label`): given in the batch that first makes it live
-     * (src/workflow-publish.ts) and kept when a roll back makes it live
-     * again. Null for a version never live.
+     * (src/workflow-publish.ts). Null for a version never live.
      */
     label: text(),
   },

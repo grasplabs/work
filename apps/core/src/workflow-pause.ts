@@ -16,7 +16,7 @@ import {
 
 // Whether an independent workflow is paused (GRA-512), as its
 // `WorkflowResource.paused` says: as an App is archived. Which version runs
-// is the workflow's live one, made live by a publish or a roll back
+// is the workflow's live one, made live by a publish
 // (workflow-publish.ts); a pause stops new runs of whichever it is.
 //
 // Threat model, and how each is closed:

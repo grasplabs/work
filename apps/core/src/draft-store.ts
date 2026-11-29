@@ -38,27 +38,26 @@ import { ObjectOutbox } from "./object-outbox.ts";
 //   synchronous transaction that finds the draft still at it, so of two
 //   made from the same read the second is refused (`draft.conflict`) and
 //   the first stays, never merged.
-// - A change sent again after its answer was lost. It carries a key:
-//   found as the change that set the revision, it is answered as landed;
-//   the same key with anything else is refused (`draft.invalid`).
-// - A publish, roll back or deletion the store didn't hear of. The
-//   central database decides, and moves the subject's generation on for
-//   every such change (its triggers, whichever release made it). Every
-//   call carries the generation its caller read; the store follows a
-//   higher one before anything else (`#follow`): it empties the draft over
-//   a version published at its own revision, carries a draft that moved
-//   since onto the new version, and empties it over a version rolled back
-//   to, keeping a checkpoint each time, so nothing is lost and the
-//   draft's work stays restorable. A call carrying a lower generation
-//   than the store saw is refused (`draft.conflict`).
+// - A change sent again after its answer was lost. It carries a key,
+//   kept on the checkpoint it made: found, it is answered as landed; the
+//   same key with anything else is refused (`draft.invalid`).
+// - A publish or deletion the store didn't hear of. The central database
+//   decides, and moves the subject's generation on for every such change
+//   (its triggers, whichever release made it). Every call carries the
+//   generation its caller read; the store follows a higher one before
+//   anything else (`#follow`): it empties the draft over a version
+//   published at its own revision, and carries one that moved since onto
+//   the new version, keeping a checkpoint each time, so nothing is lost.
+//   A call carrying a lower generation than the store saw is refused
+//   (`draft.conflict`).
 // - A change landing after the subject was erased. Erasing marks the
 //   store erased in the same transaction that deletes its rows; every
 //   write of its storage goes through the one guard that checks the mark
 //   (`#commit`), so a call that was under way as the erase ran, and lands
 //   after it, writes nothing.
 // - Growth. Each content is kept once by its SHA-256; a content a turn
-//   wrote and then wrote over is dropped at the next discard, publish or
-//   roll back. A row stays under the object's limit for one row
+//   wrote and then wrote over is dropped at the next discard or publish.
+//   A row stays under the object's limit for one row
 //   (`maxRowBytes`), and a page of checkpoints is bounded
 //   (`checkpointsPerPage`).
 // - Disclosure. Only core's code calls the store, having checked the
@@ -68,9 +67,8 @@ import { ObjectOutbox } from "./object-outbox.ts";
  * What core read live of the subject for this call, in the batch that
  * let the caller in: the version a draft with no changes is over (null
  * for none), the subject's generation, the draft revision the live
- * version was published from (null for one rolled back to, or made live
- * by a release before), and who made it live (null when a release
- * before did, which didn't say).
+ * version was published from, and who published it (both null when a
+ * release before made it live, which didn't say).
  */
 export interface Live {
   version: number | null;
@@ -358,7 +356,9 @@ export class DraftStore {
     env: Env,
     subject: Subject,
     versions: Versions,
-    revised: (revision: number) => void
+    revised: (revision: number) => void,
+    /** Sets its object's one alarm for the soonest of its duties (alarms.ts). */
+    wake: () => void
   ) {
     migrateOnWake(ctx, migrations);
     this.#ctx = ctx;
@@ -366,7 +366,12 @@ export class DraftStore {
     this.#versions = versions;
     this.#revised = revised;
     this.#db = drizzle(ctx.storage);
-    this.#outbox = new ObjectOutbox(ctx, env);
+    this.#outbox = new ObjectOutbox(ctx, env, wake);
+  }
+
+  /** When the store next needs its object woken (its audit outbox's); null for not at all. */
+  nextWake(): number | null {
+    return this.#outbox.nextWake();
   }
 
   /** The draft as its builders see it (`DraftMeta`). */
@@ -420,6 +425,7 @@ export class DraftStore {
     change: DraftChange
   ): Promise<DraftMeta> {
     await this.#follow(live);
+    this.#outbox.refuseWhenFull();
     const tree = await this.#tree(this.#meta().base);
     const asked = await askedHash("write", change, writer);
     const head = this.#head(this.#row());
@@ -499,6 +505,7 @@ export class DraftStore {
     { from, over, key }: { from: Restored; over: number; key: string }
   ): Promise<DraftCheckpoint> {
     await this.#follow(live);
+    this.#outbox.refuseWhenFull();
     const onto = this.#meta().base;
     const held =
       "checkpoint" in from ? this.#checkpoint(from.checkpoint) : undefined;
@@ -551,6 +558,7 @@ export class DraftStore {
     { over, key }: { over: number; key: string }
   ): Promise<number> {
     await this.#follow(live);
+    this.#outbox.refuseWhenFull();
     const asked = await askedHash("discard", { over, key }, by);
     this.#commit(() => {
       const row = this.#rowAt(live);
@@ -652,7 +660,7 @@ export class DraftStore {
   }
 
   /**
-   * What is live changed (a publish or roll back that just landed): the
+   * What is live changed (a publish that just landed): the
    * draft follows it now (`#follow`), rather than at its next call.
    */
   async activated(live: Live): Promise<void> {
@@ -945,10 +953,18 @@ export class DraftStore {
     version: number | null,
     onto: number | null
   ): Promise<Held> {
-    const [from, to] = [await this.#tree(version), await this.#tree(onto)];
+    // The version restored read as it is, never kept in place of the base.
+    const [files, definition] =
+      version === null
+        ? [new Map<string, string>(), null]
+        : await Promise.all([
+            this.#versions.files(version),
+            this.#versions.definition(version),
+          ]);
+    const to = await this.#tree(onto);
     return {
-      changes: changesOver(from.files, to.files),
-      definition: from.definition === to.definition ? null : from.definition,
+      changes: changesOver(files, to.files),
+      definition: definition === to.definition ? null : definition,
     };
   }
 
@@ -999,8 +1015,9 @@ export class DraftStore {
    * 2. A newer live version published from the draft's own revision
    *    empties the draft over it: all of it is live.
    * 3. Any other newer live version (a write landed as it went live, or a
-   *    release before made it live) carries the draft onto it as it
-   *    reads, audited as saved.
+   *    release before made it live) moves the draft onto it: one with no
+   *    changes as an empty draft, one with changes carried as it reads,
+   *    audited as saved.
    *
    * Either move is a checkpoint of whoever made the version live (the
    * system, when a release before did, which didn't say). The first call
@@ -1048,7 +1065,9 @@ export class DraftStore {
       throw conflict();
     }
     const head = this.#head(row);
-    const changed = head !== undefined && Object.keys(head.files).length > 0;
+    const changed =
+      head !== undefined &&
+      (Object.keys(head.files).length > 0 || head.definition !== null);
     const carried =
       row.base !== live.version &&
       changed &&

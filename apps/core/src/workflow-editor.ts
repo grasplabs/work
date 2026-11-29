@@ -159,14 +159,13 @@ const shown = async (
 };
 
 /**
- * The text of `workflow`'s draft, which `by` builds (as
- * `requireWorkflowRole` read it), at exactly `revision`, for a test run of
+ * The text of `workflow`'s draft, as `requireWorkflowRole` read it for
+ * one of its builders, at exactly `revision`, for a test run of
  * it (workflows/candidate-runs.ts): `draft.conflict` once the draft moved
  * past it. Whether it passes is the run's to check.
  */
 export const draftText = async (
   env: Env,
-  by: Acting,
   workflow: Parameters<typeof liveOf>[0] & { id: string },
   revision: number
 ): Promise<string> => {

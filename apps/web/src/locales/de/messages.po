@@ -6583,10 +6583,6 @@ msgstr "Dateien hier ablegen"
 msgid "Drop files here, or"
 msgstr "Dateien hier ablegen, oder"
 
-#: src/drafts/share-with-team.tsx
-msgid "Drop them and go back"
-msgstr "Verwerfen und zurückgehen"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Zum Hinzufügen loslassen"
@@ -8073,10 +8069,6 @@ msgstr "Geben Sie dem Team eine Seite dazu, was diese Woche passiert ist und was
 msgid "Give this to the sender"
 msgstr "Geben Sie dies dem Absender"
 
-#: src/drafts/share-with-team.tsx
-msgid "Give your team the version they had before?"
-msgstr "Ihrem Team die Version von vorher geben?"
-
 #: src/drafts/draft-history.tsx
 msgid "Give your team this version"
 msgstr "Ihrem Team diese Version geben"
@@ -9262,10 +9254,6 @@ msgstr "Er lässt sich löschen, sobald ihn nichts mehr nutzt: kein anderer Work
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "Er kann erst starten, wenn Sie freigeben, was jede Bindung erreicht, für die Version, die läuft."
-
-#: src/drafts/share-with-team.tsx
-msgid "It changed since you published it. Going back drops those changes, for everyone who builds it."
-msgstr "Es hat sich seit der Veröffentlichung geändert. Zurückgehen verwirft diese Änderungen für alle, die daran bauen."
 
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
@@ -10638,6 +10626,10 @@ msgstr "Sorgen Sie dafür, dass kein Lead ohne Follow-up verstummt."
 #: src/apps/data-model-changes.tsx
 msgid "Make the change"
 msgstr "Änderung vornehmen"
+
+#: src/drafts/draft-history.tsx
+msgid "Make this version your draft?"
+msgstr "Diese Version zu Ihrem Entwurf machen?"
 
 #: src/frame/ui-words.tsx
 msgid "Makers"
@@ -13998,10 +13990,6 @@ msgstr "Erneut veröffentlichen"
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Eine Version veröffentlicht"
-
-#: src/drafts/share-with-team.tsx
-msgid "Publishing undone"
-msgstr "Veröffentlichung rückgängig gemacht"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -17823,10 +17811,6 @@ msgstr "Die Änderung an den Daten der App kann nicht angewendet werden: Ein Dat
 msgid "The changes only you see are dropped, and you go on from this version."
 msgstr "Die Änderungen, die nur Sie sehen, werden verworfen, und Sie machen mit dieser Version weiter."
 
-#: src/drafts/share-with-team.tsx
-msgid "The changes you published couldn't be put back as the draft. They're in its History, to restore from there."
-msgstr "Die veröffentlichten Änderungen konnten nicht als Entwurf zurückgeholt werden. Sie stehen im Verlauf und lassen sich dort wiederherstellen."
-
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "Der Chat fügt Indizes hinzu, während er die Abfragen der App schreibt."
@@ -21531,6 +21515,10 @@ msgstr "Ihre Unterhaltungen in Chat-Apps"
 msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
 msgstr "Ihre Korrektur wird als Ihre eigene Aussage gespeichert, nur für Sie, und neben dem angezeigt, was das Brain festhält. Was andere lesen, bleibt, wie es ist."
 
+#: src/drafts/draft-history.tsx
+msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
+msgstr "Ihr Entwurf wird zu dieser Version, für alle, die daran bauen. Was Ihr Team nutzt, ändert sich erst, wenn Sie veröffentlichen."
+
 #: src/guest-sign-in.tsx
 msgid "Your email address"
 msgstr "Deine E-Mail-Adresse"
@@ -21635,10 +21623,6 @@ msgstr "Ihr Team kann bei {threshold} % starten"
 #: src/apps/app-workspace.tsx
 msgid "Your team has nothing yet"
 msgstr "Ihr Team hat noch nichts"
-
-#: src/drafts/share-with-team.tsx
-msgid "Your team has the version they had before"
-msgstr "Ihr Team hat wieder die Version von vorher"
 
 #: src/drafts/draft-history.tsx
 msgid "Your team has this one"

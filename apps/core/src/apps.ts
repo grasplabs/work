@@ -1346,6 +1346,31 @@ const runnableReleaseSql = (app: AppId, version: number) =>
         AND NOT ${liveStoreSql(sql`bound.target_id`, Date.now())})`;
 
 /**
+ * Refuses `version` of `app` once an admin revoked its release
+ * (`version.revoked`): what it holds is never restored to be shared
+ * again.
+ */
+export const requireUnrevoked = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  const row = await drizzle(env.DB)
+    .select({ revokedAt: sdkReleaseManifests.revokedAt })
+    .from(sdkReleaseManifests)
+    .where(
+      and(
+        eq(sdkReleaseManifests.appId, app),
+        eq(sdkReleaseManifests.version, version)
+      )
+    )
+    .get();
+  if ((row?.revokedAt ?? null) !== null) {
+    throw versionErrors.create("version.revoked");
+  }
+};
+
+/**
  * Refuses `version` of `app` unless it has a sealed release that isn't
  * revoked, on a store that isn't deleted: `version.not_sealed`,
  * `version.revoked` or `data.store_unavailable`.

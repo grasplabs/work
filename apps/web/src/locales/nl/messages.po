@@ -6583,10 +6583,6 @@ msgstr "Zet bestanden hier neer"
 msgid "Drop files here, or"
 msgstr "Zet bestanden hier neer, of"
 
-#: src/drafts/share-with-team.tsx
-msgid "Drop them and go back"
-msgstr "Weggooien en teruggaan"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Loslaten om toe te voegen"
@@ -8073,10 +8069,6 @@ msgstr "Geef het team één pagina over wat er deze week is gebeurd en waarover 
 msgid "Give this to the sender"
 msgstr "Geef dit aan de afzender"
 
-#: src/drafts/share-with-team.tsx
-msgid "Give your team the version they had before?"
-msgstr "Je team de versie van ervoor geven?"
-
 #: src/drafts/draft-history.tsx
 msgid "Give your team this version"
 msgstr "Je team deze versie geven"
@@ -9262,10 +9254,6 @@ msgstr "Hij kan worden verwijderd zodra niets hem gebruikt: geen andere workflow
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "Hij kan pas starten als je goedkeurt wat elke koppeling bereikt, voor de versie die hij draait."
-
-#: src/drafts/share-with-team.tsx
-msgid "It changed since you published it. Going back drops those changes, for everyone who builds it."
-msgstr "Het is veranderd sinds je het publiceerde. Teruggaan laat die wijzigingen vallen, voor iedereen die eraan bouwt."
 
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
@@ -10638,6 +10626,10 @@ msgstr "Zorg dat geen lead stilvalt zonder opvolging."
 #: src/apps/data-model-changes.tsx
 msgid "Make the change"
 msgstr "Wijziging maken"
+
+#: src/drafts/draft-history.tsx
+msgid "Make this version your draft?"
+msgstr "Deze versie je concept maken?"
 
 #: src/frame/ui-words.tsx
 msgid "Makers"
@@ -13998,10 +13990,6 @@ msgstr "Opnieuw publiceren"
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
-
-#: src/drafts/share-with-team.tsx
-msgid "Publishing undone"
-msgstr "Publicatie ongedaan gemaakt"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -17823,10 +17811,6 @@ msgstr "De wijziging van de gegevens van de App kan niet worden toegepast: een r
 msgid "The changes only you see are dropped, and you go on from this version."
 msgstr "De wijzigingen die alleen jij ziet vervallen, en je gaat verder vanaf deze versie."
 
-#: src/drafts/share-with-team.tsx
-msgid "The changes you published couldn't be put back as the draft. They're in its History, to restore from there."
-msgstr "De gepubliceerde wijzigingen konden niet als concept worden teruggezet. Ze staan in de geschiedenis, om daar te herstellen."
-
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "De chat voegt indexen toe terwijl hij de query’s van de App schrijft."
@@ -21531,6 +21515,10 @@ msgstr "Je gesprekken in chat-apps"
 msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
 msgstr "Je correctie wordt bewaard als je eigen woord, alleen voor jou, en naast wat het Brain weet getoond. Wat anderen lezen, blijft zoals het is."
 
+#: src/drafts/draft-history.tsx
+msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
+msgstr "Je concept wordt deze versie, voor iedereen die eraan bouwt. Wat je team gebruikt, verandert pas als je publiceert."
+
 #: src/guest-sign-in.tsx
 msgid "Your email address"
 msgstr "Je e-mailadres"
@@ -21635,10 +21623,6 @@ msgstr "Je team kan starten bij {threshold}%"
 #: src/apps/app-workspace.tsx
 msgid "Your team has nothing yet"
 msgstr "Je team heeft nog niets"
-
-#: src/drafts/share-with-team.tsx
-msgid "Your team has the version they had before"
-msgstr "Je team heeft weer de versie van eerst"
 
 #: src/drafts/draft-history.tsx
 msgid "Your team has this one"

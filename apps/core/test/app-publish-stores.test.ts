@@ -22,7 +22,8 @@ import { appKind, createApp, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { rollback } from "../src/publish.ts";
+import { draftOf } from "../src/drafts.ts";
+import { publish, restoreVersion, rollback } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   changesOf,
@@ -205,7 +206,9 @@ export const rename = mutation({
   returns: v.null(),
   handler: async (ctx, { id, title }) => {
     const found = await ctx.db.get("notes", id);
-    if (found === null) throw new Error("No such note");
+    if (found === null) {
+      throw new Error("No such note");
+    }
     await ctx.db.patch("notes", id, { title });
     return null;
   },
@@ -216,7 +219,9 @@ export const retitle = mutation({
   returns: v.null(),
   handler: async (ctx, { id, title }) => {
     const found = await ctx.db.get("notes", id);
-    if (found === null) throw new Error("No such note");
+    if (found === null) {
+      throw new Error("No such note");
+    }
     await ctx.db.replace("notes", id, { title });
     return null;
   },
@@ -225,10 +230,12 @@ export const retitle = mutation({
 export const rows = query({
   args: {},
   returns: v.array(note),
-  handler: async (ctx) =>
-    (await ctx.db.query("notes").take(100))
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes
       .map(({ _id, _ownerId, _createdAt, _updatedAt, ...fields }) => fields)
-      .toSorted((a, b) => (a.title < b.title ? -1 : 1)),
+      .toSorted((a, b) => (a.title < b.title ? -1 : 1));
+  },
 });
 `,
     }
@@ -896,6 +903,43 @@ describe(
           { title: "Launch" },
           { title: "Newsroom", category: "press" },
         ],
+      });
+    });
+
+    it("brings a removed field's values back when a version from before its removal is restored as the draft and published", async () => {
+      const { owner, app } = await appWith(
+        evolvingFiles({ category: "v.string()" })
+      );
+      await rollback(env, appKind, owner, app, 1);
+      await valueOf(owner, app, "notes.create", {
+        title: "Hiring",
+        category: "jobs",
+      });
+      const second = await nextVersion(owner, app, evolvingFiles());
+      await rollback(env, appKind, owner, app, second);
+      const without = await valueOf(owner, app, "notes.rows");
+
+      // Version 1 restored from its versions as the draft, its definition
+      // too, and published as the next version.
+      const { revision } = await draftOf(env, appKind, app);
+      const restored = await restoreVersion(
+        env,
+        appKind,
+        owner,
+        app,
+        1,
+        revision
+      );
+      const live = await publish(env, appKind, owner, app, restored.revision);
+
+      expect({
+        without,
+        live: live.version,
+        back: await valueOf(owner, app, "notes.rows"),
+      }).toStrictEqual({
+        without: [{ title: "Hiring" }],
+        live: second + 1,
+        back: [{ title: "Hiring", category: "jobs" }],
       });
     });
 

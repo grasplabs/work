@@ -5,6 +5,7 @@ import type {
   DraftProblem,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -15,7 +16,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appSteps } from "./app-publish.ts";
-import { appKind } from "./apps.ts";
+import { appKind, requireUnrevoked } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { DraftFiles } from "./draft-store.ts";
 import {
@@ -80,7 +81,11 @@ import { workflowKind } from "./workflow-resources.ts";
 //   (`draftRevised`).
 
 /** How a kind publishes a draft (`steps`). */
-export interface PublishSteps {
+export interface PublishSteps<
+  /** What making a version live is audited as: a publish, and an App's roll back. */
+  Action extends "version.published" | "version.rolled_back" =
+    "version.published",
+> {
   /**
    * Checks `draft` of subject `id`, its files `files`, for `by`, as
    * building it checks it, building nothing: whether it passes, and the
@@ -119,7 +124,7 @@ export interface PublishSteps {
     activated: {
       version: number;
       basedOn: number | null;
-      action: "version.published" | "version.rolled_back";
+      action: Action;
       alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
     }
   ) => Promise<string>;
@@ -138,7 +143,8 @@ export interface PublishSteps {
  */
 export const kinds: Readonly<
   Record<SubjectKind, DraftKind & PublishSteps> & {
-    app: CentralKind & PublishSteps;
+    app: CentralKind &
+      PublishSteps<"version.published" | "version.rolled_back">;
   }
 > = {
   app: { ...appKind, ...appSteps },
@@ -180,8 +186,8 @@ const stateOf = (read: DraftFiles): DraftState => ({
 });
 
 /**
- * Has `drafted`'s object follow what a publish or roll back just made
- * live (draft-store.ts, the fence), now rather than at its next call.
+ * Has `drafted`'s object follow what a publish just made live
+ * (draft-store.ts, the fence), now rather than at its next call.
  * Never thrown: the publish landed, and the next call follows it all the
  * same.
  */
@@ -447,7 +453,7 @@ const rollbackCentral = async (
         live: true,
       });
     }
-    const label = await kinds[kind.kind].activate(env, by, id, {
+    const label = await kinds.app.activate(env, by, id, {
       version,
       basedOn: current,
       action: "version.rolled_back",
@@ -463,7 +469,7 @@ const rollbackCentral = async (
     throw draftErrors.create("draft.conflict");
   }
   const at = new Date();
-  const label = await kinds[kind.kind].activate(env, by, id, {
+  const label = await kinds.app.activate(env, by, id, {
     version,
     basedOn,
     action: "version.rolled_back",
@@ -560,5 +566,7 @@ export const restoreVersion = async (
   }
   const { app } = kinds;
   const id = await app.editable(env, by, input);
+  // A workflow's versions have no release to revoke; an App's may.
+  await requireUnrevoked(env, appIdSchema.parse(id), version);
   return await restoreFromVersion(env, app, id, by, version, revision);
 };

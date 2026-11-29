@@ -2,6 +2,7 @@ import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { DraftStore } from "./draft-store.ts";
 import type {
@@ -75,6 +76,11 @@ const toldKey = "told";
 export class DraftWatch extends DurableObject<Env> {
   #draft: DraftStore | undefined;
 
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
+  #wake(): void {
+    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
+  }
+
   /**
    * The workflow's draft, opened at the first call that needs it: an
    * App's object holds none.
@@ -98,6 +104,9 @@ export class DraftWatch extends DurableObject<Env> {
       },
       (revision) => {
         this.revised(revision);
+      },
+      () => {
+        this.#wake();
       }
     );
     return this.#draft;

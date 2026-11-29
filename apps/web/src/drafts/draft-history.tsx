@@ -192,6 +192,7 @@ export const ConfirmChange = ({
 }) => {
   const { t } = useLingui();
   const discards = asked?.kind === "discard";
+  const version = asked?.kind === "version";
   return (
     <AlertDialog
       onOpenChange={(open) => {
@@ -204,14 +205,20 @@ export const ConfirmChange = ({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {discards
-              ? t`Undo the changes only you see?`
-              : t`Restore this earlier state?`}
+            {discards ? t`Undo the changes only you see?` : null}
+            {version ? t`Make this version your draft?` : null}
+            {!discards && !version ? t`Restore this earlier state?` : null}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {discards
               ? t`They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back.`
-              : t`Your changes go back to how they were then, for everyone who builds it. What came after stays in its history.`}
+              : null}
+            {version
+              ? t`Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish.`
+              : null}
+            {!discards && !version
+              ? t`Your changes go back to how they were then, for everyone who builds it. What came after stays in its history.`
+              : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

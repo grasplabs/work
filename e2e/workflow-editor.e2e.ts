@@ -134,7 +134,10 @@ const publish = async (page: Page): Promise<void> => {
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
   await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(toastSaying(page, / is live/u)).toBeVisible(pageRead);
+  const live = toastSaying(page, / is live/u);
+  await expect(live).toBeVisible(pageRead);
+  // Nothing but a publish changes what is live: no Undo.
+  await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // Closed once published, before the bar's next action.
   await expect(dialog).toHaveCount(0);
 };
