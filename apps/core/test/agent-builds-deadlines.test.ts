@@ -13,6 +13,7 @@ import {
   slowFilesDuring,
 } from "./agent-builds-harness.ts";
 import {
+  chatObjectOf,
   codeStep,
   says,
   toolResults,
@@ -104,7 +105,7 @@ export const Route = createFileRoute("/late")({ component: Page });
         },
         { timeout: 10_000 }
       );
-      await chat.stub.cancel(chat.chat.id, chat.personId);
+      await chatObjectOf(chat.stub, chat.chat.id).cancel(chat.personId);
       await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     });
 
@@ -118,15 +119,16 @@ export const Route = createFileRoute("/late")({ component: Page });
     ]);
     await vi.waitFor(async () => {
       await expect(
-        runInDurableObject(chat.stub, (_instance, state) =>
-          state.storage.sql
-            .exec<{ status: string }>(
-              // The write's run, never the recall's before the question.
-              "SELECT status FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'",
-              chat.chat.id
-            )
-            .toArray()
-            .map(({ status }) => status)
+        runInDurableObject(
+          chatObjectOf(chat.stub, chat.chat.id),
+          (_instance, state) =>
+            state.storage.sql
+              .exec<{ status: string }>(
+                // The write's run, never the recall's before the question.
+                "SELECT status FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'"
+              )
+              .toArray()
+              .map(({ status }) => status)
         )
       ).resolves.toStrictEqual(["cancelled"]);
     });

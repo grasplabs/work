@@ -119,6 +119,15 @@ export const chats = sqliteTable(
      * kept, which counts as read.
      */
     readUpTo: integer("read_up_to"),
+    /**
+     * The chat's last message and last answer, by their IDs in the chat's
+     * own object, as it told them (`Workspace.chatChanged`): a read is
+     * marked up to the last message at most, and the chat is unread while
+     * its last answer is past where its person read up to. Null until it
+     * first tells.
+     */
+    lastMessageId: integer("last_message_id"),
+    lastAnswerId: integer("last_answer_id"),
   },
   // A person's list, most recently active first.
   (table) => [
@@ -878,3 +887,20 @@ export const chatDeletes = sqliteTable("chat_deletes", {
   /** When the alarm tries it again. */
   nextAt: integer("next_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+/**
+ * The name of each row of the person's search index (chat-search-index.ts,
+ * the FTS5 table `chat_search`, which holds no text): the chat and the
+ * message whose words it indexes, so a chat's rows go with it.
+ */
+export const chatSearchRows = sqliteTable(
+  "chat_search_rows",
+  {
+    rowid: integer().primaryKey(),
+    chatId: text("chat_id").$type<ChatId>().notNull(),
+    messageId: integer("message_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_search_rows_message").on(table.chatId, table.messageId),
+  ]
+);

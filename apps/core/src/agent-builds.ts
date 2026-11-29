@@ -83,7 +83,7 @@ import {
   turnSubjects,
 } from "./drafts.ts";
 import type { DraftState, DraftWriter } from "./drafts.ts";
-import { appPreview, workspace } from "./durable-objects.ts";
+import { appPreview, chatSession } from "./durable-objects.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
@@ -1077,7 +1077,7 @@ export const turnCheck = async (
   turnId: string,
   checked?: string
 ): Promise<TurnCheck | undefined> => {
-  const chats = workspace(env, scope.workspaceId);
+  const chat = chatSession(env, scope);
   let shown = false;
   try {
     const subjects = await turnSubjects(env, scope, turnId);
@@ -1106,7 +1106,7 @@ export const turnCheck = async (
     // answer, and a question sent meanwhile joins it (chat-harness.ts
     // `queueQuestion`).
     shown = true;
-    await chats.turnChecking(scope.chatId, true);
+    await chat.turnChecking(scope.personId, true);
     const found = await Promise.all(
       drafts.map(async ({ id, draft }): Promise<DraftTurnCheck[]> => {
         if (!changesAnything(draft)) {
@@ -1152,7 +1152,7 @@ export const turnCheck = async (
     return undefined;
   } finally {
     if (shown) {
-      await chats.turnChecking(scope.chatId, false).catch((error: unknown) => {
+      await chat.turnChecking(scope.personId, false).catch((error: unknown) => {
         log.warn("agent.turn_check_unshown", errorFields(error));
       });
     }
@@ -1439,11 +1439,11 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, runId } = this.ctx.props;
-    const chats = workspace(env, workspaceId);
+    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const chat = chatSession(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
     // never what the run's code says.
-    const run = await chats.codeRunOf(chatId, runId);
+    const run = await chat.codeRunOf(personId, runId);
     const { changed, revision } = await saveDraftChanges(
       env,
       { by, chat: { workspaceId, chatId, ...run } },
@@ -1458,7 +1458,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     );
     // The chat's thread shows what it worked on, the write among it: the
     // write landed whether or not that tells.
-    await chats.draftWritten(chatId).catch((error: unknown) => {
+    await chat.draftWritten(personId).catch((error: unknown) => {
       log.warn("agent.draft_written_untold", errorFields(error));
     });
     // The draft as saved, its files with the changes applied: its pages

@@ -96,8 +96,9 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   person losing it, until GRA-1855 gives an answer a record of what it
 //   used. Only while the chat is still theirs, in Grasp's
 //   own app, shared with no one and not being deleted, as
-//   their Workspace holds it now (workspace.ts `turnForBrain`); a turn
-//   nobody asked for there and then is never noted. Deleting the chat
+//   their Workspace holds it now (workspace.ts `turnForBrain`), which reads
+//   the question from the chat's own transcript by its own message ID; a
+//   turn nobody asked for there and then is never noted. Deleting the chat
 //   erases them all in one call before its rows go (`eraseChat`).
 //
 // Nothing for a person whose erasure has begun (core's `personErasures`):

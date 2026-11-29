@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
@@ -91,7 +92,7 @@ describe("chat agent code output", () => {
     const { seen } = await watchOutput(stub, chat.id, personId);
 
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
@@ -147,7 +148,7 @@ describe("chat agent code output", () => {
     );
 
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
@@ -189,7 +190,7 @@ describe("chat agent code output", () => {
     // Every read takes longer than the run: the line is never shown before
     // the step's result, which shows it.
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await scheduler.wait(3000);
       },

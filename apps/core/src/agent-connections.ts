@@ -58,7 +58,7 @@ import type { AskableConnection, AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
 import { connectionOwnersOf, memberOf } from "./connections.ts";
-import { callObject, workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
@@ -629,25 +629,6 @@ export const heldWritesEnd = async (
     ? undefined
     : await endOfCompanyDay(env);
 
-/**
- * Tells the chat's watchers a write was held, so the person sees it to
- * confirm at once. A failure is logged: the write is held either way, and
- * the page reads it at its next change.
- */
-const heldInChat = async (env: Env, scope: AgentScope): Promise<void> => {
-  try {
-    await callObject(async () => {
-      await workspace(env, scope.workspaceId).heldChanged(scope.chatId);
-    });
-  } catch (error) {
-    log.warn("chat.held_push_failed", {
-      workspaceId: scope.workspaceId,
-      chatId: scope.chatId,
-      ...errorFields(error),
-    });
-  }
-};
-
 /** Whether the chat came through a chat platform, not Grasp's own app. */
 const fromChatApp = (scope: AgentScope): boolean =>
   scope.via !== undefined && scope.via !== "web";
@@ -697,8 +678,8 @@ const checkedForChatApp = async (
   if (shape.readOnly) {
     return shape;
   }
-  const refusal = await workspace(env, scope.workspaceId).heldWriteRefusal(
-    scope.chatId,
+  const refusal = await chatSession(env, scope).heldWriteRefusal(
+    scope.personId,
     input,
     shape.inputs,
     await sendersOf(env, scope, grant.connection.connectionId)
@@ -721,8 +702,8 @@ const keptForChatApp = async (
   shape: ActionShape,
   output: unknown
 ): Promise<void> => {
-  const kept = await workspace(env, scope.workspaceId).keepRead(
-    scope.chatId,
+  const kept = await chatSession(env, scope).keepRead(
+    scope.personId,
     scope.runId,
     textsOf(output),
     { read: shape.mail === true ? "mail" : "record", where: shape.provider }
@@ -1426,8 +1407,8 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
       const { id } = result.pending;
       let kept: "open" | "ended" | "revoked" | undefined;
       try {
-        kept = await workspace(this.env, scope.workspaceId).keepHeld(
-          scope.chatId,
+        kept = await chatSession(this.env, scope).keepHeld(
+          scope.personId,
           scope.runId,
           id
         );
@@ -1439,7 +1420,6 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
       if (kept !== "open") {
         throw forSandbox(runRefusal(kept));
       }
-      await heldInChat(this.env, scope);
       await recordToolCall(this.env, scope, shown, {
         outcome: "pending",
         reason: null,

@@ -6,9 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
+  chatObjectOf,
   codeStep,
   model,
   says,
+  setObjectEnv,
+  steeredObjects,
   toolStep,
   transcript,
   waitingStep,
@@ -51,12 +54,23 @@ const follow = async (person: Person, chatId: string) => {
   };
 };
 
-/** Waits until the agent has stopped working on `chatId`. */
-const settled = async (person: Person, chatId: string) => {
+/**
+ * Waits until the agent has stopped working on `chatId`, as its person's
+ * list says, and, given `followed`, until its follow was sent the answer:
+ * the list and the follow come from two objects, either first.
+ */
+const settled = async (
+  person: Person,
+  chatId: string,
+  followed?: Awaited<ReturnType<typeof follow>>
+) => {
   await vi.waitFor(
     async () => {
       const chats = await person.api.chats.list();
       expect(chats.find(({ id }) => id === chatId)?.running).toBeFalsy();
+      if (followed !== undefined) {
+        expect(followed.messages().at(-1)?.role).toBe("assistant");
+      }
     },
     { timeout: 20_000 }
   );
@@ -115,7 +129,7 @@ describe("agents mentioned in a question", slow, () => {
     });
     await settled(ann, chat.id);
     await ann.api.chats.send(chat.id, { text: "And tomorrow?", model });
-    await settled(ann, chat.id);
+    await settled(ann, chat.id, followed);
 
     const asked = provider.requests.map(({ body }) => JSON.stringify(body));
     const shown = followed.messages();
@@ -164,7 +178,7 @@ describe("agents mentioned in a question", slow, () => {
     });
   });
 
-  it("answer after the first one's turn settles when its code step waited on the person, through a restart meanwhile", async () => {
+  it("answer after the first one's turn settles when its code step waited on the person, through a restart of the chat's object meanwhile", async () => {
     const admin = await signedInApi(idp, "admin");
     const ann = await signedInApi(idp, "user");
     const claire = await agentFor(admin, "Claire", "Speak of invoices.");
@@ -206,19 +220,23 @@ describe("agents mentioned in a question", slow, () => {
       held: [held],
     } = await waitingStep(ann, chat.id, 1);
     // Pat is kept to answer once Claire's turn settles, through a restart
-    // of the chat's Workspace while it waits.
+    // of the chat's own object while it waits.
     await vi.waitFor(
       async () => {
-        const kept = await runInDurableObject(stub(), (_instance, state) =>
-          state.storage.kv.get(`follow-up:${chat.id}`)
+        const kept = await runInDurableObject(
+          chatObjectOf(stub(), chat.id),
+          (_instance, state) => state.storage.kv.get("follow-up")
         );
         expect(kept).toBeDefined();
       },
       { timeout: 20_000, interval: 50 }
     );
-    await runInDurableObject(stub(), (_instance, state) => {
-      state.abort("Restarted by the test");
-    }).catch(() => {
+    await runInDurableObject(
+      chatObjectOf(stub(), chat.id),
+      (_instance, state) => {
+        state.abort("Restarted by the test");
+      }
+    ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
     const askedMeanwhile = provider.requests.length;
@@ -344,6 +362,117 @@ describe("agents mentioned in a question", slow, () => {
       stopped:
         "This agent is paused, so it doesn't answer now. An admin can turn it back on.",
       chatAgent: claire.id,
+    });
+  });
+
+  it("stop being asked once a later question addresses others, which are all asked", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const ann = await signedInApi(idp, "user");
+    const [claire, pat, rex, sam] = await Promise.all(
+      ["Claire", "Pat", "Rex", "Sam"].map(
+        async (name) => await agentFor(admin, name, "")
+      )
+    );
+    const chat = await startedChat(ann, "Monday");
+    const object = chatObjectOf(
+      workspace(env, personalWorkspaceId(ann.userId)),
+      chat.id
+    );
+    // The chat's list is told nothing from Claire's answer on until the
+    // test says, by flags: workerd won't let one request wait on another's
+    // promise. Her turn's end waits on it before her asking goes on.
+    const hold = { block: false, reached: false };
+    const provider = await answeringProvider(() => {
+      if (!hold.block) {
+        hold.block = true;
+        return says("Claire answers.");
+      }
+      return says("Another answers.");
+    });
+    const restore = await setObjectEnv(object, {
+      WORKSPACES: steeredObjects(env.WORKSPACES, {
+        chatChanged:
+          (own) =>
+          async (...args) => {
+            while (hold.block) {
+              hold.reached = true;
+              // oxlint-disable-next-line no-await-in-loop -- until the test says
+              await scheduler.wait(20);
+            }
+            return await own(...args);
+          },
+      }),
+    });
+    const keptChain = async () =>
+      await runInDurableObject(object, (_instance, state) =>
+        JSON.stringify(state.storage.kv.get("follow-up") ?? null)
+      );
+    let sending: Promise<void>;
+    try {
+      await ann.api.chats.send(chat.id, {
+        text: "@Claire @Pat what should I know?",
+        model,
+        mentions: [
+          { kind: "agent", id: claire?.id ?? "" },
+          { kind: "agent", id: pat?.id ?? "" },
+        ],
+      });
+      // Claire's turn settled, and its end waits on the list.
+      await vi.waitFor(
+        async () => {
+          expect(hold.reached).toBeTruthy();
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await instance.activeTurn()
+            )
+          ).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const before = await keptChain();
+      // A later question, which addresses Rex and Sam, starts its own
+      // asking meanwhile: Pat is no longer asked.
+      sending = ann.api.chats.send(chat.id, {
+        text: "@Rex @Sam and you?",
+        model,
+        mentions: [
+          { kind: "agent", id: rex?.id ?? "" },
+          { kind: "agent", id: sam?.id ?? "" },
+        ],
+      });
+      await vi.waitFor(
+        async () => {
+          await expect(keptChain()).resolves.not.toBe(before);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    } finally {
+      hold.block = false;
+      await restore();
+    }
+    await sending;
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(3);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await settled(ann, chat.id);
+
+    const asked = provider.requests.map(({ body }) => JSON.stringify(body));
+    expect({
+      asked: [
+        "You answer here as Claire",
+        "You answer here as Rex",
+        "You answer here as Sam",
+      ].map((as, at) => asked[at]?.includes(as)),
+      pat: asked.some((each) => each.includes("You answer here as Pat")),
+      kept: await keptChain(),
+    }).toStrictEqual({
+      asked: [true, true, true],
+      pat: false,
+      kept: "null",
     });
   });
 

@@ -1,7 +1,7 @@
 import { stillDeletingAtMostMs } from "@grasp-os/brain-next/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { storeIdSchema } from "@grasp-os/shared/ids";
+import { chatIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import { interviewProgressSchema } from "@grasp-os/shared/interview-links";
 import type { ErasureArea } from "@grasp-os/shared/members";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -14,7 +14,11 @@ import { appKind } from "../src/apps.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { addSource } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace, inJurisdiction } from "../src/durable-objects.ts";
+import {
+  chatSession,
+  inJurisdiction,
+  workspace,
+} from "../src/durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
@@ -25,6 +29,7 @@ import {
 import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { readWorkflowState, readableStateOf } from "../src/workflow-state.ts";
+import { model, restartedAsTurnBegan, says } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { finishedByTheClock } from "./brain-next-own-store.ts";
@@ -33,6 +38,7 @@ import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering, answeringWith } from "./interview-link.ts";
 import { runMinuteTasks } from "./maintenance.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
   agree,
@@ -3462,7 +3468,7 @@ describe("erasing a person", () => {
     const person = await signedInApi(idp, "builder");
     const other = await signedInApi(idp, "user");
     const theirs = await startedChat(person, "Theirs");
-    // A picture they pasted there, kept whole in their workspace.
+    // A picture they pasted there, kept whole in the bucket under their chat.
     const picture = await person.api.chats.attachFile(theirs.id, {
       name: "Image 1",
       bytes: new Uint8Array([
@@ -3499,7 +3505,13 @@ describe("erasing a person", () => {
     ]);
     await admin.api.members.remove(person.userId);
     const before = await inWorkspace(person.userId, "chats");
-    const picturesBefore = await inWorkspace(person.userId, "chat_file_parts");
+    const pictures = async () => {
+      const { objects } = await env.FILES.list({
+        prefix: `chat-files/${personalWorkspaceId(person.userId)}/`,
+      });
+      return objects.length;
+    };
+    const picturesBefore = await pictures();
 
     await admin.api.members.erase(person.userId, String(person.person.name));
     const others = await other.api.chats.list();
@@ -3508,16 +3520,16 @@ describe("erasing a person", () => {
     ).all<{ chatId: string }>();
 
     // What would serve it to them: nothing.
-    const pictureAfter = await workspace(
-      env,
-      personalWorkspaceId(person.userId)
-    ).ownChatPicture(theirs.id, person.userId, picture.id);
+    const pictureAfter = await chatSession(env, {
+      workspaceId: personalWorkspaceId(person.userId),
+      chatId: chatIdSchema.parse(theirs.id),
+    }).ownPicture(person.userId, picture.id);
 
     expect({
       before,
       after: await inWorkspace(person.userId, "chats"),
       picturesBefore,
-      picturesAfter: await inWorkspace(person.userId, "chat_file_parts"),
+      picturesAfter: await pictures(),
       pictureAfter,
       outbox: await inWorkspace(person.userId, "audit_outbox"),
       others: others.map(({ id }) => id),
@@ -3532,6 +3544,33 @@ describe("erasing a person", () => {
       others: [kept.id],
       // A shared chat elsewhere is the company's, and keeps its audience.
       audiences: ["a-group-chat-they-were-in"],
+    });
+  });
+
+  it("empties their workspace all the same once a restart as a turn began left a chat of theirs shown working with nothing under way", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    await fakeProvider(says("Never said."));
+    const chat = await startedChat(person, "Cut short");
+    await restartedAsTurnBegan(person.userId, chat.id, async () => {
+      await person.api.chats.send(chat.id, { text: "Hi.", model });
+    });
+    const shown = await person.api.chats.summary(chat.id);
+    await admin.api.members.remove(person.userId);
+
+    const erased = await admin.api.members.erase(
+      person.userId,
+      String(person.person.name)
+    );
+
+    expect({
+      shown: shown.running,
+      area: erased.areas.find(({ area }) => area === "workspace"),
+      chats: await inWorkspace(person.userId, "chats"),
+    }).toStrictEqual({
+      shown: true,
+      area: { area: "workspace", state: "complete" },
+      chats: 0,
     });
   });
 
@@ -3554,15 +3593,6 @@ describe("erasing a person", () => {
       Object.assign(envOf(instance), { AUDIT_LOG: failing });
     });
     const chat = await startedChat(person, "Made while the log was out");
-    // A turn's capture, still to go to the Brain.
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO brain_capture_intents (event_id, evidence_id, facts, state, attempts, created_at) VALUES (?, ?, '{}', 'pending', 0, ?)",
-        crypto.randomUUID(),
-        chat.id,
-        Date.now()
-      );
-    });
     await admin.api.members.remove(person.userId);
 
     const erasing = await admin.api.members.erase(
@@ -3572,7 +3602,6 @@ describe("erasing a person", () => {
     const meanwhile = {
       chats: await inWorkspace(person.userId, "chats"),
       waiting: await inWorkspace(person.userId, "audit_outbox"),
-      captures: await inWorkspace(person.userId, "brain_capture_intents"),
     };
     await runInDurableObject(stub, (instance) => {
       Object.assign(envOf(instance), { AUDIT_LOG: realLog });
@@ -3593,9 +3622,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       workspace: "pending",
       // Nothing went while an event of it was undelivered.
-      // Its capture dropped already: none goes to the Brain once its
-      // erasure began, refused or not.
-      meanwhile: { chats: 1, waiting: 1, captures: 0 },
+      meanwhile: { chats: 1, waiting: 1 },
       done: "complete",
       chats: 0,
       // Delivered, once, never dropped.

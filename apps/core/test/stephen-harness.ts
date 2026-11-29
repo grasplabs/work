@@ -39,7 +39,7 @@ import { z } from "zod";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { model, setObjectEnv } from "./agent-chat.ts";
+import { chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
 import { grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -831,14 +831,15 @@ const recalledIn = async (
   stub: ReturnType<typeof workspace>,
   chatId: string
 ): Promise<string[]> => {
-  const pins = await runInDurableObject(stub, (_object, state) =>
-    state.storage.sql
-      .exec<{ source: string }>(
-        "SELECT DISTINCT source_id AS source FROM chat_run_sources WHERE chat_id = ?",
-        chatId
-      )
-      .toArray()
-      .map(({ source }) => source)
+  const pins = await runInDurableObject(
+    chatObjectOf(stub, chatId),
+    (_object, state) =>
+      state.storage.sql
+        .exec<{ source: string }>(
+          "SELECT DISTINCT source_id AS source FROM run_sources"
+        )
+        .toArray()
+        .map(({ source }) => source)
   );
   const sources = new Set(
     pins.flatMap((pin) => {
@@ -868,13 +869,13 @@ const settled = async (
   personId: string
 ): Promise<void> => {
   const decided = new Set<string>();
+  const object = chatObjectOf(stub, chatId);
   await vi.waitFor(
     async () => {
-      const step = await stub.heldStep(chatId, personId);
+      const step = await object.heldStep(personId);
       if (step !== null && !decided.has(step.step)) {
         decided.add(step.step);
-        await stub.decideHeld(
-          chatId,
+        await object.decide(
           personId,
           step.step,
           step.calls.map(({ id }) => ({ id, decision: "decline" }))

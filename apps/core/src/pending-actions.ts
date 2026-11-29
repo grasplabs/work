@@ -23,6 +23,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { HeldOutcome } from "./chat-held-calls.ts";
 import { personOf } from "./connections.ts";
 import { workflowResourceRuns } from "./db/core/schema.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
@@ -48,7 +49,6 @@ import {
 import { attachedAgain } from "./workflows/run-files.ts";
 import { sealedStepOf } from "./workflows/sealed-steps.ts";
 import { wakingHeld } from "./workflows/wakes.ts";
-import type { HeldOutcome } from "./workspace.ts";
 
 // Side effects that connect holds for their person (threat model R7):
 // from chat, from a person using an App, and from a turn nobody was there

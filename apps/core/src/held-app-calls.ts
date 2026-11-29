@@ -18,11 +18,11 @@ import type { FunctionAnswer } from "./app-functions.ts";
 import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { workspace } from "./durable-objects.ts";
+import type { HeldAppCallRow } from "./chat-held-calls.ts";
+import { chatSession } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { requireWorkContext } from "./work-contexts.ts";
-import type { HeldAppCallRow } from "./workspace.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
 // something only its person may read (private-reads.ts,
@@ -105,8 +105,7 @@ export const holdAppCall = async (
   kind: string
 ): Promise<Held> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
-  const held = await workspace(env, scope.workspaceId).holdAppCall(
-    scope.chatId,
+  const held = await chatSession(env, scope).holdAppCall(
     scope.personId,
     {
       agentId: scope.agentId,
@@ -121,6 +120,21 @@ export const holdAppCall = async (
   return {
     held: { id: held.id, expiresAt: new Date(held.expiresAt).toISOString() },
   };
+};
+
+/**
+ * The object of `userId`'s own chat `chatId`, as their page or card names
+ * it: refused as no such chat for anything that isn't a chat's ID.
+ */
+const ownChat = (env: Env, userId: string, chatId: unknown) => {
+  const id = chatIdSchema.safeParse(chatId);
+  if (!id.success) {
+    throw agentErrors.create("agent.chat_not_found");
+  }
+  return chatSession(env, {
+    workspaceId: personalWorkspaceId(userId),
+    chatId: id.data,
+  });
 };
 
 /** `row` as the person's page reads it, with the App's name now. */
@@ -149,7 +163,7 @@ const shownOf = async (env: Env, row: HeldAppCallRow): Promise<HeldAppCall> => {
 
 /**
  * The App writes held for `person` in their chat `chatId`, oldest first, a
- * page after `after` (`Workspace.heldAppCalls`): only where they are shown
+ * page after `after` (`ChatSession.heldAppCalls`): only where they are shown
  * and decided, the channel the chat came through (`via`: Grasp's own app,
  * or a chat app's card, held.ts).
  */
@@ -160,11 +174,7 @@ export const heldAppCallsOf = async (
   via: ChatChannel,
   after?: unknown
 ): Promise<HeldAppCall[]> => {
-  const rows = await workspace(
-    env,
-    personalWorkspaceId(person.userId)
-  ).heldAppCalls(
-    chatId,
+  const rows = await ownChat(env, person.userId, chatId).heldAppCalls(
     person.userId,
     via,
     Date.now(),
@@ -248,9 +258,8 @@ export const confirmHeldAppCall = async (
   requestHash: string
 ): Promise<void> => {
   const person = await memberNow(env, identity);
-  const chats = workspace(env, personalWorkspaceId(person.userId));
-  const row = await chats.decideHeldAppCall(
-    chatId,
+  const chat = ownChat(env, person.userId, chatId);
+  const row = await chat.decideHeldAppCall(
     person.userId,
     via,
     id,
@@ -268,8 +277,7 @@ export const confirmHeldAppCall = async (
     }
   } finally {
     try {
-      await chats.heldAppCallDecided(
-        row.chatId,
+      await chat.heldAppCallDecided(
         person.userId,
         row,
         ok ? "confirmed" : "failed"
@@ -294,14 +302,13 @@ export const declineHeldAppCall = async (
   { chatId, via }: { chatId: string; via: ChatChannel },
   id: string
 ): Promise<void> => {
-  const chats = workspace(env, personalWorkspaceId(identity.userId));
-  const row = await chats.decideHeldAppCall(
-    chatId,
+  const chat = ownChat(env, identity.userId, chatId);
+  const row = await chat.decideHeldAppCall(
     identity.userId,
     via,
     id,
     { confirm: false },
     Date.now()
   );
-  await chats.heldAppCallDecided(row.chatId, identity.userId, row, "declined");
+  await chat.heldAppCallDecided(identity.userId, row, "declined");
 };

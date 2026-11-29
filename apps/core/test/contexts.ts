@@ -17,13 +17,15 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
  * only in its own workspace's chats, so the workspace is named after it.
  */
 export const newChat = async (
-  of: PermissionSubjectInput | Authority
+  of: PermissionSubjectInput | Authority,
+  /** Whose chat it is. */
+  personId = "person-1"
 ): Promise<Extract<WorkContext, { type: "chat" }>> => {
   const subject = "subject" in of ? of.subject : of;
-  const workspaceId = personalWorkspaceId("person-1");
+  const workspaceId = personalWorkspaceId(personId);
   const { id } = await workspace(env, workspaceId).createChat(
     "Chat",
-    "person-1",
+    personId,
     subject.type === "agent" ? subject.agentId : "nobody"
   );
   return { type: "chat", workspaceId, chatId: id };

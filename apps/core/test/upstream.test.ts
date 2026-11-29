@@ -371,6 +371,44 @@ describe("a page's watch of an object", () => {
     }, carried);
   });
 
+  it("makes a watch whose object can't be reached as it first opens, and opens it once the object can", async () => {
+    const subject = newSubject();
+    const taken: number[] = [];
+    let opens = 0;
+    using watch = await followObject({
+      open: async () => {
+        opens += 1;
+        if (opens <= 2) {
+          throw new Error("The object is out of reach.");
+        }
+        return await draftWatch(env, subject).fetch(
+          `https://draft-watch/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+          { headers: { Upgrade: "websocket" } }
+        );
+      },
+      parse: (frame) => draftToldSchema.parse(frame),
+      deliver: async ({ revision }) => {
+        taken.push(revision);
+        await Promise.resolve();
+      },
+      maxQueued: 16 * 1024,
+      ended: () => {
+        // Not expected.
+      },
+      logged: {},
+    });
+    void watch;
+    await vi.waitFor(async () => {
+      await expect(socketsOf(subject)).resolves.toBe(1);
+    }, carried);
+
+    await draftWatch(env, subject).revised(7);
+
+    await vi.waitFor(() => {
+      expect({ taken, opens }).toStrictEqual({ taken: [7], opens: 3 });
+    }, carried);
+  });
+
   it("holds no frame past what the isolate's connections may hold together: the page catches up once there is room", async () => {
     const subject = newSubject();
     const taken: number[] = [];

@@ -1,0 +1,198 @@
+/**
+ * A chat's own Durable Object SQLite (`ChatSession`), beside pi's tables
+ * (`pi_`): what the chat holds besides its agent's history. One chat per
+ * object, so no table names it. Migrates itself on first wake-up after a
+ * release.
+ */
+import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import { sql } from "drizzle-orm";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
+
+import { codeRunStatuses } from "../../code-run-statuses.ts";
+import type { OutsideTextNote } from "../../outside-text.ts";
+
+/**
+ * The chat's transcript as its person reads it (chat-transcript.ts): each
+ * message the model's turns finished, as pi shapes it (questions, answers
+ * and steps' results), in order, copied from pi's entries as they are
+ * committed, with the cursor in the same transaction (`shownThrough`), so
+ * a message is never shown twice or missed. `id` is the chat's own
+ * order: a chat kept before its object held this keeps its earlier IDs,
+ * and the next continues after the last. `role` is the message's, so a
+ * read never parses one to tell.
+ */
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: integer().primaryKey(),
+    role: text({
+      enum: ["system", "user", "assistant", "toolResult"],
+    }).notNull(),
+    message: text().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** How long the model thought before an answer, in milliseconds. */
+    thinkingMs: integer("thinking_ms"),
+    /** For the person's Build it: the plan it built and what that made, as JSON. */
+    built: text(),
+    /** The agent that gave an answer or asked a step of it; null for a question. */
+    agentId: text("agent_id"),
+    /** What the person thought of an answer, and why, in their words. */
+    rating: text({ enum: ["up", "down"] }),
+    ratingReason: text("rating_reason"),
+    /** The page's key for a question, as it drew it when sent. */
+    requestKey: text("request_key"),
+  },
+  (table) => [index("messages_role").on(table.role, table.id)]
+);
+
+/**
+ * Files the person attached to the chat's questions (`chats.attachFile`),
+ * as records: the bytes are in the deployment's `FILES` bucket under the
+ * chat's own prefix (chat-file-store.ts), a picture whole, any other file
+ * as the text core read from it, never its original. `pending` until its
+ * bytes are stored and checked against `sha256`; only a `ready` one is
+ * shown, read or carried; `removed` while its bytes go, then dropped.
+ * `messageId` is the question that carried it, null while it waits for
+ * one.
+ */
+export const files = sqliteTable(
+  "files",
+  {
+    id: text().primaryKey(),
+    messageId: integer("message_id"),
+    name: text().notNull(),
+    type: text().$type<ChatFileType | ChatPictureType>().notNull(),
+    /** The file's size as it was attached: what its person is shown. */
+    bytes: integer().notNull(),
+    /** The stored bytes' size: a picture's, or the length of a file's text. */
+    storedBytes: integer("stored_bytes").notNull(),
+    /** The stored bytes' SHA-256, as hex. */
+    sha256: text().notNull(),
+    state: text({ enum: ["pending", "ready", "removed"] }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("files_created").on(table.createdAt, table.id)]
+);
+
+/**
+ * Audit events of changes to the chat made here (a file attached or
+ * removed), each stored in the same transaction as its change, until the
+ * object has delivered it to the audit log (`drainObjectOutbox` in
+ * audit-outbox.ts): the same shape as every object's outbox.
+ */
+export const auditOutbox = sqliteTable("audit_outbox", {
+  id: text().primaryKey(),
+  event: text().notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/**
+ * Writes to an App that the chat's agent asked for after the chat used
+ * something only its person may read (held-app-calls.ts), held for that
+ * person: the call exactly as the agent's code sent it, by its SHA-256,
+ * which the person confirms. The request is emptied once it is decided,
+ * or once it waited past its day (`lapsed`), when it is neither listed
+ * nor confirmable.
+ */
+export const heldAppCalls = sqliteTable(
+  "held_app_calls",
+  {
+    id: text().primaryKey(),
+    agentId: text("agent_id").notNull(),
+    personId: text("person_id").notNull(),
+    appId: text("app_id").notNull(),
+    /** The function's path and kind, as the request names them. */
+    function: text().notNull(),
+    kind: text().notNull(),
+    /** The request, exactly as it would run; null once decided. */
+    request: text(),
+    /** The request's SHA-256, hex: what confirming names. */
+    requestHash: text("request_hash").notNull(),
+    heldAt: integer("held_at", { mode: "timestamp_ms" }).notNull(),
+    status: text({
+      enum: ["waiting", "confirmed", "declined", "lapsed", "withdrawn"],
+    }).notNull(),
+  },
+  (table) => [index("held_app_calls_status").on(table.status, table.heldAt)]
+);
+
+/**
+ * What the chat's agent has read from, each source once, for every model
+ * request of the chat to carry as provenance (`recordSources`).
+ */
+export const sources = sqliteTable("sources", {
+  sourceId: text("source_id").primaryKey(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/**
+ * What each code run of the chat read from, each source once: what its
+ * result rests on, withheld (`withheldAt`) once the person may no longer
+ * read one of them.
+ */
+export const runSources = sqliteTable(
+  "run_sources",
+  {
+    runId: text("run_id").notNull(),
+    sourceId: text("source_id").notNull(),
+    withheldAt: integer("withheld_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [primaryKey({ columns: [table.runId, table.sourceId] })]
+);
+
+/** Most characters of a tool call's ID a run's record keeps. */
+export const maxToolCallIdChars = 200;
+
+/**
+ * Every code run of the chat's agent, as evidence of what ran and how it
+ * ended: its run ID (the lease its stubs answer to, random and never
+ * reused), the tool call and the turn it ran for, the SHA-256 and length
+ * of its module (never the module itself), the agent and runtime it ran
+ * on, whether that runtime enforces the CPU limit, and its status:
+ * `running` until it ends, then how it ended, or `interrupted` when a
+ * restart ended it first. Nothing here is ever run again.
+ */
+export const codeRuns = sqliteTable(
+  "code_runs",
+  {
+    id: text().primaryKey(),
+    toolCallId: text("tool_call_id").notNull(),
+    /** Null on a run its Workspace kept from before runs named their turn. */
+    turnId: text("turn_id"),
+    sourceHash: text("source_hash").notNull(),
+    sourceChars: integer("source_chars").notNull(),
+    agent: text().notNull(),
+    compatibilityDate: text("compatibility_date").notNull(),
+    runtime: text({ enum: ["cloudflare", "workerd"] }).notNull(),
+    cpuLimit: text("cpu_limit", {
+      enum: ["enforced", "cpu_limit_unsupported"],
+    }).notNull(),
+    status: text({ enum: ["running", ...codeRunStatuses] }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+    /** The connections whose own words the run handed over without calling them. */
+    outsideText: text("outside_text", { mode: "json" }).$type<
+      OutsideTextNote[]
+    >(),
+  },
+  (table) => [
+    index("code_runs_started").on(table.startedAt),
+    index("code_runs_running")
+      .on(table.status)
+      .where(sql`status = 'running'`),
+  ]
+);
+
+/** What the chat's tool calls did, as its page shows them: each event once, in order. */
+export const toolEvents = sqliteTable("tool_events", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  callId: text("call_id").notNull(),
+  event: text().notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});

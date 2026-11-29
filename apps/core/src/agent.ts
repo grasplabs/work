@@ -37,6 +37,7 @@ import { z } from "zod";
 import { docsSection } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
+import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { describeRun, resultLimits, runCode, sourceHash } from "./code-mode.ts";
 import type { CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
@@ -47,7 +48,6 @@ import type {
   HeldStep,
   HeldStepCall,
 } from "./held-steps.ts";
-import type { CodeRunOpening } from "./workspace.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,

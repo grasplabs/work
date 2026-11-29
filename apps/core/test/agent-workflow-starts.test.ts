@@ -13,7 +13,7 @@ import { brainPersonRead } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
-import { openTestRun, personalChatsOf } from "./agent-chat.ts";
+import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -88,7 +88,7 @@ const chatOf = async (
   const chatId = chatIdSchema.parse(chat.id);
   /** `env.workflows` in a new code run of the chat. */
   const inRun = async () => {
-    const runId = await openTestRun(chats.stub, chatId);
+    const runId = await openTestRun(chats.stub, chatId, person.userId);
     const scope: AgentScope = {
       workspaceId: chats.id,
       agentId: chats.agent.agentId,
@@ -594,13 +594,15 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     const read = brainPersonRead(named.userId);
     // What the chat had read before its agent asked: who knows about a
     // topic, which names a member.
-    await runInDurableObject(chats.stub, (_object, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, 'run-1', ?, NULL)",
-        chatId,
-        read
-      );
-    });
+    await runInDurableObject(
+      chatObjectOf(chats.stub, chatId),
+      (_object, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",
+          read
+        );
+      }
+    );
     /** A start the agent asks for under `key`, as its person confirms it. */
     const confirmedRun = async (key: string) => {
       // In a code run of its own: a revoke closes the one under way.
@@ -642,12 +644,14 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     const { chatId, workflows } = await chatOf(chats, person);
     // What the chat had read before its agent asked, under the grant an
     // earlier release checked, which its start pins onto the run.
-    await runInDurableObject(chats.stub, (_object, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, 'run-1', 'brain-grant', NULL)",
-        chatId
-      );
-    });
+    await runInDurableObject(
+      chatObjectOf(chats.stub, chatId),
+      (_object, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', 'brain-grant', NULL)"
+        );
+      }
+    );
     const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
     const listed = await person.api.heldStarts.list();
     const shown = listed.find(({ id }) => id === held.held);
@@ -679,13 +683,15 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     // What the chat had read before its agent asked, which its start pins
     // onto the run (workflow-starts.ts): who knows about a topic, which
     // names the person.
-    await runInDurableObject(chats.stub, (_object, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, 'run-1', ?, NULL)",
-        chatId,
-        brainPersonRead(person.userId)
-      );
-    });
+    await runInDurableObject(
+      chatObjectOf(chats.stub, chatId),
+      (_object, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",
+          brainPersonRead(person.userId)
+        );
+      }
+    );
     const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
     const listed = await person.api.heldStarts.list();
     const shown = listed.find(({ id }) => id === held.held);

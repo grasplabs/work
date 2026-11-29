@@ -13,7 +13,7 @@ import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { sharedSkillsApi, skillsApi } from "./agent-skills.ts";
 import { workflowBuildApi } from "./agent-workflow-build.ts";
 import { workflowsApi } from "./agent-workflows.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 
 // The typed APIs the agent's code gets in its env (Code Mode). Each is a
 // loopback entrypoint of core whose props core sets for one code run of one
@@ -59,9 +59,7 @@ export class ChatApi extends WorkerEntrypoint<Env, AgentScope> {
   > {
     const scope = this.ctx.props;
     await requireOpenRun(this.env, scope, "chat.files");
-    const files = await workspace(this.env, scope.workspaceId).chatFiles(
-      scope.chatId
-    );
+    const files = await chatSession(this.env, scope).files(scope.personId);
     await auditToolCall(this.env, scope, {
       method: "chat.files",
       detail: { files: files.length },
@@ -87,10 +85,7 @@ export class ChatApi extends WorkerEntrypoint<Env, AgentScope> {
     await requireOpenRun(this.env, scope, "chat.readFile");
     const id = fileIdSchema.safeParse(fileId);
     const file = id.success
-      ? await workspace(this.env, scope.workspaceId).chatFile(
-          scope.chatId,
-          id.data
-        )
+      ? await chatSession(this.env, scope).file(scope.personId, id.data)
       : undefined;
     if (file === undefined) {
       return await auditRefusal(

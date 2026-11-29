@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 
 // What a chat wrote for others after it used something only its person
 // may read (GRA-1843; the threat model and the decisions are on the
@@ -74,7 +74,7 @@ import { workspace } from "./durable-objects.ts";
 /** What a chat handed over that only its person may read. */
 export type PrivateRead = "recall" | "connection";
 
-/** The chat a scope names, as its Workspace keeps it. */
+/** The chat a scope names, as its own object keeps it. */
 type ChatScope = Pick<
   AgentScope,
   "workspaceId" | "chatId" | "agentId" | "personId"
@@ -94,7 +94,7 @@ export const privateReadEntry = (
 /**
  * Marks the chat of `scope`, for good, as having handed over something
  * only its person may read (`read`), audited in the same write the first
- * time. Throws `agent.chat_not_found` for a chat its Workspace doesn't
+ * time. Throws `agent.chat_not_found` for a chat its own object doesn't
  * have: there is nowhere to keep the mark, so nothing may be handed over.
  */
 export const markPrivateRead = async (
@@ -102,8 +102,7 @@ export const markPrivateRead = async (
   scope: ChatScope,
   read: PrivateRead
 ): Promise<void> => {
-  const marked = await workspace(env, scope.workspaceId).markChatPrivateRead(
-    scope.chatId,
+  const marked = await chatSession(env, scope).markPrivateRead(
     privateReadEntry(scope, read)
   );
   if (marked === undefined) {
@@ -114,12 +113,11 @@ export const markPrivateRead = async (
 /**
  * Whether what the chat of `scope` writes where others read waits for its
  * person to confirm it: once it handed over something only they may read,
- * for good. Read fresh, from the chat's Workspace. A chat that can't be
+ * for good. Read fresh, from the chat's own object. A chat that can't be
  * found answers as marked, so nothing is let through for want of it.
  */
 export const mustConfirmForOthers = async (
   env: Env,
   scope: Pick<AgentScope, "workspaceId" | "chatId">
 ): Promise<boolean> =>
-  (await workspace(env, scope.workspaceId).isChatPrivateRead(scope.chatId)) !==
-  false;
+  (await chatSession(env, scope).isPrivateRead()) !== false;

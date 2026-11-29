@@ -1,3 +1,4 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 
 import { isolateRpcHeld } from "./rpc-target.ts";
@@ -17,7 +18,10 @@ import { watchEnds } from "./socket-watchers.ts";
 //   Each pause has full jitter, so the watches a deploy closed together
 //   don't all open again in the same instant.
 //   An answer that isn't a socket counts the same, but a 400 or 404,
-//   which says the object has no such watch (`watchEnds.gone`).
+//   which says the object has no such watch (`watchEnds.gone`). An
+//   object that can't be reached (anything opening throws but core's own
+//   refusals), even on the first open: the watch is made, and opened once
+//   the object can, after the same growing pauses.
 // - The object ends the watch for good (`watchEnds`): opened no more, and
 //   the owner is told why.
 // - A frame that isn't what the watch carries (`parse` refuses it, or it
@@ -57,7 +61,7 @@ const steadyMs = 30_000;
 export const reopenJitter = { draw: (): number => Math.random() };
 
 /** What a page's watch of an object is made of. */
-interface UpstreamWatch<T> {
+export interface UpstreamWatch<T> {
   /**
    * Opens the socket: an upgrade request to the object, from where the
    * page got to. Called for each try.
@@ -95,9 +99,9 @@ class NoSocketError extends Error {
 
 /**
  * Follows an object for a page (`UpstreamWatch`), until disposed: opens
- * the socket now, throwing when it can't (`NoSocketError` for an answer that
- * isn't one, or what opening threw), then keeps it open (see above).
- * Disposing closes it.
+ * the socket now, throwing `NoSocketError` for an answer that isn't one,
+ * then keeps it open (see above), opening it later when the object
+ * couldn't be reached. Disposing closes it.
  */
 export const followObject = async <T>(
   watch: UpstreamWatch<T>
@@ -337,7 +341,19 @@ export const followObject = async <T>(
     }
   };
 
-  const refused = await connect();
+  let refused: Response | undefined;
+  try {
+    refused = await connect();
+  } catch (error) {
+    // A refusal of core's says why (no such chat): the owner hears it.
+    if (isExpectedError(error)) {
+      throw error;
+    }
+    // The object couldn't be reached now (a reset, a deploy): opened later.
+    log.warn("watch.open_failed", { ...watch.logged, ...errorFields(error) });
+    void reopen();
+    return { [Symbol.dispose]: stop };
+  }
   if (refused !== undefined) {
     throw new NoSocketError(refused.status);
   }

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { apps, workflowResourceRuns } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 
 // Where an App, agent or workflow works (`WorkContext`): a chat, an App,
 // or a run of an independent workflow. The host sets it, like the
@@ -17,7 +17,7 @@ import { workspace } from "./durable-objects.ts";
 /** What checking a context needs of core's env. */
 export type WorkContextEnv = Pick<
   Env,
-  "DB" | "WORKSPACES" | "DURABLE_OBJECT_JURISDICTION"
+  "DB" | "CHAT_SESSIONS" | "DURABLE_OBJECT_JURISDICTION"
 >;
 
 const contextInvalid = () =>
@@ -75,9 +75,7 @@ export const requireWorkContext = async (
   if (subject.type !== "agent") {
     throw contextInvalid();
   }
-  const chat = await workspace(env, context.workspaceId).chatState(
-    context.chatId
-  );
+  const chat = await chatSession(env, context).chatState();
   if (chat === undefined || chat.agentId !== subject.agentId) {
     throw contextInvalid();
   }

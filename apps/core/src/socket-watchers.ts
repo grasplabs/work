@@ -56,6 +56,17 @@ const carriedSchema = z.object({
 });
 
 /**
+ * Sets what `socket` carries through hibernation (at most 16 KiB as
+ * JSON), versioned, its place in the order kept: what `watchersOf` reads
+ * back.
+ */
+export const setWatcherState = (socket: WebSocket, state: unknown): void => {
+  const order =
+    carriedSchema.safeParse(socket.deserializeAttachment()).data?.order ?? 0;
+  socket.serializeAttachment({ v: watcherStateVersion, order, state });
+};
+
+/**
  * Accepts the Worker's upgrade as a watcher that hibernates with the
  * object: its socket carries `state` (at most 16 KiB as JSON, what
  * `watchersOf` reads back) and its place after every watcher the object

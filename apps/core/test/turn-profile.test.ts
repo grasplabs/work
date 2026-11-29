@@ -18,6 +18,7 @@ import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
+  chatObjectOf,
   chatOf,
   personalChatsOf,
   returnedOf,
@@ -359,7 +360,7 @@ describe("the profile a chat starts with", setUpTime, () => {
     expect({
       evidence: recall.includes(`The ${topic} warehouse opens`),
       profile: recall.includes(theirs),
-      marked: await chats.stub.isChatPrivateRead(chat.id),
+      marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
     }).toStrictEqual({ evidence: true, profile: false, marked: false });
   });
 });

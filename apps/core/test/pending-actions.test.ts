@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { bindingsFor } from "../src/bindings.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession } from "../src/durable-objects.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -56,7 +56,7 @@ const setUp = async () => {
     actions: ["mail.send"],
     binding: "MAIL",
   });
-  const chat = await newChat(agent);
+  const chat = await newChat(agent, owner.userId);
   const key = `chat:${unique()}`;
   /** The agent asks to send the mail, with the same key each time. */
   const send = async (): Promise<ConnectResult> => {
@@ -221,17 +221,15 @@ describe("a side effect an agent asks for in chat", () => {
     const { owner, chat, mail, send } = await setUp();
     await send();
     const before = await heldFor(owner);
-    // Another agent answers in the chat now.
-    await runInDurableObject(
-      workspace(env, chat.workspaceId),
-      (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE chats SET agent_id = ? WHERE id = ?",
-          `agent-${unique()}`,
-          chat.chatId
-        );
-      }
-    );
+    // Another agent answers in the chat now, as its own object keeps it
+    // (chat-transcript.ts).
+    await runInDurableObject(chatSession(env, chat), (_instance, state) => {
+      const facts: unknown = state.storage.kv.get("chat");
+      state.storage.kv.put("chat", {
+        ...(typeof facts === "object" ? facts : {}),
+        agentId: `agent-${unique()}`,
+      });
+    });
     const after = await heldFor(owner);
 
     expect({
