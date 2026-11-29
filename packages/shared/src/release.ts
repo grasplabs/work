@@ -42,6 +42,13 @@ import { releaseIdSchema } from "./release-id.ts";
 /** The manifest shape the admin must understand (see the header comment). */
 export const MANIFEST_VERSION = 1;
 
+/**
+ * Largest manifest a release may have, in bytes: the build refuses a
+ * larger one and the admin's import reads none. The admin keeps the
+ * manifest's text in one D1 value, which holds at most 2,000,000 bytes.
+ */
+export const MAX_MANIFEST_BYTES = 1_900_000;
+
 /** A binding's name, as wrangler.jsonc and the Workers API take it. */
 export const bindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
 

@@ -64,6 +64,7 @@ import {
   checksOf,
   manifestKey,
   mapConcurrently,
+  MAX_MANIFEST_BYTES,
   releaseManifestSchema,
   sha256OfBytes,
   storedBlobProblem,
@@ -171,9 +172,6 @@ const BATCH = 250;
  * its next attempt.
  */
 const RETRY_DELAYS_MS = [250, 1000, 2000] as const;
-
-/** Largest manifest the import reads; today's is about 350 KB. */
-export const MAX_MANIFEST_BYTES = 1_000_000;
 
 /**
  * The wait after a release's first attempt that didn't import it: the
