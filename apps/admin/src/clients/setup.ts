@@ -10,6 +10,7 @@
 import "@tanstack/react-start/server-only";
 import { eq } from "drizzle-orm";
 
+import type { Staff } from "../access.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -26,6 +27,8 @@ import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { listReleases } from "../releases/queries.ts";
+import { approvalViews } from "../rollout/approval-views.ts";
+import type { ApprovalView } from "../rollout/approval-views.ts";
 import { isConfigPending, targetReleaseOf } from "../rollout/targets.ts";
 import { clientHistory, clientSettings } from "./queries.ts";
 import type { HistoryEntry } from "./queries.ts";
@@ -107,6 +110,11 @@ export interface ClientSetup {
   moreReleases: boolean;
   /** The release it should run (src/rollout/desired.ts); null while its channel has none. */
   target: string | null;
+  /**
+   * Its pin or move of channel that waits for a second staff member's
+   * approval, as the reader sees it (src/rollout/approvals.ts); null for none.
+   */
+  approval: ApprovalView | null;
   /** Its last deploy by the rollout pass (src/rollout/scheduler.ts); null before any. */
   deploy: {
     releaseId: string;
@@ -121,6 +129,21 @@ export interface ClientSetup {
    */
   history: HistoryEntry[];
 }
+
+/** Client `clientId`'s change that waits for a second staff member, as `reader` sees it; null for none. */
+const approvalOf = async (
+  db: AdminDatabase,
+  reader: Staff,
+  clientId: string
+): Promise<ApprovalView | null> => {
+  const views = await approvalViews(db, reader);
+  return (
+    views.find(
+      ({ asked }) =>
+        asked.action !== "channel.promote" && asked.clientId === clientId
+    ) ?? null
+  );
+};
 
 const workersOf = async (
   db: AdminDatabase,
@@ -230,7 +253,8 @@ const deployOf = async (
 /** Client `clientId`'s own Grasp, or null when the admin has neither its record nor a run. */
 export const getClientSetup = async (
   env: Env,
-  clientId: string
+  clientId: string,
+  reader: Staff
 ): Promise<ClientSetup | null> => {
   const provisioning = await getProvisioning(env, clientId);
   if (provisioning === null) {
@@ -291,6 +315,7 @@ export const getClientSetup = async (
     moreReleases:
       listed.releases.length > setupReleaseLimit || listed.older !== null,
     target: target?.releaseId ?? null,
+    approval: await approvalOf(db, reader, clientId),
     deploy,
     history,
   };

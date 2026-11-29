@@ -19,7 +19,7 @@ import {
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
 import {
-  approvePromotion,
+  approveRequest,
   pinClient,
   promoteRelease,
   resumeRollout,
@@ -34,7 +34,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promoteToStable, releaseToEdge, stableRequest } from "./edge.ts";
+import { promoteToStable, releaseToEdge, waitingRequest } from "./edge.ts";
 import { approver, db, staff } from "./hosting.ts";
 import {
   livePlacedClient,
@@ -468,6 +468,12 @@ describe("release channels", () => {
       clientId: pinned.clientId,
       releaseId: before,
     });
+    // It follows Stable: a second staff member approves the pin.
+    await approveRequest(
+      env,
+      approver,
+      await waitingRequest(env, `client:${pinned.clientId}`)
+    );
     const release = await placedRelease("feat(core): promoted");
     await using runs = followRuns();
 
@@ -498,7 +504,7 @@ describe("release channels", () => {
 
     await runs.converge();
     const waiting = await releasesOf(client.clientId);
-    await approvePromotion(env, approver, await stableRequest(env));
+    await approveRequest(env, approver, await waitingRequest(env));
     await runs.converge();
 
     expect({
@@ -933,6 +939,12 @@ describe("release channels", () => {
       clientId: moved.clientId,
       channel: "beta",
     });
+    // Off Stable: a second staff member approves the move.
+    await approveRequest(
+      env,
+      approver,
+      await waitingRequest(env, `client:${moved.clientId}`)
+    );
     await runs.converge();
 
     expect({

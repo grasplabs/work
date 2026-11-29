@@ -29,14 +29,14 @@ import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
 import { z } from "zod";
 
-import { approvePromotion } from "../src/rollout/channels.ts";
+import { approveRequest } from "../src/rollout/channels.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import server from "../src/server.ts";
 import { base } from "./cloudflare-api-kit.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
-import { stableRequest } from "./edge.ts";
+import { waitingRequest } from "./edge.ts";
 import { approver } from "./hosting.ts";
 
 export { AdminRuns } from "../src/run-object.ts";
@@ -167,7 +167,7 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/approve" && request.method === "POST") {
-      await approvePromotion(env, approver, await stableRequest(env));
+      await approveRequest(env, approver, await waitingRequest(env));
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/seed-create" && request.method === "POST") {

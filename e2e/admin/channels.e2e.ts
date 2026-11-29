@@ -55,14 +55,15 @@ const promoteBeta = async (page: Page, releaseId: string): Promise<void> => {
 
 /**
  * Asks to set Stable to `releaseId` (`move` in the question's words) from
- * its panel on Platform, sees it wait with only Withdraw for whoever
- * asked, and has a second staff member approve it.
+ * its panel on Platform, sees it wait as `waiting` says it, with only
+ * Withdraw for whoever asked, and has a second staff member approve it.
  */
 const promoteStable = async (
   page: Page,
   request: APIRequestContext,
   releaseId: string,
-  move: string
+  move: string,
+  waiting: string
 ): Promise<void> => {
   await visit(page, "/platform");
   const panel = channel(page, "Stable");
@@ -70,10 +71,13 @@ const promoteStable = async (
   await panel.getByRole("button", { name: "Promote" }).click();
   const asked = page.getByRole("alertdialog", { name: `Ask to ${move}?` });
   await asked.getByRole("button", { name: "Ask for approval" }).click();
-  await expect(panel.getByText(`Waiting for approval: ${move}`)).toBeVisible();
-  // Whoever asked can't approve it.
-  await expect(panel.getByRole("button", { name: "Approve" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  await expect(panel.getByText(waiting)).toBeVisible();
+  // Whoever asked can't approve it: Review shows Withdraw alone.
+  await panel.getByRole("button", { name: "Review" }).click();
+  const review = page.getByRole("dialog", { name: waiting });
+  await expect(review.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  await expect(review.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await review.getByRole("button", { name: "Close" }).first().click();
   const approved = await request.post("/__e2e/approve");
   expect(approved.status()).toBe(204);
   await visit(page, "/platform");
@@ -111,7 +115,7 @@ test("staff promote a release from Edge to Beta to Stable, approved by a second,
   page,
   request,
 }) => {
-  const { clientId, releaseId } = await seed(request);
+  const { clientId, releaseId, previousReleaseId } = await seed(request);
   await visit(page, "/platform");
   // Stable takes only what Beta had: the new release isn't offered yet.
   await expect(
@@ -123,7 +127,8 @@ test("staff promote a release from Edge to Beta to Stable, approved by a second,
     page,
     request,
     releaseId,
-    `promote ${releaseId} to Stable`
+    `promote ${releaseId} to Stable`,
+    `Move Stable from ${previousReleaseId} to ${releaseId}`
   );
 
   await stableUpToDate(page, request);
@@ -151,7 +156,8 @@ test("staff set Stable back to the release it had, and its company goes back to 
     page,
     request,
     releaseId,
-    `promote ${releaseId} to Stable`
+    `promote ${releaseId} to Stable`,
+    `Move Stable from ${previousReleaseId} to ${releaseId}`
   );
   await stableUpToDate(page, request);
 
@@ -159,7 +165,8 @@ test("staff set Stable back to the release it had, and its company goes back to 
     page,
     request,
     previousReleaseId,
-    `set Stable back to ${previousReleaseId}`
+    `set Stable back to ${previousReleaseId}`,
+    `Move Stable from ${releaseId} to ${previousReleaseId}`
   );
 
   await stableUpToDate(page, request);

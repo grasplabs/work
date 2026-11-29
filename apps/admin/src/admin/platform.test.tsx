@@ -33,7 +33,7 @@ const ready: Readiness = { checks: [], blocking: 0 };
 /** What Platform reads, around `readiness`. */
 const platformAnswers = (readiness: Readiness): Answers => ({
   fetchReadiness: readiness,
-  fetchPlatform: { channels: [], history: [], events: [] },
+  fetchPlatform: { channels: [], history: [], events: [], approvals: [] },
   fetchPlatformSpend: null,
 });
 
@@ -247,7 +247,7 @@ describe("Platform's overview at a glance", () => {
     }));
     const { container } = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [], history, events: [] },
+      fetchPlatform: { channels: [], history, events: [], approvals: [] },
     });
     const listed = rowsOf(container, "changes");
 
@@ -466,7 +466,7 @@ const beta: ChannelProgress = {
 const openPlatform = async () => {
   const page = await openAdmin("/platform", {
     ...platformAnswers(ready),
-    fetchPlatform: { channels: [beta], history: [], events: [] },
+    fetchPlatform: { channels: [beta], history: [], events: [], approvals: [] },
     fetchChannels: [beta],
     promoteReleaseFn: { done: true, refused: null },
     resumeRolloutFn: { done: true, refused: null },
@@ -602,37 +602,60 @@ const stableWith = (request: ChannelProgress["request"]): ChannelProgress => ({
   request,
 });
 
-/** A move of Stable to 39.01.10 asked for by ops@grasp.test; `yours` when the reader asked. */
-const asked = (yours: boolean): ChannelProgress["request"] => ({
-  rolloutId: "r-asked",
+/** Now, as the tests' dates say it: 9 Jan 2039, 12:00 UTC. */
+const asOf = new Date(Date.UTC(2039, 0, 9, 12, 0));
+
+/** A move of Stable from 39.01.09 to 39.01.10 asked for by ops@grasp.test this morning; `yours` when the reader asked. */
+const asked = (
+  yours: boolean,
+  overrides: Partial<NonNullable<ChannelProgress["request"]>> = {}
+): NonNullable<ChannelProgress["request"]> => ({
+  id: "q-asked",
+  subject: "channel:stable",
+  asked: {
+    action: "channel.promote",
+    channel: "stable",
+    releaseId: "39.01.10",
+    fromReleaseId: "39.01.09",
+  },
+  organization: null,
+  requestedBy: "ops@grasp.test",
+  requestedAt: new Date(asOf.getTime() - 2 * 3_600_000),
+  lapsesAt: new Date(asOf.getTime() + 22 * 3_600_000),
+  yours,
+  reach: 40,
   releaseId: "39.01.10",
   notes: "feat(core): faster search",
-  requestedBy: "ops@grasp.test",
-  requestedAt: new Date(Date.UTC(2039, 0, 9, 10, 12)),
-  lapsesAt: new Date(Date.UTC(2039, 0, 10, 10, 12)),
-  back: false,
-  yours,
+  cautions: [],
+  ...overrides,
 });
 
-/** What deciding `asked`'s request sends: that very request, by its rollout and release. */
-const bound = {
-  channel: "stable",
-  rolloutId: "r-asked",
-  releaseId: "39.01.10",
-};
+/** What deciding `asked`'s request sends: that very request. */
+const bound = { requestId: "q-asked", subject: "channel:stable" };
 
 /** The dialog open now. */
 const asking = () => document.querySelector('[role="dialog"]');
 
-/** Platform with Stable as `stable` has it; what it sent, by function. */
-const openStable = async (stable: ChannelProgress) => {
+/** Platform with Stable as `stable` has it, and `approvals` waiting; what it sent, by function. */
+const openStable = async (
+  stable: ChannelProgress,
+  approvals: NonNullable<ChannelProgress["request"]>[] = []
+) => {
   const page = await openAdmin("/platform", {
     ...platformAnswers(ready),
-    fetchPlatform: { channels: [stable], history: [], events: [] },
+    fetchPlatform: {
+      channels: [stable],
+      history: [],
+      events: [],
+      approvals: [
+        ...(stable.request === null ? [] : [stable.request]),
+        ...approvals,
+      ],
+    },
     fetchChannels: [stable],
     promoteReleaseFn: { done: true, refused: null },
-    approvePromotionFn: { done: true, refused: null },
-    declinePromotionFn: { done: true, refused: null },
+    approveRequestFn: { done: true, refused: null },
+    declineRequestFn: { done: true, refused: null },
   });
   const sent = (fn: string) =>
     page.calls.filter((call) => call.fn === fn).map((call) => call.data);
@@ -642,8 +665,8 @@ const openStable = async (stable: ChannelProgress) => {
   return { ...page, sent, panel };
 };
 
-describe("moving Stable with a second staff member", () => {
-  it("asks for a promotion to Stable, saying nothing moves until someone else approves it", async () => {
+describe("changes that take two people", () => {
+  it("asks for a move of Stable, saying someone else approves it before anything changes", async () => {
     const page = await openStable(stableWith(null));
     await press(page.panel, "Promote");
     const words = question()?.textContent ?? "";
@@ -653,7 +676,7 @@ describe("moving Stable with a second staff member", () => {
     expect({
       title: words.includes("Ask to promote 39.01.10 to Stable?"),
       waits: words.includes(
-        "Nothing moves until a second staff member approves it; if nobody does within a day, it lapses. Once approved, 1 company on Stable moves to 39.01.10, in stages."
+        "Someone else at Grasp approves it before anything changes; if nobody does within a day, it lapses."
       ),
       sent: page.sent("promoteReleaseFn"),
     }).toStrictEqual({
@@ -663,60 +686,108 @@ describe("moving Stable with a second staff member", () => {
     });
   });
 
-  it("shows another's move waiting with Approve, which asks first with what the release holds, and Decline, and no Promote", async () => {
-    const page = await openStable(stableWith(asked(false)));
-    const shown = page.panel().textContent ?? "";
-    await press(page.panel, "Approve");
+  it("shows a waiting move as one line with Review, whose dialog says what is asked, by whom, what it does, what to watch for and when it lapses, then approves or declines that very request", async () => {
+    const page = await openStable(
+      stableWith(
+        asked(false, {
+          cautions: [
+            { kind: "goes_back" },
+            { kind: "beta_failures", failed: 2, halted: false },
+          ],
+        })
+      )
+    );
+    const line = page.panel().textContent ?? "";
+    await press(page.panel, "Review");
     const words = asking()?.textContent ?? "";
     await press(() => asking() ?? document, "Approve");
-    await until(() => page.sent("approvePromotionFn").length > 0);
-    await press(page.panel, "Decline");
-    await until(() => page.sent("declinePromotionFn").length > 0);
+    await until(() => page.sent("approveRequestFn").length > 0);
+    // Declined instead, on a page of its own.
+    const other = await openStable(stableWith(asked(false)));
+    await press(other.panel, "Review");
+    await press(() => asking() ?? document, "Decline");
+    await until(() => other.sent("declineRequestFn").length > 0);
 
     expect({
-      badge: shown.includes("Waiting for approval"),
-      line: shown.includes(
-        "Waiting for approval: promote 39.01.10 to StableAsked by ops@grasp.test on 9 Jan 2039, 10:12 UTC. Look at what it holds, then approve or decline it. It lapses on 10 Jan 2039, 10:12 UTC."
+      line: line.includes(
+        "Move Stable from 39.01.09 to 39.01.10Asked by ops@grasp.test"
       ),
       promote: buttonIn(page.panel(), "Promote") === undefined,
-      withdraw: buttonIn(page.panel(), "Withdraw") === undefined,
-      title: words.includes("Approve: promote 39.01.10 to Stable?"),
-      who: words.includes(
-        "ops@grasp.test asked for it. Once you approve, 1 company on Stable moves to 39.01.10, in stages."
+      what: words.includes("Move Stable from 39.01.09 to 39.01.10"),
+      who: words.includes("ops@grasp.test asked for this"),
+      does: words.includes(
+        "40 organizations on Stable get 39.01.10, a few at a time: one first, then more as each one succeeds."
       ),
-      holds: words.includes("Its note: Faster searchEverything 39.01.10 holds"),
-      approved: page.sent("approvePromotionFn"),
-      declined: page.sent("declinePromotionFn"),
+      inIt: words.includes("Faster search"),
+      stop: words.includes(
+        "Before you approveThis goes back to an older release than the one it moves from. 2 organizations failed on it on Beta."
+      ),
+      lapses: words.includes("If nobody decides, it lapses"),
+      approved: page.sent("approveRequestFn"),
+      declined: other.sent("declineRequestFn"),
     }).toStrictEqual({
-      badge: true,
       line: true,
       promote: true,
-      withdraw: true,
-      title: true,
+      what: true,
       who: true,
-      holds: true,
+      does: true,
+      inIt: true,
+      stop: true,
+      lapses: true,
       approved: [bound],
       declined: [bound],
     });
   });
 
-  it("shows whoever asked only Withdraw: they can't approve their own move", async () => {
+  it("shows whoever asked the same, with Withdraw and no Approve", async () => {
     const page = await openStable(stableWith(asked(true)));
-    const shown = page.panel().textContent ?? "";
-    await press(page.panel, "Withdraw");
-    await until(() => page.sent("declinePromotionFn").length > 0);
+    const line = page.panel().textContent ?? "";
+    await press(page.panel, "Review");
+    const words = asking()?.textContent ?? "";
+    const approve = buttonIn(asking() ?? document, "Approve");
+    await press(() => asking() ?? document, "Withdraw");
+    await until(() => page.sent("declineRequestFn").length > 0);
 
     expect({
-      line: shown.includes(
-        "Asked by you on 9 Jan 2039, 10:12 UTC. Someone else at Grasp approves it."
+      line: line.includes("waiting for someone else to approve"),
+      words: words.includes(
+        "Someone else at Grasp approves it before anything changes."
       ),
-      approve: buttonIn(page.panel(), "Approve") === undefined,
-      withdrawn: page.sent("declinePromotionFn"),
+      approve: approve === undefined,
+      withdrawn: page.sent("declineRequestFn"),
     }).toStrictEqual({
       line: true,
+      words: true,
       approve: true,
       withdrawn: [bound],
     });
+  });
+
+  it("lists an organization's pin waiting under Stable, saying what it does to that organization", async () => {
+    const pin = asked(false, {
+      id: "q-pin",
+      subject: "client:acme",
+      asked: {
+        action: "client.pin",
+        clientId: "acme",
+        channel: "stable",
+        releaseId: "39.01.08",
+        fromReleaseId: null,
+      },
+      organization: "Acme",
+      reach: 1,
+      releaseId: "39.01.08",
+    });
+    const page = await openStable(stableWith(null), [pin]);
+    await press(page.panel, "Review");
+    const words = asking()?.textContent ?? "";
+
+    expect({
+      what: words.includes("Pin Acme to 39.01.08"),
+      does: words.includes(
+        "Acme gets 39.01.08 and stays on it: new releases skip it until someone unpins it."
+      ),
+    }).toStrictEqual({ what: true, does: true });
   });
 });
 
@@ -750,7 +821,12 @@ describe("Platform's figure of who is up to date", () => {
     };
     const { container } = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchPlatform: {
+        channels: [stable],
+        history: [],
+        events: [],
+        approvals: [],
+      },
     });
 
     expect(figureOf(container, "Up to date")).toBe(

@@ -45,7 +45,9 @@ import { ClientHosting } from "../hosting/client-hosting.tsx";
 import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
+import { approvedChannels } from "../rollout/channel-ids.ts";
 import { channelWords } from "../rollout/channel-words.ts";
+import { ApprovalRow } from "./approval.tsx";
 import {
   ApplySettings,
   ChannelChange,
@@ -151,6 +153,7 @@ const WhereReleases = ({
           },
         ]}
       />
+      {setup.approval === null ? null : <ApprovalRow view={setup.approval} />}
       {client === null ? null : (
         <ChannelChange
           channel={client.channel}
@@ -162,6 +165,9 @@ const WhereReleases = ({
       {client?.status === "active" ? (
         <PinRelease
           clientId={clientId}
+          needsApproval={
+            client !== null && approvedChannels.has(client.channel)
+          }
           pinned={pinned}
           refresh={refresh}
           releases={imported}

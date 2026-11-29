@@ -377,7 +377,7 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
-  it("tells once that a move of Stable waits for approval: who asked, who may decide and where, and when it lapses", async () => {
+  it("tells once that a change waits for approval: what is asked, by whom, who may decide, and when it lapses, by mail and on Discord alike", async () => {
     const mail = mailbox();
     await withWebhook();
     await switchChannel("mail", true);
@@ -385,20 +385,34 @@ CREATE TABLE t (id TEXT);`,
     const at = new Date(Date.UTC(2026, 10, 28, 9, 0));
     const waiting = {
       kind: "approval_waiting",
-      rolloutId: "r-waiting",
-      channel: "stable",
-      releaseId: "26.11.40",
+      requestId: "q-waiting",
+      asked: {
+        action: "channel.promote",
+        channel: "stable",
+        releaseId: "26.11.40",
+        fromReleaseId: "26.11.39",
+      },
       requestedBy: "ops@grasp.test",
-      back: false,
       lapsesAt: Date.UTC(2026, 10, 29, 9, 0),
     } as const;
+    const organization = await client();
 
     await alert(db, waiting, at);
     await deliver(mail.env);
     await alert(db, waiting, at);
     await alert(
       db,
-      { ...waiting, rolloutId: "r-back", releaseId: "26.11.39", back: true },
+      {
+        ...waiting,
+        requestId: "q-pin",
+        asked: {
+          action: "client.pin",
+          clientId: organization,
+          channel: "stable",
+          releaseId: "26.11.38",
+          fromReleaseId: null,
+        },
+      },
       at
     );
     await deliver(mail.env);
@@ -406,21 +420,31 @@ CREATE TABLE t (id TEXT);`,
     const [card] = discord.posts[0]?.embeds ?? [];
     expect({
       mail: mail.sent.map(({ subject, text }) => ({ subject, text })),
-      discord: { title: card?.title, color: card?.color },
+      discord: {
+        title: card?.title,
+        color: card?.color,
+        description: shown(card?.description ?? "")
+          .split("\n\n")
+          .slice(0, 2),
+      },
     }).toStrictEqual({
       mail: [
         {
-          subject: "Approval needed: Stable 26.11.40",
-          text: "ops@grasp.test asked at 09:00 UTC to promote 26.11.40 to Stable. Stable doesn't move until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it on the Platform page. If nobody does, it lapses at 29 Nov 09:00 UTC.\n\nStage: production",
+          subject: "Approval needed: Move Stable from 26.11.39 to 26.11.40",
+          text: "ops@grasp.test asked at 09:00 UTC: Move Stable from 26.11.39 to 26.11.40. Nothing changes until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it in the admin. If nobody does, it lapses at 29 Nov 09:00 UTC and nothing changes.\n\nStage: production",
         },
         {
-          subject: "Approval needed: Stable 26.11.39",
-          text: "ops@grasp.test asked at 09:00 UTC to set Stable back to 26.11.39. Stable doesn't move until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it on the Platform page. If nobody does, it lapses at 29 Nov 09:00 UTC.\n\nStage: production",
+          subject: `Approval needed: Pin ${organization} to 26.11.38`,
+          text: `ops@grasp.test asked at 09:00 UTC: Pin ${organization} to 26.11.38. Nothing changes until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it in the admin. If nobody does, it lapses at 29 Nov 09:00 UTC and nothing changes.\n\nStage: production`,
         },
       ],
       discord: {
-        title: "Approval needed: Stable 26.11.40",
+        title: "Approval needed: Move Stable from 26.11.39 to 26.11.40",
         color: 0x58_65_f2,
+        description: [
+          "ops@grasp.test asked at <t:1795856400:t>: Move Stable from 26.11.39 to 26.11.40. Nothing changes until a second staff member approves it.",
+          "Anyone at Grasp but ops@grasp.test can approve or decline it in the admin. If nobody does, it lapses at <t:1795942800:f> and nothing changes.",
+        ],
       },
     });
   });

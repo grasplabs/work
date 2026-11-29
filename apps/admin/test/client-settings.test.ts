@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -108,6 +108,11 @@ describe("a client's settings", () => {
 
   it("move a client to another channel, audited once per change, and leave its config as it was", async () => {
     const clientId = await recordClient();
+    // From Edge: a move that takes one person (onto or off Stable takes two).
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(eq(clients.id, clientId));
 
     await setClientChannel(env, staff, { clientId, channel: "beta" });
     await setClientChannel(env, staff, { clientId, channel: "beta" });
@@ -378,6 +383,11 @@ describe("a client's settings", () => {
   it("list a client's admin actions newest first, and no other client's", async () => {
     const clientId = await recordClient();
     const otherClient = await recordClient();
+    // From Edge: moves that take one person.
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(inArray(clients.id, [clientId, otherClient]));
     await setClientChannel(env, staff, { clientId, channel: "beta" });
     await setClientChannel(env, staff, { clientId, channel: "edge" });
     await setClientChannel(env, staff, {

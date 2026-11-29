@@ -32,6 +32,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import type { GridRow, LiveStatus } from "../clients/grid.ts";
+import type { ApprovalView } from "../rollout/approval-views.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
@@ -307,6 +308,7 @@ export const PlatformOverview = ({
   rows,
   channels,
   history,
+  approvals,
   readiness,
   spend,
   live,
@@ -315,6 +317,8 @@ export const PlatformOverview = ({
   /** As `useFollowDeploys` follows them. */
   channels: readonly ChannelProgress[];
   history: readonly PromotionEvent[];
+  /** Every change that waits for a second staff member. */
+  approvals: readonly ApprovalView[];
   readiness: Readiness;
   spend: Promise<PlatformSpend | null>;
   live: Live;
@@ -329,7 +333,7 @@ export const PlatformOverview = ({
         <NeedsFigure live={live} looked={looked} />
       </StatGroup>
       <ReadinessPart readiness={readiness} />
-      <Channels channels={channels} id={channelsId} />
+      <Channels approvals={approvals} channels={channels} id={channelsId} />
       <div {...stylex.props(styles.pair)}>
         <NeedsALook live={live} looked={looked} />
         <RecentChanges history={history} />

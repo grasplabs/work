@@ -11,6 +11,7 @@ import type { Staff } from "../access.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
+import type { ApprovalView } from "../rollout/approval-views.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import { channelsProgress } from "../rollout/progress.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
@@ -18,7 +19,7 @@ import type { ChannelProgress } from "../rollout/progress.ts";
 /**
  * What someone at Grasp does to the platform by hand, as the admin's
  * audit log names it: promoting a release, asking for or declining a
- * move of Stable, retrying a channel or a
+ * change that takes two people, retrying a channel or a
  * client's deploy, adding, moving, pinning or rotating a client, and
  * switching or testing an alert channel. The
  * admin's own jobs (actor `system`) and each deploy's steps aren't "done
@@ -26,8 +27,8 @@ import type { ChannelProgress } from "../rollout/progress.ts";
  */
 export const staffActions = [
   "channel.promote",
-  "rollout.request",
-  "rollout.decline",
+  "approval.request",
+  "approval.decline",
   "channel.retry",
   "client.retry",
   "client.create",
@@ -96,6 +97,8 @@ export interface PlatformData {
   history: PromotionEvent[];
   /** What staff did, the latest first (`staffEvents`). */
   events: StaffEvent[];
+  /** Every change that waits for a second staff member's approval, the oldest first. */
+  approvals: ApprovalView[];
 }
 
 /** What the Platform page reads, as `reader` sees it. */
@@ -104,9 +107,9 @@ export const platformData = async (
   reader: Staff
 ): Promise<PlatformData> => {
   const db = adminDatabase(envOf.DB);
-  const [{ channels, history }, events] = await Promise.all([
+  const [{ channels, history, approvals }, events] = await Promise.all([
     channelsProgress(envOf, reader),
     staffEvents(db),
   ]);
-  return { channels, history, events };
+  return { channels, history, events, approvals };
 };

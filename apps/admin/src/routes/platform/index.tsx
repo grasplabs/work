@@ -49,6 +49,7 @@ const OverviewPage = () => {
     >
       <PlatformOverview
         channels={channels}
+        approvals={platform.approvals}
         history={platform.history}
         live={live}
         readiness={readiness}

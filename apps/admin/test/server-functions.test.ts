@@ -10,11 +10,16 @@ import {
   setSignInFn,
 } from "../src/clients/functions.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, channels, clients, rollouts } from "../src/db/schema.ts";
+import {
+  approvalRequests,
+  auditEvents,
+  channels,
+  clients,
+} from "../src/db/schema.ts";
 import { promoteRelease } from "../src/rollout/channels.ts";
 import {
-  approvePromotionFn,
-  declinePromotionFn,
+  approveRequestFn,
+  declineRequestFn,
   pinClientFn,
   promoteReleaseFn,
   setChannelFn,
@@ -22,7 +27,7 @@ import {
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge, stableRequest } from "./edge.ts";
+import { releaseToEdge, waitingRequest } from "./edge.ts";
 import { callServerFn } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
 import { ended, followAdminRuns } from "./runs.ts";
@@ -168,7 +173,7 @@ const changes: {
       const releaseId = await stableAsked("feat(core): approved");
       return {
         make: async () =>
-          await callServerFn(approvePromotionFn, await stableRequest(env), {
+          await callServerFn(approveRequestFn, await waitingRequest(env), {
             email: caller,
           }),
         audited: {
@@ -183,20 +188,16 @@ const changes: {
     name: "declining a move of Stable another staff member asked for",
     arrange: async () => {
       await stableAsked("feat(core): declined");
-      const waiting = await db
-        .select({ id: rollouts.id })
-        .from(rollouts)
-        .where(eq(rollouts.status, "pending"))
-        .get();
+      const waiting = await waitingRequest(env);
       return {
         make: async () =>
-          await callServerFn(declinePromotionFn, await stableRequest(env), {
+          await callServerFn(declineRequestFn, await waitingRequest(env), {
             email: caller,
           }),
         audited: {
-          action: "rollout.decline",
+          action: "approval.decline",
           clientId: null,
-          target: waiting?.id ?? null,
+          target: waiting.requestId,
         },
       };
     },
@@ -206,6 +207,11 @@ const changes: {
     arrange: async () => {
       const releaseId = await importedRelease("feat(core): pinned to");
       const clientId = await recordClient();
+      // On Beta: its changes take one person (Stable's, test/approvals.test.ts).
+      await db
+        .update(clients)
+        .set({ channel: "beta" })
+        .where(eq(clients.id, clientId));
       return {
         make: async () =>
           await callServerFn(
@@ -221,6 +227,11 @@ const changes: {
     name: "moving a client to another channel",
     arrange: async () => {
       const clientId = await recordClient();
+      // On Beta: its changes take one person (Stable's, test/approvals.test.ts).
+      await db
+        .update(clients)
+        .set({ channel: "beta" })
+        .where(eq(clients.id, clientId));
       return {
         make: async () =>
           await callServerFn(
@@ -327,7 +338,7 @@ describe("the admin's changes, through its entry", () => {
       .set({ status: "offboarded" })
       .where(eq(clients.status, "active"));
     await db.delete(channels);
-    await db.delete(rollouts).where(eq(rollouts.status, "pending"));
+    await db.delete(approvalRequests);
   });
 
   it.each(changes.map(({ name, arrange }) => [name, arrange] as const))(

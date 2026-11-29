@@ -27,17 +27,6 @@ import {
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@grasp-os/ui/components/dialog";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -65,22 +54,15 @@ import { useEffect, useState } from "react";
 
 import { formatTime } from "../releases/format.ts";
 import { releaseTitle } from "../releases/version.ts";
+import type { ApprovalView } from "../rollout/approval-views.ts";
 import { approvedChannels } from "../rollout/channel-ids.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
-import {
-  approvePromotionFn,
-  declinePromotionFn,
-  promoteReleaseFn,
-  resumeRolloutFn,
-} from "../rollout/functions.ts";
-import type {
-  ChannelProgress,
-  ClientProgress,
-  MoveRequest,
-} from "../rollout/progress.ts";
+import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
+import type { ChannelProgress, ClientProgress } from "../rollout/progress.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
+import { ApprovalRow } from "./approval.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { fetchChannels } from "./platform-data.ts";
 import { clientStateWords } from "./platform-parts.tsx";
@@ -274,7 +256,7 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
         {approved ? (
           <ConfirmMove
             action="Ask for approval"
-            description={`Nothing moves until a second staff member approves it; if nobody does within a day, it lapses. Once approved, ${moves}`}
+            description={`Someone else at Grasp approves it before anything changes; if nobody does within a day, it lapses. Once approved, ${moves}`}
             onConfirm={() => {
               if (asking !== null) {
                 promote(asking);
@@ -301,126 +283,6 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
       </AlertDialog>
       <Failure failure={failure} />
     </form>
-  );
-};
-
-/**
- * A move of a channel that waits for a second staff member: what it is,
- * who asked and when it lapses, with Approve and Decline, or Withdraw
- * for whoever asked, who can't approve it. Approve asks first, with what
- * the release holds.
- */
-const MoveWaiting = ({
-  channel,
-  request,
-}: {
-  channel: ChannelProgress;
-  request: MoveRequest;
-}) => {
-  const router = useRouter();
-  const { busy, failure, run } = useRolloutAction();
-  const what = moveWords(channel.channel, request.releaseId, request.back);
-  const title = releaseTitle(request.notes);
-  const decide = (decision: "approve" | "decline") => {
-    void run(
-      async () =>
-        await thenRefresh(
-          async () =>
-            await (
-              decision === "approve" ? approvePromotionFn : declinePromotionFn
-            )({
-              // The request this page shows: one changed since is refused.
-              data: {
-                channel: channel.channel,
-                rolloutId: request.rolloutId,
-                releaseId: request.releaseId,
-              },
-            }),
-          async () => {
-            await router.invalidate({ sync: true });
-          }
-        )
-    );
-  };
-  return (
-    <div {...stylex.props(styles.channel)}>
-      <Item size="sm" variant="outline">
-        <ItemContent>
-          <ItemTitle>{`Waiting for approval: ${what}`}</ItemTitle>
-          <ItemDescription>
-            {`Asked by ${request.yours ? "you" : request.requestedBy} on ${formatTime(request.requestedAt)} UTC. ${request.yours ? "Someone else at Grasp approves it." : "Look at what it holds, then approve or decline it."} It lapses on ${formatTime(request.lapsesAt)} UTC.`}
-          </ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          {request.yours ? (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                decide("decline");
-              }}
-              size="sm"
-              variant="outline"
-            >
-              Withdraw
-            </Button>
-          ) : (
-            <>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  decide("decline");
-                }}
-                size="sm"
-                variant="outline"
-              >
-                Decline
-              </Button>
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button disabled={busy} size="sm">
-                    Approve
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>{`Approve: ${what}?`}</DialogTitle>
-                    <DialogDescription>
-                      {`${request.requestedBy} asked for it. Once you approve, ${companies(channel.following)} on ${channelWords[channel.channel]} ${channel.following === 1 ? "moves" : "move"} to ${request.releaseId}, in stages.`}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogBody>
-                    <PartNote>
-                      {title === "" ? "It has no note." : `Its note: ${title}`}
-                    </PartNote>
-                    <Link asChild variant="plain">
-                      <RouterLink
-                        params={{ releaseId: request.releaseId }}
-                        to="/platform/releases/$releaseId"
-                      >
-                        {`Everything ${request.releaseId} holds`}
-                      </RouterLink>
-                    </Link>
-                  </DialogBody>
-                  <DialogFooter>
-                    <DialogClose>Cancel</DialogClose>
-                    <DialogClose asChild>
-                      <Button
-                        onClick={() => {
-                          decide("approve");
-                        }}
-                      >
-                        Approve
-                      </Button>
-                    </DialogClose>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            </>
-          )}
-        </ItemActions>
-      </Item>
-      <Failure failure={failure} />
-    </div>
   );
 };
 
@@ -575,7 +437,14 @@ export const movedBy = (event: PromotionEvent): string =>
  * one line, how many of its companies run that release, and its companies
  * folded under that.
  */
-const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
+const ChannelPart = ({
+  channel,
+  approvals,
+}: {
+  channel: ChannelProgress;
+  /** Changes of its organizations that wait for a second staff member. */
+  approvals: readonly ApprovalView[];
+}) => {
   const name = channelWords[channel.channel];
   const heading = `channel-${channel.channel}`;
   // One move of a channel waits at a time: Promote again once it's decided.
@@ -599,8 +468,15 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
         title={name}
         variant="group"
       />
-      {channel.request === null ? null : (
-        <MoveWaiting channel={channel} request={channel.request} />
+      {channel.request === null && approvals.length === 0 ? null : (
+        <div {...stylex.props(styles.channel)}>
+          {channel.request === null ? null : (
+            <ApprovalRow view={channel.request} />
+          )}
+          {approvals.map((view) => (
+            <ApprovalRow key={view.id} view={view} />
+          ))}
+        </div>
       )}
       {channel.clients.length === 0 ? (
         <PartNote>No company follows it.</PartNote>
@@ -693,9 +569,12 @@ export const useFollowDeploys = (
 export const Channels = ({
   id,
   channels,
+  approvals,
 }: {
   id: string;
   channels: readonly ChannelProgress[];
+  /** Every change that waits for a second staff member. */
+  approvals: readonly ApprovalView[];
 }) => (
   <PagePart
     description="Every company follows one. Edge takes each release as the admin imports it; staff promote it to Beta, then to Stable."
@@ -706,7 +585,14 @@ export const Channels = ({
       {channels.map((channel, at) => (
         <div key={channel.channel} {...stylex.props(styles.channel)}>
           {at === 0 ? null : <Separator />}
-          <ChannelPart channel={channel} />
+          <ChannelPart
+            approvals={approvals.filter(
+              ({ asked }) =>
+                asked.action !== "channel.promote" &&
+                asked.channel === channel.channel
+            )}
+            channel={channel}
+          />
         </div>
       ))}
     </div>

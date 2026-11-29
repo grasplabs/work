@@ -13,15 +13,12 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, rollouts } from "../db/schema.ts";
 import { listDeployableReleases } from "../releases/queries.ts";
+import { approvalViews } from "./approval-views.ts";
+import type { ApprovalView } from "./approval-views.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
-import {
-  channelsOfReleases,
-  isSamePerson,
-  pendingMoves,
-  promotionHistory,
-} from "./channels.ts";
-import type { PendingMove, PromotionEvent } from "./channels.ts";
+import { channelsOfReleases, promotionHistory } from "./channels.ts";
+import type { PromotionEvent } from "./channels.ts";
 import { promotableReleases, stateOf } from "./desired.ts";
 import type { ClientState, Promotion, SharedByWorker } from "./desired.ts";
 import { eachPage } from "./scheduler.ts";
@@ -40,16 +37,6 @@ export interface ClientProgress {
   pinnedReleaseId: string | null;
   /** Why its last deploy failed, as a code; null unless it did. */
   error: string | null;
-}
-
-/** A move of a channel that waits for approval, as the staff member reading it sees it. */
-export interface MoveRequest extends PendingMove {
-  /** That release's note, as CI wrote it. Empty without one. */
-  notes: string;
-  /** Whether it sets the channel back to a release it had. */
-  back: boolean;
-  /** Whether the staff member reading it asked for it: they can't approve it. */
-  yours: boolean;
 }
 
 /** A channel, as its progress shows it. */
@@ -71,7 +58,7 @@ export interface ChannelProgress {
   /** The releases it may be set to, newest first; `back` for one it had before. */
   promotable: { releaseId: string; back: boolean }[];
   /** Its move that waits for a second staff member's approval; null for none. */
-  request: MoveRequest | null;
+  request: ApprovalView | null;
 }
 
 /** One channel's progress, its clients read a page at a time. */
@@ -86,8 +73,7 @@ const progressOf = async (
     imported,
     notes,
     halted,
-    pending,
-    reader,
+    views,
   }: {
     releases: Awaited<ReturnType<typeof channelReleases>>;
     desired: SharedByWorker | null;
@@ -96,8 +82,7 @@ const progressOf = async (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
     halted: ReadonlySet<Channel>;
-    pending: ReadonlyMap<Channel, PendingMove>;
-    reader: Staff;
+    views: readonly ApprovalView[];
   }
 ): Promise<ChannelProgress> => {
   const rows: ClientProgress[] = [];
@@ -126,7 +111,10 @@ const progressOf = async (
       (promotion) =>
         promotion.channel === channel && promotion.releaseId === releaseId
     );
-  const waiting = pending.get(channel);
+  const waiting = views.find(
+    ({ asked }) =>
+      asked.action === "channel.promote" && asked.channel === channel
+  );
   return {
     channel,
     releaseId: releases[channel],
@@ -142,15 +130,7 @@ const progressOf = async (
       history,
       imported
     ).map((releaseId) => ({ releaseId, back: had(releaseId) })),
-    request:
-      waiting === undefined
-        ? null
-        : {
-            ...waiting,
-            notes: notes.get(waiting.releaseId) ?? "",
-            back: had(waiting.releaseId),
-            yours: isSamePerson(waiting.requestedBy, reader.email),
-          },
+    request: waiting ?? null,
   };
 };
 
@@ -164,7 +144,11 @@ export const historyShown = 20;
 export const channelsProgress = async (
   env: Env,
   reader: Staff
-): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
+): Promise<{
+  channels: ChannelProgress[];
+  history: PromotionEvent[];
+  approvals: ApprovalView[];
+}> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
   const desired = await desiredShared(env);
@@ -179,6 +163,7 @@ export const channelsProgress = async (
     .select({ id: clients.id, name: clients.name })
     .from(clients)
     .where(eq(clients.status, "active"));
+  const views = await approvalViews(db, reader);
   const context = {
     releases,
     desired,
@@ -187,8 +172,7 @@ export const channelsProgress = async (
     notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
     imported,
     halted: new Set(haltedRows.map(({ channel }) => channel)),
-    pending: await pendingMoves(db),
-    reader,
+    views,
   };
   const channels = await Promise.all(
     channelIds.map(async (channel) => await progressOf(db, channel, context))
@@ -196,5 +180,6 @@ export const channelsProgress = async (
   return {
     channels,
     history: await promotionHistory(db, { limit: historyShown }),
+    approvals: views,
   };
 };

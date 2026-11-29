@@ -1,8 +1,8 @@
 /**
  * Telling staff when a release or a rollout needs a person: a release
  * that didn't import, an organization whose deploy failed, and each one's
- * recovery; and a move of Stable that waits for a second staff member
- * (src/rollout/channels.ts). Whatever writes the audit event of such a failure, or of its
+ * recovery; and a change that waits for a second staff member
+ * (src/rollout/approvals.ts). Whatever writes the audit event of such a failure, or of its
  * end, calls `alert` beside it: the import (src/releases/import.ts), a
  * deploy's end (src/rollout/deploy.ts), the rollout pass for a halt
  * (src/rollout/scheduler.ts), and an organization's rollout for a 429
@@ -59,9 +59,9 @@ const failedAtSchema = z.number().int().optional();
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
- * row (`since` its last deploy started: each time its own); a move of
- * Stable a staff member asked for, waiting for another to approve it
- * (`requestedBy`, and when it `lapsesAt`). Identifiers,
+ * row (`since` its last deploy started: each time its own); a change a
+ * staff member asked for that waits for another to approve it (`asked`,
+ * `requestedBy`, and when it `lapsesAt`, src/rollout/approvals.ts). Identifiers,
  * codes, counts and times, as the audit event has them, and an import's
  * error message, which is about the release CI built and never anything
  * written in Grasp: each code and message redacted and cut short
@@ -116,11 +116,29 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rollout_blocked"), until: z.number().int() }),
   z.object({
     kind: z.literal("approval_waiting"),
-    rolloutId: z.string(),
-    channel: z.enum(channelIds),
-    releaseId: z.string(),
+    requestId: z.string(),
+    asked: z.discriminatedUnion("action", [
+      z.object({
+        action: z.literal("channel.promote"),
+        channel: z.enum(channelIds),
+        releaseId: z.string(),
+        fromReleaseId: z.string().nullable(),
+      }),
+      z.object({
+        action: z.literal("client.pin"),
+        clientId: z.string(),
+        channel: z.enum(channelIds),
+        releaseId: z.string().nullable(),
+        fromReleaseId: z.string().nullable(),
+      }),
+      z.object({
+        action: z.literal("client.channel"),
+        clientId: z.string(),
+        channel: z.enum(channelIds),
+        toChannel: z.enum(channelIds),
+      }),
+    ]),
     requestedBy: z.string(),
-    back: z.boolean(),
     lapsesAt: z.number().int(),
   }),
   z.object({
@@ -193,7 +211,7 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
     return { key: `blocked:${event.until}`, failing: true };
   }
   if (event.kind === "approval_waiting") {
-    return { key: `approval:${event.rolloutId}`, failing: true };
+    return { key: `approval:${event.requestId}`, failing: true };
   }
   if (event.kind === "deploy_set_aside") {
     return { key: `aside:${event.clientId}:${event.since}`, failing: true };
@@ -305,18 +323,30 @@ const readStored = (
   }
 };
 
+/** The organization `event` is about; null for a release, a rollout or a move of a channel. */
+const clientOf = (event: AlertEvent): string | null => {
+  if ("clientId" in event) {
+    return event.clientId;
+  }
+  return event.kind === "approval_waiting" &&
+    event.asked.action !== "channel.promote"
+    ? event.asked.clientId
+    : null;
+};
+
 /** The organization `event` is about, as the admin keeps it; null for a release, or one it doesn't hold. */
 const organizationOf = async (
   db: AdminDatabase,
   event: AlertEvent
 ): Promise<AlertOrganization | null> => {
-  if (!("clientId" in event)) {
+  const clientId = clientOf(event);
+  if (clientId === null) {
     return null;
   }
   const [organization] = await db
     .select({ name: clients.name })
     .from(clients)
-    .where(eq(clients.id, event.clientId));
+    .where(eq(clients.id, clientId));
   return organization ?? null;
 };
 

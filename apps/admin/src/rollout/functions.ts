@@ -11,11 +11,10 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import { deploySecrets, MissingStoreSecretError } from "../deploy/context.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
+import { decideSchema, declineRequest } from "./approvals.ts";
 import {
-  approvePromotion,
+  approveRequest,
   channelSchema,
-  declinePromotion,
-  decideSchema,
   pinClient,
   pinSchema,
   promoteRelease,
@@ -71,21 +70,21 @@ export const promoteReleaseFn = createServerFn({ method: "POST" })
       })
   );
 
-export const approvePromotionFn = createServerFn({ method: "POST" })
+export const approveRequestFn = createServerFn({ method: "POST" })
   .validator(decideSchema)
   .handler(
     async ({ data, context }) =>
       await change(async () => {
-        await approvePromotion(env, context.staff, data);
+        await approveRequest(env, context.staff, data);
       })
   );
 
-export const declinePromotionFn = createServerFn({ method: "POST" })
+export const declineRequestFn = createServerFn({ method: "POST" })
   .validator(decideSchema)
   .handler(
     async ({ data, context }) =>
       await change(async () => {
-        await declinePromotion(env, context.staff, data);
+        await declineRequest(env, context.staff, data);
       })
   );
 

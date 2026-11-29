@@ -62,7 +62,7 @@ import type { StaffWindow } from "../deploy/core-config.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { formatTime } from "../releases/format.ts";
 import { releaseName } from "../releases/version.ts";
-import { channelIds } from "../rollout/channel-ids.ts";
+import { approvedChannels, channelIds } from "../rollout/channel-ids.ts";
 import type { Channel } from "../rollout/channel-ids.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { ClientDriftState } from "../rollout/drift.ts";
@@ -102,9 +102,12 @@ export const PinRelease = ({
   pinned,
   releases,
   refresh,
+  needsApproval,
 }: {
   clientId: string;
   pinned: string | null;
+  /** Whether a pin waits for a second staff member: it follows Stable. */
+  needsApproval: boolean;
   /** The imported releases, newest first. */
   releases: readonly {
     id: string;
@@ -147,6 +150,9 @@ export const PinRelease = ({
           {pinned === null
             ? "Not pinned: it gets each release promoted to its channel."
             : `Pinned to ${pinned}: promotions skip it. Unpinned, it goes to its channel's release.`}
+          {needsApproval
+            ? " On Stable, someone else at Grasp approves a pin before it changes anything."
+            : null}
         </FieldDescription>
       </Field>
       <Actions>
@@ -226,6 +232,9 @@ export const ChannelChange = ({
           Edge gets every release as it lands, Beta and Stable the release
           someone at Grasp promotes. Moving it deploys that channel&apos;s
           release, unless it&apos;s pinned.
+          {approvedChannels.has(channel)
+            ? " Moving it off Stable, or onto it, waits for someone else at Grasp to approve."
+            : " Moving it onto Stable waits for someone else at Grasp to approve."}
         </FieldDescription>
       </Field>
       <Actions>

@@ -146,13 +146,8 @@ export const rollouts = sqliteTable(
     releaseId: text("release_id")
       .notNull()
       .references(() => releases.id),
-    /**
-     * `pending` while a move of Stable waits for a second staff member's
-     * approval (src/rollout/channels.ts): its channel hasn't moved, and
-     * the row is deleted if it's declined, withdrawn or lapses.
-     */
     status: text({
-      enum: ["pending", "running", "halted", "done", "superseded"],
+      enum: ["running", "halted", "done", "superseded"],
     }).notNull(),
     /**
      * Who started it: the staff member who promoted or rolled back (for
@@ -160,7 +155,6 @@ export const rollouts = sqliteTable(
      * import's Edge rollout.
      */
     startedBy: text("started_by").notNull(),
-    /** When it started: for Stable, when it was asked for. */
     startedAt: timestamp("started_at").notNull(),
     /** When it was done or superseded; null while it runs or is halted. */
     endedAt: timestamp("ended_at"),
@@ -177,7 +171,7 @@ export const rollouts = sqliteTable(
     failed: integer().notNull().default(0),
     /**
      * The second staff member who approved a move of Stable, never its
-     * `startedBy`; null for Edge and Beta, and while it's pending.
+     * `startedBy` (src/rollout/approvals.ts); null for Edge and Beta.
      */
     approvedBy: text("approved_by"),
     /** When it was approved; null as `approvedBy` is. */
@@ -347,6 +341,41 @@ export const clients = sqliteTable(
   (table) => [
     index("clients_status_channel_idx").on(table.status, table.channel),
   ]
+);
+
+/**
+ * A change one staff member asked for that a second must approve
+ * (src/rollout/approvals.ts): moving Stable, and pinning or moving an
+ * organization that follows Stable. Exactly what was asked, never
+ * changed: deleted once approved, declined, withdrawn or lapsed, the
+ * audit log keeping each. One at a time a subject (`subject`).
+ */
+export const approvalRequests = sqliteTable(
+  "approval_requests",
+  {
+    /** A random id of its own: a request asked again is another. */
+    id: text().primaryKey(),
+    /** `channel:<channel>` or `client:<id>`: one request waits a subject. */
+    subject: text().notNull(),
+    action: text({
+      enum: ["channel.promote", "client.pin", "client.channel"],
+    }).notNull(),
+    /**
+     * The channel it moves (`channel.promote`), the channel the
+     * organization followed when asked (`client.pin`, `client.channel`).
+     */
+    channel: text({ enum: channelIds }).notNull(),
+    clientId: text("client_id").references(() => clients.id),
+    /** The release it moves to or pins; null to unpin, or for a move of an organization's channel. */
+    releaseId: text("release_id").references(() => releases.id),
+    /** The release the channel had, or the organization was pinned to, when asked. */
+    fromReleaseId: text("from_release_id"),
+    /** The channel it moves an organization to (`client.channel`). */
+    toChannel: text("to_channel", { enum: channelIds }),
+    requestedBy: text("requested_by").notNull(),
+    requestedAt: timestamp("requested_at").notNull(),
+  },
+  (table) => [uniqueIndex("approval_requests_subject_idx").on(table.subject)]
 );
 
 /**

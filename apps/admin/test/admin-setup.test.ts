@@ -160,6 +160,11 @@ describe("an organization's Setup", () => {
     await importReleases(env.RELEASES, db);
     await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
+    // From Edge: a move that takes one person (off Stable takes two).
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(eq(clients.id, acme.clientId));
     await setClientChannel(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
@@ -222,7 +227,7 @@ describe("an organization's Setup", () => {
   it("reads itself again every few seconds while a deploy is due or out, and only now and then once it runs what it should or its deploy failed", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const paceOf = async (): Promise<number | null> => {
-      const setup = await getClientSetup(env, acme.clientId);
+      const setup = await getClientSetup(env, acme.clientId, staff);
       if (setup === null) {
         throw new Error("The client has no Setup");
       }
@@ -235,6 +240,11 @@ describe("an organization's Setup", () => {
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
     await importReleases(env.RELEASES, db);
     await onChannel(beta.id, "beta");
+    // From Edge: a move that takes one person (off Stable takes two).
+    await db
+      .update(clients)
+      .set({ channel: "edge" })
+      .where(eq(clients.id, acme.clientId));
     await setClientChannel(env, staff, {
       clientId: acme.clientId,
       channel: "beta",

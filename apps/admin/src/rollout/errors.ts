@@ -28,20 +28,22 @@ export const rolloutErrorCodes = [
    */
   "previous_channel_halted",
   /**
-   * A move of the channel waits for approval already: approve, decline
-   * or withdraw it first.
+   * A change of the same channel or organization waits for approval
+   * already: approve, decline or withdraw it first.
    */
   "approval_pending",
-  /** No move of the channel waits for approval. */
+  /** The request no longer waits: approved, declined, withdrawn or lapsed. */
   "no_request",
   /**
-   * Another move of the channel waits than the one the staff member
-   * looked at: withdrawn, and asked again since. Look at it again.
+   * Another request of the same channel or organization waits than the
+   * one the staff member looked at: withdrawn, and asked again since.
    */
   "request_changed",
-  /** Whoever asked for a move of Stable can't approve it: a second staff member must. */
+  /** Whoever asked for a change can't approve it: a second staff member must. */
   "own_request",
-  /** The move waited longer than a request lasts: ask again. */
+  /** The organization a request acts on changed since it was asked: look at it again. */
+  "client_changed",
+  /** The request waited longer than a request lasts: ask again. */
   "request_lapsed",
   /** The channel's rollout isn't halted: there's nothing to resume. */
   "not_halted",

@@ -57,6 +57,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   newestReleaseId: null,
   moreReleases: false,
   target: null,
+  approval: null,
   deploy: null,
   history: [],
   ...overrides,

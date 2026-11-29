@@ -140,7 +140,10 @@ export const fetchClientAdmin = createServerFn({ method: "POST" })
 /** A client's own Grasp as the admin runs it, for the admin's Setup; null for no such client. */
 export const fetchClientSetup = createServerFn({ method: "GET" })
   .validator(clientSchema)
-  .handler(async ({ data }) => await getClientSetup(env, data.clientId));
+  .handler(
+    async ({ data, context }) =>
+      await getClientSetup(env, data.clientId, context.staff)
+  );
 
 /**
  * A client's AI as its core reports it, read live: the providers its

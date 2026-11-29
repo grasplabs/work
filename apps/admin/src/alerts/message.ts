@@ -16,6 +16,7 @@
 import "@tanstack/react-start/server-only";
 import { operationErrorWords } from "../hosting/words.ts";
 import { importRefusalWords } from "../releases/import-refusals.ts";
+import { askedWords } from "../rollout/approval-words.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import { isPlatformFault } from "../rollout/plan.ts";
 import type { AlertEvent } from "./alert.ts";
@@ -109,6 +110,12 @@ const subjectFor = (env: Env, subject: string): string =>
 const pathOf = (event: AlertEvent): string => {
   if ("clientId" in event) {
     return `/organizations/${encodeURIComponent(event.clientId)}/setup`;
+  }
+  if (
+    event.kind === "approval_waiting" &&
+    event.asked.action !== "channel.promote"
+  ) {
+    return `/organizations/${encodeURIComponent(event.asked.clientId)}/setup?tab=releases`;
   }
   return event.kind === "rollout_halted" ||
     event.kind === "rollout_blocked" ||
@@ -274,6 +281,28 @@ interface Parts {
   fields: AlertField[];
 }
 
+/** What an alert that a change waits for approval says. */
+const approvalParts = (
+  event: Extract<AlertEvent, { kind: "approval_waiting" }>,
+  organization: AlertOrganization | null,
+  at: Date,
+  fields: AlertField[]
+): Parts => {
+  const { asked } = event;
+  const name =
+    asked.action === "channel.promote"
+      ? ""
+      : (organization?.name ?? asked.clientId);
+  const what = askedWords(asked, name);
+  return {
+    what: ["Approval needed", "Approvals needed"],
+    about: what,
+    line: say`${event.requestedBy} asked at ${moment(at)}: ${what}. Nothing changes until a second staff member approves it.`,
+    next: say`Anyone at Grasp but ${event.requestedBy} can approve or decline it in the admin. If nobody does, it lapses at ${dated(new Date(event.lapsesAt))} and nothing changes.`,
+    fields,
+  };
+};
+
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
@@ -320,17 +349,7 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     };
   }
   if (event.kind === "approval_waiting") {
-    const channel = channelWords[event.channel];
-    const asked = event.back
-      ? `to set ${channel} back to ${event.releaseId}`
-      : `to promote ${event.releaseId} to ${channel}`;
-    return {
-      what: ["Approval needed", "Approvals needed"],
-      about: `${channel} ${event.releaseId}`,
-      line: say`${event.requestedBy} asked at ${moment(at)} ${asked}. ${channel} doesn't move until a second staff member approves it.`,
-      next: say`Anyone at Grasp but ${event.requestedBy} can approve or decline it on the Platform page. If nobody does, it lapses at ${dated(new Date(event.lapsesAt))}.`,
-      fields: stageOnly,
-    };
+    return approvalParts(event, organization, at, stageOnly);
   }
   if (event.kind === "rollout_blocked") {
     return {
