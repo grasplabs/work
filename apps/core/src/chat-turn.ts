@@ -506,7 +506,7 @@ export const answerOf = (
 /**
  * Refuses a turn its person may no longer take; else their role, which
  * the turn's context reads. A chat that holds all it may is its own
- * object's to refuse (`ChatSession.admitQuestion`).
+ * object's to refuse (chat-session.ts `#admitQuestion`).
  */
 export const mayTakeTurn = async (
   env: Env,

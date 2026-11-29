@@ -339,7 +339,7 @@ export interface QueuedQuestion {
   key?: string;
 }
 
-/** A message for the Workspace to show, with the files a question carries. */
+/** A message for the chat's transcript to keep, with the files a question carries. */
 export interface TurnMessage {
   /** The chat's entry it shows, so a copy sent again is kept once. */
   entryId: number;
@@ -631,7 +631,7 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   checkpointWhen: () => true,
 });
 
-/** The last entry copied to the Workspace. */
+/** The last entry kept in the chat's transcript. */
 const CopiedDoc = defineDoc<{ after: EntryId | null }>({
   kind: "grasp.copied",
   version: 1,
@@ -1262,8 +1262,8 @@ export class ChatHarness {
   /** Each response's thinking time, by its entry, until it is copied. */
   readonly #thought = new Map<EntryId, number>();
   /**
-   * What the Workspace was told last: the partial, what the model waits
-   * on, and whether a turn runs. What the model waits on is unknown as the
+   * What the chat's object was shown last (`ChatHost.show`): the partial,
+   * what the model waits on, and whether a turn runs. What the model waits on is unknown as the
    * object opens (`undefined`): a wait an earlier run of the object told
    * is cleared by its first sync.
    */
@@ -1281,13 +1281,13 @@ export class ChatHarness {
      */
     held: string;
   } = { partial: null, held: JSON.stringify(null) };
-  /** The Workspace brought up to date (`#sync`), once at a time. */
+  /** The chat's transcript and object brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
   /** Whether something changed since the sync under way began. */
   #stale = false;
   /**
-   * Whether the last sync failed: the Workspace may still show the chat
-   * busy, so the object's alarm wakes it to sync again (`wake`).
+   * Whether the last sync failed: the chat may still show busy, so the
+   * object's alarm wakes it to sync again (`wake`).
    */
   #behind = false;
 
@@ -1377,8 +1377,8 @@ export class ChatHarness {
     );
     // The one watch of pi, an observer, so it sees each commit as pi
     // adopts it, partial answers included, as the object's state must
-    // (`#running`). Whatever the Workspace was last told, and whatever a
-    // restart kept from being copied, it is brought up to date.
+    // (`#running`). Whatever the chat's object was last shown, and whatever
+    // a restart kept from being copied, it is brought up to date.
     let advanced = false;
     const { value } = await harness.observeConversation(
       conversation.id,
@@ -1413,8 +1413,8 @@ export class ChatHarness {
   /**
    * Takes in the chat as pi's view has it now: whether pi runs the agent
    * (`pi.live.run`, whatever started the run and however it ended), the
-   * answer streaming in and its thinking. Then brings the Workspace up to
-   * date with it, in order.
+   * answer streaming in and its thinking. Then brings the chat's transcript
+   * and object up to date with it, in order.
    */
   #see(value: ConversationView): void {
     this.#progressAt = Date.now();
@@ -1453,7 +1453,7 @@ export class ChatHarness {
 
   /**
    * When the object next needs to wake: when the Harness does
-   * (`Harness.wake`), and, while the Workspace is behind (`#behind`), soon
+   * (`Harness.wake`), and, while the transcript is behind (`#behind`), soon
    * enough to sync again, so a chat never stays shown busy.
    */
   wake(): Wake {
@@ -1492,7 +1492,7 @@ export class ChatHarness {
     } finally {
       this.#onPark.delete(told);
     }
-    // What it said so far is in its Workspace before the caller hears it.
+    // What it said so far is in its transcript before the caller hears it.
     try {
       await this.#synced();
     } catch {
@@ -1607,7 +1607,7 @@ export class ChatHarness {
   /**
    * Takes `request`'s turn: its question once (a retry with the same turn
    * finds it and only waits), then waits until its runs end (`#ended`),
-   * settles it (`#settle`), and copies everything to the Workspace.
+   * settles it (`#settle`), and keeps everything in the chat's transcript.
    */
   async #take(request: TurnRequest): Promise<TurnEnd> {
     const submission = await this.#question(request);
@@ -1675,7 +1675,7 @@ export class ChatHarness {
     } catch {
       // Logged, and tried again, by the sync itself (`#syncSoon`).
     }
-    // Done once its Workspace has its end, as its person sees it: should
+    // Done once its transcript has its end, as its person sees it: should
     // that copy have failed, once a later sync went through.
     if (done !== undefined) {
       if (this.#behind) {
@@ -1785,8 +1785,8 @@ export class ChatHarness {
    * what it read, and its capture owed (`CaptureDoc`) for a turn that
    * settled with an outcome its guard didn't stop. Settled by the sync as
    * one nothing waits on (`unwaited`) only while no `run` takes it. The
-   * chat then takes its next turn; the sync this asks for tells the
-   * Workspace and delivers the capture. A turn that ran and settled here
+   * chat then takes its next turn; the sync this asks for keeps its end
+   * and delivers the capture. A turn that ran and settled here
    * with its end is recorded (`#record`): at once when nothing waits on it,
    * else by its `run` once it returns, with what that needs.
    */
@@ -2532,7 +2532,7 @@ export class ChatHarness {
           ? Math.max(turn.startedAt, this.#runningSince ?? 0)
           : undefined;
       // Only while pi runs it: a turn that answered and waits only for its
-      // copy to reach the Workspace is never stopped.
+      // copy to reach the transcript is never stopped.
       if (
         turn === undefined ||
         turn.ended ||
@@ -3211,7 +3211,7 @@ export class ChatHarness {
     // What holds of the turn is decided before the copy: a turn settled
     // already, or one nothing waits on whose runs are over, has every
     // entry committed, so the copy below holds its answer before the
-    // Workspace is told it ended or gets its capture. One that settles
+    // chat's object is told it ended or the capture goes. One that settles
     // during this sync is told by the next, which its settling asks for.
     const left =
       !before.ended &&

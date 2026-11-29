@@ -33,13 +33,13 @@ export interface ChannelReply {
 const replyKeyPrefix = "channel-reply:";
 
 /**
- * When the alarm posts a reply again: how many tries failed in a row, and
- * the step whose card it posts, or `null` for what the turn ended in.
+ * When the alarm posts a step's card again, as Teams didn't take it: how
+ * many tries failed in a row, and the step.
  */
 const retrySchema = z.object({
   at: z.int(),
   tries: z.int(),
-  step: z.string().nullable(),
+  step: z.string(),
 });
 
 /**
@@ -49,7 +49,7 @@ const retrySchema = z.object({
  * comes; the step whose card it posted last, and since when the writes
  * held are a next card's; what the turn read, which that card warns of;
  * the memories it saved since, whose notices follow what it ends in;
- * and when the alarm posts it again (`retry`), owed from its turn's end.
+ * and when the alarm posts its step's card again (`retry`).
  */
 const keptReplySchema = z.object({
   threadId: z.string(),
@@ -164,22 +164,21 @@ export class ChatReplies {
 
   /**
    * Notes that the chat's turn no longer runs: the reply of the one that
-   * ran ends at the chat's newest message now, and is owed until posted
-   * (`take`), the alarm posting it at `at` should nothing else. The turns
-   * whose replies it ended, to post.
+   * ran ends at the chat's newest message now, to post (`take`). The turn
+   * whose reply it ended, if any.
    */
-  ended(at: number): string[] {
+  ended(): string | undefined {
     const open = this.#open();
     if (open === undefined) {
-      return [];
+      return undefined;
     }
     const [turnId, kept] = open;
     this.#put(turnId, {
       ...kept,
       upTo: this.#transcript.lastId,
-      retry: { at, tries: 0, step: null },
+      retry: null,
     });
-    return [turnId];
+    return turnId;
   }
 
   /**
@@ -320,23 +319,12 @@ export class ChatReplies {
     return times.length === 0 ? undefined : Math.min(...times);
   }
 
-  /**
-   * The posts the alarm makes again by `now`, in the order the turns
-   * ended (a step's card, of the turn still running, last): each turn's,
-   * with its step's card or none.
-   */
-  due(now: number): { turnId: string; step: string | null }[] {
-    return this.#all()
-      .flatMap(([turnId, kept]) =>
-        kept.retry !== null && kept.retry.at <= now
-          ? [{ turnId, step: kept.retry.step, upTo: kept.upTo }]
-          : []
-      )
-      .toSorted(
-        (a, b) =>
-          (a.upTo ?? Number.MAX_SAFE_INTEGER) -
-          (b.upTo ?? Number.MAX_SAFE_INTEGER)
-      )
-      .map(({ turnId, step }) => ({ turnId, step }));
+  /** The step cards the alarm posts again by `now`, each with its turn. */
+  due(now: number): { turnId: string; step: string }[] {
+    return this.#all().flatMap(([turnId, kept]) =>
+      kept.retry !== null && kept.retry.at <= now
+        ? [{ turnId, step: kept.retry.step }]
+        : []
+    );
   }
 }

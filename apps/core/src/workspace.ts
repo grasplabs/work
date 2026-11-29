@@ -85,10 +85,7 @@ import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
   auditOutbox,
-  brainCaptureIntents,
-  chatBuildJobs,
   chatDeletes,
-  chatDocuments,
   chatRequestKeys,
   chats,
   deletedChats,
@@ -2207,14 +2204,7 @@ export class Workspace extends DurableObject<Env> {
       if (total === undefined) {
         return false;
       }
-      this.#db
-        .delete(brainCaptureIntents)
-        .where(eq(brainCaptureIntents.evidenceId, id))
-        .run();
       this.#search.dropChat(id);
-      this.#db.delete(chatDocuments).where(eq(chatDocuments.chatId, id)).run();
-      // An earlier release's build jobs of the chat (schema.ts).
-      this.#db.delete(chatBuildJobs).where(eq(chatBuildJobs.chatId, id)).run();
       this.#db
         .delete(chatRequestKeys)
         .where(eq(chatRequestKeys.chatId, id))
@@ -2263,13 +2253,8 @@ export class Workspace extends DurableObject<Env> {
       throw agentErrors.create("agent.busy");
     }
     // Nothing more is told in their chats from now on, also after a
-    // restart before the wipe (`#erasing`), and the capture intents kept
-    // for today's Brain go: nothing delivers them any more.
+    // restart before the wipe (`#erasing`).
     this.ctx.storage.kv.put(erasingKey, true);
-    this.#db
-      .delete(brainCaptureIntents)
-      .where(eq(brainCaptureIntents.state, "pending"))
-      .run();
     const held = this.#db.select({ id: chats.id }).from(chats).all();
     const ids = held.map(({ id }) => id);
     for (const id of ids) {

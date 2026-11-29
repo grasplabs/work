@@ -733,7 +733,7 @@ export class ChatSession extends DurableObject<Env> {
    * yet in their own chat in Grasp, else refused with
    * `agent.file_not_found`.
    */
-  async admitQuestion(
+  async #admitQuestion(
     personId: string,
     fileIds: readonly string[]
   ): Promise<{ id: string; type: string }[]> {
@@ -3200,31 +3200,11 @@ export class ChatSession extends DurableObject<Env> {
 
   /**
    * Posts what the chat app's turn that waited ended in where its reply
-   * is kept (`ChatReplies.take`), at most once: owed first, so the alarm
-   * posts it should this object stop before it does (`ChatReplies.ended`).
+   * is kept (`ChatReplies.take`), at most once.
    */
   #postReply(): void {
-    this.#postOwed(this.#replies.ended(Date.now() + retryPauseOf(1)));
-  }
-
-  /**
-   * Posts what the turns `turnIds` ended in, each owed already, with the
-   * alarm armed should this object stop before it does.
-   */
-  #postOwed(turnIds: readonly string[]): void {
-    if (turnIds.length === 0) {
-      return;
-    }
-    this.ctx.waitUntil(
-      (async () => {
-        try {
-          await this.#armChores();
-        } catch {
-          // Posted below, or by the next alarm armed.
-        }
-      })()
-    );
-    for (const turnId of turnIds) {
+    const turnId = this.#replies.ended();
+    if (turnId !== undefined) {
       this.ctx.waitUntil(this.#post({ turnId }));
     }
   }
@@ -3497,7 +3477,10 @@ export class ChatSession extends DurableObject<Env> {
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
       // carried, refuses it.
-      const files = await this.admitQuestion(personId, parsed.data.files ?? []);
+      const files = await this.#admitQuestion(
+        personId,
+        parsed.data.files ?? []
+      );
       // A turn nobody was there for says so in its scope, which every API
       // of its code reads: it only reads (agent-scope.ts, `unattended`).
       // Its person's own skills steer only a turn they asked for in their
@@ -3803,12 +3786,12 @@ export class ChatSession extends DurableObject<Env> {
     }
     // Its person still a member, and the turn's agent not paused or
     // deleted since it started: checked as a turn's are; the chat with
-    // room as it admits the question (`admitQuestion`).
+    // room as it admits the question (`#admitQuestion`).
     await allInOrder([
       mayTakeTurn(this.env, chat.personId),
       turnAgent(this.env, live.agentId),
     ]);
-    const carried = await this.admitQuestion(chat.personId, files);
+    const carried = await this.#admitQuestion(chat.personId, files);
     const queued: QueuedQuestion = {
       id,
       ...(key === undefined ? {} : { key }),
@@ -4388,7 +4371,7 @@ export class ChatSession extends DurableObject<Env> {
     }
     for (const { turnId, step } of this.#replies.due(Date.now())) {
       // oxlint-disable-next-line no-await-in-loop -- one post after another
-      await this.#post(step === null ? { turnId } : { turnId, step });
+      await this.#post({ turnId, step });
     }
     const lapse = this.#held.nextLapse();
     if (lapse !== undefined && lapse <= Date.now()) {
