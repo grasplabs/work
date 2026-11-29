@@ -85,7 +85,7 @@ import {
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
-import type { DraftKind, DraftState } from "./drafts.ts";
+import type { CentralKind, DraftState } from "./drafts.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 
@@ -940,6 +940,9 @@ export const createApp = async (
     link: null,
     removedAt: null,
     removedBy: null,
+    draftGeneration: 0,
+    draftFromRevision: null,
+    draftMadeLiveBy: null,
   };
   const app = toApp(row);
   const db = drizzle(env.DB);
@@ -1343,6 +1346,31 @@ const runnableReleaseSql = (app: AppId, version: number) =>
         AND NOT ${liveStoreSql(sql`bound.target_id`, Date.now())})`;
 
 /**
+ * Refuses `version` of `app` once an admin revoked its release
+ * (`version.revoked`): what it holds is never restored to be shared
+ * again.
+ */
+export const requireUnrevoked = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  const row = await drizzle(env.DB)
+    .select({ revokedAt: sdkReleaseManifests.revokedAt })
+    .from(sdkReleaseManifests)
+    .where(
+      and(
+        eq(sdkReleaseManifests.appId, app),
+        eq(sdkReleaseManifests.version, version)
+      )
+    )
+    .get();
+  if ((row?.revokedAt ?? null) !== null) {
+    throw versionErrors.create("version.revoked");
+  }
+};
+
+/**
  * Refuses `version` of `app` unless it has a sealed release that isn't
  * revoked, on a store that isn't deleted: `version.not_sealed`,
  * `version.revoked` or `data.store_unavailable`.
@@ -1737,7 +1765,7 @@ const liveBase = async (env: Env, app: string): Promise<number | null> => {
  * written by its builders while it isn't archived, over its live version
  * (`liveBase`). How it is published is app-publish.ts' `appSteps`.
  */
-export const appKind: DraftKind = {
+export const appKind: CentralKind = {
   kind: "app",
   readable: async (env, by, input) => {
     const { id } = await appFor(env, by, input, "builder");

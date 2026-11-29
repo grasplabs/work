@@ -2,6 +2,7 @@ import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatFileType } from "@grasp-os/shared/chat";
 import type { DependencyFinding } from "@grasp-os/shared/dependencies";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
@@ -1117,6 +1118,25 @@ export const apps = sqliteTable(
      */
     removedAt: timestamp("removed_at"),
     removedBy: text("removed_by"),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, archiving, unarchiving and removal (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
+    /**
+     * Who made its live version live, and from which draft revision, as
+     * its draft's object follows it (draft-store.ts, the fence): set in
+     * the batch that makes a version live, after the trigger that clears
+     * both whenever `current_version` changes, so a release that sets
+     * neither leaves them null. A roll back sets no revision.
+     */
+    draftFromRevision: integer("draft_from_revision"),
+    draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
+      personId: string;
+      actor: AuditActor;
+    }>(),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -4837,6 +4857,33 @@ export const workflowResources = sqliteTable(
      * `name` stays the key everything references.
      */
     title: text(),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, and its deletion (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
+    /**
+     * Who made its live version live, and from which draft revision, as
+     * its draft's object follows it (draft-store.ts, the fence): set in
+     * the batch that makes a version live, after the trigger that clears
+     * both whenever `current_version` changes, so a release that sets
+     * neither leaves them null.
+     */
+    draftFromRevision: integer("draft_from_revision"),
+    draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
+      personId: string;
+      actor: AuditActor;
+    }>(),
+    /**
+     * When its draft's object was erased after its deletion
+     * (workflow-resources.ts, `eraseDeletedDrafts`); null while that is
+     * owed, or for a live workflow.
+     */
+    draftErasedAt: timestamp("draft_erased_at"),
+    /** When the clock last tried and failed to erase it: the others go first. */
+    draftEraseTriedAt: timestamp("draft_erase_tried_at"),
   },
   (table) => [
     // Listing reads a person's own workflows by owner (`listWorkflowResources`).
@@ -4907,8 +4954,7 @@ export const workflowResourceVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N`, as an App's version
      * (`app_versions.label`): given in the batch that first makes it live
-     * (src/workflow-publish.ts) and kept when a roll back makes it live
-     * again. Null for a version never live.
+     * (src/workflow-publish.ts). Null for a version never live.
      */
     label: text(),
   },

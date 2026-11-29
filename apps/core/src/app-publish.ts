@@ -236,7 +236,9 @@ const checkedFiles = async (
  * marked `failed` and never live, with no label; the draft keeps its
  * changes over its base.
  */
-export const appSteps: PublishSteps = {
+export const appSteps: PublishSteps<
+  "version.published" | "version.rolled_back"
+> = {
   check: async (env, _by, id, { draft, files }) => {
     const checked = await checkedFiles(
       env,

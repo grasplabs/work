@@ -652,12 +652,6 @@ const stands = (): string | undefined => factValues()[0];
 /** What Publish's dialog says of the App past where it stands, fact by fact. */
 const facts = (): string[] => factValues().slice(1);
 
-/** Whether the workspace is gone from the page: no Publish in it. */
-const publishGone = (): boolean =>
-  ![...document.querySelectorAll("button")].some(
-    (each) => nameOf(each) === "Publish"
-  );
-
 /** Whether `element` is off, as a button kept focusable while off is. */
 const off = (element: HTMLElement): boolean =>
   element.getAttribute("aria-disabled") === "true" ||
@@ -2383,192 +2377,6 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("undoes publishing from its toast: the team has the version it had before again, and the changes published are the draft again", async () => {
-    // The draft as published, at revision 1, over version 1.
-    const publishedPoint: DraftCheckpoint = {
-      number: 3,
-      revision: 1,
-      base: 1,
-      contentHash: "shared",
-      personId: "user-1",
-      chatId: null,
-      callId: null,
-      restoredFrom: null,
-      createdAt: "2026-10-20T08:00:00.000Z",
-      touched: ["src/routes/index.tsx"],
-      changes: 1,
-    };
-    const fake = fakeApps({
-      currentVersion: 1,
-      points: [publishedPoint],
-      sharedWith: [memberOf("person", "p-bo")],
-    });
-    let drafted = true;
-    await opened(
-      fake.apps,
-      identityOf(false),
-      "chat-undo-restores",
-      async () => await Promise.resolve(watching()),
-      undefined,
-      async () =>
-        await Promise.resolve(
-          drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
-        ),
-      async () => {
-        await Promise.resolve();
-        drafted = false;
-        return fake.published(2);
-      },
-      async () =>
-        await Promise.resolve(
-          changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-        )
-    );
-    await settled();
-
-    // Live, with changes only its builders see.
-    await press(publishButton());
-    const standing = stands();
-    await press(panelButton("Publish"));
-    const said = toasts();
-    await press(button("Undo"));
-    await settled();
-
-    expect({ stands: standing, said, calls: fake.calls }).toStrictEqual({
-      stands: "Live, 26.11.1; changes not live yet",
-      said: ["Invoices is liveUndo"],
-      calls: [
-        // Its changes emptied over version 2, at revision 0, and version 2
-        // still the team's: a colleague's since would stay.
-        "rollback invoice-desk 1 over 0 from 2",
-        // The changes published are the draft again, as before.
-        "restore point 3 over 0",
-      ],
-    });
-  });
-
-  it.each([
-    {
-      conflicts: 1,
-      restores: 2,
-      said: "Publishing undone",
-    },
-    {
-      conflicts: 2,
-      restores: 2,
-      said: "Your team has the version they had beforeThe changes you published couldn't be put back as the draft. They're in its History, to restore from there.",
-    },
-  ])(
-    "puts the published changes back after Undo, tried again once over someone's write, or says they're in History ($conflicts refused)",
-    async ({ conflicts, restores, said }) => {
-      const publishedPoint: DraftCheckpoint = {
-        number: 3,
-        revision: 1,
-        base: 1,
-        contentHash: "published",
-        personId: "user-1",
-        chatId: null,
-        callId: null,
-        restoredFrom: null,
-        createdAt: "2026-10-20T08:00:00.000Z",
-        touched: ["src/routes/index.tsx"],
-        changes: 1,
-      };
-      const fake = fakeApps({
-        currentVersion: 1,
-        points: [publishedPoint],
-        sharedWith: [memberOf("person", "p-bo")],
-        restoreConflicts: conflicts,
-      });
-      let drafted = true;
-      await opened(
-        fake.apps,
-        identityOf(false),
-        "chat-undo-retries",
-        async () => await Promise.resolve(watching()),
-        undefined,
-        async () =>
-          await Promise.resolve(
-            drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
-          ),
-        async () => {
-          await Promise.resolve();
-          drafted = false;
-          return fake.published(2);
-        },
-        async () =>
-          await Promise.resolve(
-            changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-          )
-      );
-      await settled();
-      await press(publishButton());
-      await press(panelButton("Publish"));
-      await press(button("Undo"));
-      await settled();
-
-      expect({
-        // The team has the version before either way.
-        rolledBack: fake.calls.includes(
-          "rollback invoice-desk 1 over 0 from 2"
-        ),
-        restores: fake.calls.filter((call) => call.startsWith("restore"))
-          .length,
-        said: toasts().includes(said),
-      }).toStrictEqual({ rolledBack: true, restores, said: true });
-    }
-  );
-
-  it("asks before Undo drops changes taken since publishing, even once the workspace was left", async () => {
-    const fake = fakeApps({ currentVersion: 1 });
-    let stage: "drafted" | "published" | "changed again" = "drafted";
-    const { router } = await opened(
-      fake.apps,
-      identityOf(false),
-      "chat-undo-asks",
-      async () => await Promise.resolve(watching()),
-      undefined,
-      async () =>
-        await Promise.resolve(
-          stage === "published"
-            ? draftOf("invoice-desk", [])
-            : draftOf("invoice-desk")
-        ),
-      async () => {
-        await Promise.resolve();
-        stage = "published";
-        return fake.published(2);
-      },
-      async () =>
-        await Promise.resolve(
-          changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-        )
-    );
-    await settled();
-    await press(publishButton());
-    await press(panelButton("Publish"));
-    // Someone changes it again before Undo, and the person left.
-    stage = "changed again";
-    await act(async () => {
-      router.history.push("/elsewhere");
-      await Promise.resolve();
-    });
-    const left = publishGone();
-
-    await press(button("Undo"));
-    await settled();
-    const asked = says("Give your team the version they had before?");
-    const before = [...fake.calls];
-    await press(button("Drop them and go back"));
-
-    expect({ left, asked, before, calls: fake.calls }).toStrictEqual({
-      left: true,
-      asked: true,
-      before: [],
-      calls: ["rollback invoice-desk 1 over 1 from 2"],
-    });
-  });
-
   it("says the check is still building when core says so, never a list of no problems, and checks again on Try again", async () => {
     // Core's build of the check outlasts its wait once, then is kept.
     let building = true;
@@ -2987,7 +2795,9 @@ describe(AppWorkspace, () => {
       // Nobody new: publishing shares it with nobody.
       calls: [],
       gone: null,
-      toasts: ["Invoices is liveUndo"],
+      // Live over a version the team had: nothing but a publish changes
+      // what is live, so no Undo.
+      toasts: ["Invoices is live"],
     });
   });
 

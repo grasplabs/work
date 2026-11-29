@@ -11,7 +11,7 @@ An App doesn't contain workflows. It starts them, and follows their runs. This g
 
 ## Declaring the workflows an App starts
 
-An App declares each workflow it starts as a permission in its definition, with `addPermission`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every permission, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published or rolled back to, and a run keeps the version it started on.
+An App declares each workflow it starts as a permission in its definition, with `addPermission`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every permission, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published, and a run keeps the version it started on. To go back to an earlier version, restore it from the workflow's History as its draft and publish it again: it goes live as a new version.
 
 Grasp generates the permission into `grasp.config.ts`, which exports it as `permissions.<alias>`:
 

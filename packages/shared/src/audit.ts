@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { chatPlatformSchema } from "./chat.ts";
 import type { ChatChannel } from "./chat.ts";
+import { defineErrorFamily } from "./errors.ts";
 import {
   appIdSchema,
   identifierMaxLength,
@@ -313,3 +314,12 @@ export const createAuditEvent = (
   }
   return event;
 };
+
+/**
+ * Why a change that audits was refused: its object's outbox holds as much
+ * as it may while the audit log is out of reach. Try again later.
+ */
+export const auditErrors = defineErrorFamily({
+  "audit.outbox_full":
+    "Changes can't be recorded for a moment, so nothing was changed. Try again shortly.",
+});

@@ -379,6 +379,7 @@ describe("An App's releases, revoked or held, for its admins", () => {
       unsealed: [
         "View changes",
         "See this version",
+        "Restore",
         "Give your team this version",
       ],
       withoutReason: true,
@@ -422,7 +423,7 @@ describe("An App's releases, revoked or held, for its admins", () => {
     });
   });
 
-  it("offers no rollback to a version once it is revoked", async () => {
+  it("offers no restore of a version once it is revoked", async () => {
     const { session } = fakeVersions();
     await shown(session, person("admin"));
 
@@ -434,7 +435,7 @@ describe("An App's releases, revoked or held, for its admins", () => {
     expect({ before, after: await menuOf(1) }).toStrictEqual({
       before: [
         "See this version",
-        "Go back to this version",
+        "Restore",
         "Revoke this version",
         "Place a legal hold",
       ],
@@ -465,7 +466,7 @@ describe("An App's releases, revoked or held, for its admins", () => {
     expect(seen).toStrictEqual({
       builder: {
         asked: [],
-        menu: ["See this version", "Go back to this version"],
+        menu: ["See this version", "Restore"],
       },
       staff: { asked: [], menu: null },
     });

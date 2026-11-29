@@ -134,7 +134,10 @@ const publish = async (page: Page): Promise<void> => {
   await publishIn(page).click();
   const dialog = page.getByRole("dialog", { name: /^Publish /u });
   await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(toastSaying(page, / is live/u)).toBeVisible(pageRead);
+  const live = toastSaying(page, / is live/u);
+  await expect(live).toBeVisible(pageRead);
+  // Nothing but a publish changes what is live: no Undo.
+  await expect(live.getByRole("button", { name: "Undo" })).toHaveCount(0);
   // Closed once published, before the bar's next action.
   await expect(dialog).toHaveCount(0);
 };
@@ -304,19 +307,24 @@ test("a builder sees every declared branch of the checked definition, a test run
     page.getByRole("button", { name: "Pause", exact: true })
   ).toBeVisible(pageRead);
 
-  // Its History goes back to the first version, once the person confirms.
+  // Its History restores the first version as the draft, once the person
+  // confirms, and publishing it makes that the team's again, as a new
+  // version.
   await section(page, "History");
   const versions = page.getByRole("region", { name: "Versions" });
   const first = versions.getByRole("listitem").last();
   const named = await first.textContent();
   const label = versionLabel.exec(named ?? "")?.[0];
   await versions.getByRole("button", { name: `Actions for ${label}` }).click();
-  await page.getByRole("menuitem", { name: "Go back to this version" }).click();
+  await page.getByRole("menuitem", { name: "Restore", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await publish(page);
   await expect(
-    page.getByText("Its triggers start it from now on", { exact: false })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Go back", exact: true }).click();
-  await expect(first.getByText("Your team has this one")).toBeVisible(pageRead);
+    versions.getByRole("listitem").first().getByText("Your team has this one")
+  ).toBeVisible(pageRead);
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
 });
 

@@ -6583,10 +6583,6 @@ msgstr "Suelta los archivos aquí"
 msgid "Drop files here, or"
 msgstr "Suelta archivos aquí, o"
 
-#: src/drafts/share-with-team.tsx
-msgid "Drop them and go back"
-msgstr "Descartarlos y volver"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Suelta para añadir"
@@ -8073,10 +8069,6 @@ msgstr "Da al equipo una página sobre lo que pasó esta semana y lo que necesit
 msgid "Give this to the sender"
 msgstr "Dale esto al remitente"
 
-#: src/drafts/share-with-team.tsx
-msgid "Give your team the version they had before?"
-msgstr "¿Dar a tu equipo la versión que tenía antes?"
-
 #: src/drafts/draft-history.tsx
 msgid "Give your team this version"
 msgstr "Dar a tu equipo esta versión"
@@ -8092,22 +8084,6 @@ msgstr "Abandonado el {date}"
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar y archivos en Google Drive."
-
-#: src/drafts/draft-history.tsx
-msgid "Go back"
-msgstr "Volver"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to {label}?"
-msgstr "¿Volver a {label}?"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version"
-msgstr "Volver a esta versión"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version?"
-msgstr "¿Volver a esta versión?"
 
 #: src/interview/sound-check.tsx
 msgid "Go on without sound"
@@ -9280,10 +9256,6 @@ msgstr "Se puede eliminar cuando nada lo usa: ningún otro flujo de trabajo lo l
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "No puede iniciarse hasta que apruebes lo que alcanza cada vínculo, para la versión que ejecuta."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changed since you published it. Going back drops those changes, for everyone who builds it."
-msgstr "Ha cambiado desde que lo publicaste. Volver atrás descarta esos cambios para todos los que lo construyen."
-
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "No cambia ningún registro de la App."
@@ -9703,10 +9675,6 @@ msgstr "Sus herramientas aparecen aquí cuando alguien la conecta."
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
 msgstr "Su disparador no puede iniciarlo"
-
-#: src/drafts/draft-history.tsx
-msgid "Its triggers start it from now on; runs already going keep their version. Grasp checks it first."
-msgstr "A partir de ahora, sus activadores inician esta versión; las ejecuciones en curso conservan su versión. Grasp la comprueba primero."
 
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
@@ -10659,6 +10627,10 @@ msgstr "Asegúrate de que ningún lead se enfríe sin un seguimiento."
 #: src/apps/data-model-changes.tsx
 msgid "Make the change"
 msgstr "Hacer el cambio"
+
+#: src/drafts/draft-history.tsx
+msgid "Make this version your draft?"
+msgstr "¿Convertir esta versión en tu borrador?"
 
 #: src/frame/ui-words.tsx
 msgid "Makers"
@@ -14019,10 +13991,6 @@ msgstr "Publicar de nuevo"
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Publicó una versión"
-
-#: src/drafts/share-with-team.tsx
-msgid "Publishing undone"
-msgstr "Publicación deshecha"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -17844,10 +17812,6 @@ msgstr "No se puede aplicar el cambio en los datos de la App: un registro ya tie
 msgid "The changes only you see are dropped, and you go on from this version."
 msgstr "Los cambios que solo ves tú se descartan, y sigues desde esta versión."
 
-#: src/drafts/share-with-team.tsx
-msgid "The changes you published couldn't be put back as the draft. They're in its History, to restore from there."
-msgstr "Los cambios que publicaste no se pudieron recuperar como borrador. Están en su historial, para restaurarlos desde allí."
-
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "El chat añade índices mientras escribe las consultas de la App."
@@ -21556,6 +21520,10 @@ msgstr "Tus conversaciones en aplicaciones de chat"
 msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
 msgstr "Tu corrección se guarda como tu propia palabra, solo para ti, y se muestra junto a lo que guarda el Brain. Lo que leen los demás no cambia."
 
+#: src/drafts/draft-history.tsx
+msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
+msgstr "Tu borrador pasa a ser esta versión, para todos los que lo construyen. Nada de lo que usa tu equipo cambia hasta que publiques."
+
 #: src/guest-sign-in.tsx
 msgid "Your email address"
 msgstr "Tu dirección de correo"
@@ -21660,10 +21628,6 @@ msgstr "Tu equipo puede empezar al {threshold} %"
 #: src/apps/app-workspace.tsx
 msgid "Your team has nothing yet"
 msgstr "Tu equipo aún no tiene nada"
-
-#: src/drafts/share-with-team.tsx
-msgid "Your team has the version they had before"
-msgstr "Tu equipo tiene de nuevo la versión que tenía antes"
 
 #: src/drafts/draft-history.tsx
 msgid "Your team has this one"

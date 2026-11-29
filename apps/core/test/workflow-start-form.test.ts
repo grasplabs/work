@@ -4,16 +4,12 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { rollback } from "../src/publish.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import {
-  workflowKind,
-  createWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { workflowStartForm } from "../src/workflow-start-form.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { publishDefinition, republish } from "./workflow-publishing.ts";
 
 // Starting an independent workflow by hand from its page (GRA-1305): what
 // the page reads to start one (src/workflow-start-form.ts), and that the
@@ -236,9 +232,9 @@ describe("starting an independent workflow by hand", () => {
     });
   });
 
-  it("runs the live version, the one rolled back to rather than one published after it, and none before any is published", async () => {
+  it("runs the live version, the earlier one published again rather than the one before it, and none before any is published", async () => {
     const { ada, uma, workflow } = await greetingWorkflow();
-    // Version 2 takes other input, and is rolled back from.
+    // Version 2 takes other input; version 1 is published again over it.
     await publishDefinition(
       env,
       ada,
@@ -247,7 +243,7 @@ describe("starting an independent workflow by hand", () => {
         who: { kind: "string" },
       })
     );
-    await rollback(env, workflowKind, ada, workflow.id, 1);
+    await republish(env, ada, workflow.id, 1);
     const empty = await createWorkflowResource(env, ada, `new-${unique()}`);
     const live = await workflowStartForm(env, uma, workflow.id);
 
@@ -259,7 +255,7 @@ describe("starting an independent workflow by hand", () => {
       }),
       unpublished: await workflowStartForm(env, ada, empty.id),
     }).toStrictEqual({
-      live: { version: 1, fields: ["times", "who"] },
+      live: { version: 3, fields: ["times", "who"] },
       starts: "ok",
       unpublished: { version: null, args: null, people: null },
     });

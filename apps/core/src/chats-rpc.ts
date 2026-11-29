@@ -92,12 +92,14 @@ import {
 } from "./instruction-files.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
+import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { requireProjectRole } from "./project-access.ts";
 import { makeInProject } from "./projects.ts";
+import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -107,7 +109,6 @@ import { requireCompanyAdmin, requireKnownTeams } from "./stephen-reach.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
@@ -310,24 +311,21 @@ const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
 };
 
 /**
- * Keeps what Build it made as the chat's work (drafts.ts,
- * `keepMadeInChat`): where it was made, so the chat lists it at once. A
+ * Keeps what Build it made, `subject`, as the chat's work (`keep`: an
+ * App's drafts.ts `keepMadeInChat`, a workflow's object-drafts.ts
+ * `keepMadeInObject`): where it was made, so the chat lists it at once. A
  * failure is logged for Grasp and never fails the build, which made it
  * all the same; the chat's agent's first write keeps it as the chat's
  * work then.
  */
 const keptInChat = async (
-  ...kept: Parameters<typeof keepMadeInChat>
+  subject: Subject,
+  keep: () => Promise<void>
 ): Promise<void> => {
   try {
-    await keepMadeInChat(...kept);
+    await keep();
   } catch (error) {
-    const [, kind, subject] = kept;
-    log.error("chat.made_unkept", {
-      kind: kind.kind,
-      id: subject,
-      ...errorFields(error),
-    });
+    log.error("chat.made_unkept", { ...subject, ...errorFields(error) });
   }
 };
 
@@ -536,15 +534,21 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { kind, id } = await this.#subjectOf(person, parsed.data);
+      const drafted = await objectDrafted(
+        this.#env,
+        person,
+        parsed.data.kind,
+        parsed.data.id
+      );
+      const { kind, id } =
+        drafted?.subject ?? (await this.#subjectOf(person, parsed.data));
+      const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(
         person.userId,
         { kind, id },
-        await chatsWorkedOn(
-          this.#env,
-          { kind, id },
-          personalWorkspaceId(person.userId)
-        )
+        drafted === undefined
+          ? await chatsWorkedOn(this.#env, { kind, id }, workspaceId)
+          : await chatsOfObject(drafted, workspaceId)
       );
     });
   }
@@ -857,10 +861,18 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               const { app } = started;
               // Known as made at once: a filing that fails leaves it made.
               made.app = { id: app.id, name: app.name };
-              await keptInChat(this.#env, appKind, app.id, person.userId, {
-                ...chat,
-                turnId: null,
-                callId,
+              await keptInChat({ kind: "app", id: app.id }, async () => {
+                await keepMadeInChat(
+                  this.#env,
+                  appKind,
+                  app.id,
+                  person.userId,
+                  {
+                    ...chat,
+                    turnId: null,
+                    callId,
+                  }
+                );
               });
               return app;
             },
@@ -885,11 +897,22 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               );
               made.workflow = { id: workflow.id, name: workflowPart.name };
               await keptInChat(
-                this.#env,
-                workflowKind,
-                workflow.id,
-                person.userId,
-                { ...chat, turnId: null, callId }
+                { kind: "workflow", id: workflow.id },
+                async () => {
+                  const drafted = await objectDrafted(
+                    this.#env,
+                    person,
+                    "workflow",
+                    workflow.id
+                  );
+                  if (drafted !== undefined) {
+                    await keepMadeInObject(drafted, person, {
+                      ...chat,
+                      turnId: null,
+                      callId,
+                    });
+                  }
+                }
               );
               return workflow;
             },

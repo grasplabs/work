@@ -6583,10 +6583,6 @@ msgstr "Drop files here"
 msgid "Drop files here, or"
 msgstr "Drop files here, or"
 
-#: src/drafts/share-with-team.tsx
-msgid "Drop them and go back"
-msgstr "Drop them and go back"
-
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
 msgstr "Drop to add"
@@ -8073,10 +8069,6 @@ msgstr "Give the team one page on what happened this week and what needs a decis
 msgid "Give this to the sender"
 msgstr "Give this to the sender"
 
-#: src/drafts/share-with-team.tsx
-msgid "Give your team the version they had before?"
-msgstr "Give your team the version they had before?"
-
 #: src/drafts/draft-history.tsx
 msgid "Give your team this version"
 msgstr "Give your team this version"
@@ -8092,22 +8084,6 @@ msgstr "Given up {date}"
 #: src/connections/native-descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar, and files in Google Drive."
-
-#: src/drafts/draft-history.tsx
-msgid "Go back"
-msgstr "Go back"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to {label}?"
-msgstr "Go back to {label}?"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version"
-msgstr "Go back to this version"
-
-#: src/drafts/draft-history.tsx
-msgid "Go back to this version?"
-msgstr "Go back to this version?"
 
 #: src/interview/sound-check.tsx
 msgid "Go on without sound"
@@ -9280,10 +9256,6 @@ msgstr "It can be deleted once nothing uses it: no other workflow calls it, no t
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
 msgstr "It can't start until you approve what each binding reaches, for the version it runs."
 
-#: src/drafts/share-with-team.tsx
-msgid "It changed since you published it. Going back drops those changes, for everyone who builds it."
-msgstr "It changed since you published it. Going back drops those changes, for everyone who builds it."
-
 #: src/apps/data-model-changes.tsx
 msgid "It changes no record the App holds."
 msgstr "It changes no record the App holds."
@@ -9703,10 +9675,6 @@ msgstr "Its tools show here once someone connects it."
 #: src/workflows/trigger-block.ts
 msgid "Its trigger can't start it"
 msgstr "Its trigger can't start it"
-
-#: src/drafts/draft-history.tsx
-msgid "Its triggers start it from now on; runs already going keep their version. Grasp checks it first."
-msgstr "Its triggers start it from now on; runs already going keep their version. Grasp checks it first."
 
 #: src/settings/event-sources.tsx
 msgid "Its URL takes nothing more, and no workflow starts on its events. This can't be undone."
@@ -10659,6 +10627,10 @@ msgstr "Make sure no lead goes quiet without a follow-up."
 #: src/apps/data-model-changes.tsx
 msgid "Make the change"
 msgstr "Make the change"
+
+#: src/drafts/draft-history.tsx
+msgid "Make this version your draft?"
+msgstr "Make this version your draft?"
 
 #: src/frame/ui-words.tsx
 msgid "Makers"
@@ -14019,10 +13991,6 @@ msgstr "Publish again"
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Published a version"
-
-#: src/drafts/share-with-team.tsx
-msgid "Publishing undone"
-msgstr "Publishing undone"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -17844,10 +17812,6 @@ msgstr "The change to the App's data can't be applied: a record already holds a 
 msgid "The changes only you see are dropped, and you go on from this version."
 msgstr "The changes only you see are dropped, and you go on from this version."
 
-#: src/drafts/share-with-team.tsx
-msgid "The changes you published couldn't be put back as the draft. They're in its History, to restore from there."
-msgstr "The changes you published couldn't be put back as the draft. They're in its History, to restore from there."
-
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "The chat adds indexes as it writes the App’s queries."
@@ -21556,6 +21520,10 @@ msgstr "Your conversations in chat apps"
 msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
 msgstr "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
 
+#: src/drafts/draft-history.tsx
+msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
+msgstr "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
+
 #: src/guest-sign-in.tsx
 msgid "Your email address"
 msgstr "Your email address"
@@ -21660,10 +21628,6 @@ msgstr "Your team can start at {threshold}%"
 #: src/apps/app-workspace.tsx
 msgid "Your team has nothing yet"
 msgstr "Your team has nothing yet"
-
-#: src/drafts/share-with-team.tsx
-msgid "Your team has the version they had before"
-msgstr "Your team has the version they had before"
 
 #: src/drafts/draft-history.tsx
 msgid "Your team has this one"

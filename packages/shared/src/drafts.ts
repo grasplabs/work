@@ -75,8 +75,12 @@ export interface DraftCheckpoint {
   base: number | null;
   /** The SHA-256 of what it holds: two checkpoints alike hold the same. */
   contentHash: string;
-  /** Who wrote it: the person, themselves or through their chat's agent. */
-  personId: string;
+  /**
+   * Who wrote it: the person, themselves or through their chat's agent.
+   * Null for Grasp's own, following a version made live by a release
+   * before, which didn't say by whom.
+   */
+  personId: string | null;
   /** The chat whose agent wrote it; null for a person's own edit or restore. */
   chatId: string | null;
   /**
@@ -205,12 +209,24 @@ export interface VersionsApi {
   /** How the files of version `to` differ from those of `from`, by path. */
   diff: (subject: Subject, from: number, to: number) => Promise<FileDiff[]>;
   /**
-   * Makes `version` live again, to roll back to it. The draft moves onto
-   * it, its unpublished changes discarded, only over `revision`, the
-   * draft's revision the person read (`draft.conflict` once it moved, or
-   * when it has changes and none was given); and only over `expected`,
-   * when given, the version they saw live. A workflow's triggers start it
-   * from then on.
+   * Makes `version` the draft again, a forward restore: a new checkpoint
+   * whose content is the version's, over what is live now, only over
+   * `revision`, the draft's revision the person read (`draft.conflict`
+   * once it moved). Nothing live changes until it is published, which
+   * makes that content live as a new version. For builders.
+   */
+  restore: (
+    subject: Subject,
+    version: number,
+    revision: number
+  ) => Promise<DraftCheckpoint>;
+  /**
+   * An App's: makes `version` live again, to roll back to it. The draft
+   * moves onto it, its unpublished changes discarded, only over
+   * `revision`, the draft's revision the person read (`draft.conflict`
+   * once it moved, or when it has changes and none was given); and only
+   * over `expected`, when given, the version they saw live. A workflow
+   * changes only by publishing (`draft.invalid`).
    */
   rollback: (
     subject: Subject,
@@ -227,4 +243,6 @@ export const draftErrors = defineErrorFamily({
     "Someone else changed the draft at the same time. Read it again and retry.",
   "draft.empty": "The draft has no changes to publish.",
   "draft.checkpoint_not_found": "The draft has no such checkpoint.",
+  "draft.unavailable":
+    "The draft can't be reached for a moment while Grasp updates. Try again.",
 });

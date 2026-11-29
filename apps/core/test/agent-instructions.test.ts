@@ -8,7 +8,6 @@ import { appKind } from "../src/apps.ts";
 import { installShippedSkills } from "../src/brain-skills.ts";
 import { keepMadeInChat } from "../src/drafts.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
-import { workflowKind } from "../src/workflow-resources.ts";
 import { chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -47,26 +46,20 @@ const saveFile = async (
 
 /**
  * Keeps chat `chatId` of workspace `workspaceId`, `personId`'s, as having
- * worked on `subject` last, as Build it does for what it made there
+ * worked on App `id` last, as Build it does for what it made there
  * (`keepMadeInChat`): the chat's work, as its turns read it (`chatWork`).
  */
 const workedOn = async (
   { workspaceId, chatId }: { workspaceId: WorkspaceId; chatId: string },
   personId: string,
-  subject: { kind: "app" | "workflow"; id: string }
+  { id }: { kind: "app"; id: string }
 ) => {
-  await keepMadeInChat(
-    env,
-    subject.kind === "app" ? appKind : workflowKind,
-    subject.id,
-    personId,
-    {
-      workspaceId,
-      chatId: chatIdSchema.parse(chatId),
-      turnId: null,
-      callId: null,
-    }
-  );
+  await keepMadeInChat(env, appKind, id, personId, {
+    workspaceId,
+    chatId: chatIdSchema.parse(chatId),
+    turnId: null,
+    callId: null,
+  });
 };
 
 describe("a chat's instructions", setUpTime, () => {
@@ -234,7 +227,7 @@ describe("a chat's instructions", setUpTime, () => {
     });
   });
 
-  it("give the file of the one App the chat worked on last, to someone who builds it at that turn, and none for a workflow worked on last", async () => {
+  it("give the file of the one App the chat worked on last, to someone who builds it at that turn", async () => {
     const owner = await signedInApi(idp, "builder");
     const ada = await signedInApi(idp, "builder");
     const u = unique();
@@ -254,7 +247,6 @@ describe("a chat's instructions", setUpTime, () => {
     if (desk === undefined || ledger === undefined) {
       throw new TypeError("Expected two Apps");
     }
-    const workflow = await owner.api.workflowResources.create(`quotes-${u}`);
     const {
       id: workspaceId,
       stub,
@@ -284,11 +276,6 @@ describe("a chat's instructions", setUpTime, () => {
     });
     const onLedger = await held();
     await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
-      kind: "workflow",
-      id: workflow.id,
-    });
-    const onWorkflow = await held();
-    await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
       kind: "app",
       id: desk,
     });
@@ -304,7 +291,6 @@ describe("a chat's instructions", setUpTime, () => {
       none,
       onDesk,
       onLedger,
-      onWorkflow,
       backOnDesk,
       leftDesk,
     }).toStrictEqual({
@@ -312,7 +298,6 @@ describe("a chat's instructions", setUpTime, () => {
       onDesk: [`Desk ${u}`],
       // Never two Apps' files: the one it worked on last.
       onLedger: [`Ledger ${u}`],
-      onWorkflow: [],
       backOnDesk: [`Desk ${u}`],
       leftDesk: [],
     });

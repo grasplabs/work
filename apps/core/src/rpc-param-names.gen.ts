@@ -485,6 +485,7 @@ export const rpcParamNames: ParamNames = {
     "files": ["subject","version"],
     "get": ["subject","version"],
     "list": ["subject","before"],
+    "restore": ["subject","version","revision"],
     "rollback": ["subject","version","revision","expected"],
   },
   "WaitingRpc": {

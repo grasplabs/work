@@ -181,6 +181,14 @@ const fakeApps = ({
       asked.push(["diff", id, from, to]);
       return [{ path: "src/routes/index.tsx", change: "added", after: "" }];
     },
+    restore: async (
+      { id }: { kind: string; id: string },
+      version: number,
+      revision: number
+    ) => {
+      await Promise.resolve();
+      asked.push(["restore version", id, version, revision]);
+    },
     rollback: async (
       { id }: { kind: string; id: string },
       to: number,
@@ -339,6 +347,10 @@ const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll("button")].find(
     (each) => wordsOf(each) === name || each.getAttribute("aria-label") === name
   );
+
+/** The confirmation open on the page, or the page while none is. */
+const dialog = (): ParentNode =>
+  document.querySelector('[role="alertdialog"]') ?? document;
 
 const menuItem = (name: string) =>
   [...document.querySelectorAll('[role="menuitem"]')].find(
@@ -508,29 +520,26 @@ describe("An App's History", () => {
     }).toStrictEqual({ asked: [["diff", appId, 2, 3]], shown: true });
   });
 
-  it("lets a builder roll back, over the draft as read, only once they confirm", async () => {
+  it("lets a builder restore an earlier version as the draft, over the draft as read, only once they confirm, the live one staying", async () => {
     const { session, asked } = fakeApps({ role: "builder" });
     await shown(session, person("user-owner", "builder"));
 
     await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
+    await press(menuItem("Restore"));
     await press(button("Cancel"));
     const afterCancel = [...asked];
     await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent;
-    await press(button("Go back"));
+    await press(menuItem("Restore"));
+    await press(button("Restore", dialog()));
 
     expect({
       afterCancel,
-      titled: said.includes("Go back to 26.10.1?"),
       asked,
       listed: titles("draft-published"),
     }).toStrictEqual({
       afterCancel: [],
-      titled: true,
-      asked: [["rollback", appId, 1, 7, 2]],
-      listed: ["26.10.3", "26.10.2", "26.10.1Your team has this one"],
+      asked: [["restore version", appId, 1, 7]],
+      listed: ["26.10.3", "26.10.2Your team has this one", "26.10.1"],
     });
   });
 
@@ -544,64 +553,14 @@ describe("An App's History", () => {
     const created = document.body.textContent.includes("You created it");
 
     await press(button("Actions for the version not shared yet"));
-    await press(menuItem("Go back to this version"));
+    const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
+      (each) => each.textContent.trim()
+    );
 
-    expect({
-      listed,
-      created,
-      titled: document.body.textContent.includes("Go back to this version?"),
-    }).toStrictEqual({
+    expect({ listed, created, offered }).toStrictEqual({
       listed: ["26.10.2Your team has this one", "Not shared yet"],
       created: true,
-      titled: true,
-    });
-  });
-
-  it("says a roll back discards the draft's unpublished changes, and goes over that draft", async () => {
-    const { session, asked } = fakeApps({
-      role: "builder",
-      changed: ["server/notes.ts"],
-    });
-    await shown(session, person("user-owner", "admin"));
-
-    await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent.includes(
-      "The changes only you see are dropped"
-    );
-    await press(button("Go back"));
-
-    expect({ said, asked }).toStrictEqual({
-      said: true,
-      asked: [["rollback", appId, 1, 7, 2]],
-    });
-  });
-
-  it("says in the page's words why a roll back was refused, naming the versions that still fit, and keeps the live one", async () => {
-    const { session } = fakeApps({
-      role: "builder",
-      refusal: Object.assign(
-        new Error("This version's schema no longer fits."),
-        {
-          code: "migration.rollback_incompatible",
-          details: { compatible: [2], labels: ["26.10.2"] },
-        }
-      ),
-    });
-    await shown(session, person("user-owner", "builder"));
-
-    await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    await press(button("Go back"));
-
-    expect({
-      said: document.body.textContent.includes(
-        "Versions that still fit them: 26.10.2."
-      ),
-      listed: titles("draft-published"),
-    }).toStrictEqual({
-      said: true,
-      listed: ["26.10.3", "26.10.2Your team has this one", "26.10.1"],
+      offered: ["See this version", "Restore"],
     });
   });
 
@@ -615,7 +574,8 @@ describe("An App's History", () => {
       tree: `tree-${number}`,
       createdAt: new Date(Date.UTC(2026, 9, 1) + number * 60_000).toISOString(),
     });
-    const { session } = fakeApps({ role: "builder", current: total });
+    // The newest fifty never live yet: one given to the team moves them.
+    const { session } = fakeApps({ role: "builder", current: total - 50 });
     // The third page waits until the test lets it answer.
     const third = Promise.withResolvers<boolean>();
     session.versions.list = async (
@@ -636,9 +596,9 @@ describe("An App's History", () => {
 
     // The versions move while the third page is read: the newest page is
     // read again, and the third, answering after, continues nothing.
-    await press(button("Actions for 26.10.200"));
-    await press(menuItem("Go back to this version"));
-    await press(button("Go back"));
+    await press(button("Actions for 26.10.210"));
+    await press(menuItem("Give your team this version"));
+    await press(button("Give it to your team", dialog()));
     await act(async () => {
       third.resolve(true);
       await Promise.resolve();
@@ -666,7 +626,7 @@ describe("A workflow's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("is an App's, on its own subject: no preview, its triggers named, rolled back through the same versions", async () => {
+  it("is an App's, on its own subject: no preview, an earlier version restored as the draft through the same versions", async () => {
     const { session, asked } = fakeApps({ role: "builder" });
     const core = {
       withSession: async <T,>(
@@ -708,20 +668,13 @@ describe("A workflow's History", () => {
     const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
       (each) => each.textContent.trim()
     );
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent;
-    await press(button("Go back"));
+    await press(menuItem("Restore"));
+    await press(button("Restore", dialog()));
 
-    expect({
-      seeIt,
-      offered,
-      triggers: said.includes("Its triggers start it from now on"),
-      asked,
-    }).toStrictEqual({
+    expect({ seeIt, offered, asked }).toStrictEqual({
       seeIt: 0,
-      offered: ["Go back to this version"],
-      triggers: true,
-      asked: [["rollback", "workflow-1", 1, 7, 2]],
+      offered: ["Restore"],
+      asked: [["restore version", "workflow-1", 1, 7]],
     });
   });
 });
