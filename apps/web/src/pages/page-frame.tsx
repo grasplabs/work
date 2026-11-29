@@ -61,7 +61,7 @@ const NARROW_BAR = "@container bar (width < 42rem)";
 const styles = stylex.create({
   // The room the bar has free and no more: none of its own to start
   // from (`flexBasis`), so it takes nothing from what stands beside it
-  // as it comes and goes; its words up against the bar's end, cut short
+  // as it comes and goes; up against the bar's end, its words cut short
   // where the room runs out.
   status: {
     display: "flex",
@@ -69,23 +69,23 @@ const styles = stylex.create({
     flexShrink: 1,
     flexBasis: 0,
     alignItems: "center",
-    justifyContent: "safe flex-end",
+    justifyContent: "flex-end",
     gap: space[2],
     minWidth: 0,
-    overflow: "hidden",
   },
   mark: { display: "flex", flexShrink: 0 },
   // Where the workspace's bar is narrow (item-shell.tsx), the status's
   // words give way to its spinner, said to a screen reader still.
   words: {
+    flexShrink: 1,
     minWidth: 0,
+    overflow: "hidden",
     textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     position: { default: "static", [NARROW_BAR]: "absolute" },
     width: { default: "auto", [NARROW_BAR]: size.hairline },
     height: { default: "auto", [NARROW_BAR]: size.hairline },
-    overflow: { default: "visible", [NARROW_BAR]: "hidden" },
     clipPath: { default: "none", [NARROW_BAR]: "inset(50%)" },
-    whiteSpace: "nowrap",
   },
   // The bar over a frame: a hairline under it, never on paper.
   bar: {

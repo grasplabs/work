@@ -1,9 +1,9 @@
 import {
   colors,
-  duration,
   media,
   radius,
   shadow,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -17,9 +17,11 @@ import type { PreviewWidth } from "./preview-controls.tsx";
 // drawn that wide, in the middle of the canvas, on the canvas's soft
 // ground, in a device's quiet outline: Damsko's App preview's `device`
 // look (grasplabs/ui, src/components/app-preview/styles.ts: `device`,
-// `screenDevice`), its bezel, corners, ground and lift in this design
-// system's tokens. Narrower than the device, the canvas holds the device
-// as wide as it has room for. On a phone's own screen the App is the whole
+// `deviceScaled`, `fitOf`, `screenDevice`), its bezel, corners, ground and
+// lift in this design system's tokens, and a hairline round the screen so
+// the outline reads the same in light and dark. A device wider than the
+// canvas scales down to fit it, as there: the App inside still lays out at
+// the device's own width. On a phone's own screen the App is the whole
 // width at every size: an outline there would only take its room.
 
 /**
@@ -29,6 +31,17 @@ import type { PreviewWidth } from "./preview-controls.tsx";
 const tabletWidth = "768px";
 const phoneWidth = "390px";
 
+/** A device `width` wide, its bezel (`outlined`) besides. */
+const outerOf = (width: string): string => `calc(${width} + 2 * ${space[2]})`;
+
+/**
+ * The scale a device `width` wide is drawn at to fit the canvas: the
+ * canvas's width (a container) over the device's, never above 1.
+ * tan(atan2(a, b)) is a / b without its unit.
+ */
+const fitOf = (width: string): string =>
+  `min(1, tan(atan2(100cqi, ${outerOf(width)})))`;
+
 const styles = stylex.create({
   canvas: {
     display: "flex",
@@ -37,9 +50,12 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
   },
-  // Round a device: the canvas's soft ground, a little of it on every side.
+  // Round a device: the canvas's soft ground, a little of it on every
+  // side, and its width, which a device that doesn't fit scales to.
   ground: {
     boxSizing: "border-box",
+    containerType: "inline-size",
+    overflow: "hidden",
     padding: { default: space[4], [media.maxSm]: 0 },
     backgroundColor: { default: colors.muted, [media.maxSm]: "transparent" },
   },
@@ -51,16 +67,14 @@ const styles = stylex.create({
     width: "100%",
     minHeight: 0,
     minWidth: 0,
-    transitionProperty: { default: "width", [media.reducedMotion]: "none" },
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
   },
   // The device's outline round the App: its bezel on the card's ground,
-  // its corners, and a lift that only just lifts it off the canvas.
+  // its corners, and a lift that only just lifts it off the canvas. As
+  // wide as the device, scaled from its top to fit the canvas, and as tall
+  // again as the scale takes off, so it still fills the canvas.
   outlined: {
     flexGrow: { default: 0, [media.maxSm]: 1 },
-    flexShrink: 1,
-    maxWidth: "100%",
+    flexShrink: { default: 0, [media.maxSm]: 1 },
     // The bezel, the device's edge round the App.
     padding: { default: space[2], [media.maxSm]: 0 },
     borderRadius: { default: radius["2xl"], [media.maxSm]: 0 },
@@ -68,19 +82,23 @@ const styles = stylex.create({
     backgroundColor: { default: colors.card, [media.maxSm]: "transparent" },
     boxShadow: { default: shadow.md, [media.maxSm]: "none" },
     outline: { default: "none", [media.forcedColors]: "1px solid CanvasText" },
-  },
-  // As wide as the device, its bezel (`outlined`) besides.
-  tablet: {
-    width: {
-      default: `calc(${tabletWidth} + 2 * ${space[2]})`,
-      [media.maxSm]: "100%",
+    transformOrigin: "top center",
+    transform: {
+      default: "scale(var(--preview-fit, 1))",
+      [media.maxSm]: "none",
     },
+    height: {
+      default: "calc(100% / var(--preview-fit, 1))",
+      [media.maxSm]: "auto",
+    },
+  },
+  tablet: {
+    width: { default: outerOf(tabletWidth), [media.maxSm]: "100%" },
+    "--preview-fit": fitOf(tabletWidth),
   },
   phone: {
-    width: {
-      default: `calc(${phoneWidth} + 2 * ${space[2]})`,
-      [media.maxSm]: "100%",
-    },
+    width: { default: outerOf(phoneWidth), [media.maxSm]: "100%" },
+    "--preview-fit": fitOf(phoneWidth),
   },
   // The App's own ground, filling the device.
   screen: {
@@ -92,10 +110,15 @@ const styles = stylex.create({
     overflow: "hidden",
     backgroundColor: colors.background,
   },
-  // Inside the bezel, its corners follow the device's.
+  // Inside the bezel: its corners follow the device's, and a hairline
+  // says where the App ends.
   screenOutlined: {
     borderRadius: { default: radius.lg, [media.maxSm]: 0 },
     cornerShape: radius.shape,
+    boxShadow: {
+      default: `0 0 0 ${size.hairline} ${colors.border}`,
+      [media.maxSm]: "none",
+    },
   },
 });
 

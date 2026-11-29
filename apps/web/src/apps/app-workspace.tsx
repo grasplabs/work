@@ -171,11 +171,13 @@ const styles = stylex.create({
     padding: space[6],
     backgroundColor: colors.muted,
   },
-  // The first build, filling the preview's place.
+  // The first build, filling the preview's place; on a phone, its line
+  // clear of the chat's box at the page's foot (frame/app-frame.tsx).
   building: {
     display: "flex",
     flexGrow: 1,
     minHeight: 0,
+    paddingBlockEnd: { default: 0, [media.maxSm]: space[8] },
   },
   // Where App building stands: the whole room, its own grid inside (a
   // layout only places it, never sets how it lays itself out).
