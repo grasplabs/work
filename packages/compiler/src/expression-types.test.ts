@@ -41,7 +41,7 @@ const typed = (
   return checked(
     request === undefined
       ? []
-      : typeCheck(tsrs, { files: {}, resolved: {} }, request)
+      : typeCheck(tsrs, { files: {}, resolved: {} }, request).diagnostics
   );
 };
 

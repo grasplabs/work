@@ -415,6 +415,15 @@ export const diagnosticsOfRun = (
   });
 };
 
+/** What one type check found, and what it took. */
+export interface TypeCheckRun {
+  readonly diagnostics: Diagnostic[];
+  /** How many files it read: the App's, the kit's it reached, its tsconfig. */
+  readonly files: number;
+  /** tsrs's peak WebAssembly memory, in bytes, its 80 MiB shadow stack included. */
+  readonly memoryBytes: number;
+}
+
 /**
  * Type-checks the App files of `request` (paths relative to the App, e.g.
  * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
@@ -427,15 +436,19 @@ export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
   { files, options, allowed, unreported }: TypeCheckRequest
-): Diagnostic[] => {
+): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
     (path) => !checkedFile.test(path) || reservedSegment.test(path)
   );
   if (strays.length > 0) {
-    return stopped(
-      `The type check reads only the App's TypeScript files: ${strays.join(", ")} can't be one.`
-    );
+    return {
+      diagnostics: stopped(
+        `The type check reads only the App's TypeScript files: ${strays.join(", ")} can't be one.`
+      ),
+      files: 0,
+      memoryBytes: 0,
+    };
   }
   const root = allowed === undefined ? kitRoot : hiddenKitRoot;
   const kitFiles: Record<string, string> = {};
@@ -477,10 +490,18 @@ export const typeCheck = (
   });
   const errors: string[] = [];
   const decoder = new TextDecoder();
-  const { exitCode, reply } = runTsc(
+  const host = checkFileSystem(kitFiles, memory);
+  const read = new Set<string>();
+  const { exitCode, reply, memoryBytes } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
-    checkFileSystem(kitFiles, memory),
+    {
+      ...host,
+      readFile: (path) => {
+        read.add(path);
+        return host.readFile(path);
+      },
+    },
     {
       env: tsrsEnvironment,
       stderr: (chunk) => {
@@ -488,8 +509,12 @@ export const typeCheck = (
       },
     }
   );
-  return diagnosticsOfRun(
-    { exitCode, reply, stderr: errors.join("") },
-    { files, root, ...(unreported === undefined ? {} : { unreported }) }
-  );
+  return {
+    diagnostics: diagnosticsOfRun(
+      { exitCode, reply, stderr: errors.join("") },
+      { files, root, ...(unreported === undefined ? {} : { unreported }) }
+    ),
+    files: read.size,
+    memoryBytes,
+  };
 };

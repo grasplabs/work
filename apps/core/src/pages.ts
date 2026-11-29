@@ -52,6 +52,7 @@ import {
   throughCache,
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
+import { noteStages, timedStage } from "./build-stages.ts";
 import { appPackageModules } from "./packages/build.ts";
 import type { PackageBuildEnv } from "./packages/build.ts";
 import type { FrameCode } from "./page-frame.ts";
@@ -168,6 +169,15 @@ const compilerCalls = {
 /** The kinds of build, by the compiler call each runs. */
 type BuildKind = keyof typeof compilerCalls;
 
+/** What each kind's stages are called on the line of the build under way (build-stages.ts). */
+const stageOf: Record<BuildKind, string> = {
+  page: "pages",
+  app: "inspection",
+  "app-check": "server",
+  "app-tests": "tests",
+  "generated-workflow": "workflow",
+};
+
 /**
  * The compiler call a build of `kind` for `profile` runs: an App's draft's
  * pages are built instrumented for React Fast Refresh, on the preview
@@ -243,6 +253,16 @@ const stopOf = (diagnostics: readonly unknown[]): unknown =>
       diagnostic.rule === "check"
   );
 
+const megabyte = 1024 * 1024;
+
+/** What the type checker answers (the compiler's checker.ts `TypeCheckAnswer`). */
+const checkAnswerSchema = z.object({
+  diagnostics: z.array(z.unknown()),
+  files: z.number(),
+  memoryBytes: z.number(),
+  cold: z.boolean(),
+});
+
 /**
  * What the type checker finds in `request`, through the cache: a check of
  * the same request with the same release finds the same, so each is run
@@ -266,28 +286,42 @@ const typeChecked = async (
   runner: PlatformRunner,
   /** Whose check it is: another's of the same request runs its own beside it. */
   whose: string,
-  request: TypeCheckRequest
+  request: TypeCheckRequest,
+  /** Which check it is, on the line of the build under way (build-stages.ts). */
+  stage: string
 ): Promise<Diagnostic[]> => {
-  const { text } = await sharedThroughCache(
+  const started = Date.now();
+  const { text, outcome } = await sharedThroughCache(
     env,
     whose,
     await cacheKeyOf("type-check", [request]),
     runner.callMs("type-checker"),
     async () => {
-      const diagnostics: unknown = await runner.run("type-checker", "check", [
-        request,
-      ]);
-      if (!Array.isArray(diagnostics)) {
+      const answer = checkAnswerSchema.safeParse(
+        await runner.run("type-checker", "check", [request])
+      );
+      if (!answer.success) {
         throw new TypeError(
           "The type checker answered something else than diagnostics."
         );
       }
+      const { diagnostics, files, memoryBytes, cold } = answer.data;
+      noteStages({
+        [`${stage}TypeCheckFiles`]: files,
+        [`${stage}TypeCheckMb`]: Math.round(memoryBytes / megabyte),
+        [`${stage}Checker`]: cold ? "cold" : "warm",
+      });
       return {
         text: JSON.stringify(diagnostics),
         cache: stopOf(diagnostics) === undefined,
       };
     }
   );
+  // A check run now is a full one (none is incremental yet).
+  noteStages({
+    [`${stage}TypeCheck`]: outcome === "hit" ? "cached" : "full",
+    [`${stage}TypeCheckMs`]: Date.now() - started,
+  });
   // SAFETY: the checker's answer, an array, as core kept it under its MAC.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return JSON.parse(text) as Diagnostic[];
@@ -305,7 +339,8 @@ const withItsCheck = async (
   env: CacheEnv,
   runner: PlatformRunner,
   whose: string,
-  answer: unknown
+  answer: unknown,
+  stage: string
 ): Promise<unknown> => {
   if (
     typeof answer !== "object" ||
@@ -324,7 +359,7 @@ const withItsCheck = async (
   }
   return withTypeCheck(
     unchecked,
-    await typeChecked(env, runner, whose, unchecked.typeCheck.request)
+    await typeChecked(env, runner, whose, unchecked.typeCheck.request, stage)
   );
 };
 
@@ -353,10 +388,13 @@ const compiled = async (
   /** The compiler call, when not the kind's own: what it answers as the build. */
   call: () => Promise<unknown> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
-    const answer = await runner.run("compiler", method, [target, files]);
+    const answer = await timedStage(
+      `${stageOf[kind]}CompileMs`,
+      async () => await runner.run("compiler", method, [target, files])
+    );
     // Inspection checks no types: its build is as it came.
     return method === "build"
-      ? await withItsCheck(env, runner, whose, answer)
+      ? await withItsCheck(env, runner, whose, answer, stageOf[kind])
       : answer;
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
@@ -448,28 +486,42 @@ const compiledIncrementally = async (
     files,
     profile,
     async () => {
-      answer = await runner.run("compiler", "buildIncrementally", [
-        target,
-        files,
-        reuse,
-      ]);
+      answer = await timedStage(
+        "pagesCompileMs",
+        async () =>
+          await runner.run("compiler", "buildIncrementally", [
+            target,
+            files,
+            reuse,
+          ])
+      );
       if (!incrementalShaped(answer)) {
         throw new TypeError(
           "The compiler answered something else than an incremental build."
         );
       }
-      return await withItsCheck(env, runner, whose, answer.built);
+      return await withItsCheck(env, runner, whose, answer.built, "pages");
     }
   );
   const ran = Date.now();
   const kept = incrementalShaped(answer)
     ? await keepModules(env, keys, answer.fresh)
     : 0;
+  const assemblyMs = read - started + (Date.now() - ran);
+  noteStages({
+    pagesAssemblyMs: assemblyMs,
+    ...(incrementalShaped(answer)
+      ? {
+          pagesCompiled: answer.metrics.compiled,
+          pagesReused: answer.metrics.reused,
+        }
+      : {}),
+  });
   log.info("build.compile", {
     kind: "page",
     profile,
     // Putting the build together: what was kept read, and kept now.
-    assemblyMs: read - started + (Date.now() - ran),
+    assemblyMs,
     // The compiler's run: transforms, checks and the CSS.
     executionMs: ran - read,
     ...(incrementalShaped(answer)
@@ -607,6 +659,7 @@ const cachedBuild = async <Build>(
     outcome: outcome satisfies CacheOutcome,
     ms: Date.now() - started,
   });
+  noteStages({ [`${stageOf[kind]}Build`]: outcome });
   const built: unknown = JSON.parse(text);
   if (!isBuild(built)) {
     throw new TypeError("The compiler answered something else than a build.");
@@ -779,7 +832,8 @@ export const checkWorkflowExpressions = async (
     env,
     platformRunner(env, whose),
     whose,
-    request
+    request,
+    "expressions"
   );
   // A check that couldn't run (tsrs failed, its answer unread) is no
   // verdict on the expressions: thrown (and never kept), for the

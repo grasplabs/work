@@ -1,5 +1,6 @@
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 
+import type { StageFields } from "./build-stages.ts";
 import { sealedBy } from "./draft-seals.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
@@ -57,6 +58,9 @@ interface Failed {
   readonly own: boolean;
 }
 
+/** How an ask is answered: with what the build that covered it said of itself. */
+type Answer = (said?: StageFields) => void;
+
 /**
  * The builds of one App's preview, in its object: the last that built,
  * kept in the object's storage, why the latest didn't, kept in memory (a
@@ -68,6 +72,8 @@ export class PreviewResults {
   readonly #storage: SyncKvStorage;
   #running: Promise<void> | undefined;
   #again = false;
+  /** The asks the next build answers, each with what that build said of itself. */
+  readonly #asking: Answer[] = [];
   #failed: Failed | undefined;
   /** How often what decides a build changed under the same revision (`drop`). */
   #generation = 0;
@@ -160,27 +166,45 @@ export class PreviewResults {
   /**
    * Runs `once`, the build of the draft as it is now, until the draft
    * stopped changing under it: joined by every ask while it runs, which it
-   * runs once more for. Answers once none is left; `once` never throws.
+   * runs once more for. Answers each ask with what the first build begun
+   * after it said of itself (its stages, `once`'s answer; undefined for
+   * none, the App removed); `once` never throws.
    */
-  async prepare(once: () => Promise<void>): Promise<void> {
+  async prepare(
+    once: () => Promise<StageFields | undefined>
+  ): Promise<StageFields | undefined> {
+    const { promise, resolve } = Promise.withResolvers<
+      StageFields | undefined
+    >();
+    this.#asking.push((said) => {
+      resolve(said);
+    });
     if (this.#running !== undefined) {
       this.#again = true;
-      await this.#running;
-      return;
+      return await promise;
     }
     const run = async (): Promise<void> => {
+      let asked: Answer[] = [];
       try {
         do {
           this.#again = false;
+          asked = this.#asking.splice(0);
           // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
-          await once();
+          const said = await once();
+          for (const answer of asked.splice(0)) {
+            answer(said);
+          }
         } while (this.#again && !this.#discarded);
       } finally {
         this.#running = undefined;
+        // Asks no build answered: the App removed, or a build that threw.
+        for (const answer of [...asked, ...this.#asking.splice(0)]) {
+          answer();
+        }
       }
     };
     this.#running = run();
-    await this.#running;
+    return await promise;
   }
 
   /**

@@ -157,6 +157,9 @@ const titlesOf = async (person: Person, app: AppId): Promise<unknown> =>
 const callsAt = (bundle: PreviewBundle): PreviewAt =>
   bundle.refresh === undefined ? bundle.revision : shownAt(bundle.refresh);
 
+/** How long a test waits for what the draft's preview builds in the background. */
+const previewLanding = { timeout: 60_000, interval: 100 };
+
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
@@ -284,6 +287,72 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         heard: { mine: [opened, written], "also mine": [opened, written] },
         outsider: "app.not_found",
       });
+    });
+  });
+
+  it("logs one line for each change of the draft, every stage of it timed, naming the App and the revision and nothing of its code", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const subject = { kind: "app" as const, id: app };
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    const said = `Gated ${crypto.randomUUID()}`;
+
+    // A builder's own write: tidied as it is saved, as a chat's is.
+    const { revision } = await builder.api.drafts.write(
+      subject,
+      await revisionOf(builder, app),
+      { "src/routes/index.tsx": deskSaying(said) }
+    );
+
+    const line = await vi.waitFor(() => {
+      const found = logged.mock.calls
+        .map(
+          ([fields]: unknown[]) =>
+            z.record(z.string(), z.unknown()).safeParse(fields).data
+        )
+        .find(
+          (fields) =>
+            fields?.event === "build.gate" &&
+            fields.appId === app &&
+            fields.revision === revision
+        );
+      if (found === undefined) {
+        throw new Error("No line of the change yet");
+      }
+      return found;
+    }, previewLanding);
+    const timed = [
+      "tidyMs",
+      "writeMs",
+      "pushMs",
+      "draftMs",
+      "sealMs",
+      "pagesCompileMs",
+      "pageBuildMs",
+      "stageMs",
+      "buildMs",
+      "ms",
+    ];
+    expect({
+      outcome: line.outcome,
+      pages: line.pagesBuild,
+      untimed: timed.filter((stage) => typeof line[stage] !== "number"),
+      // Words and numbers alone: no file, path or text of the App's.
+      values: Object.values(line).every(
+        (value) =>
+          typeof value === "number" ||
+          (typeof value === "string" && value.length <= 64)
+      ),
+      code: JSON.stringify(line).includes(said),
+    }).toStrictEqual({
+      outcome: "built",
+      pages: "built",
+      untimed: [],
+      values: true,
+      code: false,
     });
   });
 

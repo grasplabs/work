@@ -28,6 +28,8 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { stagesSoFar } from "./build-stages.ts";
+import type { StageFields } from "./build-stages.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
   appVersions,
@@ -449,20 +451,75 @@ const tellRevised = async (
  * frames (app-preview.ts `prepare`), so whoever opens, calls or updates
  * it next finds it built: after any change of what decides its build,
  * its draft or its approved packages (packages/requests.ts). The build is
- * the object's work, which goes on after this request ends. Never thrown:
- * a build that isn't there is made by the next to need it.
+ * the object's work, which goes on after this request ends. Answers the
+ * line of the build that covered it, when one was made for it. Never
+ * thrown: a build that isn't there is made by the next to need it.
  */
 export const preparePreview = async (
   env: Env,
   id: string,
   /** What changed is its approved packages, not its draft: built anew at its revision. */
   changed: { packages?: true } = {}
-): Promise<void> => {
+): Promise<StageFields | undefined> => {
   try {
-    await appPreview(env, appIdSchema.parse(id)).prepare(changed);
+    // What the build that covered this ask said of itself (its line,
+    // `preview.prepare`): none from an object of the release before,
+    // which answers nothing.
+    return await appPreview(env, appIdSchema.parse(id)).prepare(changed);
   } catch (error) {
     log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
+    return undefined;
   }
+};
+
+/**
+ * Tells everyone who follows App `id`'s draft that it moved to `revision`
+ * (`tellRevised`), and has its preview built (`preparePreview`), side by
+ * side, then logs the change's one line (`build.gate`), unsampled, with
+ * the App's ID and revision and nothing else of it: the write's own
+ * stages (its tidy, `tidyMs`, and `writeMs`, from its start to the
+ * moment it landed), when a write noted them (build-stages.ts); how long
+ * telling its followers took (`pushMs`); every stage of the build that
+ * covered it, as its object noted them (`preview.prepare`: reading the
+ * draft, sealing its server code, compiling its pages, each type check,
+ * staging; `buildMs`, its time in the object); and `ms`, from the
+ * landing until both were done.
+ */
+const throughGate = async (
+  env: Env,
+  id: string,
+  revision: number | undefined
+): Promise<void> => {
+  const write = stagesSoFar();
+  const written =
+    write === undefined ? {} : { ...write.fields, writeMs: write.ms };
+  const landed = Date.now();
+  const [pushMs, built] = await Promise.all([
+    (async () => {
+      await tellRevised(env, { kind: "app", id }, revision);
+      return Date.now() - landed;
+    })(),
+    preparePreview(env, id),
+  ]);
+  const {
+    appId: _app,
+    revision: builtRevision,
+    ms: buildMs,
+    ...stages
+  } = built ?? {};
+  log.info("build.gate", {
+    appId: id,
+    revision: revision ?? builtRevision,
+    // Of a later revision: the build folded this change into the next.
+    ...(revision === undefined || builtRevision === revision
+      ? {}
+      : { builtRevision }),
+    ...written,
+    pushMs,
+    // Nothing built for it: built already, or the object didn't say.
+    ...(built === undefined ? { outcome: "none" } : { ...stages, buildMs }),
+    ms: Date.now() - landed,
+  });
 };
 
 /**
@@ -478,10 +535,11 @@ export const draftRevised = (
   subject: Subject,
   revision?: number
 ): void => {
-  waitUntil(tellRevised(env, subject, revision));
-  if (subject.kind === "app") {
-    waitUntil(preparePreview(env, subject.id));
-  }
+  waitUntil(
+    subject.kind === "app"
+      ? throughGate(env, subject.id, revision)
+      : tellRevised(env, subject, revision)
+  );
 };
 
 /**

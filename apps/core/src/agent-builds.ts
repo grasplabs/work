@@ -70,6 +70,7 @@ import {
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
+import { timedStage, withStages } from "./build-stages.ts";
 import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
@@ -707,96 +708,104 @@ export const saveDraftChanges = async (
     definition?: AppDefinition;
   },
   admit?: () => Promise<void>
-): Promise<{ changed: string[]; revision: number }> => {
-  const definitionAt = async (version: number | null) =>
-    await definitionToBuildOn(env, id, version);
-  const filesAt = async (version: number | null) =>
-    await filesOf(env, appKind, id, { base: version, changes: {} });
-  // A draft left over an older version (a write that landed while a
-  // publish went live, a roll back) reads as its base while it changes
-  // anything, and as the live version once it changes nothing. So only
-  // what both have is no change: either way the draft reads the same.
-  const liveVersion = await appKind.liveBase(env, id);
-  const overLive = liveVersion === draft.base;
-  const base = await filesAt(draft.base);
-  const live = overLive ? base : await filesAt(liveVersion);
-  // The base's definition, read once: what the draft's own falls back to,
-  // and what it is no copy of once it is the same again (and the live
-  // version's, as the files are).
-  const baseDefinition = await definitionAt(draft.base);
-  const liveDefinition = overLive
-    ? baseDefinition
-    : await definitionAt(liveVersion);
-  let own: AppDefinition;
-  if (definition !== undefined) {
-    own = definition;
-  } else if (draft.definition === null) {
-    own = baseDefinition?.definition ?? emptyDefinition(name);
-  } else {
-    ({ definition: own } = await readStored({ definition: draft.definition }));
-  }
-  // Changed in place (`applyChanges`): the draft as it is written, its
-  // TypeScript fixed and formatted first (`tidied`).
-  // The code generated from the definition is kept as generated, never
-  // tidied: every commit must hold it exactly so.
-  const generated = Object.entries(changes).filter(([path]) =>
-    generatedPaths.has(path)
-  );
-  const code = Object.entries(changes).filter(
-    ([path]) => !generatedPaths.has(path)
-  );
-  const written = applyChanges(
-    files,
-    {
-      // A change of the definition alone has no code to tidy.
-      ...(code.length === 0 && generated.length > 0
-        ? {}
-        : await tidied(env, id, Object.fromEntries(code))),
-      ...Object.fromEntries(generated),
-    },
-    own
-  );
-  refuseAppWorkflows(
-    written.flatMap(([path, content]) => (content === null ? [] : [path]))
-  );
-  // Only what differs is kept: a path written back as the base and the
-  // live version have it (a deleted file that isn't there, too) is a
-  // change no more. A draft holds at most the base's paths and the files
-  // it adds, which the App's limits bound. So with its definition: theirs
-  // again is none of its own.
-  const noChange = ([path, content]: [string, string | null]) =>
-    (content ?? undefined) === base.get(path) &&
-    (content ?? undefined) === live.get(path);
-  const kept = written.filter((change) => !noChange(change));
-  const unchanged = written.flatMap((change) =>
-    noChange(change) ? [change[0]] : []
-  );
-  const ownText = definitionText(own);
-  const saved = await saveDraft(
-    env,
-    appKind,
-    id,
-    draft,
-    {
-      changes: Object.fromEntries(kept),
-      unchanged,
-      definition:
-        baseDefinition?.text === ownText && liveDefinition?.text === ownText
-          ? null
-          : ownText,
-    },
-    writer,
-    admit
-  );
-  const changed = new Set([
-    ...Object.keys(draft.changes),
-    ...kept.map(([path]) => path),
-  ]);
-  for (const path of unchanged) {
-    changed.delete(path);
-  }
-  return { changed: [...changed].toSorted(), revision: saved.revision };
-};
+): Promise<{ changed: string[]; revision: number }> =>
+  // The write's own stages, for the line of the change it makes
+  // (drafts.ts `build.gate`): its tidy, and how long it took to land.
+  await withStages({}, async () => {
+    const definitionAt = async (version: number | null) =>
+      await definitionToBuildOn(env, id, version);
+    const filesAt = async (version: number | null) =>
+      await filesOf(env, appKind, id, { base: version, changes: {} });
+    // A draft left over an older version (a write that landed while a
+    // publish went live, a roll back) reads as its base while it changes
+    // anything, and as the live version once it changes nothing. So only
+    // what both have is no change: either way the draft reads the same.
+    const liveVersion = await appKind.liveBase(env, id);
+    const overLive = liveVersion === draft.base;
+    const base = await filesAt(draft.base);
+    const live = overLive ? base : await filesAt(liveVersion);
+    // The base's definition, read once: what the draft's own falls back to,
+    // and what it is no copy of once it is the same again (and the live
+    // version's, as the files are).
+    const baseDefinition = await definitionAt(draft.base);
+    const liveDefinition = overLive
+      ? baseDefinition
+      : await definitionAt(liveVersion);
+    let own: AppDefinition;
+    if (definition !== undefined) {
+      own = definition;
+    } else if (draft.definition === null) {
+      own = baseDefinition?.definition ?? emptyDefinition(name);
+    } else {
+      ({ definition: own } = await readStored({
+        definition: draft.definition,
+      }));
+    }
+    // Changed in place (`applyChanges`): the draft as it is written, its
+    // TypeScript fixed and formatted first (`tidied`).
+    // The code generated from the definition is kept as generated, never
+    // tidied: every commit must hold it exactly so.
+    const generated = Object.entries(changes).filter(([path]) =>
+      generatedPaths.has(path)
+    );
+    const code = Object.entries(changes).filter(
+      ([path]) => !generatedPaths.has(path)
+    );
+    const written = applyChanges(
+      files,
+      {
+        // A change of the definition alone has no code to tidy.
+        ...(code.length === 0 && generated.length > 0
+          ? {}
+          : await timedStage(
+              "tidyMs",
+              async () => await tidied(env, id, Object.fromEntries(code))
+            )),
+        ...Object.fromEntries(generated),
+      },
+      own
+    );
+    refuseAppWorkflows(
+      written.flatMap(([path, content]) => (content === null ? [] : [path]))
+    );
+    // Only what differs is kept: a path written back as the base and the
+    // live version have it (a deleted file that isn't there, too) is a
+    // change no more. A draft holds at most the base's paths and the files
+    // it adds, which the App's limits bound. So with its definition: theirs
+    // again is none of its own.
+    const noChange = ([path, content]: [string, string | null]) =>
+      (content ?? undefined) === base.get(path) &&
+      (content ?? undefined) === live.get(path);
+    const kept = written.filter((change) => !noChange(change));
+    const unchanged = written.flatMap((change) =>
+      noChange(change) ? [change[0]] : []
+    );
+    const ownText = definitionText(own);
+    const saved = await saveDraft(
+      env,
+      appKind,
+      id,
+      draft,
+      {
+        changes: Object.fromEntries(kept),
+        unchanged,
+        definition:
+          baseDefinition?.text === ownText && liveDefinition?.text === ownText
+            ? null
+            : ownText,
+      },
+      writer,
+      admit
+    );
+    const changed = new Set([
+      ...Object.keys(draft.changes),
+      ...kept.map(([path]) => path),
+    ]);
+    for (const path of unchanged) {
+      changed.delete(path);
+    }
+    return { changed: [...changed].toSorted(), revision: saved.revision };
+  });
 
 /**
  * The definition of the App's draft of `app`, as an operation changes

@@ -18,6 +18,9 @@
  *   check them (src/checked-build.ts), and prints each build's outcome
  *   and the heap after its compile, one JSON line each. It fails should
  *   a build fail, and V8 ends it should the heap pass the cap.
+ * - `node build-heap.ts check <release> <answers.json>` type-checks each
+ *   build in the release's checker, and prints what each check took: its
+ *   time, the files it read, the heap and tsrs's WebAssembly memory.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -30,6 +33,7 @@ import { z } from "zod";
 import { configPath, migrationsFolder, schemaPath } from "./src/app-code.ts";
 import { withTypeCheck } from "./src/checked-build.ts";
 import type { Unchecked } from "./src/checked-build.ts";
+import type { TypeCheckAnswer } from "./src/checker.ts";
 import type { Diagnostic } from "./src/diagnostic.ts";
 import { compilerAssets, kitModule, typesModule } from "./src/kit.ts";
 import type { TypeCheckRequest } from "./src/type-check.ts";
@@ -153,7 +157,7 @@ interface Compiler {
 
 /** The type checker's entrypoint (src/checker.ts). */
 interface Checker {
-  check: (request: TypeCheckRequest) => Diagnostic[];
+  check: (request: TypeCheckRequest) => TypeCheckAnswer;
 }
 
 /** A module of the release's WebAssembly, compiled, as an isolate's module. */
@@ -298,37 +302,6 @@ const buildAll = async (
 };
 
 /**
- * Each tsrs instance made in this process, as its module's runs make
- * them: what its WebAssembly memory holds is no part of V8's heap, nor of
- * what `--max-heap-size` caps, yet an isolate's limit counts it.
- */
-const instances: WebAssembly.Instance[] = [];
-const recordInstances = (): void => {
-  const { Instance } = WebAssembly;
-  Reflect.set(
-    WebAssembly,
-    "Instance",
-    new Proxy(Instance, {
-      construct: (target, args: unknown[]): object => {
-        const made: unknown = Reflect.construct(target, args);
-        if (!(made instanceof Instance)) {
-          throw new TypeError("WebAssembly made no instance");
-        }
-        // Only the last is read: those before it go.
-        instances.splice(0, instances.length, made);
-        return made;
-      },
-    })
-  );
-};
-
-/** The WebAssembly memory of the last instance made, in bytes. */
-const lastInstanceMemory = (): number => {
-  const memory = instances.at(-1)?.exports.memory;
-  return memory instanceof WebAssembly.Memory ? memory.buffer.byteLength : 0;
-};
-
-/**
  * Type-checks each kept answer in the release's checker alone, as its own
  * isolate does, and finishes its build as core does (`withTypeCheck`),
  * printing what the check took: V8's heap and tsrs's WebAssembly memory.
@@ -341,7 +314,6 @@ const checkAll = async (
     .array(answerSchema)
     .parse(JSON.parse(readFileSync(answersJson, "utf-8")));
   hookRelease(release);
-  recordInstances();
   // SAFETY: the release's checker module is src/checker.ts built, whose
   // default export is the entrypoint of this shape.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -356,14 +328,16 @@ const checkAll = async (
       ok: boolean;
       diagnostics?: Diagnostic[];
     }>;
-    const diagnostics =
+    const started = performance.now();
+    const checked =
       unchecked.typeCheck === undefined
-        ? []
+        ? undefined
         : checker.check(unchecked.typeCheck.request);
-    // The instance is still alive: what it held, beside the heap.
-    const wasm = unchecked.typeCheck === undefined ? 0 : lastInstanceMemory();
+    const checkMs = Math.round(performance.now() - started);
+    // What tsrs's WebAssembly memory held at its peak, beside the heap.
+    const wasm = checked?.memoryBytes ?? 0;
     const heap = heapUsed();
-    const built = withTypeCheck(unchecked, diagnostics);
+    const built = withTypeCheck(unchecked, checked?.diagnostics ?? []);
     const errors = (built.diagnostics ?? []).filter(
       ({ severity }) => severity === "error"
     );
@@ -375,6 +349,8 @@ const checkAll = async (
         heapMb: megabytes(heap),
         wasmMb: megabytes(wasm),
         totalMb: megabytes(heap + wasm),
+        checkMs,
+        files: checked?.files ?? 0,
       })
     );
     if (!built.ok || errors.length > 0) {

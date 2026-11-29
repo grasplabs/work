@@ -509,9 +509,14 @@ describe("JSON workflow builds", () => {
     // tsrs failing to run: the check as a whole refused (type-check.ts).
     const crashed = checkerThat(
       async () =>
-        await Promise.resolve([
-          { rule: "check", severity: "error", message: "tsrs crashed." },
-        ])
+        await Promise.resolve({
+          diagnostics: [
+            { rule: "check", severity: "error", message: "tsrs crashed." },
+          ],
+          files: 0,
+          memoryBytes: 0,
+          cold: false,
+        })
     );
     const [lateName, killedName, crashedName] = [unique(), unique(), unique()];
     const late = await outcome(
