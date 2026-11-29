@@ -548,7 +548,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         { kind, id },
         drafted === undefined
           ? await chatsWorkedOn(this.#env, { kind, id }, workspaceId)
-          : await chatsOfObject(drafted, person, workspaceId)
+          : await chatsOfObject(drafted, workspaceId)
       );
     });
   }

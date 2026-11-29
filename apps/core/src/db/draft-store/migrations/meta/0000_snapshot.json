@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d190007b-b410-4708-b316-c6c25b28db05",
+  "id": "77fec8ab-ed79-413a-a001-77b3d32ddec7",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "audit_outbox": {
@@ -156,7 +156,7 @@
           "name": "person_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "workspace_id": {
@@ -200,9 +200,31 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "change_key": {
+          "name": "change_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "change_hash": {
+          "name": "change_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "checkpoints_change_key": {
+          "name": "checkpoints_change_key",
+          "columns": [
+            "change_key"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -255,20 +277,6 @@
         },
         "updated_by": {
           "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "change_key": {
-          "name": "change_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "change_hash": {
-          "name": "change_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

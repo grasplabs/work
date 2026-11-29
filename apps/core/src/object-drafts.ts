@@ -36,14 +36,14 @@ export interface Drafted {
   /** Its draft's object: a stub of its own each call. */
   object: () => DurableObjectStub<DraftWatch>;
   /**
-   * The statement that records its version `version` as made from draft
-   * revision `revision` (null: none, a roll back), in the batch that
-   * makes it live, only if `live` holds: what its object follows
-   * (draft-store.ts, the fence).
+   * The statement that records who made a version live, `by`, and from
+   * which draft revision (null: none, a roll back), in the batch that
+   * makes it live, after it did and only if `live` holds: what its object
+   * follows (draft-store.ts, the fence).
    */
-  fromRevision: (
-    version: number,
+  madeLive: (
     revision: number | null,
+    by: Who,
     live: SQL
   ) => BatchItem<"sqlite">;
 }
@@ -86,21 +86,19 @@ export const summaryOf = (subject: Subject, meta: DraftMeta): Draft => ({
 });
 
 /** The draft of `drafted` as its builders see it. */
-export const draftOfObject = async (
-  { subject, live, object }: Drafted,
-  by: Acting
-): Promise<Draft> =>
-  summaryOf(
-    subject,
-    await callDraft(async () => await object().draft(live, whoOf(by)))
-  );
+export const draftOfObject = async ({
+  subject,
+  live,
+  object,
+}: Drafted): Promise<Draft> =>
+  summaryOf(subject, await callDraft(async () => await object().draft(live)));
 
 /** The draft of `drafted` whole: every file. */
-export const filesOfObject = async (
-  { live, object }: Drafted,
-  by: Acting
-): Promise<DraftFiles> =>
-  await callDraft(async () => await object().files(live, whoOf(by)));
+export const filesOfObject = async ({
+  live,
+  object,
+}: Drafted): Promise<DraftFiles> =>
+  await callDraft(async () => await object().files(live));
 
 /**
  * Writes `changes` into the draft of `drafted` over `revision`, as `by`'s
@@ -136,7 +134,7 @@ export const writeToObject = async (
   if (writer.chat !== null) {
     // RELEASE WINDOW (contract: #2917 replaces it): what the chat's own
     // object records of its work once the chat moves there.
-    await keepChatWork(env, subject, writer, writer.chat, kept);
+    await keepChatWork(env, subject.id, writer, writer.chat, kept);
   }
   return summaryOf(subject, draft);
 };
@@ -154,11 +152,12 @@ export const keepMadeInObject = async (
   chat: ChatWriter
 ): Promise<void> => {
   const writer: Writer = { ...whoOf(by), chat, detail: {} };
+  const key = crypto.randomUUID();
   const kept = await callDraft(
-    async () => await object().keepMade(live, writer)
+    async () => await object().keepMade(live, writer, key)
   );
   // RELEASE WINDOW (contract: #2917 replaces it): as `writeToObject`.
-  await keepChatWork(env, subject, writer, chat, kept);
+  await keepChatWork(env, subject.id, writer, chat, kept);
 };
 
 /**
@@ -169,22 +168,16 @@ export const keepMadeInObject = async (
  */
 export const chatsOfObject = async (
   { live, object }: Drafted,
-  by: Acting,
   workspaceId: string
 ): Promise<string[]> =>
-  await callDraft(
-    async () => await object().chats(live, whoOf(by), workspaceId)
-  );
+  await callDraft(async () => await object().chats(live, workspaceId));
 
 /** The draft's checkpoints, newest first: a page (`DraftsApi.checkpoints`). */
 export const checkpointsOfObject = async (
   { live, object }: Drafted,
-  by: Acting,
   before?: number
 ): Promise<DraftCheckpoint[]> =>
-  await callDraft(
-    async () => await object().checkpoints(live, whoOf(by), before)
-  );
+  await callDraft(async () => await object().checkpoints(live, before));
 
 /** Makes checkpoint `number` the draft again over `revision` (`DraftsApi.restore`). */
 export const restoreInObject = async (

@@ -941,6 +941,8 @@ export const createApp = async (
     removedAt: null,
     removedBy: null,
     draftGeneration: 0,
+    draftFromRevision: null,
+    draftMadeLiveBy: null,
   };
   const app = toApp(row);
   const db = drizzle(env.DB);
@@ -1225,7 +1227,6 @@ export const commitDraft = async (
     status: null,
     publishedManifestHash: null,
     picture: null,
-    fromRevision: null,
   };
   const db = drizzle(env.DB);
   let undone: unknown;

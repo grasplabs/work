@@ -125,7 +125,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       const { kind, id } = subjectOf(subject);
       const drafted = await objectDrafted(this.#env, by, kind, id);
       if (drafted !== undefined) {
-        return await draftOfObject(drafted, by);
+        return await draftOfObject(drafted);
       }
       const draft = kinds.app;
       return await draftSummary(
@@ -145,7 +145,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
       const { kind, id } = subjectOf(subject);
       const drafted = await objectDrafted(this.#env, by, kind, id);
       if (drafted !== undefined) {
-        const { files } = await filesOfObject(drafted, by);
+        const { files } = await filesOfObject(drafted);
         return files;
       }
       const draftKind = kinds.app;
@@ -169,7 +169,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
           : draftErrors.parse("draft.invalid", checkpointSchema, before);
       const drafted = await objectDrafted(this.#env, by, kind, id);
       if (drafted !== undefined) {
-        return await checkpointsOfObject(drafted, by, page);
+        return await checkpointsOfObject(drafted, page);
       }
       const found = await kinds.app.readable(this.#env, by, id);
       return await draftCheckpointsOf(this.#env, { kind, id: found }, page);

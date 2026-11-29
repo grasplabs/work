@@ -158,8 +158,7 @@ describe("a workflow's draft", () => {
     const definition = definitionOf();
     await publishDefinition(env, ada, workflow.id, definition);
     const draft = await draftOfObject(
-      await workflowDrafted(env, ada, workflow.id),
-      ada
+      await workflowDrafted(env, ada, workflow.id)
     );
     await expect(workflowDraft(env, ada, workflow.id)).resolves.toMatchObject({
       revision: draft.revision,

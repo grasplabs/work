@@ -195,7 +195,7 @@ const followLive = async (
 ): Promise<void> => {
   try {
     const now = await objectDrafted(env, by, subject.kind, subject.id);
-    await now?.object().activated(now.live, whoOf(by));
+    await now?.object().activated(now.live);
   } catch (error) {
     log.warn("draft.unfollowed", { ...subject, ...errorFields(error) });
   }
@@ -226,7 +226,7 @@ export const check = async (
 ): Promise<DraftCheck> => {
   const drafted = await objectDrafted(env, by, kind.kind, input);
   if (drafted !== undefined) {
-    const read = await filesOfObject(drafted, by);
+    const read = await filesOfObject(drafted);
     const checked = await kinds[kind.kind].check(env, by, drafted.subject.id, {
       draft: stateOf(read),
       files: new Map(Object.entries(read.files)),
@@ -271,7 +271,7 @@ const outdatedLive = async (
 /**
  * `publish` for a draft its object keeps (draft-store.ts): its object
  * follows the version made live itself (the fence), from the revision
- * the batch that makes it live records (`from_revision`), so a write that
+ * the batch that makes it live records (`draft_from_revision`), so a write that
  * landed meanwhile is carried onto the version live there, never lost.
  */
 const publishInObject = async (
@@ -283,12 +283,14 @@ const publishInObject = async (
 ): Promise<LiveVersion> => {
   const { subject } = drafted;
   const { id } = subject;
-  const read = await filesOfObject(drafted, by);
+  const read = await filesOfObject(drafted);
   if (read.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
   const draft = stateOf(read);
-  const basedOn = await kind.currentVersion(env, id);
+  // What was live as the caller was let in, the draft read over it: a
+  // version made live since is refused by `activate`'s compare and set.
+  const basedOn = drafted.live.version;
   const outdated =
     !changesAnything(draft) &&
     (await outdatedLive(env, kind.kind, id, basedOn));
@@ -306,7 +308,7 @@ const publishInObject = async (
     basedOn,
     action: "version.published",
     alongside: async (live) =>
-      await Promise.resolve([drafted.fromRevision(version, revision, live)]),
+      await Promise.resolve([drafted.madeLive(revision, whoOf(by), live)]),
   });
   await followLive(env, by, drafted);
   return { subject, version, label };
@@ -417,7 +419,7 @@ export const publish = async (
 /**
  * `rollback` for a draft its object keeps (draft-store.ts): the batch
  * that makes the version live records that no draft revision made it
- * (`from_revision` cleared), so its object empties the draft over it,
+ * (`draft_from_revision` null), so its object empties the draft over it,
  * whatever landed since, keeping a checkpoint of what it held to
  * restore (the fence).
  */
@@ -432,7 +434,7 @@ const rollbackInObject = async (
 ): Promise<LiveVersion> => {
   const { subject } = drafted;
   const { id } = subject;
-  const draft = await draftOfObject(drafted, by);
+  const draft = await draftOfObject(drafted);
   const changes = draft.changed.length > 0 || draft.definitionChanged;
   // Unpublished changes go only over the revision the builder read: never
   // unseen.
@@ -440,7 +442,7 @@ const rollbackInObject = async (
     throw draftErrors.create("draft.conflict");
   }
   const steps = kinds[kind.kind];
-  const current = await kind.currentVersion(env, id);
+  const current = drafted.live.version;
   if (current === version) {
     if (changes) {
       await discardInObject(drafted, by, draft.revision);
@@ -465,7 +467,7 @@ const rollbackInObject = async (
     basedOn,
     action: "version.rolled_back",
     alongside: async (live) =>
-      await Promise.resolve([drafted.fromRevision(version, null, live)]),
+      await Promise.resolve([drafted.madeLive(null, whoOf(by), live)]),
   });
   await followLive(env, by, drafted);
   return { subject, version, label };

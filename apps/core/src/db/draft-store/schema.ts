@@ -4,7 +4,7 @@
  * the version it is over. Migrates itself on first wake-up after a
  * release.
  */
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * The draft, one row: the version it is over, its revision, its newest
@@ -20,13 +20,6 @@ export const draft = sqliteTable("draft", {
   generation: integer().notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
   updatedBy: text("updated_by"),
-  /**
-   * The key of the change that set this revision, and the SHA-256 of what
-   * it asked: the same change sent again is answered as landed, another
-   * under the same key is refused.
-   */
-  changeKey: text("change_key"),
-  changeHash: text("change_hash"),
 });
 
 /**
@@ -35,23 +28,36 @@ export const draft = sqliteTable("draft", {
  * `files` maps each changed path to its content's SHA-256 (`blobs`), null
  * for a deleted one.
  */
-export const checkpoints = sqliteTable("checkpoints", {
-  number: integer().primaryKey(),
-  revision: integer().notNull(),
-  base: integer(),
-  /** The SHA-256 of an App's own definition (`blobs`); null for its base's. */
-  definition: text(),
-  files: text({ mode: "json" })
-    .$type<Record<string, string | null>>()
-    .notNull(),
-  personId: text("person_id").notNull(),
-  workspaceId: text("workspace_id"),
-  chatId: text("chat_id"),
-  turnId: text("turn_id"),
-  callId: text("call_id"),
-  restoredFrom: integer("restored_from"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
+export const checkpoints = sqliteTable(
+  "checkpoints",
+  {
+    number: integer().primaryKey(),
+    revision: integer().notNull(),
+    base: integer(),
+    /** The SHA-256 of an App's own definition (`blobs`); null for its base's. */
+    definition: text(),
+    files: text({ mode: "json" })
+      .$type<Record<string, string | null>>()
+      .notNull(),
+    /** Null when it follows a version a release before made live, by whom unknown. */
+    personId: text("person_id"),
+    workspaceId: text("workspace_id"),
+    chatId: text("chat_id"),
+    turnId: text("turn_id"),
+    callId: text("call_id"),
+    restoredFrom: integer("restored_from"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /**
+     * The key of the change that kept it, and the SHA-256 of what that
+     * change asked: the same change sent again is answered with it, another
+     * under the same key refused. Null for one the store kept itself (the
+     * fence). An amended checkpoint holds its latest change's.
+     */
+    changeKey: text("change_key"),
+    changeHash: text("change_hash"),
+  },
+  (table) => [index("checkpoints_change_key").on(table.changeKey)]
+);
 
 /** What the checkpoints hold, each content once, by its SHA-256. */
 export const blobs = sqliteTable("blobs", {

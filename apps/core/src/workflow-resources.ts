@@ -348,10 +348,10 @@ const roleIn = async (
  * `Live`): what moves its draft's generation, and the draft revision its
  * live version was published from.
  */
-interface DraftFollowed {
-  draftGeneration: number;
-  fromRevision: number | null;
-}
+type DraftFollowed = Pick<
+  typeof workflowResources.$inferSelect,
+  "draftGeneration" | "draftFromRevision" | "draftMadeLiveBy"
+>;
 
 /** The live workflow `id`, or undefined. */
 export const liveWorkflow = async (
@@ -365,11 +365,8 @@ export const liveWorkflow = async (
     .select({
       ...liveColumns,
       draftGeneration: workflowResources.draftGeneration,
-      fromRevision: sql<
-        number | null
-      >`(SELECT ${workflowResourceVersions.fromRevision} FROM ${workflowResourceVersions}
-        WHERE ${workflowResourceVersions.workflowResourceId} = ${workflowResources.id}
-          AND ${workflowResourceVersions.version} = ${workflowResources.currentVersion})`,
+      draftFromRevision: workflowResources.draftFromRevision,
+      draftMadeLiveBy: workflowResources.draftMadeLiveBy,
     })
     .from(workflowResources)
     .where(
@@ -2401,29 +2398,50 @@ const eraseDraft = async (env: Env, id: string): Promise<void> => {
   await callObject(async () => {
     await draftWatch(env, { kind: "workflow", id }).erase();
   });
-  await drizzle(env.DB)
-    .update(workflowResources)
-    .set({ draftErasedAt: new Date() })
-    .where(
-      and(
-        eq(workflowResources.id, id),
-        isNotNull(workflowResources.deletedAt),
-        isNull(workflowResources.draftErasedAt)
-      )
-    );
+  const db = drizzle(env.DB);
+  await db.batch([
+    // RELEASE WINDOW (contract: #2917 replaces it): what its chats worked
+    // on (drafts.ts `keepChatWork`), should a row have landed after the
+    // deletion's batch took them.
+    db
+      .delete(draftCheckpoints)
+      .where(
+        and(
+          eq(draftCheckpoints.subjectKind, "workflow"),
+          eq(draftCheckpoints.subjectId, id)
+        )
+      ),
+    db
+      .update(workflowResources)
+      .set({ draftErasedAt: new Date() })
+      .where(
+        and(
+          eq(workflowResources.id, id),
+          isNotNull(workflowResources.deletedAt),
+          isNull(workflowResources.draftErasedAt)
+        )
+      ),
+  ]);
 };
 
 /** Most deleted workflows one sweep erases the draft of. */
 const draftErasuresPerSweep = 50;
 
+/** How long an erasure may stay owed before it is logged as an error. */
+const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
+
 /**
  * Erases the drafts of deleted workflows whose erasure at their deletion
- * failed (`eraseDraft`), a few at a time, each failure logged and tried
- * again at the next sweep.
+ * failed (`eraseDraft`), the longest owed first, a few at a time, each
+ * failure logged and tried again at the next sweep: as an error once it
+ * has been owed for a day.
  */
 export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
   const owed = await drizzle(env.DB)
-    .select({ id: workflowResources.id })
+    .select({
+      id: workflowResources.id,
+      deletedAt: workflowResources.deletedAt,
+    })
     .from(workflowResources)
     .where(
       and(
@@ -2431,16 +2449,22 @@ export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
         isNull(workflowResources.draftErasedAt)
       )
     )
+    .orderBy(asc(workflowResources.deletedAt))
     .limit(draftErasuresPerSweep);
-  for (const { id } of owed) {
+  for (const { id, deletedAt } of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one object at a time
       await eraseDraft(env, id);
     } catch (error) {
-      log.warn("workflow.draft_unerased", {
-        workflowId: id,
-        ...errorFields(error),
-      });
+      const fields = { workflowId: id, ...errorFields(error) };
+      if (
+        deletedAt !== null &&
+        Date.now() - deletedAt.getTime() > draftErasureOverdueMs
+      ) {
+        log.error("workflow.draft_erasure_overdue", fields);
+      } else {
+        log.warn("workflow.draft_unerased", fields);
+      }
     }
   }
 };

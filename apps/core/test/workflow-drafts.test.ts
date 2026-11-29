@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { DraftChange, Writer } from "../src/draft-store.ts";
-import { chatWork } from "../src/drafts.ts";
+import { chatWork, keepChatWork } from "../src/drafts.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import {
   chatsOfObject,
@@ -78,7 +78,7 @@ const rowsOf = async (
  */
 const activates = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) =>
-    /^update "workflow_resource_versions" set "from_revision"/iu.test(
+    /^update "workflow_resources" set "draft_from_revision"/iu.test(
       String(Reflect.get(statement, "statement"))
     )
   );
@@ -131,7 +131,7 @@ describe("a workflow's draft in its own object", () => {
     });
   });
 
-  it("follows a version a Worker of the release before made live: emptied over it, what it held audited as discarded once and kept to restore", async () => {
+  it("follows a version a Worker of the release before made live: emptied over it, what it held audited as discarded once, as the system's, and kept to restore", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
@@ -141,20 +141,17 @@ describe("a workflow's draft in its own object", () => {
     await rollback(env, workflowKind, ada, workflow.id, 1, revision);
     const mine = greetingOf(undefined, "Mine");
     await saved(ada, workflow.id, mine);
-    // That release makes version 2 live again, saying nothing of a draft
-    // revision: its batch writes no `from_revision`.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET from_revision = NULL WHERE workflow_resource_id = ? AND version = 2"
-      ).bind(workflow.id),
-      env.DB.prepare(
-        "UPDATE workflow_resources SET current_version = 2 WHERE id = ?"
-      ).bind(workflow.id),
-    ]);
+    // That release makes version 2 live again, saying nothing of who did
+    // or of a draft revision.
+    await env.DB.prepare(
+      "UPDATE workflow_resources SET current_version = 2 WHERE id = ?"
+    )
+      .bind(workflow.id)
+      .run();
 
     const drafted = await workflowDrafted(env, ada, workflow.id);
-    const draft = await draftOfObject(drafted, ada);
-    const [emptied, held] = await checkpointsOfObject(drafted, ada);
+    const draft = await draftOfObject(drafted);
+    const [emptied, held] = await checkpointsOfObject(drafted);
     if (held === undefined) {
       throw new Error("Nothing kept to restore");
     }
@@ -164,19 +161,195 @@ describe("a workflow's draft in its own object", () => {
 
     expect({
       draft: { base: draft.base, changed: draft.changed },
-      emptied: { base: emptied?.base, changes: emptied?.changes },
+      emptied: {
+        base: emptied?.base,
+        changes: emptied?.changes,
+        personId: emptied?.personId,
+      },
       restored: restored.source,
-      discarded: events.filter(
-        ({ action, target, detail }) =>
-          action === "draft.discarded" &&
-          target?.id === workflow.id &&
-          detail.version === 2
-      ).length,
+      discarded: events
+        .filter(
+          ({ action, target, detail }) =>
+            action === "draft.discarded" &&
+            target?.id === workflow.id &&
+            detail.version === 2
+        )
+        .map(({ actor }) => actor.type),
     }).toStrictEqual({
       draft: { base: 2, changed: [] },
-      emptied: { base: 2, changes: 0 },
+      emptied: { base: 2, changes: 0, personId: null },
       restored: mine,
-      discarded: 1,
+      discarded: ["system"],
+    });
+  });
+
+  it("follows a roll back whose object heard nothing as made by who rolled back, never by who reads next", async () => {
+    const ada = await person("builder");
+    const bo = await person("admin");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const two = await workflowDraft(env, ada, workflow.id);
+    await publish(env, workflowKind, ada, workflow.id, two.revision);
+    const { revision } = await saved(
+      ada,
+      workflow.id,
+      greetingOf(undefined, "Mine")
+    );
+    // Bo rolls back; the object's fast path to follow it is lost.
+    await rollback(
+      objectsFailing("activated", () => new Error("Network connection lost.")),
+      workflowKind,
+      bo,
+      workflow.id,
+      1,
+      revision
+    );
+    // Ada only opens the editor.
+    await workflowDraft(env, ada, workflow.id);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    const [emptied] = await checkpointsOfObject(drafted);
+    const events = await allEvents(drafted.subject);
+
+    expect({
+      emptied: emptied?.personId,
+      discarded: events
+        .filter(
+          ({ action, target }) =>
+            action === "draft.discarded" && target?.id === workflow.id
+        )
+        .map(({ actor }) =>
+          actor.type === "person" ? actor.userId : actor.type
+        ),
+    }).toStrictEqual({ emptied: bo.userId, discarded: [bo.userId] });
+  });
+
+  it("refuses the second of two publishes of one revision once the first went live", async () => {
+    const ada = await person("builder");
+    const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
+    await saved(ada, workflow.id, greetingOf(undefined, "v2"));
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    // The second reads the draft, then the first publishes it whole
+    // before the second goes on.
+    let first: Promise<unknown> | undefined;
+    const racing: Env = {
+      ...env,
+      DRAFT_WATCHES: new Proxy(env.DRAFT_WATCHES, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          if (name === "getByName" && typeof value === "function") {
+            return (key: string): unknown =>
+              new Proxy(Reflect.apply(value, target, [key]), {
+                get: (stub, called): unknown => {
+                  const method: unknown = Reflect.get(stub, called);
+                  return called === "files" && typeof method === "function"
+                    ? async (...args: unknown[]) => {
+                        const read: unknown = await Reflect.apply(
+                          method,
+                          stub,
+                          args
+                        );
+                        first ??= publish(
+                          env,
+                          workflowKind,
+                          ada,
+                          workflow.id,
+                          revision
+                        );
+                        await first;
+                        return read;
+                      }
+                    : method;
+                },
+              });
+          }
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+
+    const second = await outcome(
+      publish(racing, workflowKind, ada, workflow.id, revision)
+    );
+    const live = await env.DB.prepare(
+      "SELECT current_version AS version FROM workflow_resources WHERE id = ?"
+    )
+      .bind(workflow.id)
+      .first<{ version: number }>();
+
+    expect({ second, live: live?.version }).toStrictEqual({
+      second: "draft.conflict",
+      live: 2,
+    });
+  });
+
+  it("keeps no chat's work for a workflow deleted before that chat's row landed", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const chat = {
+      workspaceId: personalWorkspaceId(ada.userId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+      turnId: `turn-${unique()}`,
+      callId: "call-1",
+    };
+    const { subject, live } = await workflowDrafted(env, ada, workflow.id);
+    const { kept } = await draftWatch(env, subject).write(
+      live,
+      { ...whoOf(ada), chat, detail: {} },
+      {
+        over: 0,
+        key: crypto.randomUUID(),
+        changes: { "workflow.json": greetingOf(undefined, "Mine") },
+      }
+    );
+    await deleteWorkflowResource(env, ada, workflow.id);
+    // The chat's row, late: after the deletion took the workflow's rows.
+    await keepChatWork(env, workflow.id, whoOf(ada), chat, kept);
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM draft_checkpoints WHERE subject_kind = 'workflow' AND subject_id = ?"
+    )
+      .bind(workflow.id)
+      .first<{ n: number }>();
+
+    expect(rows?.n).toBe(0);
+  });
+
+  it("answers a write sent again as landed after Build it kept a checkpoint, and Build it's own again as the one it kept", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const { subject, live } = await workflowDrafted(env, ada, workflow.id);
+    const object = draftWatch(env, subject);
+    const writer: Writer = { ...whoOf(ada), chat: null, detail: {} };
+    const change: DraftChange = {
+      over: 0,
+      key: crypto.randomUUID(),
+      changes: { "workflow.json": greetingOf(undefined, "Once") },
+    };
+    const made: Writer = {
+      ...writer,
+      chat: {
+        workspaceId: personalWorkspaceId(ada.userId),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+        turnId: null,
+        callId: "plan",
+      },
+    };
+    const madeKey = crypto.randomUUID();
+    const written = await object.write(live, writer, change);
+    const kept = await object.keepMade(live, made, madeKey);
+    const again = await object.write(live, writer, change);
+    const keptAgain = await object.keepMade(live, made, madeKey);
+
+    expect({
+      again: again.kept.number,
+      keptAgain: keptAgain.number,
+      checkpoints: await rowsOf(workflow.id, "checkpoints"),
+    }).toStrictEqual({
+      again: written.kept.number,
+      keptAgain: kept.number,
+      checkpoints: 2,
     });
   });
 
@@ -185,11 +358,10 @@ describe("a workflow's draft in its own object", () => {
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
     const before = await workflowDrafted(env, ada, workflow.id);
-    const { revision } = await draftOfObject(before, ada);
+    const { revision } = await draftOfObject(before);
     await publish(env, workflowKind, ada, workflow.id, revision);
     const after = await draftOfObject(
-      await workflowDrafted(env, ada, workflow.id),
-      ada
+      await workflowDrafted(env, ada, workflow.id)
     );
 
     await expect(
@@ -251,7 +423,7 @@ describe("a workflow's draft in its own object", () => {
     const stale = await outcome(
       editWorkflowDraft(env, ada, workflow.id, { revision, source: kept })
     );
-    const [discarded, written] = await checkpointsOfObject(drafted, ada);
+    const [discarded, written] = await checkpointsOfObject(drafted);
     await restoreInObject(drafted, ada, written?.number ?? 0, revision + 1);
     const restored = await workflowDraft(env, ada, workflow.id);
     const events = await allEvents(drafted.subject);
@@ -299,7 +471,7 @@ describe("a workflow's draft in its own object", () => {
       chat: { ...chat, callId: "call-2" },
     });
 
-    const checkpoints = await checkpointsOfObject(drafted, ada);
+    const checkpoints = await checkpointsOfObject(drafted);
     const worked = await chatWork(env, chat);
 
     expect({
@@ -309,7 +481,7 @@ describe("a workflow's draft in its own object", () => {
         chatId,
       })),
       worked: worked.map(({ kind, id, callId }) => ({ kind, id, callId })),
-      chats: await chatsOfObject(drafted, ada, workspaceId),
+      chats: await chatsOfObject(drafted, workspaceId),
     }).toStrictEqual({
       checkpoints: [{ number: 1, callId: "call-2", chatId: chat.chatId }],
       worked: [{ kind: "workflow", id: workflow.id, callId: "call-2" }],
@@ -428,8 +600,8 @@ describe("a workflow's draft in its own object", () => {
 
     const live = await publish(lossy, workflowKind, ada, workflow.id, revision);
     const drafted = await workflowDrafted(env, ada, workflow.id);
-    const draft = await draftOfObject(drafted, ada);
-    const [emptied] = await checkpointsOfObject(drafted, ada);
+    const draft = await draftOfObject(drafted);
+    const [emptied] = await checkpointsOfObject(drafted);
     const events = await allEvents(drafted.subject);
 
     expect({

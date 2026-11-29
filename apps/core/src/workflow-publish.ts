@@ -19,6 +19,7 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
+import type { Who } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { PublishSteps } from "./publish.ts";
 import { triggersFollowing } from "./trigger-resources.ts";
@@ -205,28 +206,23 @@ const activate = async (
 };
 
 /**
- * The statement that records version `version` of workflow `id` as made
- * from draft revision `revision` (null: a roll back, made from none), in
- * the batch that makes it live, only if `live` holds: what its draft's
- * object follows (draft-store.ts, the fence).
+ * The statement that records who made workflow `id`'s version live,
+ * `by`, and from which draft revision (null: a roll back, made from
+ * none), in the batch that makes it live, after the statement that did
+ * (whose trigger cleared both) and only if `live` holds: what its
+ * draft's object follows (draft-store.ts, the fence).
  */
-export const fromRevisionOf = (
+export const madeLiveOf = (
   env: Env,
   id: string,
-  version: number,
   revision: number | null,
+  by: Who,
   live: SQL
 ): BatchItem<"sqlite"> =>
   drizzle(env.DB)
-    .update(workflowResourceVersions)
-    .set({ fromRevision: revision })
-    .where(
-      and(
-        eq(workflowResourceVersions.workflowResourceId, id),
-        eq(workflowResourceVersions.version, version),
-        live
-      )
-    );
+    .update(workflowResources)
+    .set({ draftFromRevision: revision, draftMadeLiveBy: by })
+    .where(and(eq(workflowResources.id, id), live));
 
 /**
  * How a workflow's draft is published (publish.ts): its one file,

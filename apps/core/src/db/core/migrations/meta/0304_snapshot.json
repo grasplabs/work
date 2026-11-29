@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "75a39ef0-2de9-4e93-994a-36c64ea162ac",
+  "id": "4f784a22-bc51-4904-a156-f27fd9702487",
   "prevId": "d42dda81-9bed-4aab-99a8-82889788ff40",
   "tables": {
     "access_revocations": {
@@ -2480,13 +2480,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "from_revision": {
-          "name": "from_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -3404,6 +3397,20 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "draft_from_revision": {
+          "name": "draft_from_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "draft_made_live_by": {
+          "name": "draft_made_live_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -16638,13 +16645,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "from_revision": {
-          "name": "from_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -16789,6 +16789,20 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "draft_from_revision": {
+          "name": "draft_from_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "draft_made_live_by": {
+          "name": "draft_made_live_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "draft_erased_at": {
           "name": "draft_erased_at",

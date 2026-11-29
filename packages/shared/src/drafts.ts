@@ -75,8 +75,12 @@ export interface DraftCheckpoint {
   base: number | null;
   /** The SHA-256 of what it holds: two checkpoints alike hold the same. */
   contentHash: string;
-  /** Who wrote it: the person, themselves or through their chat's agent. */
-  personId: string;
+  /**
+   * Who wrote it: the person, themselves or through their chat's agent.
+   * Null for Grasp's own, following a version made live by a release
+   * before, which didn't say by whom.
+   */
+  personId: string | null;
   /** The chat whose agent wrote it; null for a person's own edit or restore. */
   chatId: string | null;
   /**

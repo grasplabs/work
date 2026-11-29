@@ -610,6 +610,8 @@ export const createFromBlueprint = async (
     removedAt: null,
     removedBy: null,
     draftGeneration: 0,
+    draftFromRevision: null,
+    draftMadeLiveBy: null,
   };
   const versionRow: VersionRow = {
     appId: app,
@@ -633,7 +635,6 @@ export const createFromBlueprint = async (
     status: null,
     publishedManifestHash: null,
     picture: null,
-    fromRevision: null,
   };
   const db = drizzle(env.DB);
   // The App, only while the blueprint is still there and, for a marked
@@ -671,6 +672,8 @@ export const createFromBlueprint = async (
       removedAt: sql<Date | null>`NULL`.as("removed_at"),
       removedBy: sql<string | null>`NULL`.as("removed_by"),
       draftGeneration: sql<number>`0`.as("draft_generation"),
+      draftFromRevision: sql<number | null>`NULL`.as("draft_from_revision"),
+      draftMadeLiveBy: sql<null>`NULL`.as("draft_made_live_by"),
     })
     .from(blueprints)
     .where(
@@ -1140,7 +1143,6 @@ export const acceptBlueprintUpdate = async (
     status: null,
     publishedManifestHash: null,
     picture: null,
-    fromRevision: null,
   };
   // Nothing of the App's files changes when each of the blueprint's
   // changes was the App's already, or conflicts: only its origin moves on.

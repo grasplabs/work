@@ -240,6 +240,16 @@ const CheckpointTitle = ({
   );
 };
 
+/**
+ * Who a checkpoint names, by their name when it is read: Grasp, a
+ * product name, for one following a version a release before made live.
+ */
+const nameOf = (
+  personId: string | null,
+  people: ReadonlyMap<string, string> | undefined
+): string =>
+  personId === null ? "Grasp" : (people?.get(personId) ?? personId);
+
 /** The files a checkpoint touched, a few by name and a count of the rest. */
 const touchedText = (touched: readonly string[]): string => {
   const more = touched.length - namedFiles;
@@ -439,12 +449,10 @@ const DraftCheckpoints = ({
                 busy={busy}
                 checkpoint={checkpoint}
                 latest={checkpoint.number === newest?.number}
-                name={
-                  typeof read === "object"
-                    ? (read.people.get(checkpoint.personId) ??
-                      checkpoint.personId)
-                    : checkpoint.personId
-                }
+                name={nameOf(
+                  checkpoint.personId,
+                  typeof read === "object" ? read.people : undefined
+                )}
                 onRestore={() => {
                   setAsked({ kind: "restore", number: checkpoint.number });
                 }}

@@ -72,7 +72,7 @@ const published = async (by: Identity, id: string) => {
  */
 const activates = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) =>
-    /^update "workflow_resource_versions" set "from_revision"/iu.test(
+    /^update "workflow_resources" set "draft_from_revision"/iu.test(
       String(Reflect.get(statement, "statement"))
     )
   );
@@ -157,8 +157,7 @@ describe("a workflow's draft", () => {
       editWorkflowDraft(env, ada, workflow.id, { revision: 1, source: first })
     );
     const before = await checkpointsOfObject(
-      await workflowDrafted(env, ada, workflow.id),
-      ada
+      await workflowDrafted(env, ada, workflow.id)
     );
     const oldest = before.at(-1);
     if (oldest === undefined) {
@@ -208,8 +207,7 @@ describe("a workflow's draft", () => {
     await saved(ada, workflow.id, first);
     const { revision } = await workflowDraft(env, ada, workflow.id);
     const draft = await draftOfObject(
-      await workflowDrafted(env, ada, workflow.id),
-      ada
+      await workflowDrafted(env, ada, workflow.id)
     );
 
     expect({
@@ -311,8 +309,8 @@ describe("publishing a workflow", { timeout: 60_000 }, () => {
       revision
     );
     const drafted = await workflowDrafted(env, ada, workflow.id);
-    const draft = await draftOfObject(drafted, ada);
-    const [newest] = await checkpointsOfObject(drafted, ada);
+    const draft = await draftOfObject(drafted);
+    const [newest] = await checkpointsOfObject(drafted);
     const events = await allEvents(drafted.subject);
     const { source } = await workflowDraft(env, ada, workflow.id);
 

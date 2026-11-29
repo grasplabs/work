@@ -104,12 +104,12 @@ export class DraftWatch extends DurableObject<Env> {
     return this.#draft;
   }
 
-  async draft(live: Live, by: Who): Promise<DraftMeta> {
-    return await this.#store().draft(live, by);
+  async draft(live: Live): Promise<DraftMeta> {
+    return await this.#store().draft(live);
   }
 
-  async files(live: Live, by: Who): Promise<DraftFiles> {
-    return await this.#store().files(live, by);
+  async files(live: Live): Promise<DraftFiles> {
+    return await this.#store().files(live);
   }
 
   async write(
@@ -136,24 +136,20 @@ export class DraftWatch extends DurableObject<Env> {
     return await this.#store().discard(live, by, discarded);
   }
 
-  async checkpoints(
-    live: Live,
-    by: Who,
-    before?: number
-  ): Promise<DraftCheckpoint[]> {
-    return await this.#store().checkpoints(live, by, before);
+  async checkpoints(live: Live, before?: number): Promise<DraftCheckpoint[]> {
+    return await this.#store().checkpoints(live, before);
   }
 
-  async keepMade(live: Live, writer: Writer): Promise<Kept> {
-    return await this.#store().keepMade(live, writer);
+  async keepMade(live: Live, writer: Writer, key: string): Promise<Kept> {
+    return await this.#store().keepMade(live, writer, key);
   }
 
-  async chats(live: Live, by: Who, workspaceId: string): Promise<string[]> {
-    return await this.#store().chats(live, by, workspaceId);
+  async chats(live: Live, workspaceId: string): Promise<string[]> {
+    return await this.#store().chats(live, workspaceId);
   }
 
-  async activated(live: Live, by: Who): Promise<void> {
-    await this.#store().activated(live, by);
+  async activated(live: Live): Promise<void> {
+    await this.#store().activated(live);
   }
 
   /**

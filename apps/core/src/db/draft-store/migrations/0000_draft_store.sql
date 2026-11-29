@@ -26,15 +26,18 @@ CREATE TABLE `checkpoints` (
 	`base` integer,
 	`definition` text,
 	`files` text NOT NULL,
-	`person_id` text NOT NULL,
+	`person_id` text,
 	`workspace_id` text,
 	`chat_id` text,
 	`turn_id` text,
 	`call_id` text,
 	`restored_from` integer,
-	`created_at` integer NOT NULL
+	`created_at` integer NOT NULL,
+	`change_key` text,
+	`change_hash` text
 );
 --> statement-breakpoint
+CREATE INDEX `checkpoints_change_key` ON `checkpoints` (`change_key`);--> statement-breakpoint
 CREATE TABLE `draft` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`base` integer,
@@ -42,7 +45,5 @@ CREATE TABLE `draft` (
 	`head` integer NOT NULL,
 	`generation` integer NOT NULL,
 	`updated_at` integer,
-	`updated_by` text,
-	`change_key` text,
-	`change_hash` text
+	`updated_by` text
 );

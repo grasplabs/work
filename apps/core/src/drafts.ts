@@ -1469,52 +1469,54 @@ export const chatsWorkedOn = async (
 /**
  * RELEASE WINDOW (contract: #2917 replaces it, with what a chat's own
  * object records of its work): keeps what a chat's agent wrote to
- * `subject`'s draft in that subject's own object (object-drafts.ts),
- * checkpoint `kept`, as that chat's work: a row here naming the subject,
- * the chat, its turn and call, and when, without files or content, which
- * is all `chatWork` and `turnSubjects` read of it; amended with its
- * checkpoint. A failure is logged and fails nothing: the draft was
- * written, and the turn's next write keeps it.
+ * workflow `id`'s draft in its own object (object-drafts.ts), checkpoint
+ * `kept`, as that chat's work: a row here naming the workflow, the chat,
+ * its turn and call, and when, without files or content, which is all
+ * `chatWork` and `turnSubjects` read of it; amended with its checkpoint.
+ * Only while the workflow isn't deleted, in the same statement, so none
+ * comes back after its deletion took its rows. A failure is logged and
+ * fails nothing: the draft was written, and the turn's next write keeps
+ * it.
  */
 export const keepChatWork = async (
   env: Env,
-  subject: Subject,
+  id: string,
   who: Pick<Who, "personId">,
   chat: ChatWriter,
   kept: Kept
 ): Promise<void> => {
-  const row = {
-    revision: kept.revision,
-    base: kept.base,
-    definition: null,
-    contentHash: kept.contentHash,
-    personId: who.personId,
-    workspaceId: chat.workspaceId,
-    chatId: chat.chatId,
-    turnId: chat.turnId,
-    callId: chat.callId,
-    restoredFrom: null,
-    createdAt: new Date(kept.createdAt),
-  };
   try {
-    await drizzle(env.DB)
-      .insert(draftCheckpoints)
-      .values({
-        subjectKind: subject.kind,
-        subjectId: subject.id,
-        number: kept.number,
-        ...row,
-      })
-      .onConflictDoUpdate({
-        target: [
-          draftCheckpoints.subjectKind,
-          draftCheckpoints.subjectId,
-          draftCheckpoints.number,
-        ],
-        set: row,
-      });
+    await env.DB.prepare(
+      `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, base, definition, content_hash, person_id, workspace_id, chat_id, turn_id, call_id, restored_from, created_at)
+        SELECT 'workflow', ?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11
+        WHERE EXISTS (SELECT 1 FROM workflow_resources WHERE id = ?1 AND deleted_at IS NULL)
+        ON CONFLICT (subject_kind, subject_id, number) DO UPDATE SET
+          revision = excluded.revision, base = excluded.base,
+          content_hash = excluded.content_hash, person_id = excluded.person_id,
+          workspace_id = excluded.workspace_id, chat_id = excluded.chat_id,
+          turn_id = excluded.turn_id, call_id = excluded.call_id,
+          created_at = excluded.created_at`
+    )
+      .bind(
+        id,
+        kept.number,
+        kept.revision,
+        kept.base,
+        kept.contentHash,
+        who.personId,
+        chat.workspaceId,
+        chat.chatId,
+        chat.turnId,
+        chat.callId,
+        Date.parse(kept.createdAt)
+      )
+      .run();
   } catch (error) {
-    log.warn("draft.chat_work_unkept", { ...subject, ...errorFields(error) });
+    log.warn("draft.chat_work_unkept", {
+      kind: "workflow",
+      id,
+      ...errorFields(error),
+    });
   }
 };
 
