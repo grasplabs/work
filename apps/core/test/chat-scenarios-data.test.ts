@@ -1,0 +1,327 @@
+import { chatFilePath } from "@grasp-os/shared/chat";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { withheldResult } from "../src/agent.ts";
+import { addSource, eraseSource } from "../src/brain-next.ts";
+import type { SourceRef } from "../src/brain-next.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { codeStep, model, says } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
+import {
+  answered,
+  ask,
+  member,
+  listedOf,
+  openTab,
+  openTabElsewhere,
+  sentText,
+  settled,
+  startChat,
+} from "./chat-scenarios.ts";
+import type { Person, Tab } from "./chat-scenarios.ts";
+import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
+import type { FakeProvider } from "./model-provider.ts";
+import { guardNetwork } from "./network-guard.ts";
+import { outcome, routed } from "./sign-in.ts";
+import {
+  member as teamsMember,
+  messageFrom,
+  post,
+  reached,
+  watched,
+} from "./teams-door.ts";
+
+// What a chat holds beyond its words, end to end: what it read, which an
+// erasure takes back; the files its person attached; the chat itself,
+// deleted; and what a chat app is sent. Read from what people and outside
+// systems see: tabs, the list and search, the model's requests, a file's
+// address, the audit log, Teams. The ways it can fail: an erased result
+// still shown to a tab, found, or sent to the model again, also when it
+// lands while a tab is taking a backlog; a file the model never got, or
+// one left once its chat is gone; a deleted chat still followed, listed or
+// found.
+
+const idp = mockIdp();
+watched();
+guardNetwork();
+
+const slow = { timeout: 60_000 };
+
+/** A word no other test's sources hold: letters only. */
+const word = () =>
+  `zq${crypto
+    .randomUUID()
+    .replaceAll(/[^a-f]/gu, "")
+    .slice(0, 12)}`;
+
+/**
+ * A chat of `person`'s whose code read `marker` from a source everyone may
+ * read, and showed it: `erase` erases that source for good, as its
+ * producer's deletion does.
+ */
+const chatThatRead = async (
+  person: Person,
+  ...after: ReturnType<typeof says>[]
+) => {
+  const topic = word();
+  const marker = word();
+  const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+  await addSource(env, {
+    source,
+    change: crypto.randomUUID(),
+    text: `${topic} ${marker}`,
+    readers: { kind: "everyone" },
+  });
+  const asked = { question: topic, budget: { tokens: 800 } };
+  const provider = await fakeProvider(
+    codeStep(
+      `export default async (self, env) => (await env.brain.recall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
+    ),
+    says("Noted."),
+    ...after
+  );
+  // A question the recall before it finds nothing for: the code reads.
+  const chatId = await startChat(person.api.chats, "Please look that up.");
+  const tab = await openTab(person.api.chats, chatId);
+  await settled(tab);
+  return {
+    chatId,
+    tab,
+    marker,
+    provider,
+    erase: async () => {
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    },
+  };
+};
+
+/** Whether what `tab` shows holds `text` anywhere. */
+const shows = (tab: Tab, text: string): boolean =>
+  JSON.stringify(tab.shown()).includes(text);
+
+/** What the code step's result shows in `tab`. */
+const resultIn = (tab: Tab): string | undefined =>
+  tab.shown().find(({ role }) => role === "result")?.text;
+
+describe("what a chat read, once erased", slow, () => {
+  it("is shown by no tab, found by no search and sent to no model after, the tab open meanwhile included once the chat is opened again", async () => {
+    const ann = await member(idp);
+    const chat = await chatThatRead(ann, says("Ok."));
+    const before = {
+      shown: shows(chat.tab, chat.marker),
+      sent: sentText(chat.provider.requests).includes(chat.marker),
+    };
+
+    await chat.erase();
+    // The person opens the chat again elsewhere.
+    const opened = await openTabElsewhere(ann, chat.chatId);
+    await settled(opened);
+    await vi.waitFor(
+      () => {
+        expect(shows(chat.tab, chat.marker)).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const asked = chat.provider.requests.length;
+    await ask(ann.api.chats, chat.chatId, "And what else?");
+    await answered(opened, "And what else?");
+
+    expect({
+      before,
+      opened: resultIn(opened),
+      open: resultIn(chat.tab),
+      found: await ann.api.chats.search(chat.marker),
+      listed: await listedOf(ann),
+      sentAfter: sentText(chat.provider.requests.slice(asked)).includes(
+        chat.marker
+      ),
+    }).toStrictEqual({
+      before: { shown: true, sent: true },
+      opened: withheldResult,
+      open: withheldResult,
+      found: [],
+      listed: [{ id: chat.chatId, running: false }],
+      sentAfter: false,
+    });
+  });
+
+  it("is taken from a tab that was slow to take its updates when it landed, the tab ending as one opened after", async () => {
+    const ann = await member(idp);
+    const chat = await chatThatRead(ann, says("A second answer."));
+    // The tab stops taking what it is sent, as a page that is busy.
+    chat.tab.hold();
+    await ask(ann.api.chats, chat.chatId, "Anything else?");
+    // Its turn ends meanwhile, as another tab of hers shows.
+    const other = await openTabElsewhere(ann, chat.chatId);
+    await answered(other, "Anything else?");
+
+    await chat.erase();
+    const opened = await openTabElsewhere(ann, chat.chatId);
+    await settled(opened);
+    chat.tab.release();
+    await answered(chat.tab, "Anything else?");
+    await vi.waitFor(
+      () => {
+        expect(shows(chat.tab, chat.marker)).toBeFalsy();
+        expect(shows(other, chat.marker)).toBeFalsy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    expect({
+      slow: chat.tab.shown(),
+      other: other.shown(),
+      opened: opened.shown(),
+    }).toStrictEqual({
+      slow: opened.shown(),
+      other: opened.shown(),
+      opened: [
+        { role: "user", text: "Please look that up." },
+        { role: "assistant", text: "", end: "done" },
+        { role: "result", text: withheldResult },
+        { role: "assistant", text: "Noted.", end: "done" },
+        { role: "user", text: "Anything else?" },
+        { role: "assistant", text: "A second answer.", end: "done" },
+      ],
+    });
+  });
+});
+
+/** A real PNG, 8 by 8 pixels (chat-files.test.ts). */
+const picture = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAGUlEQVR42mNkYGhQYGDARCwMCgxYweCUAABobwJednxjlwAAAABJRU5ErkJggg=="
+  ),
+  (char) => char.codePointAt(0) ?? 0
+);
+
+/** The status a person signed in as `cookie` gets at `path`. */
+const statusAt = async (path: string, cookie: string): Promise<number> => {
+  const response = await routed(path, { headers: { cookie } });
+  await response.body?.cancel();
+  return response.status;
+};
+
+/** What the images of a request to the model show, as their data. */
+const imagesIn = (body: unknown): string[] =>
+  [...JSON.stringify(body).matchAll(/"data":"(?<data>[^"]+)"/gu)].map(
+    (match) => match.groups?.data ?? ""
+  );
+
+/** The files the bucket keeps of `person`'s chats. */
+const keptFiles = async ({ userId }: Person): Promise<number> => {
+  const listed = await env.FILES.list({
+    prefix: `chat-files/${personalWorkspaceId(userId)}/`,
+  });
+  return listed.objects.length;
+};
+
+describe("a chat's files and the chat itself", slow, () => {
+  it("hand a picture attached to a question to the model with it, and keep it only as long as the chat", async () => {
+    const ann = await member(idp);
+    const provider: FakeProvider = await fakeProvider(says("A small square."));
+    const chatId = crypto.randomUUID();
+    const start = { key: crypto.randomUUID(), title: "What is this?" };
+    const file = await ann.api.chats.attachFile(
+      chatId,
+      { name: "Image 1", bytes: picture },
+      crypto.randomUUID(),
+      start
+    );
+    await ann.api.chats.send(chatId, {
+      key: start.key,
+      text: "What is this?",
+      model,
+      start,
+      files: [file.id],
+    });
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const path = chatFilePath(chatId, file.id);
+    const kept = {
+      served: await statusAt(path, ann.session),
+      files: await keptFiles(ann),
+    };
+
+    await ann.api.chats.remove(chatId);
+    await vi.waitFor(
+      async () => {
+        await expect(keptFiles(ann)).resolves.toBe(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      seen: imagesIn(provider.requests[0]?.body),
+      kept,
+      served: await statusAt(path, ann.session),
+    }).toStrictEqual({
+      seen: [btoa(String.fromCodePoint(...picture))],
+      kept: { served: 200, files: 1 },
+      served: 404,
+    });
+  });
+
+  it("let go of every tab once deleted, listed and found no more, the deletion audited once", async () => {
+    const ann = await member(idp);
+    const topic = word();
+    await fakeProvider(says(`About ${topic}.`));
+    const chatId = await startChat(ann.api.chats, `Tell me about ${topic}.`);
+    const first = await openTab(ann.api.chats, chatId);
+    const second = await openTabElsewhere(ann, chatId);
+    await settled(first);
+    await settled(second);
+    const hits = await ann.api.chats.search(topic);
+    const found = hits.map(({ chat }) => chat.id);
+
+    await ann.api.chats.remove(chatId);
+    await vi.waitFor(
+      () => {
+        expect([first.ended(), second.ended()]).toStrictEqual([true, true]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    const events = await allEvents();
+    expect({
+      found,
+      foundAfter: await ann.api.chats.search(topic),
+      listed: await ann.api.chats.list(),
+      followed: await outcome(openTab(ann.api.chats, chatId)),
+      audited: events
+        .filter(({ target }) => target?.id === chatId)
+        .map(({ action }) => action),
+    }).toStrictEqual({
+      found: [chatId],
+      foundAfter: [],
+      listed: [],
+      followed: "agent.chat_not_found",
+      audited: ["chat.created", "chat.deleted"],
+    });
+  });
+});
+
+describe("a chat app's turn", slow, () => {
+  it("sends Teams the model's answer, once, in the conversation it was asked in", async () => {
+    const { teams, provider } = await teamsMember(
+      idp,
+      says("Leave lasts sixteen weeks.")
+    );
+
+    await post(messageFrom(teams, { text: "How long is parental leave?" }));
+
+    const { sent } = await reached(teams.conversation);
+    expect({
+      answers: sent.filter(({ activity }) =>
+        JSON.stringify(activity).includes("sixteen weeks")
+      ).length,
+      asked: provider.requests.length,
+    }).toStrictEqual({ answers: 1, asked: 1 });
+  });
+});
