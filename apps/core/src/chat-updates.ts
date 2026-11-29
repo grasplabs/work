@@ -139,8 +139,11 @@ const againChars = 4 * 1024 * 1024;
 export class ChatUpdates {
   /** Stored messages this follower hasn't had yet, oldest first. */
   readonly #unsent: ChatMessage[] = [];
-  /** Messages it had that read otherwise now, to send again (`sendAgain`). */
-  readonly #again: ChatMessage[] = [];
+  /**
+   * The IDs of messages it had that read otherwise now, to send again as
+   * they read when they go (`sendAgain`): never a copy of what they say.
+   */
+  #again: number[] = [];
   /** Calls of the chat's code this follower hasn't had yet, oldest first. */
   readonly #unsentTools: ChatToolEvent[] = [];
   /** The response being written, as this follower has it. */
@@ -166,12 +169,14 @@ export class ChatUpdates {
   }
 
   /**
-   * Adds `messages`, which this follower had and which read otherwise now,
-   * to send again, a frame's worth in an update that sends nothing new
-   * (`next`, `againLeft`).
+   * Adds the messages `ids`, which this follower had and which read
+   * otherwise now, to send again, a frame's worth in an update that sends
+   * nothing new (`next`, `againLeft`), each read as it goes.
    */
-  sendAgain(messages: readonly ChatMessage[]): void {
-    this.#again.push(...messages);
+  sendAgain(ids: readonly number[]): void {
+    this.#again = [...new Set([...this.#again, ...ids])].toSorted(
+      (a, b) => a - b
+    );
   }
 
   /** Whether messages to send again are left for an update after the next. */
@@ -179,22 +184,35 @@ export class ChatUpdates {
     return this.#again.length > 0;
   }
 
-  /** As many of the messages to send again as fit one update, the first always. */
-  #againNow(): ChatMessage[] {
+  /**
+   * As many of the messages to send again as fit one update, the first
+   * always, as `read` reads them now (one gone since is dropped).
+   */
+  #againNow(read: (ids: readonly number[]) => ChatMessage[]): ChatMessage[] {
+    const now = read(this.#again);
     let chars = 0;
     let count = 0;
-    for (const message of this.#again) {
+    for (const message of now) {
       chars += JSON.stringify(message).length;
       if (chars > againChars && count > 0) {
         break;
       }
       count += 1;
     }
-    return this.#again.splice(0, count);
+    const left = new Set(now.slice(count).map(({ id }) => id));
+    this.#again = this.#again.filter((id) => left.has(id));
+    return now.slice(0, count);
   }
 
-  /** The next update, with the chat as it is now (`state`), as it goes out. */
-  next(state: ChatState, provenance: () => ChatProvenance): ChatUpdate {
+  /**
+   * The next update, with the chat as it is now (`state`), as it goes out:
+   * messages to send again read by `read`, the chat's own frame builder.
+   */
+  next(
+    state: ChatState,
+    provenance: () => ChatProvenance,
+    read: (ids: readonly number[]) => ChatMessage[]
+  ): ChatUpdate {
     const {
       partial,
       output,
@@ -212,7 +230,7 @@ export class ChatUpdates {
     this.#first = {};
     const fresh = this.#unsent.splice(0);
     const update: ChatUpdate = {
-      messages: fresh.length === 0 ? this.#againNow() : fresh,
+      messages: fresh.length === 0 ? this.#againNow(read) : fresh,
       ...(seenUpTo === undefined ? {} : { seenUpTo }),
       ...(older === undefined ? {} : { older }),
       ...(answeredBuilds === undefined ? {} : { answeredBuilds }),
@@ -239,7 +257,7 @@ export class ChatUpdates {
   /** Forgets what it hadn't sent. */
   clear(): void {
     this.#unsent.length = 0;
-    this.#again.length = 0;
+    this.#again = [];
     this.#unsentTools.length = 0;
   }
 }

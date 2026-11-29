@@ -4,9 +4,16 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
-import { model, personalChatsOf, says } from "./agent-chat.ts";
+import {
+  model,
+  personalChatsOf,
+  says,
+  setObjectEnv,
+  steeredObjects,
+} from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
@@ -313,6 +320,108 @@ describe("a chat followed on its own object", () => {
             })
         ),
       }).toStrictEqual({ history: "ok", page: "ok", held: "ok", turn: "ok" });
+    }
+  );
+
+  it(
+    "sends a page again what it showed withheld only as it reads as it goes out: a check that fails meanwhile withholds what is left",
+    slow,
+    async () => {
+      const { userId, object } = await askedChat();
+      // More results than one update carries, each from a run that read
+      // a source, as large as a row keeps.
+      const marker = `unmasked${crypto.randomUUID().replaceAll("-", "")}`;
+      const ids = await runInDurableObject(object, (_instance, state) =>
+        Array.from({ length: 12 }, (_, run) => {
+          const runId = `run-${run}`;
+          state.storage.sql.exec(
+            "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
+            runId,
+            `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
+          );
+          return state.storage.sql
+            .exec<{ id: number }>(
+              "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?) RETURNING id",
+              JSON.stringify({
+                role: "toolResult",
+                toolCallId: `call-${run}`,
+                toolName: "executeCode",
+                content: [
+                  { type: "text", text: `${marker} ${"x".repeat(1_800_000)}` },
+                ],
+                details: { runId },
+                isError: false,
+                timestamp: Date.now(),
+              }),
+              Date.now()
+            )
+            .one().id;
+        })
+      );
+      // The object wakes, and the Brain can't say what was erased while
+      // the flag says so.
+      await evictDurableObject(object);
+      const brain = { away: true };
+      const restore = await setObjectEnv(object, {
+        BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+          erasedOf:
+            (own) =>
+            async (...args) => {
+              if (brain.away) {
+                await Promise.resolve();
+                throw new Error("The Brain is out of reach.");
+              }
+              return await own(...args);
+            },
+        }),
+      });
+      try {
+        const page = await followedChat(object, userId);
+        await vi.waitFor(() => {
+          expect(
+            page.messages().some(({ id }) => id === ids.at(-1))
+          ).toBeTruthy();
+        }, carried);
+        // A check that goes through: what was shown withheld goes again.
+        brain.away = false;
+        await object.history(userId, 1e9);
+        // One that fails while that is still going out.
+        brain.away = true;
+        await object.history(userId, 1e9);
+        const from = page.frames.length;
+        console.error(
+          "DIAG",
+          JSON.stringify(
+            page.frames.map((f) =>
+              f.messages.map((m) => [
+                m.id,
+                m.role,
+                "text" in m ? m.text.slice(0, 12) : "",
+              ])
+            )
+          ),
+          from
+        );
+        const later = await vi.waitFor(() => {
+          const sent = page.frames
+            .slice(from)
+            .flatMap(({ messages }) => messages)
+            .filter(({ role }) => role === "result");
+          expect(sent.length).toBeGreaterThan(0);
+          return sent;
+        }, carried);
+
+        expect({
+          unmasked: later.filter(
+            (message) => "text" in message && message.text.includes(marker)
+          ).length,
+          withheld: later.every(
+            (message) => "text" in message && message.text === withheldResult
+          ),
+        }).toStrictEqual({ unmasked: 0, withheld: true });
+      } finally {
+        await restore();
+      }
     }
   );
 });

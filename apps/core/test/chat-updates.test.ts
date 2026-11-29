@@ -48,10 +48,13 @@ describe("a follower's updates", () => {
     // Each message's JSON is a little over its text.
     const share = frameBytes - 64 * 1024;
     updates.add([question(1, share)], [tool(1024 * 1024 - 1024)]);
-    updates.sendAgain([question(0, share)]);
-    const first = updates.next(state, () => ({ sources: [] }));
+    updates.sendAgain([0]);
+    /** Message `0` as the chat reads it now. */
+    const read = (ids: readonly number[]) =>
+      ids.includes(0) ? [question(0, share)] : [];
+    const first = updates.next(state, () => ({ sources: [] }), read);
     const left = updates.againLeft;
-    const second = updates.next(state, () => ({ sources: [] }));
+    const second = updates.next(state, () => ({ sources: [] }), read);
 
     expect({
       fits: JSON.stringify(first).length <= maxQueuedChat,

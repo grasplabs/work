@@ -2495,18 +2495,18 @@ export class ChatSession extends DurableObject<Env> {
    * otherwise now (an erasure replaced them, or a result shown withheld
    * is readable again), that it was sent already: never one it hasn't
    * reached, which its catch-up sends as it reads now, so none moves how
-   * far it got (chat-sockets.ts `chatFollowersAt`).
+   * far it got (chat-sockets.ts `chatFollowersAt`). By ID: each is read
+   * as it goes, as every frame is (`#shownAfter`), never as it read now.
    */
   #resendReplaced(ids: readonly number[]): void {
-    const followers = chatFollowersAt(this.ctx);
-    if (followers.length === 0 || ids.length === 0) {
-      return;
-    }
-    const again = this.#shownAfter(0, undefined, ids);
-    for (const { socket, after } of followers) {
-      this.#followOf(socket).sendAgain(again.filter(({ id }) => id <= after));
+    for (const { socket, after } of chatFollowersAt(this.ctx)) {
+      this.#followOf(socket).sendAgain(ids.filter((id) => id <= after));
     }
   }
+
+  /** Messages `ids` as every frame shows them now (`#shownAfter`). */
+  readonly #shownAgain = (ids: readonly number[]): ChatMessage[] =>
+    ids.length === 0 ? [] : this.#shownAfter(0, undefined, ids);
 
   /**
    * The messages after the one with ID `after` that fit one frame
@@ -4235,7 +4235,11 @@ export class ChatSession extends DurableObject<Env> {
       this.ctx,
       personId,
       frame.through,
-      updates.next(this.#watchState(), () => this.#provenance())
+      updates.next(
+        this.#watchState(),
+        () => this.#provenance(),
+        this.#shownAgain
+      )
     );
     this.#follows.set(socket, updates);
     if (frame.more) {
@@ -4300,7 +4304,11 @@ export class ChatSession extends DurableObject<Env> {
         ? this.#frameAfter(after)
         : { messages: [], through: after, more: false };
       updates.add(frame.messages);
-      const update = updates.next(state, () => this.#provenance());
+      const update = updates.next(
+        state,
+        () => this.#provenance(),
+        this.#shownAgain
+      );
       if (frame.more || updates.againLeft) {
         this.#flushAgain = true;
       }
