@@ -156,6 +156,13 @@ export const stopModelProviders = (): void => {
   running.clear();
 };
 
+/**
+ * Each request a test's provider got after its script ran out, as its
+ * URL: answered as a provider that failed, and read by the network guard
+ * (test/network-guard.ts) as a call nobody scripted.
+ */
+export const unscriptedRequests: string[] = [];
+
 /** The model the tests use unless they choose others. */
 export const testModel = "anthropic/claude-sonnet-4-5";
 
@@ -442,6 +449,9 @@ export const answeringProvider = async (
       signal: controller.signal,
     });
     const reply = await relabelled(await respond(requests), body);
+    if (reply === undefined) {
+      unscriptedRequests.push(`https://${taken.host}${taken.path}`);
+    }
     // None left: refused, as a provider that failed (the call fails).
     await answerWith(
       taken.id,

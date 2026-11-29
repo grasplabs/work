@@ -1,6 +1,7 @@
 /**
  * A stand-in for Microsoft Entra ID and Google: the outside systems sign-in
- * talks to. It answers their token and key endpoints: at their real URLs in
+ * talks to. It answers their token and key endpoints, and DNS for their
+ * names: at their real URLs in
  * the workerd tests (idp.ts), and Entra's at a local address for local
  * development and the end-to-end tests (idp-worker.ts). A test plays the
  * person at the IdP with `authorize`, choosing the ID token's claims,
@@ -78,6 +79,12 @@ const entraPath =
 const googleIssuer = "https://accounts.google.com";
 const googleToken = "https://oauth2.googleapis.com/token";
 
+/** Cloudflare's DNS resolver, which workerd's `node:dns` asks over HTTPS. */
+const dnsResolver = "https://cloudflare-dns.com/dns-query";
+
+/** A public address, as each of the IdPs' names resolves to one. */
+const idpAddress = "20.190.160.1";
+
 const oauthError = (error: string): Response =>
   Response.json({ error }, { status: 400 });
 
@@ -110,6 +117,33 @@ export const createIdp = (entraOrigin = microsoftOrigin) => {
   const isTokenEndpoint = (url: URL): boolean =>
     `${url.origin}${url.pathname}` === googleToken ||
     entraEndpoint(url)?.endpoint === "oauth2/v2.0/token";
+
+  /** The names the IdPs' endpoints are at. */
+  const hosts = new Set([
+    new URL(entraOrigin).hostname,
+    new URL(googleIssuer).hostname,
+    new URL(googleToken).hostname,
+    "www.googleapis.com",
+  ]);
+
+  /**
+   * DNS's answer for one of the IdPs' names, as Cloudflare's resolver
+   * gives it: sign-in's SSO plugin looks up each endpoint it fetches, to
+   * refuse one that leads to a private address.
+   */
+  const dnsAnswer = (url: URL): Response | undefined => {
+    const name = url.searchParams.get("name") ?? "";
+    if (`${url.origin}${url.pathname}` !== dnsResolver || !hosts.has(name)) {
+      return undefined;
+    }
+    return Response.json({
+      Status: 0,
+      Answer:
+        url.searchParams.get("type") === "A"
+          ? [{ name, type: 1, TTL: 60, data: idpAddress }]
+          : [],
+    });
+  };
 
   const isKeysEndpoint = (url: URL): boolean =>
     `${url.origin}${url.pathname}` ===
@@ -196,6 +230,10 @@ export const createIdp = (entraOrigin = microsoftOrigin) => {
     ): Promise<Response> => {
       const request = new Request(input, init);
       const url = new URL(request.url);
+      const resolved = dnsAnswer(url);
+      if (resolved !== undefined) {
+        return resolved;
+      }
       if (isKeysEndpoint(url)) {
         return Response.json({
           keys: [

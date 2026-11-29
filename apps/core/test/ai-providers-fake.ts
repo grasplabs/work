@@ -94,6 +94,14 @@ export type PlannedReply =
   | { redirect: string }
   | { release: string };
 
+/**
+ * The header a request's answer carries when no fake planned it: a host
+ * none serves (test/connect-providers.ts `unplannedUrl`), or a key this
+ * fake was told nothing of. Written out in `aiProvidersFake`, which closes
+ * over nothing.
+ */
+export const unplannedHeader = "x-test-unplanned";
+
 /** Where tests release a reply held by name: POST `{ release }`. */
 export const releaseUrl = "https://ai-providers-control.test/release";
 
@@ -779,14 +787,15 @@ export const aiProvidersFake = () => {
         }
       }
       // A key it was told nothing of: refused, as a provider refuses a key
-      // it doesn't know.
+      // it doesn't know, and marked as a request no test planned
+      // (`unplannedHeader`).
       return reply === undefined
         ? Response.json(
             {
               type: "error",
               error: { type: "authentication_error", message: "invalid key" },
             },
-            { status: 401 }
+            { status: 401, headers: { "x-test-unplanned": "1" } }
           )
         : await answerOf(reply, request, seenAs);
     },
