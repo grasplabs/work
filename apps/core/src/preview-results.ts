@@ -167,8 +167,8 @@ export class PreviewResults {
    * Runs `once`, the build of the draft as it is now, until the draft
    * stopped changing under it: joined by every ask while it runs, which it
    * runs once more for. Answers each ask with what the first build begun
-   * after it said of itself (its stages, `once`'s answer; undefined for
-   * none, the App removed); `once` never throws.
+   * after it that kept what it built said of itself (its stages, `once`'s
+   * answer; undefined for none, the App removed); `once` never throws.
    */
   async prepare(
     once: () => Promise<StageFields | undefined>
@@ -189,10 +189,18 @@ export class PreviewResults {
         do {
           this.#again = false;
           asked = this.#asking.splice(0);
+          const generation = this.#generation;
           // oxlint-disable-next-line no-await-in-loop -- one after the other, by design
           const said = await once();
-          for (const answer of asked.splice(0)) {
-            answer(said);
+          // A build that what decides it changed under (`drop`) kept
+          // nothing: the next build, which that change asked for, answers
+          // its asks too.
+          if (generation === this.#generation) {
+            for (const answer of asked.splice(0)) {
+              answer(said);
+            }
+          } else {
+            this.#asking.unshift(...asked.splice(0));
           }
         } while (this.#again && !this.#discarded);
       } finally {

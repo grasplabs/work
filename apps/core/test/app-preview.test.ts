@@ -1394,6 +1394,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
     let first: DependencyRequest;
     let second: DependencyRequest | undefined;
+    let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
       await writeDraftNow(builder, app, {
@@ -1413,7 +1414,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         const told = preview.prepare({ packages: true });
         await preview.referencesKept();
         sandbox.release();
-        await building;
+        // The ask before the change is answered by the build after it,
+        // which kept what it built: an open then waits for nothing.
+        const said = await building;
+        const { waited } = await preview.opened();
+        answered = { outcome: said?.outcome, waited };
         await told;
       });
     } finally {
@@ -1425,10 +1430,12 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       graphs: first.graphHash === second?.graphHash,
       bundled: graphsOf(await loadFrame(opened)),
       waited: opened.cold,
+      answered,
     }).toStrictEqual({
       graphs: false,
       bundled: [second?.graphHash],
       waited: undefined,
+      answered: { outcome: "built", waited: false },
     });
   });
 
