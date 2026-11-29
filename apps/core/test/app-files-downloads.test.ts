@@ -40,6 +40,7 @@ import {
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { callAuth } from "./sign-in.ts";
 
@@ -121,7 +122,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// The second.\n`,
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     await expect(reader?.read()).rejects.toThrow(
       "That reference belongs to another version"
     );

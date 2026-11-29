@@ -6,7 +6,6 @@ import { msg } from "@lingui/core/macro";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { formatList } from "../format.ts";
 
 // What the page says when core refuses to publish the draft of an App or
 // a workflow (share-with-team.tsx) or to go back to an earlier version
@@ -65,32 +64,11 @@ const fixturesFailedText = (error: unknown): string => {
   );
 };
 
-/** What the page says of a roll back a data migration rules out. */
-const rollbackIncompatibleText = (error: unknown): string => {
-  // Named by their labels, as people know versions; core gives those.
-  const named = detailOf(error, "labels");
-  const labels = Array.isArray(named)
-    ? named.filter((label): label is string => typeof label === "string")
-    : [];
-  if (labels.length === 0) {
-    return i18n._(
-      msg`A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead.`
-    );
-  }
-  const versions = formatList(labels);
-  return i18n._(
-    msg`A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: ${versions}.`
-  );
-};
-
-/** Why publishing (or rolling back) didn't go through, as the page says it. */
+/** Why publishing didn't go through, as the page says it. */
 export const publishFailureText = (error: unknown): string => {
   const code = codeOf(error);
   if (code === "version.migration_fixtures_failed") {
     return fixturesFailedText(error);
-  }
-  if (code === "migration.rollback_incompatible") {
-    return rollbackIncompatibleText(error);
   }
   if (code !== undefined && draftSealFailures.has(code)) {
     return i18n._(

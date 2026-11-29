@@ -24,7 +24,7 @@ export const draft = sqliteTable("draft", {
 
 /**
  * Each checkpoint: the draft as one agent turn left it, as one person's
- * edit left it, or as a restore, discard, publish or roll back made it.
+ * edit left it, or as a restore, discard or publish made it.
  * `files` maps each changed path to its content's SHA-256 (`blobs`), null
  * for a deleted one.
  */

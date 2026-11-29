@@ -77,7 +77,7 @@ import {
 /**
  * Makes `version` of workflow `id` live for `by`, who builds it, over
  * `basedOn`, the version live when the publish began, audited as
- * `action`, with `alongside` in the batch (`PublishSteps.activate`): its
+ * `version.published`, with `alongside` in the batch (`PublishSteps.activate`): its
  * label, given now the first time it goes live; its triggers' owners
  * told. A version live already is answered its label.
  */
@@ -88,12 +88,10 @@ const activate = async (
   {
     version,
     basedOn,
-    action,
     alongside,
   }: {
     version: number;
     basedOn: number | null;
-    action: "version.published";
     alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
   }
 ): Promise<string> => {
@@ -124,7 +122,7 @@ const activate = async (
   const event = createAuditEvent(
     subjectEntry(
       by,
-      action,
+      "version.published",
       { kind: "workflow", id: workflow.id },
       { version, label, previous: basedOn }
     ),

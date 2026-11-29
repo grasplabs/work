@@ -25,7 +25,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
@@ -245,8 +245,7 @@ export const subjectEntry = (
     | "draft.saved"
     | "draft.restored"
     | "draft.discarded"
-    | "version.published"
-    | "version.rolled_back",
+    | "version.published",
   { kind, id }: Subject,
   detail: Record<string, AuditDetailValue>
 ): AuditEntry => ({
@@ -289,8 +288,8 @@ export const readDraft = async (
 
 /**
  * The version subject `id`'s `draft` is over: its own base while it
- * changes anything; with no changes (none yet, or all published,
- * discarded or rolled back), its kind's `liveBase`.
+ * changes anything; with no changes (none yet, or all published or
+ * discarded), its kind's `liveBase`.
  */
 const draftBase = async (
   env: Env,
@@ -336,7 +335,7 @@ export const filesOf = async (
  * same files and definition, as changes over `onto`. Never a merge, so it
  * never conflicts and drops nothing: a draft left over an older base (a
  * write that landed while a publish went live, a checkpoint restored from
- * before one, a roll back) keeps its work over the version live, and only
+ * before one) keeps its work over the version live, and only
  * what the live version has already stops counting as a change.
  */
 export const rebasedOnto = async (
@@ -519,7 +518,7 @@ const throughGate = async (
 /**
  * Tells everyone who follows App `subject`'s draft that it moved to
  * `revision` (draft-watch.ts), whoever moved it; read first when the
- * caller can't know it (a publish or roll back, whose batch may have
+ * caller can't know it (a publish, whose batch may have
  * landed over a write since), and has it built for its preview
  * (`preparePreview`). Never waited for nor thrown for: the write landed,
  * and a follower reads the draft afresh at its next call anyway. A
@@ -924,9 +923,7 @@ export const saveDraft = async (
  * Empties subject `id`'s draft over `revision`, now over `base`: its
  * changes go, unpublished, audited as `by`'s discard, its checkpoints
  * stay, and its revision goes on, so a write that read it before lands on
- * nothing. `draft.conflict` when it moved since. With `live`, a roll back
- * to `base`, the version live already (publish.ts), also kept as a
- * checkpoint of `by`'s: the draft as the live version.
+ * nothing. `draft.conflict` when it moved since.
  */
 export const emptyDraft = async (
   env: Env,
@@ -936,28 +933,16 @@ export const emptyDraft = async (
     revision,
     base,
     by,
-    live = false,
   }: {
     revision: number;
     base: number | null;
     by: Acting;
-    live?: boolean;
   }
 ): Promise<void> => {
   const subject = { kind: kind.kind, id };
   const db = drizzle(env.DB);
   const updatedAt = new Date();
   const emptied = { base, definition: null };
-  const checkpoint = live
-    ? await keepCheckpoint(
-        db,
-        subject,
-        { ...emptied, changes: {}, revision: revision + 1 },
-        revision,
-        ownAuthor(by),
-        updatedAt
-      )
-    : undefined;
   await writeOver(
     env,
     db,
@@ -967,7 +952,6 @@ export const emptyDraft = async (
     [
       draftRow(db, kind, id, emptied, revision, by, updatedAt),
       db.delete(draftFiles).where(ofSubject(draftFiles, subject)),
-      ...(checkpoint?.statements ?? []),
       outboxed(
         db,
         subjectEntry(by, "draft.discarded", subject, { revision: revision + 1 })
@@ -979,7 +963,7 @@ export const emptyDraft = async (
 
 /**
  * The statements that empty `subject`'s draft over `base`, the version a
- * publish or roll back makes live, kept as a checkpoint of `by`'s (the
+ * publish makes live, kept as a checkpoint of `by`'s (the
  * draft as the live version), each only while `live` (SQL) holds: what
  * the publish adds to the batch that makes the version live (its kind's
  * `activate`), so the draft is emptied with it or not at all, and never
@@ -988,16 +972,12 @@ export const emptyDraft = async (
  * A publish empties the draft only while it is still at `revision`, the
  * one it published: a write that landed since keeps the draft as it is,
  * over the version it was based on, its work kept, which the publish
- * then moves onto the version live (`rebaseDraft`). A roll back
- * (`rollsBack`) empties it whatever landed since, so it never fails
- * after the App's store took the version's schema: what the draft held
- * as it landed, a write since included, is discarded, audited as `by`'s
- * discard, and stays restorable from its own checkpoint.
+ * then moves onto the version live (`rebaseDraft`).
  *
  * Each statement holds again for the write it made itself, at `at` by
  * `by`, so a batch tried again after its answer was lost
  * (`retriedBatch`) does nothing twice and fails on nothing; a write that
- * landed between the two tries stays, as after any roll back.
+ * landed between the two tries stays.
  */
 export const emptyDraftStatements = async (
   db: CoreDb,
@@ -1007,13 +987,11 @@ export const emptyDraftStatements = async (
     base,
     by,
     at,
-    rollsBack,
   }: {
     revision: number;
     base: number;
     by: Pick<Acting, "userId" | "staff" | "actor">;
     at: Date;
-    rollsBack: boolean;
   },
   live: SQL
 ) => {
@@ -1026,19 +1004,8 @@ export const emptyDraftStatements = async (
   // Its checkpoint isn't kept yet: false in a try after the one that kept
   // it, which every try that empties the draft does.
   const unkept = sql`NOT EXISTS (SELECT 1 FROM draft_checkpoints WHERE ${ofDraft} AND base = ${base} AND person_id = ${by.userId} AND created_at = ${at.getTime()})`;
-  const holdsChanges = sql`(EXISTS (SELECT 1 FROM draft_files WHERE ${ofDraft}) OR EXISTS (SELECT 1 FROM drafts WHERE ${ofDraft} AND definition IS NOT NULL))`;
   const contentHash = await contentHashOf(base, {}, null);
   return [
-    // What a roll back discards, told before the draft row moves.
-    ...(rollsBack
-      ? [
-          outboxedWhere(
-            db,
-            subjectEntry(by, "draft.discarded", subject, { version: base }),
-            sql`${live} AND ${holdsChanges} AND NOT ${ours} AND ${unkept}`
-          ),
-        ]
-      : []),
     // Its row made, for a draft never written yet (revision 0), as
     // `draftRow` makes it, in the table's column order.
     db
@@ -1055,13 +1022,7 @@ export const emptyDraftStatements = async (
           updatedAt: at,
           updatedBy: by.userId,
         },
-        // A roll back empties it whatever landed since, but only on the
-        // try that lands: once an earlier try did (its checkpoint kept), a
-        // write after it moved the draft past the revision it set, and
-        // stays.
-        setWhere: rollsBack
-          ? sql`NOT ${ours} AND ${unkept}`
-          : eq(drafts.revision, revision),
+        setWhere: eq(drafts.revision, revision),
       }),
     db.delete(draftFiles).where(and(ofSubject(draftFiles, subject), emptied)),
     // Numbered in the statement, after whichever checkpoint landed last,
@@ -1290,8 +1251,7 @@ const replaceDraft = async (
 /**
  * Makes checkpoint `number` of subject `id`'s draft the draft again, over
  * `revision`, which `by` read, as its next checkpoint, audited as theirs:
- * no checkpoint is changed. One from before a publish or a roll back
- * comes back over the version live now (`rebasedOnto`), holding the files
+ * no checkpoint is changed. One from before a publish comes back over the version live now (`rebasedOnto`), holding the files
  * it held. `draft.conflict` when the draft moved since. Answers the new
  * checkpoint.
  */

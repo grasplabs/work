@@ -2,11 +2,13 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { publishApp } from "./app-definitions.ts";
 import { grantReviewed, reviewedOf } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // An App's next version and what an admin granted the App. An approval
@@ -97,7 +99,7 @@ describe("An App's next version", { timeout: 60_000 }, () => {
 
     const events = await auditedDuring(async () => {
       await changedBy(builder, app, "Another page.");
-      await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+      await makeLive(env, await builder.api.whoami(), app, 1);
     });
 
     expect({

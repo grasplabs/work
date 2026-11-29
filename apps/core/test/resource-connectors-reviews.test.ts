@@ -10,6 +10,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { reviewResourceBindings } from "../src/resource-bindings.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   archiveFiles,
   askCountingEnv,
@@ -60,7 +61,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     );
     // The connection stays granted: only the binding, approved for the
     // narrower declaration, is stale.
-    await mailer.builder.api.versions.rollback({ kind: "app", id: app }, 2);
+    await makeLive(env, await mailer.builder.api.whoami(), app, 2);
     const refused = await failure(
       async () =>
         await confirmPendingAction(env, mailer.by, held.id, held.inputHash)
@@ -136,7 +137,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
     const held = await heldSend(mailer);
     const app = mailer.release.manifest.resourceId;
     await commitApp(mailer.builder.api, app, undeclaredMailFiles());
-    await mailer.builder.api.versions.rollback({ kind: "app", id: app }, 2);
+    await makeLive(env, await mailer.builder.api.whoami(), app, 2);
     const refused = await failure(
       async () =>
         await mailer.builder.api.pendingActions.confirm(held.id, held.inputHash)

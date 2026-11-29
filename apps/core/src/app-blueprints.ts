@@ -303,7 +303,6 @@ const createShippedWorkflows = async (
       await workflowSteps.activate(env, by, workflow.id, {
         version,
         basedOn: null,
-        action: "version.published",
         alongside: async () => await Promise.resolve([]),
       });
       created.push({ alias, binding, workflowId: workflow.id, version });

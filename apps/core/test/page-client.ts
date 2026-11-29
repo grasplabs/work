@@ -21,6 +21,7 @@ import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import type { Idp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import type { apiOf } from "./notes-client-app.ts";
 import { notesFiles as files } from "./notes-client-app.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -63,7 +64,7 @@ export const openedApp = async (appFiles: TestSource = files) => {
   const admin = await personApi("admin");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, appFiles);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   const { lease } = await builder.api.pages.open(id);
   const { lease: adminLease } = await admin.api.pages.open(id);
   const release = await loadRelease(env, id, version);

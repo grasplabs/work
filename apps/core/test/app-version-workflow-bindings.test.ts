@@ -19,6 +19,7 @@ import {
   jsonWorkflowAppsOf,
   requestsApp,
 } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import { failure } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { publishOverRpc } from "./workflow-publishing.ts";
@@ -167,7 +168,7 @@ describe(
           workflowId: detail.workflowId,
           replacedWorkflowId: detail.replacedWorkflowId,
         }));
-      await builder.api.versions.rollback({ kind: "app", id: app }, current);
+      await makeLive(env, await builder.api.whoami(), app, current);
 
       expect({
         before,
@@ -268,7 +269,7 @@ describe(
       const live = await rebound(author, app, then);
 
       const refused = await outcome(
-        author.api.versions.rollback({ kind: "app", id: app }, older)
+        makeLive(env, await author.api.whoami(), app, older)
       );
       const { currentVersion } = await owner.api.apps.get(app);
 
@@ -307,7 +308,7 @@ describe(
       );
 
       const refused = await outcome(
-        builder.api.versions.rollback({ kind: "app", id: app }, older)
+        makeLive(env, await builder.api.whoami(), app, older)
       );
       const { currentVersion } = await builder.api.apps.get(app);
 

@@ -18,6 +18,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   moduleOf,
   newerEngine,
@@ -117,9 +118,7 @@ const published = async (
 ): Promise<unknown> => {
   const { version } = await commitApp(builder.api, id, app);
   const admin = await signedInApi(idp, "admin");
-  return await refusal(
-    admin.api.versions.rollback({ kind: "app", id }, version)
-  );
+  return await refusal(makeLive(env, await admin.api.whoami(), id, version));
 };
 
 /**
@@ -577,7 +576,7 @@ export const create = mutation({
     );
     const admin = await signedInApi(idp, "admin");
     const rolledBack = await refusal(
-      admin.api.versions.rollback({ kind: "app", id: rolled.app }, 1)
+      makeLive(env, await admin.api.whoami(), rolled.app, 1)
     );
     // A new version without the function the waiting run calls: refused
     // while the workflow holds its grant, so the run still reaches it.

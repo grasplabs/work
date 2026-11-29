@@ -40,6 +40,7 @@ import { buildPages } from "../src/pages.ts";
 import { appOf } from "./app-definitions.ts";
 import { commitApp, grantReviewed, racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { calledAs } from "./sealed-apps.ts";
@@ -338,7 +339,7 @@ describe("the built-in blueprints", () => {
     const created = await builder.api.apps.blueprints.create("hello", {
       name: "Our hello",
     });
-    await builder.api.versions.rollback({ kind: "app", id: created.app.id }, 1);
+    await makeLive(env, await builder.api.whoami(), created.app.id, 1);
     expect({
       blueprint: created.app.blueprint,
       owner: created.app.owner,
@@ -413,10 +414,7 @@ describe("the built-in blueprints", () => {
         name: blueprint.name,
       });
       // It becomes current, as its creator makes it.
-      await builder.api.versions.rollback(
-        { kind: "app", id: created.app.id },
-        1
-      );
+      await makeLive(env, await builder.api.whoami(), created.app.id, 1);
       // Its pages pass the compiler's checks, with the references they
       // import (`@server/_generated/api`), as they do when saved and opened.
       if (
@@ -626,7 +624,7 @@ describe("the built-in blueprints", () => {
     const copy = await builder.api.apps.blueprints.create("hello", {
       name: "Kept",
     });
-    await builder.api.versions.rollback({ kind: "app", id: copy.app.id }, 1);
+    await makeLive(env, await builder.api.whoami(), copy.app.id, 1);
     // A blueprint a builder marked, which no release ships either, and an
     // App created from it.
     const { id: marked } = await builder.api.apps.blueprints.mark(
@@ -991,10 +989,7 @@ describe("the built-in blueprints", () => {
     // of the builder's own, then back to the first: the grant is of the
     // access, whichever version runs.
     const kept = await auditedDuring(async () => {
-      await builder.api.versions.rollback(
-        { kind: "app", id: created.app.id },
-        1
-      );
+      await makeLive(env, await builder.api.whoami(), created.app.id, 1);
       await expect(
         install(
           releaseWith({
@@ -1009,14 +1004,8 @@ describe("the built-in blueprints", () => {
       const { version } = await commitApp(builder.api, created.app.id, {
         [greetings]: `${hello().files[greetings]}\n// Mine.\n`,
       });
-      await builder.api.versions.rollback(
-        { kind: "app", id: created.app.id },
-        version
-      );
-      await builder.api.versions.rollback(
-        { kind: "app", id: created.app.id },
-        1
-      );
+      await makeLive(env, await builder.api.whoami(), created.app.id, version);
+      await makeLive(env, await builder.api.whoami(), created.app.id, 1);
     });
 
     expect({
@@ -1053,7 +1042,7 @@ describe("the built-in blueprints", () => {
     const { version: edited } = await commitApp(builder.api, app.id, {
       [greetings]: mine,
     });
-    await builder.api.versions.rollback({ kind: "app", id: app.id }, edited);
+    await makeLive(env, await builder.api.whoami(), app.id, edited);
 
     // A release that changes the greeting too, and adds a helper.
     const helper =
@@ -1109,10 +1098,7 @@ describe("the built-in blueprints", () => {
     const { currentVersion: currentBefore } = await builder.api.apps.get(
       app.id
     );
-    await builder.api.versions.rollback(
-      { kind: "app", id: app.id },
-      taken.version
-    );
+    await makeLive(env, await builder.api.whoami(), app.id, taken.version);
     const { currentVersion: current } = await builder.api.apps.get(app.id);
 
     // A copy nobody edited takes the newer code whole; a copy of a marked

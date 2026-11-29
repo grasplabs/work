@@ -20,6 +20,7 @@ import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { chatWithDraft, previewLease } from "./previews.ts";
 import { person } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -108,7 +109,7 @@ const servedApp = async () => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   const { lease } = await builder.api.pages.open(id);
   const release = await loadRelease(env, id, version);
   return { builder, app: id, lease, release };

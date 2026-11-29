@@ -59,9 +59,9 @@ import type { StartFiles } from "./workflows/start-files.ts";
 //   version; anyone else is told the workflow doesn't exist. A definition
 //   written whole, by hand, is held to the same (`requireRecordableBindings`,
 //   as its version is committed), and whoever makes a version current
-//   must have a role in each workflow it binds anew (`requireMayBind`), a
-//   roll back's included: its author may have left the workflow, or the
-//   company, since. Grasp staff bind nothing (`role.forbidden`).
+//   must have a role in each workflow it binds anew (`requireMayBind`), an
+//   older version's restored and published included: its author may have
+//   left the workflow, or the company, since. Grasp staff bind nothing (`role.forbidden`).
 // - A new version breaking the App: the App declares the events it
 //   sends, the listen tasks waiting on them and the decisions it answers
 //   (`permission.workflow`), and its references name them. Each binding
@@ -79,10 +79,10 @@ import type { StartFiles } from "./workflows/start-files.ts";
 //   something only once no App it is bound to declares it. Each side's
 //   batch requires what it checked still so: an App's switch the live
 //   version of each workflow it was checked against, a workflow's publish
-//   or roll back each binding's contract as read, so of an App's and a
+//   each binding's contract as read, so of an App's and a
 //   workflow's change at once, the one landing second is refused.
 // - An archived App holding a workflow back: it runs nothing, so its
-//   bindings constrain no workflow's publish or roll back. Restored, it
+//   bindings constrain no workflow's publish. Restored, it
 //   runs on as it was, and its bindings keep no contract (cleared in the
 //   restore's batch, app-status.ts): it holds no workflow back until its
 //   next version goes live, which checks its declaration again as any

@@ -4,13 +4,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealRelease } from "../src/app-releases.ts";
-import { appKind } from "../src/apps.ts";
 import { buildPages, versionPages } from "../src/pages.ts";
-import { rollback } from "../src/publish.ts";
 import { buildOnSave, draftLintBuild } from "../src/save-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // Saving an App's files builds them at once, so its pages open without
@@ -261,13 +260,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const holding = holdingBuilds(env.FILES, held.promise);
 
     // Answers while builds are still held.
-    const made = await rollback(
-      { ...env, FILES: holding },
-      appKind,
-      by,
-      app,
-      version
-    );
+    const made = await makeLive({ ...env, FILES: holding }, by, app, version);
     held.resolve(true);
 
     expect(made.version).toBe(version);

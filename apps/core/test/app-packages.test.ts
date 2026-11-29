@@ -5,17 +5,16 @@ import { generateModules } from "@grasp-os/runtime/host";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages, checkAppCode } from "../src/pages.ts";
-import { rollback } from "../src/publish.ts";
 import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import {
   named,
   npmAdvisoriesAnswer,
@@ -232,7 +231,7 @@ describe("an App's approved packages", () => {
 
     const pages = await buildPages(env, files.files, fixture.app);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     const doubled = await calledAs(
       fixture.owner,
       fixture.app,
@@ -337,7 +336,7 @@ export const doubled = query({
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, plain, compiled, nulled]);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
 
     const quadrupled = await calledAs(
       fixture.owner,
@@ -398,7 +397,7 @@ export const doubled = query({
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, server]);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
 
     const doubled = await calledAs(
       fixture.owner,
@@ -419,7 +418,7 @@ export const doubled = query({
 
     const pages = await buildPages(env, files.files, fixture.app);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     const doubled = await calledAs(
       fixture.owner,
       fixture.app,
@@ -526,7 +525,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     const fixture = await appWith(appFiles(page, server), "Charts");
     await approved(fixture, [page, server]);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
 
     const reached = await calledAs(fixture.owner, fixture.app, {
       name: "points.reached",
@@ -675,13 +674,7 @@ export default appTest(schema, {
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, server]);
 
-    const published = await rollback(
-      env,
-      appKind,
-      fixture.owner,
-      fixture.app,
-      1
-    );
+    const published = await makeLive(env, fixture.owner, fixture.app, 1);
 
     expect(published.version).toBe(1);
   });
@@ -692,7 +685,7 @@ export default appTest(schema, {
     const fixture = await appWith(files, "Charts");
     const request = await approved(fixture, [page, server]);
     await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     await reportToOsv(server, "1.0.0", "MAL-2026-50001");
     await rescannedUntil(request.id, rescanDue());
 

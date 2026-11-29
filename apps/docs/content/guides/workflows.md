@@ -46,7 +46,7 @@ export default defineApp({
 
 A workflow that waits for events from the App, or asks people to decide, declares them too: the `events` its Pages and mutations send (each event's `type` and `data`), the `listens` tasks waiting on them, and the `decisions` people answer (each one's `value` and the `context` they review). They are the contract the App relies on, and what `workflows.<alias>` in `@server/_generated/api` names and types. Binding the workflow in the draft writes them in from its live version, with the `bindWorkflow` definition tool, as `review` above declares them.
 
-An App binds a workflow only through its draft: the workflow is bound as the App version you publish becomes current, and an older App version's workflows are bound again if you roll back to it. Publishing checks that the workflow's live version still has everything the App declares, with the same shapes; what else it has is no concern of the App's.
+An App binds a workflow only through its draft: the workflow is bound as the App version you publish becomes current, and an older App version's workflows are bound again if you restore it from History and publish it. Publishing checks that the workflow's live version still has everything the App declares, with the same shapes; what else it has is no concern of the App's.
 
 So a workflow and the Apps bound to it change without downtime:
 

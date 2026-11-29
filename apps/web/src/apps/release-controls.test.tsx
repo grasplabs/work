@@ -376,12 +376,7 @@ describe("An App's releases, revoked or held, for its admins", () => {
       asked,
       listed: listed(),
     }).toStrictEqual({
-      unsealed: [
-        "View changes",
-        "See this version",
-        "Restore",
-        "Give your team this version",
-      ],
+      unsealed: ["View changes", "See this version", "Restore"],
       withoutReason: true,
       asked: [
         ["releases"],

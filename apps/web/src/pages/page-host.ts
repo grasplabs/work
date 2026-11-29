@@ -827,7 +827,6 @@ const failedByDraft = (answer: unknown): boolean => {
 const testDataRefusals: ReadonlySet<string> = new Set([
   "migration.required",
   "migration.backfill_failed",
-  "migration.rollback_incompatible",
 ]);
 
 /** Whether `answer`, a preview call's or push, was refused as its test data doesn't fit. */

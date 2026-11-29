@@ -25,6 +25,7 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   named,
   publish,
@@ -585,7 +586,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const before = await builder.api.drafts.get({ kind: "app", id: app });
 
     // Back to the first: the draft, changing nothing, is over it then.
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     const after = await builder.api.drafts.get({ kind: "app", id: app });
     // The build of the preview it starts, waited for.
     await previewOf(app).prepare();
@@ -895,7 +896,7 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
       "server/notes.ts": titlesSaying("from version 2"),
     });
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    await makeLive(env, await builder.api.whoami(), app, 1);
     // The build of the preview it starts, waited for.
     await previewOf(app).prepare();
     const rolledBack = await apps.preview.open(app);

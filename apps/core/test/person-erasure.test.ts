@@ -10,7 +10,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
-import { appKind } from "../src/apps.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { addSource } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -22,7 +21,6 @@ import {
   erasureAreas,
   erasureInventory,
 } from "../src/person-erasure-inventory.ts";
-import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { readWorkflowState, readableStateOf } from "../src/workflow-state.ts";
 import { testApp } from "./app-definitions.ts";
@@ -32,6 +30,7 @@ import { consentCode } from "./connect-providers.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering, answeringWith } from "./interview-link.ts";
+import { makeLive } from "./live-version.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
@@ -439,7 +438,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     "Desk"
   );
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   return {
     app: fixture.app,
     storeId: storeIdSchema.parse(release.store?.storeId),

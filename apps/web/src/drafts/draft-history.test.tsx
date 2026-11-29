@@ -103,7 +103,6 @@ const fakeApps = ({
   archived = false,
   current = 2,
   changed = [],
-  refusal,
   versions: listed = [versionOf(3), versionOf(2), versionOf(1)],
   history = points,
 }: {
@@ -111,15 +110,13 @@ const fakeApps = ({
   archived?: boolean;
   current?: number;
   changed?: string[];
-  /** How core refuses publishing a version, if it does. */
-  refusal?: Error;
   /** The App's versions, newest first. */
   versions?: AppVersion[];
   /** The draft's checkpoints, newest first. */
   history?: DraftCheckpoint[];
 }) => {
   const asked: unknown[][] = [];
-  let app: ViewedApp = {
+  const app: ViewedApp = {
     id: appId,
     name: "Desk",
     description: "",
@@ -188,24 +185,6 @@ const fakeApps = ({
     ) => {
       await Promise.resolve();
       asked.push(["restore version", id, version, revision]);
-    },
-    rollback: async (
-      { id }: { kind: string; id: string },
-      to: number,
-      revision?: number,
-      expected?: number | null
-    ) => {
-      await Promise.resolve();
-      asked.push(["rollback", id, to, revision, expected]);
-      if (refusal !== undefined) {
-        throw refusal;
-      }
-      app = { ...app, currentVersion: to, liveLabel: `26.10.${to}` };
-      return {
-        subject: { kind: "app", id },
-        version: to,
-        label: `26.10.${to}`,
-      };
     },
   };
   const drafts = {
@@ -384,7 +363,7 @@ describe("An App's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the draft's unpublished changes since the last publish, newest first: who, how and what each touched", async () => {
+  it("lists the draft's checkpoints that changed something, newest first, work published since too: who, how and what each touched", async () => {
     const { session } = fakeApps({
       role: "builder",
       changed: ["src/routes/index.tsx"],
@@ -397,14 +376,17 @@ describe("An App's History", () => {
         "src/routes/index.tsx and server/notes.ts"
       ),
     }).toStrictEqual({
-      lines: ["Grasp, in Ann's chatNow", "Ben edited it"],
+      lines: ["Grasp, in Ann's chatNow", "Ben edited it", "Ann edited it"],
       touched: true,
     });
   });
 
-  it("shows no unpublished changes while the draft has none and none were undone", async () => {
-    // Its newest point is the one publishing version 2 left.
-    const { session } = fakeApps({ role: "builder", history: points.slice(2) });
+  it("shows no checkpoints while the draft has none that changed anything", async () => {
+    // Its only point is the one publishing version 2 left.
+    const { session } = fakeApps({
+      role: "builder",
+      history: points.slice(2, 3),
+    });
     await shown(session, person("user-owner", "builder"));
 
     expect({
@@ -417,7 +399,7 @@ describe("An App's History", () => {
   });
 
   it("keeps the checkpoints of changes undone, each to see and restore, as Undo changes promised", async () => {
-    // Undone: the draft changes nothing, its points since version 2 stay.
+    // Undone: the draft changes nothing, each point that changed some stays.
     const { session, asked } = fakeApps({ role: "builder" });
     await shown(session, person("user-owner", "builder"));
     const unpublished = section("draft-unpublished") ?? document;
@@ -440,10 +422,10 @@ describe("An App's History", () => {
       undo: button("Undo changes", unpublished),
       asked,
     }).toStrictEqual({
-      heading: "Undone changes",
+      heading: "Checkpoints",
       // None is the draft now: each can be brought back.
-      lines: ["Grasp, in Ann's chat", "Ben edited it"],
-      seeIt: 2,
+      lines: ["Grasp, in Ann's chat", "Ben edited it", "Ann edited it"],
+      seeIt: 3,
       undo: undefined,
       asked: [["restore", appId, 4, 7]],
     });
@@ -574,7 +556,7 @@ describe("An App's History", () => {
       tree: `tree-${number}`,
       createdAt: new Date(Date.UTC(2026, 9, 1) + number * 60_000).toISOString(),
     });
-    // The newest fifty never live yet: one given to the team moves them.
+    // The newest fifty never live yet: one published elsewhere moves them.
     const { session } = fakeApps({ role: "builder", current: total - 50 });
     // The third page waits until the test lets it answer.
     const third = Promise.withResolvers<boolean>();
@@ -590,15 +572,21 @@ describe("An App's History", () => {
         numbered(top - at)
       );
     };
-    await shown(session, person("user-owner", "builder"));
+    const router = await shown(session, person("user-owner", "builder"));
     await press(button("Show older versions"));
     await press(button("Show older versions"));
 
     // The versions move while the third page is read: the newest page is
     // read again, and the third, answering after, continues nothing.
-    await press(button("Actions for 26.10.210"));
-    await press(menuItem("Give your team this version"));
-    await press(button("Give it to your team", dialog()));
+    const read = session.apps.get;
+    session.apps.get = async (): Promise<ViewedApp> => ({
+      ...(await read()),
+      currentVersion: 210,
+      liveLabel: "26.10.210",
+    });
+    await act(async () => {
+      await router.invalidate();
+    });
     await act(async () => {
       third.resolve(true);
       await Promise.resolve();

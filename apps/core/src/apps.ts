@@ -1441,17 +1441,6 @@ export const isPublished = async (
 };
 
 /**
- * The label a version of App `app` goes live under: the one it went live
- * under before (`held`, a roll back), or the next (`nextLabel`).
- */
-const labelFor = async (
-  env: Env,
-  app: AppId,
-  held: string | null
-): Promise<string> =>
-  held ?? (await nextLabel(env, { kind: "app", id: app }, new Date()));
-
-/**
  * What making `version` of `app` live over `previous` tells besides,
  * with the change (the audit event `eventId`) or not at all: its first
  * live version opens the App to the people it is shared with, which its
@@ -1490,18 +1479,19 @@ const rebound = ({
 
 /**
  * Makes a published version the one that runs, live (app-publish.ts):
- * the App's draft just published, or any other, such as an earlier one to
- * roll back. Only over `basedOn`, the version current when its publish began
+ * the App's draft just published, or the version an App made from a
+ * blueprint has before it ever went live. Only over `basedOn`, the version current when its publish began
  * (null for none), and only while the version is still published, in
  * the statement that makes it current. A version runs only from its
  * release, read back from storage here first, every byte
- * checked, so neither a rollback nor a publish switches to bytes changed
- * since they were sealed. Its tests ran as it was published, never again
+ * checked, so a publish never switches to bytes changed since they were
+ * sealed. Its tests ran as it was published, never again
  * here. It takes its label (`nextLabel`) the first time it goes live, in
  * the batch that makes it live, and keeps it after; its first live
  * version opens the App to everyone it is shared with. `alsoWhenLive`
  * adds to that batch what goes only with it: the draft emptied over the
- * version (drafts.ts, `emptyDraftStatements`), audited as `action`. What
+ * version (drafts.ts, `emptyDraftStatements`), audited as
+ * `version.published`. What
  * an admin granted the App stays granted, whichever version runs: only
  * new access waits for an admin, asked for as the version declares it.
  */
@@ -1511,14 +1501,13 @@ export const activateVersion = async (
   app: unknown,
   version: unknown,
   basedOn: number | null,
-  action: "version.published" | "version.rolled_back",
   alsoWhenLive: (live: SQL) => Promise<BatchItem<"sqlite">[]> = async () =>
     await Promise.resolve([])
 ): Promise<App> => {
   const found = await appFor(env, by, app, "builder");
   const appId = found.id;
   const row = await findVersion(env, appId, version);
-  const { version: number, label: held } = row;
+  const { version: number } = row;
   if (found.currentVersion === number) {
     return found;
   }
@@ -1549,8 +1538,7 @@ export const activateVersion = async (
   const release = await readBackRelease(env, appId, number);
   const previous = found.currentVersion;
   // No workflow bound to one of the App's functions loses it, or finds it
-  // changed so its calls no longer fit (app-function-bindings.ts): a
-  // publish, a rollback and any older version made current alike.
+  // changed so its calls no longer fit (app-function-bindings.ts).
   const served = await requireBoundFunctionsServed(
     env,
     appId,
@@ -1583,13 +1571,12 @@ export const activateVersion = async (
     }
     throw error;
   }
-  // Its label: the one it went live under before (a roll back), or the
-  // next, taken only by the batch below that makes it live.
-  const label = await labelFor(env, appId, held);
+  // Its label, taken only by the batch below that makes it live.
+  const label = await nextLabel(env, { kind: "app", id: appId }, new Date());
   const event = createAuditEvent(
     subjectEntry(
       by,
-      action,
+      "version.published",
       { kind: "app", id: appId },
       {
         version: number,
@@ -1739,9 +1726,8 @@ export const activateVersion = async (
  * App `app`'s live version, or while none is live its latest whose
  * publish didn't fail (the first of an App made from a blueprint): what a
  * draft with no changes is over, and the only base a draft is published
- * over (publish.ts). Never simply the latest: after a roll back that is a
- * version nobody uses, and a draft whose publish failed leaves its
- * version behind, which a discard must not bring back.
+ * over (publish.ts). Never simply the latest: a draft whose publish failed
+ * leaves its version behind, which a discard must not bring back.
  */
 const liveBase = async (env: Env, app: string): Promise<number | null> => {
   const { id, currentVersion } = await findApp(env, app);

@@ -11,6 +11,7 @@ import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
 import type { Opened, Push } from "./page-client.ts";
 import {
@@ -787,10 +788,7 @@ export const glance = query({
         "server/notes.ts": `${glanceFiles.files["server/notes.ts"] ?? ""}\n// The second version.\n`,
       })
     );
-    await opened.builder.api.versions.rollback(
-      { kind: "app", id: opened.app },
-      version
-    );
+    await makeLive(env, await opened.builder.api.whoami(), opened.app, version);
     await client.mutation(api.create, { title: "Second" });
     await shows(2);
     await client.mutation(api.create, { title: "Third" });

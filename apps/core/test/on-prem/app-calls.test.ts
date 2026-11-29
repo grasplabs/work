@@ -15,6 +15,7 @@ import { testApp } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
 import { commitApp, requestGranted } from "../apps.ts";
 import { mockIdp } from "../idp.ts";
+import { makeLive } from "../live-version.ts";
 import { signedInApi } from "../sign-in.ts";
 
 // `env.apps.call` in a chat's code on-prem: the code runs in a sandbox
@@ -85,7 +86,7 @@ const notesApp = async () => {
   const builder = await signedInApi(idp, "builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
-  await builder.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await builder.api.whoami(), id, version);
   return { builder, app: id, release: await loadRelease(env, id, version) };
 };
 

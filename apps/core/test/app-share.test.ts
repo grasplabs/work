@@ -15,11 +15,10 @@ import { startedChat } from "./started-chats.ts";
 // share sheet): the builder's changes published (`drafts.publish`),
 // then the App shared with each team chosen (`apps.members.add`), in one
 // step for the person; Undo takes each new share back
-// (`apps.members.remove`) and, when a version was live before, makes it
-// live again over the one just published (`versions.rollback`). What
+// (`apps.members.remove`), the version published staying live: going
+// back to an older one is restoring it from History and publishing. What
 // could go wrong: the team not reaching what was shared, or still
-// reaching it after Undo; Undo leaving the shared version live, or
-// taking back a share that was there before.
+// reaching it after Undo; Undo taking back a share that was there before.
 
 const idp = mockIdp();
 
@@ -90,24 +89,15 @@ const share = async (
   return { before, published, added };
 };
 
-/** What Undo does: takes the new shares back, and the version before live again. */
+/** What Undo does: takes the new shares back. */
 const undo = async (
   builder: Person,
   app: AppId,
-  { before, published, added }: Awaited<ReturnType<typeof share>>
+  { added }: Awaited<ReturnType<typeof share>>
 ): Promise<void> => {
   for (const team of added) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
     await builder.api.apps.members.remove(app, { type: "team", id: team });
-  }
-  if (before !== null && published !== null && published !== before) {
-    const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
-    await builder.api.versions.rollback(
-      { kind: "app", id: app },
-      before,
-      revision,
-      published
-    );
   }
 };
 
@@ -148,7 +138,7 @@ describe("sharing an App with a team", { timeout: 120_000 }, () => {
     const undoneFirst = await seen(member, app);
 
     // Shared again, with nothing new to publish, then changes shared
-    // later: the team stays, and Undo makes the version before live again.
+    // later: the team stays, and so does the version published.
     const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
     await share(builder, app, revision, [team]);
     const later = await share(
@@ -173,7 +163,7 @@ describe("sharing an App with a team", { timeout: 120_000 }, () => {
       },
       undoneFirst: "app.not_found",
       later: { added: [], live: later.published },
-      undoneLater: first.published,
+      undoneLater: later.published,
     });
   });
 });

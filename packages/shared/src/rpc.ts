@@ -132,7 +132,7 @@ export interface SessionApi {
    * its builders and their chats' agents, published by a person.
    */
   readonly drafts: DraftsApi;
-  /** The versions of Apps and workflows: compared, and rolled back to. */
+  /** The versions of Apps and workflows: compared, and restored as the draft. */
   readonly versions: VersionsApi;
   /**
    * What the company brain is built from, assembled from the onboarding,

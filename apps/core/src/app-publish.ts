@@ -33,7 +33,7 @@ import type { PublishSteps } from "./publish.ts";
 import { outlastedWait } from "./save-builds.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
-// publish and roll back (`appSteps`). Building a version seals its
+// publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (app-releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (app-tests.ts), and marks it `published` (`buildRelease`);
@@ -236,9 +236,7 @@ const checkedFiles = async (
  * marked `failed` and never live, with no label; the draft keeps its
  * changes over its base.
  */
-export const appSteps: PublishSteps<
-  "version.published" | "version.rolled_back"
-> = {
+export const appSteps: PublishSteps = {
   check: async (env, _by, id, { draft, files }) => {
     const checked = await checkedFiles(
       env,
@@ -270,7 +268,7 @@ export const appSteps: PublishSteps<
     await buildRelease(env, by, app, version);
     return version;
   },
-  activate: async (env, by, id, { version, basedOn, action, alongside }) => {
+  activate: async (env, by, id, { version, basedOn, alongside }) => {
     const app = appIdSchema.parse(id);
     if (!(await isPublished(env, app, version))) {
       await findVersion(env, app, version);
@@ -282,7 +280,6 @@ export const appSteps: PublishSteps<
       app,
       version,
       basedOn,
-      action,
       alongside
     );
     if (live.liveLabel === null) {

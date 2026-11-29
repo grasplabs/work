@@ -31,6 +31,7 @@ import {
 } from "./app-files.ts";
 import { commitApp, published as publishedApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { routed } from "./sign-in.ts";
@@ -248,7 +249,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
     await publishedApp(app);
     const { version } = await commitApp(builder.api, app, files);
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     // Made current, its App's data sensitive, and no admin looked at it.
     const page = await pageOf(builder, app);
     const id = await upload(page.channel, blobOf(png(), "image/png"));

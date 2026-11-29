@@ -1130,7 +1130,7 @@ export const apps = sqliteTable(
      * its draft's object follows it (draft-store.ts, the fence): set in
      * the batch that makes a version live, after the trigger that clears
      * both whenever `current_version` changes, so a release that sets
-     * neither leaves them null. A roll back sets no revision.
+     * neither leaves them null.
      */
     draftFromRevision: integer("draft_from_revision"),
     draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
@@ -1502,8 +1502,8 @@ export const appVersions = sqliteTable(
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
      * makes it live (apps.ts, `activateVersion`), so only a version that went
-     * live has one and the count has no gaps; kept when a roll back makes
-     * it live again. Null for a version never live. The integer `version`
+     * live has one and the count has no gaps. Null for a version never
+     * live. The integer `version`
      * stays its ID.
      */
     label: text(),
@@ -1588,7 +1588,7 @@ export const draftFiles = sqliteTable(
 /**
  * The checkpoints of each draft: one per agent turn that wrote it, kept
  * as the turn left the draft, one per person's own edit, and one per
- * restore, discard, publish and roll back. `number` counts up from 1 per
+ * restore, discard and publish. `number` counts up from 1 per
  * subject in the order they landed; `revision` is the draft's revision
  * it made, `base` the version it is over, `definition` its own definition
  * (as `drafts.definition`), and `content_hash` the SHA-256 of what it

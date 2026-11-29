@@ -13,7 +13,7 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind, appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import { addOwnSkill } from "../src/brain-next.ts";
 import { installShippedSkills, selectSkillsFor } from "../src/brain-skills.ts";
 import {
@@ -29,7 +29,6 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import {
   approveShare,
@@ -51,6 +50,7 @@ import {
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -174,7 +174,7 @@ export const ask = action({
 const appOf = async (owner: Member) => {
   const fixture: Fixture = await appWith(skillsApp(), "How to", owner);
   const release: Release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   return { ...fixture, release };
 };
 

@@ -78,7 +78,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 /** How long an open page's lease on its release lasts without renewal. */
 export const frameLeaseMs = 15 * 60_000;
 
-/** How many of an App's latest releases are kept, to roll back to. */
+/** How many of an App's latest releases are kept. */
 export const keptReleases = 10;
 
 /** How long a release is kept after its seal: a publish under way. */

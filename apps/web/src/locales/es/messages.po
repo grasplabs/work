@@ -1904,14 +1904,6 @@ msgstr "Una conexión que funciona ha ocupado su lugar, así que esta ya se pued
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "Una copia de todo lo que el Brain guarda solo para ti: tus propias fuentes y lo que recuerda de ellas. Solo tú puedes crearla y descargarla, y se elimina cuando se borran tus datos."
 
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead."
-msgstr "Una migración de datos ha hecho avanzar los registros de esta App desde esta versión, así que no se puede volver a compartir. Comparte una versión nueva en su lugar."
-
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: {versions}."
-msgstr "Una migración de datos ha hecho avanzar los registros de esta App desde esta versión, así que no se puede volver a compartir. Versiones que aún encajan con ellos: {versions}."
-
 #: src/apps/field-kinds.tsx
 msgid "A day and time"
 msgstr "Un día y una hora"
@@ -4498,7 +4490,6 @@ msgctxt "a list of changes"
 msgid "Changes"
 msgstr "Cambios"
 
-#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Cambios que solo ves tú"
@@ -4659,6 +4650,10 @@ msgstr "Comprobando si Grasp está disponible"
 #: src/workflows/workflow-flow.tsx
 msgid "Checking…"
 msgstr "Comprobando…"
+
+#: src/drafts/draft-history.tsx
+msgid "Checkpoints"
+msgstr "Puntos de control"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checks"
@@ -8049,10 +8044,6 @@ msgstr "Ponle un nombre de 80 caracteres como máximo."
 msgid "Give it a name."
 msgstr "Dale un nombre."
 
-#: src/drafts/draft-history.tsx
-msgid "Give it to your team"
-msgstr "Dárselo a tu equipo"
-
 #: src/agents/agent-templates.ts
 msgid "Give people a correct answer quickly, so they don't have to search or ask around."
 msgstr "Da a las personas una respuesta correcta y rápida, para que no tengan que buscar ni preguntar a otros."
@@ -8068,14 +8059,6 @@ msgstr "Da al equipo una página sobre lo que pasó esta semana y lo que necesit
 #: src/settings/event-sources.tsx
 msgid "Give this to the sender"
 msgstr "Dale esto al remitente"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version"
-msgstr "Dar a tu equipo esta versión"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version?"
-msgstr "¿Dar a tu equipo esta versión?"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -9631,10 +9614,6 @@ msgstr "Su próximo inicio se rechaza hasta que un administrador vuelva a aproba
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
 msgstr "Sus páginas y su código de servidor pueden pasar archivos que las personas pueden leer a los flujos de trabajo que vincula."
-
-#: src/drafts/draft-history.tsx
-msgid "Its pages and workflows run on it from now on. Grasp checks and builds it first."
-msgstr "Sus páginas y flujos de trabajo funcionan con ella a partir de ahora. Grasp la comprueba y la compila primero."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its runs have written no file you may see."
@@ -17808,10 +17787,6 @@ msgstr "El cambio va al borrador de la aplicación, que declara lo que tiene la 
 msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
 msgstr "No se puede aplicar el cambio en los datos de la App: un registro ya tiene un valor que un campo nuevo no acepta. Un administrador puede ver el registro en los ajustes de la App."
 
-#: src/drafts/draft-history.tsx
-msgid "The changes only you see are dropped, and you go on from this version."
-msgstr "Los cambios que solo ves tú se descartan, y sigues desde esta versión."
-
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
 msgstr "El chat añade índices mientras escribe las consultas de la App."
@@ -19284,10 +19259,6 @@ msgstr "¿Deshacer los cambios que solo ves tú?"
 #: src/frame/ui-words.tsx
 msgid "Undone"
 msgstr "Deshecho"
-
-#: src/drafts/draft-history.tsx
-msgid "Undone changes"
-msgstr "Cambios deshechos"
 
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"

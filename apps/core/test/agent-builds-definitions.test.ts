@@ -29,6 +29,7 @@ import { definedWith, redefined } from "./app-definitions.ts";
 import { commitApp, published, release, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdpWith } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -450,7 +451,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         type: "v.string().optional()",
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    await makeLive(env, await builder.api.whoami(), app, 1);
     // A builder's draft over version 2 still: the agent changes what they
     // began.
     await draftOver(builder, app, 2);

@@ -714,7 +714,7 @@ export const saveDraftChanges = async (
     const filesAt = async (version: number | null) =>
       await filesOf(env, appKind, id, { base: version, changes: {} });
     // A draft left over an older version (a write that landed while a
-    // publish went live, a roll back) reads as its base while it changes
+    // publish went live) reads as its base while it changes
     // anything, and as the live version once it changes nothing. So only
     // what both have is no change: either way the draft reads the same.
     const liveVersion = await appKind.liveBase(env, id);
