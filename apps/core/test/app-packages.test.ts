@@ -1,12 +1,16 @@
 import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
+import type { Diagnostic } from "@grasp-os/compiler";
+import { serverFunctionsIn } from "@grasp-os/runtime/definition";
+import { generateModules } from "@grasp-os/runtime/host";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
+import { inspectDraft } from "../src/draft-references.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { buildAppCode, buildPages } from "../src/pages.ts";
+import { buildAppCode, buildPages, checkAppCode } from "../src/pages.ts";
 import { rollback } from "../src/publish.ts";
 import { buildOnSave } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
@@ -176,6 +180,49 @@ const whileSourcesDown = async <T>(
 const saidOf = (built: { ok: boolean } & object): string =>
   "diagnostics" in built ? JSON.stringify(built.diagnostics) : "";
 
+/** Mistakes the type check finds: a kit component's, the SDK's, the language's. */
+const typeMistakes: Record<string, string> = {
+  "src/components/m-prop.tsx":
+    'import { Button } from "@grasp-os/app-kit/components/button";\n\nexport const Wrong = () => <Button nope={1}>x</Button>;\n',
+  "src/components/m-query.tsx":
+    'import { useQuery } from "@grasp-os/sdk/react";\n\nimport { api } from "@server/_generated/api";\n\nexport const useWrong = () => useQuery(api.points.doubled, { n: "x" });\n',
+  "src/components/m-assign.tsx": 'export const wrong: number = "x";\n',
+  "server/mistakes.ts":
+    'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
+};
+
+/** A build's type errors (`TS<code>`), as `file:line:column rule`, sorted. */
+const typeErrors = (built: {
+  ok: boolean;
+  diagnostics?: Diagnostic[];
+}): string[] =>
+  (built.diagnostics ?? [])
+    .filter(({ rule }) => rule.startsWith("TS"))
+    .map(
+      ({ file, line, column, rule }) =>
+        `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}`
+    )
+    .toSorted();
+
+/** The type errors of `fixture`'s pages and server code, as `file:line:column rule`, sorted. */
+const typeErrorsOf = async (
+  { app }: Fixture,
+  files: Readonly<Record<string, string>>
+): Promise<{ pages: string[]; server: string[] }> => {
+  const inspected = await inspectDraft(env, app, files);
+  if (!("manifest" in inspected)) {
+    throw inspected.failed;
+  }
+  const sealed = {
+    ...files,
+    ...(await generateModules(inspected.manifest, serverFunctionsIn(files))),
+  };
+  return {
+    pages: typeErrors(await buildPages(env, files, app)),
+    server: typeErrors(await checkAppCode(env, sealed, app)),
+  };
+};
+
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
@@ -211,6 +258,36 @@ describe("an App's approved packages", () => {
       onKitReact: true,
       doubled: { ok: true, value: 42 },
     });
+  });
+
+  it("leave the type check of the App's own code as it is: the same mistakes give the same errors with packages and without", async () => {
+    // The host declares each approved entry for the check (the compiler's
+    // `packageDeclarations`), which checks nothing less of the App's own
+    // code for it.
+    const [page, server] = [await chart(), await maths()];
+    const withPackages = withFiles(appFiles(page, server), typeMistakes);
+    const packaged = await appWith(withPackages, "Charts");
+    await approved(packaged, [page, server]);
+    const withoutPackages = withFiles(withPackages, {
+      "src/routes/index.tsx":
+        'import { createFileRoute } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/")({ component: () => <p>Points</p> });\n',
+      "server/points.ts":
+        'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
+    });
+    const plain = await appWith(withoutPackages, "Charts");
+    const errors = {
+      pages: [
+        "src/components/m-assign.tsx:1:14 TS2322",
+        "src/components/m-prop.tsx:3:36 TS2322",
+        "src/components/m-query.tsx:5:62 TS2322",
+      ],
+      server: ["server/mistakes.ts:4:76 TS2322"],
+    };
+
+    expect({
+      withPackages: await typeErrorsOf(packaged, withPackages.files),
+      withoutPackages: await typeErrorsOf(plain, withoutPackages.files),
+    }).toStrictEqual({ withPackages: errors, withoutPackages: errors });
   });
 
   it("give a CommonJS package's default import its module.exports, or the default one compiled from an ES module sets, null included", async () => {
