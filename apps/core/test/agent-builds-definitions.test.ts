@@ -190,6 +190,11 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       name: "due",
       type: "v.timestamp().optional()",
     };
+    // 36 characters each: six and the cut's mark fit in an identifier.
+    const ledgers = Array.from(
+      { length: 8 },
+      (_, index) => `quarterly_ledger_entries_of_region_${index}`
+    );
     const { chat, existing } = await setUp((app) => [
       // The last change names a table there isn't: none of them is made.
       toolStep("changeDefinition", {
@@ -219,6 +224,16 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
           },
         ],
       }),
+      // More names than an audit's list holds: none of these tables is there.
+      toolStep("changeDefinition", {
+        app,
+        changes: ledgers.map((table) => ({
+          op: "addField",
+          table,
+          name: "posted",
+          type: "v.boolean()",
+        })),
+      }),
       says("Defined."),
     ]);
 
@@ -245,6 +260,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       ]),
       // One call each, of every change in it, in order.
       audited: defined.map(({ detail }) => [
+        detail.changes,
         detail.op,
         detail.table,
         detail.alias,
@@ -256,16 +272,26 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       tables: [["invoices", ["amount", "due"]]],
       audited: [
         [
+          4,
           "addTable,addField,addPermission,addField",
           "invoices,invoices,,payments",
           ",,people,",
           false,
         ],
         [
+          3,
           "addTable,addField,addIndex",
           "invoices,invoices,invoices",
           null,
           true,
+        ],
+        // Whole names as far as they fit, the cut marked; `changes` says how many.
+        [
+          8,
+          Array.from({ length: 8 }, () => "addField").join(","),
+          `${ledgers.slice(0, 6).join(",")},…`,
+          null,
+          false,
         ],
       ],
     });
