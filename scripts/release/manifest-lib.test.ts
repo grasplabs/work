@@ -15,7 +15,12 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { assetKey, modelBlobKey, moduleKey } from "@grasp-os/shared/release";
+import {
+  assetKey,
+  MAX_MANIFEST_BYTES,
+  modelBlobKey,
+  moduleKey,
+} from "@grasp-os/shared/release";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { builds, fixtureBuild, info, rawConfig } from "./fixture-release.ts";
@@ -315,6 +320,17 @@ describe("a written release", () => {
     expect(() =>
       generateManifest({ ...info, commit: "not a commit" }, fixture)
     ).toThrow(/commit/u);
+    await expect(verifyRelease(out)).resolves.toHaveProperty(
+      "manifest",
+      manifest
+    );
+  });
+
+  it("refuses a manifest larger than the admin imports, keeping the previous release", async () => {
+    const notes = "x".repeat(MAX_MANIFEST_BYTES);
+    expect(() => {
+      writeRelease(out, { ...manifest, notes }, fixture);
+    }).toThrow(/the admin imports at most/u);
     await expect(verifyRelease(out)).resolves.toHaveProperty(
       "manifest",
       manifest

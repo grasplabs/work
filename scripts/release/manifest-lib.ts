@@ -23,8 +23,11 @@ import { gzipSync } from "node:zlib";
 import {
   assetKey,
   bindingNameSchema as bindingName,
+  blobsOf,
   d1IdPlaceholder,
   MANIFEST_VERSION,
+  MAX_BLOBS_PER_RELEASE,
+  MAX_MANIFEST_BYTES,
   migrationKey,
   modelBlobKey,
   modelFilesBinding,
@@ -487,6 +490,19 @@ export const writeRelease = (
   manifest: ReleaseManifest,
   workers: WorkerBuild[]
 ): void => {
+  const text = stableStringify(manifest);
+  const size = Buffer.byteLength(text);
+  if (size > MAX_MANIFEST_BYTES) {
+    throw new Error(
+      `manifest.json is ${size} bytes; the admin imports at most ${MAX_MANIFEST_BYTES}`
+    );
+  }
+  const blobs = blobsOf(manifest).length;
+  if (blobs > MAX_BLOBS_PER_RELEASE) {
+    throw new Error(
+      `the release names ${blobs} blobs; the admin imports at most ${MAX_BLOBS_PER_RELEASE}`
+    );
+  }
   clearReleaseDir(outDir);
   for (const worker of workers) {
     for (const module of worker.modules) {
@@ -499,7 +515,7 @@ export const writeRelease = (
       writeBlob(outDir, assetKey(hash), bytes);
     }
   }
-  writeFileSync(path.join(outDir, "manifest.json"), stableStringify(manifest));
+  writeFileSync(path.join(outDir, "manifest.json"), text);
 };
 
 /** A release directory checked against its manifest (see {@link verifyRelease}). */
