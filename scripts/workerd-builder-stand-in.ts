@@ -20,9 +20,10 @@ const repo = path.join(import.meta.dirname, "..");
 export const ANSWER_MS = 500;
 
 /**
- * How long a builder's call may take on the sandbox host here: longer than
- * a session waits for its owner's room (3 s), so a second call gives up
- * waiting while the first still holds the owner's share.
+ * How long a builder that never ends (`builder=busy`) may take on the
+ * sandbox host here: longer than a session waits for its owner's room
+ * (3 s), so a second call gives up waiting while the first still holds the
+ * owner's share. Every other build has a release's deadline.
  */
 export const DEADLINE_MS = 6000;
 
