@@ -63,7 +63,10 @@ describe(chatMarkdown, () => {
         ],
         provenance: { sources: ["conn-1", "conn-9"], restricted: false },
         names: new Map([
-          ["conn-1", { name: "Microsoft 365", provider: "microsoft" }],
+          [
+            "conn-1",
+            { name: "Microsoft 365", provider: "microsoft", logo: null },
+          ],
         ]),
         i18n,
       })

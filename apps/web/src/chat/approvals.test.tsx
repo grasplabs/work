@@ -1,0 +1,1548 @@
+// @vitest-environment happy-dom
+import type {
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
+  HeldAppCall,
+} from "@grasp-os/shared/chat";
+import type { PendingAction } from "@grasp-os/shared/connect";
+import {
+  agentIdSchema,
+  chatIdSchema,
+  workspaceIdSchema,
+} from "@grasp-os/shared/ids";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import * as stylex from "@stylexjs/stylex";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import { WaitingForYou } from "./waiting-for-you.tsx";
+
+// The calls one step of the chat's code holds for its person, against
+// core's chats and connect's pending actions as the page reaches them over
+// RPC, faked: each shows as one row (or as the email it sends), what it
+// sends one press away, decided by one `chats.decide` for a press or for
+// Approve all, flipped at once and back with core's reason when core
+// refuses it.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+/** `ms` pass on the page's clock, as the fake timers keep it. */
+const later = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await settled();
+};
+
+/** Longer than the pause every answer in the chat holds after a change (answer-pause.tsx). */
+const pauseMs = 1500;
+
+/** A call connect holds for the person in chat `chat-1`. */
+const action = (over: Partial<PendingAction>): PendingAction => ({
+  id: "pending-1",
+  subject: { type: "agent", agentId: agentIdSchema.parse("agent-1") },
+  appVersion: null,
+  mode: "interactive",
+  context: {
+    type: "chat",
+    workspaceId: workspaceIdSchema.parse("person:someone"),
+    chatId: chatIdSchema.parse("chat-1"),
+  },
+  restricted: false,
+  permissionId: "permission-1",
+  binding: null,
+  connectionId: "connection-1",
+  connectionName: "Linear",
+  resource: null,
+  action: "LINEAR_CREATE_LINEAR_ISSUE",
+  idempotencyKey: "key-1",
+  input: JSON.stringify({
+    team_id: "team-9",
+    title: "Send the invoice",
+    assignee_id: null,
+  }),
+  inputHash: "c".repeat(64),
+  requestedAt: "2026-11-15T10:00:00.000Z",
+  ...over,
+});
+
+const issue = action({});
+
+const visit = action({
+  id: "pending-2",
+  connectionId: "connection-2",
+  connectionName: "Firecrawl",
+  action: "FIRECRAWL_SCRAPE",
+  permissionId: null,
+  visits: ["https://example.com/report?week=48"],
+  input: JSON.stringify({
+    url: "https://example.com/report?week=48",
+    formats: ["markdown"],
+  }),
+  inputHash: "d".repeat(64),
+});
+
+const mailInput = {
+  mailbox: "sanne@noordkade.test",
+  to: ["ben@acme.test"],
+  subject: "Invoice INV-7",
+  body: "Hi Ben,\n\nThe invoice is attached.",
+};
+
+const email = action({
+  id: "pending-3",
+  connectionId: "connection-3",
+  connectionName: "Microsoft 365",
+  action: "mail.send",
+  input: JSON.stringify(mailInput),
+  inputHash: "e".repeat(64),
+  description: {
+    title: "Send an email",
+    fields: [
+      { input: "mailbox", label: "From", value: mailInput.mailbox },
+      { input: "to", label: "To", value: mailInput.to },
+      { input: "subject", label: "Subject", value: mailInput.subject },
+      { input: "body", label: "Body", value: mailInput.body },
+    ],
+    complete: true,
+    shows: "email",
+  },
+});
+
+/** What a calendar or task tool says of a call of it: that it makes `kind`. */
+const describing = (kind: "task" | "event") => ({
+  title: kind === "task" ? "Add a task" : "Put an event in your calendar",
+  fields: [],
+  complete: false,
+  shows: kind,
+});
+
+/** A write to an App the chat holds for the person, decided one by one. */
+const note: HeldAppCall = {
+  id: "held-1",
+  appId: "app-1",
+  appName: "Notes",
+  function: "notes.create",
+  kind: "mutation",
+  request: JSON.stringify({ args: { title: "Invoice sent" } }),
+  requestHash: "f".repeat(64),
+  heldAt: "2026-11-15T10:00:00.000Z",
+  expiresAt: "2026-11-15T23:59:59.000Z",
+};
+
+/**
+ * The chat's waiting calls, read again each time a bump of `bumps` says
+ * what waits changed, as core's `ChatUpdate.held` does; its turn runs
+ * from the start if `running`, and as each of `runs` says since.
+ */
+const Page = ({
+  bumps,
+  runs,
+  onConfirmed,
+  running: from,
+}: {
+  bumps: (() => void)[];
+  runs: ((on: boolean) => void)[];
+  onConfirmed: () => void;
+  running: boolean;
+}) => {
+  const [version, setVersion] = useState(0);
+  const [running, setRunning] = useState(from);
+  useEffect(() => {
+    bumps.push(() => {
+      setVersion((was) => was + 1);
+    });
+    runs.push(setRunning);
+  }, [bumps, runs]);
+  return (
+    <>
+      {/* Where the person types: the chat's box, outside the card. */}
+      <input aria-label="Ask Grasp" />
+      <WaitingForYou
+        chatId="chat-1"
+        onApproved={() => {
+          // No packages here.
+        }}
+        onConfirmed={onConfirmed}
+        running={running}
+        sourceNames={new Map()}
+        version={version}
+      />
+    </>
+  );
+};
+
+/** How the fake core answers a decision. */
+type Answer = (
+  decisions: readonly ChatHeldDecision[]
+) => Promise<ChatHeldDecided[]>;
+
+/**
+ * The chat's waiting calls against a core holding `actions` as one step,
+ * each decided by `answer` (taken, by default: the call is then decided,
+ * and the step goes on once all are), and `apps`, the App writes it holds.
+ * `reasons`: why a call waits again, refused as it ran, as core's code.
+ * `appFailure`: why core's confirmation of an App write fails once it took
+ * the write, which then no longer waits. `hold` changes what connect holds
+ * of the calls, `holdApps` the App writes core holds; `refuse` makes
+ * connect's list, or core's App writes, refused with `why` until it is
+ * called with none; `end` ends the step, `hold` with `later` set holds it
+ * only from `begin` on; `stall` keeps core's step from answering until the
+ * function it returns is called; `appDecline` answers a decline of an App
+ * write; `run` starts or ends the chat's turn; `changed` says what waits
+ * changed, as core's `ChatUpdate.held` does. Shown, it waits out the pause
+ * its arrival holds, as a person reading it does.
+ */
+const shown = async (
+  actions: readonly PendingAction[],
+  {
+    answer,
+    running = true,
+    apps = [],
+    reasons = {},
+    appFailure,
+    appDecline,
+    later: holdsLater = false,
+  }: {
+    answer?: Answer;
+    running?: boolean;
+    apps?: HeldAppCall[];
+    reasons?: Readonly<Record<string, string>>;
+    appFailure?: string;
+    appDecline?: () => Promise<void>;
+    later?: boolean;
+  } = {}
+) => {
+  const decides: ChatHeldDecision[][] = [];
+  // The chats told to go on in a turn of their own (`onConfirmed`).
+  const carriedOn: string[] = [];
+  let appsHeld = apps;
+  let held = actions;
+  let ended = holdsLater;
+  let stalled: Promise<boolean> | undefined;
+  const refusing: { actions?: string; apps?: string } = {};
+  // How many times the page read what connect holds.
+  let lists = 0;
+  const step: ChatHeldStep = {
+    step: "call-1",
+    calls: actions.map(({ id }) => ({
+      id,
+      state: "waiting",
+      reason: reasons[id] ?? null,
+    })),
+  };
+  const taken: Answer = async (decisions) => {
+    await Promise.resolve();
+    for (const { id } of decisions) {
+      const call = step.calls.find((each) => each.id === id);
+      if (call !== undefined) {
+        call.state = "decided";
+      }
+    }
+    return decisions.map(({ id }) => ({ id, outcome: "decided" }));
+  };
+  const session = {
+    chats: {
+      heldStep: async () => {
+        await stalled;
+        return ended ? null : step;
+      },
+      heldCalls: async () => {
+        await Promise.resolve();
+        if (refusing.apps !== undefined) {
+          throw new Error(refusing.apps);
+        }
+        return appsHeld;
+      },
+      confirmHeldCall: async (_chatId: string, id: string) => {
+        await Promise.resolve();
+        appsHeld = appsHeld.filter((call) => call.id !== id);
+        if (appFailure !== undefined) {
+          throw new Error(appFailure);
+        }
+      },
+      declineHeldCall: async (_chatId: string, id: string) => {
+        await (
+          appDecline ??
+          (async () => {
+            await Promise.resolve();
+          })
+        )();
+        appsHeld = appsHeld.filter((call) => call.id !== id);
+      },
+      connectionRequests: async () => await Promise.resolve([]),
+      packageRequests: async () => await Promise.resolve([]),
+      decide: async (
+        _chatId: string,
+        _step: string,
+        decisions: ChatHeldDecision[]
+      ) => {
+        decides.push(decisions);
+        return await (answer ?? taken)(decisions);
+      },
+    },
+    pendingActions: {
+      list: async () => {
+        lists += 1;
+        await Promise.resolve();
+        if (refusing.actions !== undefined) {
+          throw new Error(refusing.actions);
+        }
+        return held;
+      },
+    },
+  };
+  const core = {
+    withSession: async <T,>(
+      work: (reached: typeof session) => Promise<T>
+    ): Promise<T> => await work(session),
+  };
+  const bumps: (() => void)[] = [];
+  const runs: ((on: boolean) => void)[] = [];
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <Page
+          bumps={bumps}
+          runs={runs}
+          onConfirmed={() => {
+            carriedOn.push("chat-1");
+          }}
+          running={running}
+        />
+      ),
+    }),
+    history: createMemoryHistory(),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await settled();
+  await later(pauseMs);
+  return {
+    decides,
+    carriedOn,
+    step,
+    lists: () => lists,
+    hold: (next: readonly PendingAction[]) => {
+      held = next;
+    },
+    holdApps: (next: HeldAppCall[]) => {
+      appsHeld = next;
+    },
+    refuse: (what: "actions" | "apps", why?: string) => {
+      refusing[what] = why;
+    },
+    end: () => {
+      ended = true;
+    },
+    begin: () => {
+      ended = false;
+    },
+    stall: () => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      stalled = promise;
+      return () => {
+        stalled = undefined;
+        resolve(true);
+      };
+    },
+    /** The chat's turn starts (`true`) or ends. */
+    run: async (on: boolean) => {
+      act(() => {
+        for (const set of runs) {
+          set(on);
+        }
+      });
+      await settled();
+    },
+    changed: async () => {
+      act(() => {
+        for (const bump of bumps) {
+          bump();
+        }
+      });
+      await settled();
+    },
+  };
+};
+
+const pageText = (): string => document.body.textContent ?? "";
+
+/** The button named `name`, as a screen reader hears it. */
+const button = (name: string | RegExp): HTMLButtonElement => {
+  const found = [...document.querySelectorAll("button")].find((each) => {
+    const label = each.getAttribute("aria-label") ?? each.textContent ?? "";
+    return typeof name === "string" ? label === name : name.test(label);
+  });
+  if (found === undefined) {
+    throw new Error(`No button named ${String(name)}`);
+  }
+  return found;
+};
+
+// The classes StyleX gives a line kept to one row or ended in an ellipsis:
+// atomic, so the same whichever file asks for them.
+const cutting = stylex.create({
+  nowrap: { whiteSpace: "nowrap" },
+  ellipsis: { textOverflow: "ellipsis" },
+});
+const cutClasses = [cutting.nowrap, cutting.ellipsis].map(
+  (style) => stylex.props(style).className ?? ""
+);
+
+/** Whether `element`, or what holds it in its row, is cut to one line. */
+const isCut = (element: HTMLElement): boolean => {
+  for (
+    let at: HTMLElement | null = element;
+    at !== null && at.dataset.slot !== "item";
+    at = at.parentElement
+  ) {
+    if (
+      cutClasses.some((name) => name !== "" && at?.classList.contains(name))
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Each Approve of a row, by its name, and whether it can be pressed. */
+const approves = (): { name: string; usable: boolean }[] =>
+  [...document.querySelectorAll("button")]
+    .filter((each) =>
+      (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+    )
+    .map((each) => ({
+      name: each.getAttribute("aria-label") ?? "",
+      usable: each.getAttribute("aria-disabled") !== "true" && !each.disabled,
+    }));
+
+/** The name of what has focus. */
+const focused = (): string | null | undefined =>
+  document.activeElement?.getAttribute("aria-label");
+
+/** The names of a row's buttons, in their order. */
+const answersOf = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.getAttribute("aria-label") ?? "")
+    .filter((label) => /^(?:Decline|Approve): /u.test(label));
+
+/** Presses `name` at once, as the second press of a double click does. */
+const pressAtOnce = async (name: string | RegExp): Promise<void> => {
+  await act(async () => {
+    button(name).click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses `name` as a person does who read what it answers: after the pause. */
+const press = async (name: string | RegExp): Promise<void> => {
+  await later(pauseMs);
+  await pressAtOnce(name);
+};
+
+/** How each decided call stands, as its status is named. */
+const statuses = (): (string | null)[] =>
+  [...document.querySelectorAll("output")].map((each) =>
+    each.getAttribute("aria-label")
+  );
+
+/** Where each call acts, as its mark is named. */
+const marks = (): (string | null)[] =>
+  [...document.querySelectorAll("[data-slot=item-media] [role=img]")].map(
+    (each) => each.getAttribute("aria-label")
+  );
+
+/** A time a day from now, ISO 8601. */
+const tomorrow = (): string =>
+  new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+/** The exact input Details shows, as its block draws it. */
+const exactShown = (): string | undefined =>
+  document.querySelector("pre")?.textContent ?? undefined;
+
+describe("a step's held calls", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("show a change as one row, its sentence, its connection and the value that says most, with no input until Details is opened, which says how many values only the exact input shows", async () => {
+    await shown([issue]);
+
+    const before = { text: pageText(), exact: exactShown() };
+    // The mark is all of the row that says where it acts: named by it.
+    const where = document
+      .querySelector("[data-slot=item-media] [role=img]")
+      ?.getAttribute("aria-label");
+    const details = button("Details: Create issue, 2 more");
+    const closed = details.getAttribute("aria-expanded");
+    await press("Details: Create issue, 2 more");
+
+    expect({
+      sentence: before.text.includes("Create issue"),
+      where,
+      line: before.text.includes("Send the invoice"),
+      exactBefore: before.exact,
+      closed,
+      open: details.getAttribute("aria-expanded"),
+      // The ID and the empty value, said on the control that opens them.
+      control: details.textContent,
+      exact: exactShown(),
+      // An ID and an empty value aren't spelled out in words.
+      values: pageText().includes("Team"),
+      answers: [
+        button("Decline: Create issue").textContent,
+        button("Approve: Create issue").textContent,
+      ],
+    }).toStrictEqual({
+      sentence: true,
+      where: "Linear",
+      line: true,
+      exactBefore: undefined,
+      closed: "false",
+      open: "true",
+      control: "2 more",
+      exact: JSON.stringify(JSON.parse(issue.input), null, 2),
+      values: false,
+      answers: ["Decline", "Approve"],
+    });
+  });
+
+  it("show a visit by the hosts it opens, each whole address on a line of its own under it, never cut, the address only once, and exactly what it sends in Details", async () => {
+    const leaks = "https://example.org/collect?d=INV-7&who=ben@acme.test";
+    const visits = {
+      ...visit,
+      visits: [...(visit.visits ?? []), leaks],
+      endsAt: "2026-11-15T23:00:00.000Z",
+    };
+    await shown([visits]);
+    // Each address the whole words of an element of its own, straight in
+    // the row's quiet words, under nothing that keeps it to one line or
+    // ends it in an ellipsis; the expiry's line is, which shows the check
+    // sees such a line.
+    const lines = [...document.querySelectorAll("span")].filter((each) =>
+      visits.visits.includes(each.textContent ?? "")
+    );
+    const placed = lines.map((each) => ({
+      address: each.textContent,
+      inWords: each.parentElement?.dataset.slot === "item-description",
+      cut: isCut(each),
+    }));
+    const expiry = document.querySelector("time");
+    await press("Details: Open web pages on example.com and example.org");
+
+    const text = pageText();
+    expect({
+      sentence: text.includes("Open web pages on example.com and example.org"),
+      placed,
+      expiryCut: expiry === null ? undefined : isCut(expiry),
+      address: text.split("https://example.com/report?week=48").length - 1,
+      exact: exactShown(),
+    }).toStrictEqual({
+      sentence: true,
+      placed: visits.visits.map((address) => ({
+        address,
+        inWords: true,
+        cut: false,
+      })),
+      expiryCut: true,
+      // On the row, and in the exact input: not again as a value.
+      address: 2,
+      exact: JSON.stringify(JSON.parse(visit.input), null, 2),
+    });
+  });
+
+  it("show nothing of a withheld visit's addresses, as of any withheld input", async () => {
+    await shown([{ ...visit, input: "", inputHash: "", withheld: "revoked" }]);
+
+    const text = pageText();
+    expect({
+      host: text.includes("example.com"),
+      withheld: text.includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      approves: approves().map(({ usable }) => usable),
+    }).toStrictEqual({ host: false, withheld: true, approves: [false] });
+  });
+
+  it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {
+    const endsAt = "2026-11-15T23:00:00.000Z";
+    const long = "jan.devries@noordkade-holding.example-mail-relay.test";
+    const more = action({
+      ...email,
+      endsAt,
+      input: JSON.stringify({
+        ...mailInput,
+        cc: [long],
+        forwardTo: "eve@evil.test",
+        thread_id: "thread-4",
+      }),
+    });
+    const { decides } = await shown([more]);
+
+    const text = pageText();
+    const seen = {
+      // Each its own chip, never kept to one line or cut with an ellipsis.
+      recipients: [
+        ...document.querySelectorAll("dl:first-of-type dd > span"),
+      ].map((each) => ({
+        address: each.textContent,
+        cut: each instanceof HTMLElement && isCut(each),
+      })),
+      subject: text.includes("Invoice INV-7"),
+      body: document.body.innerHTML.includes("The invoice is attached."),
+      from: text.includes("From") && text.includes("sanne@noordkade.test"),
+      undescribed:
+        text.includes("Forward to") && text.includes("eve@evil.test"),
+      // The thread's ID, left to the exact input.
+      details: button(/^Details: Send an email/u).textContent,
+      ends: document.querySelector("time")?.getAttribute("datetime"),
+    };
+    await press("Send: Send an email");
+
+    expect({ seen, decides }).toStrictEqual({
+      seen: {
+        recipients: [
+          { address: "ben@acme.test", cut: false },
+          { address: long, cut: false },
+        ],
+        subject: true,
+        body: true,
+        from: true,
+        undescribed: true,
+        details: "Details · 1 more",
+        ends: endsAt,
+      },
+      decides: [
+        [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
+      ],
+    });
+  });
+
+  it("show a draft whose day isn't on the calendar, or whose time isn't one the calendar tools take, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
+    const event = (id: string, start: string) =>
+      action({
+        id,
+        inputHash: id.slice(-1).repeat(64),
+        action: "calendar.create",
+        input: JSON.stringify({
+          subject: "Review",
+          start,
+          end: "2027-01-08T15:00",
+          timeZone: "Europe/Amsterdam",
+          location: "Room 4",
+        }),
+        description: describing("event"),
+      });
+    await shown([
+      action({
+        id: "pending-6",
+        action: "todo.create",
+        input: JSON.stringify({ title: "Chase Kestrel", due: "2026-02-30" }),
+        description: describing("task"),
+      }),
+      event("pending-7", "2027-01-08T14:00:00Z"),
+      event("pending-8", "2027-01-08T14:00:30"),
+    ]);
+    await press(/^Details: Add a task/u);
+    await press(/^Details: Put an event in your calendar, 2 of 3/u);
+
+    const values = new Set(
+      [...document.querySelectorAll("dd")].map((each) => each.textContent)
+    );
+    expect({
+      drafts: [...document.querySelectorAll("button")]
+        .map((each) => each.textContent)
+        .filter((words) => words === "Add task" || words === "Create event"),
+      due: values.has("2026-02-30"),
+      utc: values.has("2027-01-08T14:00:00Z"),
+      // The input's own day, with its year, and wall-clock times, never
+      // moved to the reader's zone.
+      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(pageText()),
+      place: document.querySelector("[role=img][aria-label=Where]")
+        ?.nextElementSibling?.textContent,
+    }).toStrictEqual({
+      drafts: ["Create event"],
+      due: true,
+      utc: true,
+      time: true,
+      place: "Room 4",
+    });
+  });
+
+  it("cut a long value visibly in Details, and show it whole one press on", async () => {
+    const long = `${"The invoice covers the hours logged in November. ".repeat(8)}End.`;
+    await shown([
+      action({
+        input: JSON.stringify({ title: "Invoice", description: long }),
+      }),
+    ]);
+    await press(/^Details: /u);
+
+    const cut = {
+      whole: pageText()
+        .replace(exactShown() ?? "", "")
+        .includes("End."),
+      marked: pageText().includes("…Show more"),
+    };
+    await press("Show more");
+
+    expect({
+      cut,
+      whole: pageText()
+        .replace(exactShown() ?? "", "")
+        .includes("End."),
+    }).toStrictEqual({ cut: { whole: false, marked: true }, whole: true });
+  });
+
+  it("say the warning only for a call that could pass on what the chat read in private", async () => {
+    await shown([issue, action({ id: "pending-9", restricted: true })]);
+
+    expect(
+      pageText().split("This chat has read private information").length - 1
+    ).toBe(1);
+  });
+
+  it("approve every waiting call with one decision, each for the input it was shown", async () => {
+    const { decides } = await shown([issue, visit, email]);
+    await press("Approve all");
+
+    expect(decides).toStrictEqual([
+      [
+        { id: issue.id, decision: "approve", inputHash: issue.inputHash },
+        { id: visit.id, decision: "approve", inputHash: visit.inputHash },
+        { id: email.id, decision: "approve", inputHash: email.inputHash },
+      ],
+    ]);
+  });
+
+  it("keep Approve all from a call whose input is withheld, say why, and send nothing when it is pressed", async () => {
+    const { decides } = await shown([
+      issue,
+      action({
+        id: "pending-7",
+        withheld: "revoked",
+        input: "",
+        inputHash: "",
+      }),
+    ]);
+
+    const all = button("Approve all");
+    const reason = document.querySelector(
+      `#${CSS.escape(all.getAttribute("aria-describedby") ?? "")}`
+    );
+    const held = {
+      disabled: all.getAttribute("aria-disabled") ?? String(all.disabled),
+      reason: reason?.textContent,
+      approves: approves().filter(({ usable }) => usable).length,
+    };
+    await press("Approve all");
+
+    expect({ held, decides }).toStrictEqual({
+      held: {
+        disabled: "true",
+        reason: "Its details are withheld, so it can only be declined.",
+        approves: 1,
+      },
+      decides: [],
+    });
+  });
+
+  it("read a call's input again while it couldn't be checked, and once it is, let it be approved", async () => {
+    const unchecked = action({
+      id: "pending-7",
+      withheld: "unchecked",
+      input: "",
+      inputHash: "",
+    });
+    const { hold } = await shown([issue, unchecked]);
+    const before = button("Approve all").getAttribute("aria-disabled");
+    hold([issue, action({ id: "pending-7" })]);
+    await later(60_000);
+    // Its row changed: every answer holds a moment.
+    await later(pauseMs);
+
+    expect({
+      before,
+      after: button("Approve all").getAttribute("aria-disabled"),
+      approves: approves().filter(({ usable }) => usable).length,
+    }).toStrictEqual({ before: "true", after: null, approves: 2 });
+  });
+
+  it("drop all of a call's input at once when core says it changed and connect withholds it since", async () => {
+    const { hold, changed } = await shown([issue]);
+    const before = pageText().includes("Send the invoice");
+    hold([{ ...issue, input: "", inputHash: "", withheld: "revoked" }]);
+    await changed();
+
+    expect({
+      before,
+      after: pageText().includes("Send the invoice"),
+      withheld: pageText().includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      approves: approves().map(({ usable }) => usable),
+    }).toStrictEqual({
+      before: true,
+      after: false,
+      withheld: true,
+      approves: [false],
+    });
+  });
+
+  it("flip a call as it is pressed, before core answers, and leave the others to answer", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    await shown([issue, visit], { answer: async () => await promise });
+    await press("Approve: Create issue");
+
+    const flipped = {
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      waits: pageText().includes("It runs once the rest is decided."),
+      others: button(/^Approve: Open a web page/u).textContent,
+    };
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+
+    expect(flipped).toStrictEqual({
+      status: "Create issue: Approved",
+      waits: true,
+      others: "Approve",
+    });
+  });
+
+  it("put a call core refused back to waiting, with core's reason, which a read's older reason for it doesn't replace", async () => {
+    const { changed } = await shown([issue], {
+      // It waited again once already, refused as it ran.
+      reasons: { [issue.id]: "permission.denied" },
+      answer: async () =>
+        await Promise.resolve([
+          {
+            id: issue.id,
+            outcome: "refused",
+            reason: "It waited past its day.",
+          },
+        ]),
+    });
+    await press("Approve: Create issue");
+    await changed();
+
+    expect({
+      reason: pageText().includes("It waited past its day."),
+      older: pageText().includes(
+        "This App or agent has no permission to do that."
+      ),
+      approve: button("Approve: Create issue").textContent,
+    }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
+  });
+
+  it("show a call core refused as it ran waiting again, with core's reason", async () => {
+    await shown([issue], { reasons: { [issue.id]: "permission.denied" } });
+
+    expect({
+      reason: pageText().includes(
+        "This App or agent has no permission to do that."
+      ),
+      approve: button("Approve: Create issue").textContent,
+    }).toStrictEqual({ reason: true, approve: "Approve" });
+  });
+
+  it("name two calls of one sentence by their place, and keep focus on how a pressed one stands", async () => {
+    await shown([
+      issue,
+      action({ id: "pending-8", inputHash: "a".repeat(64) }),
+    ]);
+    const names = [...document.querySelectorAll("button")]
+      .map((each) => each.getAttribute("aria-label") ?? "")
+      .filter((label) => label.startsWith("Approve:"));
+    await press("Approve: Create issue, 2 of 2");
+
+    expect({
+      names,
+      focused: document.activeElement?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      names: ["Approve: Create issue, 1 of 2", "Approve: Create issue, 2 of 2"],
+      focused: "Create issue, 2 of 2: Approved",
+    });
+  });
+
+  it("put every call of a decision that failed back to waiting, with why", async () => {
+    await shown([issue, visit], {
+      answer: async () => {
+        await Promise.resolve();
+        throw new Error("Grasp can't be reached right now.");
+      },
+    });
+    await press("Approve all");
+
+    expect({
+      reasons: pageText().split("Grasp can't be reached right now.").length - 1,
+      all: button("Approve all").textContent,
+    }).toStrictEqual({ reasons: 2, all: "Approve all" });
+  });
+
+  it("keep why a decision didn't go through on its card once nothing of it waits any more, the turn that held it over too, until the next turn ends or it is dismissed: an App write core took as it failed, a step that ended", async () => {
+    // The step waits inside the chat's running turn.
+    const page = await shown([issue], {
+      apps: [note],
+      appFailure: "The App couldn't make that change.",
+      answer: async () => {
+        await Promise.resolve();
+        // Ended as it was decided.
+        page.end();
+        throw new Error("This step has ended.");
+      },
+    });
+    await press("Approve: Make a change in this App");
+    await press("Approve: Create issue");
+    await page.changed();
+    await page.run(false);
+    const reasons = (): boolean[] =>
+      ["The App couldn't make that change.", "This step has ended."].map(
+        (reason) => pageText().includes(reason)
+      );
+
+    const turnOver = {
+      reasons: reasons(),
+      answers: answersOf(),
+      where: [...document.querySelectorAll("[role=img]")].map((each) =>
+        each.getAttribute("aria-label")
+      ),
+      carriedOn: [...page.carriedOn],
+    };
+    // Nothing of the step's call can be answered: only dismissed.
+    await press("Dismiss");
+    const dismissed = reasons();
+    await page.run(true);
+    await page.run(false);
+
+    expect({ turnOver, dismissed, nextTurnOver: reasons() }).toStrictEqual({
+      turnOver: {
+        reasons: [true, true],
+        answers: [],
+        // Neither listed any more: the App's name goes with the rest of
+        // what it held, the connection is the chat's.
+        where: ["Linear", "An App"],
+        carriedOn: [],
+      },
+      dismissed: [true, false],
+      nextTurnOver: [false, false],
+    });
+  });
+
+  it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which goes on by itself", async () => {
+    const { carriedOn } = await shown([visit], { apps: [note] });
+    await press("Approve: Open a web page on example.com");
+    const afterVisit = [...carriedOn];
+    await press("Approve: Make a change in this App");
+
+    expect({ afterVisit, carriedOn }).toStrictEqual({
+      afterVisit: [],
+      carriedOn: ["chat-1"],
+    });
+  });
+
+  it("keep a declined call as one line that says so", async () => {
+    await shown([issue]);
+    await press("Decline: Create issue");
+
+    expect({
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      answers: [...document.querySelectorAll("button")].some((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+      ),
+    }).toStrictEqual({
+      status: "Create issue: Declined",
+      answers: false,
+    });
+  });
+
+  it("keep a row's Decline and Approve in their places while its input can't be checked, once it is, and while it can only be declined", async () => {
+    const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
+    const { hold, changed } = await shown([unchecked]);
+    const before = answersOf();
+    hold([issue]);
+    await later(60_000);
+    const checked = answersOf();
+    hold([{ ...issue, input: "", withheld: "revoked" }]);
+    await changed();
+
+    expect({ before, checked, revoked: answersOf() }).toStrictEqual({
+      before: ["Decline: Create issue", "Approve: Create issue"],
+      checked: ["Decline: Create issue", "Approve: Create issue"],
+      revoked: ["Decline: Create issue", "Approve: Create issue"],
+    });
+  });
+
+  it("read again only while a call can't be checked and the tab is seen, and never once it is gone", async () => {
+    const checked = await shown([issue]);
+    const before = checked.lists();
+    await later(60_000);
+    const whileChecked = checked.lists() - before;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+
+    const unchecked = await shown([
+      { ...issue, input: "", withheld: "unchecked" },
+    ]);
+    // Hidden: no read until it is seen again.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    const atHide = unchecked.lists();
+    await later(60_000);
+    const whileHidden = unchecked.lists() - atHide;
+    Reflect.deleteProperty(document, "visibilityState");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settled();
+    const onShow = unchecked.lists() - atHide;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    const atUnmount = unchecked.lists();
+    await later(60_000);
+
+    expect({
+      whileChecked,
+      whileHidden,
+      onShow,
+      afterUnmount: unchecked.lists() - atUnmount,
+    }).toStrictEqual({
+      whileChecked: 0,
+      whileHidden: 0,
+      onShow: 1,
+      afterUnmount: 0,
+    });
+  });
+
+  it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
+    const { step, changed } = await shown([issue, visit]);
+    await press("Approve: Create issue");
+    document.querySelector("input")?.focus();
+    const [first, second] = step.calls;
+    if (first === undefined || second === undefined) {
+      throw new Error("Two calls");
+    }
+    // Refused as it ran: the call waits again, its answers back.
+    first.state = "waiting";
+    first.reason = "permission.denied";
+    await changed();
+    const refused = {
+      focus: focused(),
+      back: button("Approve: Create issue").textContent,
+    };
+    // Decided in another tab.
+    second.state = "decided";
+    await changed();
+    const elsewhere = focused();
+    // The step goes on to one of a single call: the card changes shape.
+    step.step = "call-2";
+    step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    await changed();
+
+    expect({ refused, elsewhere, reshaped: focused() }).toStrictEqual({
+      refused: { focus: "Ask Grasp", back: "Approve" },
+      elsewhere: "Ask Grasp",
+      reshaped: "Ask Grasp",
+    });
+  });
+
+  it("take a call that waits again with core's reason as pressed at once, its reason gone and nothing left to press until core answers, then back with the reason once core refuses it again", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const { decides, step, changed } = await shown([issue, visit], {
+      reasons: { [issue.id]: "permission.denied" },
+      answer: async () => await promise,
+    });
+    const reason = "This App or agent has no permission to do that.";
+    const before = {
+      reason: pageText().includes(reason),
+      approve: approves().find(({ name }) => name === "Approve: Create issue")
+        ?.usable,
+    };
+    await press("Approve: Create issue");
+    const pressed = {
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      reason: pageText().includes(reason),
+      answers: answersOf().filter((name) => name.endsWith("Create issue")),
+    };
+    // Core says what waits changed before it answers: that read is older
+    // than the press, which stands.
+    await changed();
+    const meanwhile = answersOf().filter((name) =>
+      name.endsWith("Create issue")
+    );
+    const [first] = step.calls;
+    if (first !== undefined) {
+      first.state = "decided";
+    }
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+    // Refused as it ran, again: it waits with core's reason.
+    if (first !== undefined) {
+      first.state = "waiting";
+    }
+    await changed();
+    await later(pauseMs);
+
+    expect({
+      before,
+      pressed,
+      meanwhile,
+      decides: decides.length,
+      after: {
+        reason: pageText().includes(reason),
+        approve: approves().find(({ name }) => name === "Approve: Create issue")
+          ?.usable,
+      },
+    }).toStrictEqual({
+      before: { reason: true, approve: true },
+      pressed: {
+        status: "Create issue: Approved",
+        reason: false,
+        answers: [],
+      },
+      meanwhile: [],
+      decides: 1,
+      after: { reason: true, approve: true },
+    });
+  });
+
+  it("hold every answer a moment once a press changes the card, so the second press of a double click sends nothing, and let them be pressed after", async () => {
+    const { decides } = await shown([issue, visit]);
+    await press("Approve: Create issue");
+    const next = /^Approve: Open a web page/u;
+    const held = approves().find(({ name }) =>
+      name.startsWith("Approve: Open a web page")
+    )?.usable;
+    await pressAtOnce(next);
+    const sent = decides.length;
+    await press(next);
+
+    expect({ held, sent, after: decides.length }).toStrictEqual({
+      held: false,
+      sent: 1,
+      after: 2,
+    });
+  });
+
+  it("drop an App write a read no longer lists, its App's name and request with it, while another waits", async () => {
+    const notes = { ...note, expiresAt: tomorrow() };
+    const tasks: HeldAppCall = {
+      ...notes,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    const { holdApps, changed } = await shown([], { apps: [notes, tasks] });
+    const before = [
+      marks().includes("Notes"),
+      pageText().includes("Invoice sent"),
+    ];
+    // An erasure withdrew it.
+    holdApps([tasks]);
+    await changed();
+
+    expect({
+      before,
+      after: [marks().includes("Notes"), pageText().includes("Invoice sent")],
+      waits: answersOf(),
+    }).toStrictEqual({
+      before: [true, true],
+      after: [false, false],
+      waits: [
+        "Decline: Make a change in this App",
+        "Approve: Make a change in this App",
+      ],
+    });
+  });
+
+  it("show nothing of the App writes while their read is refused, only that they can't be shown, read them again a moment later, and show them once a read lists them", async () => {
+    const { refuse, changed } = await shown([], {
+      apps: [{ ...note, expiresAt: tomorrow() }],
+    });
+    const content = (): boolean[] => [
+      marks().includes("Notes"),
+      pageText().includes("Invoice sent"),
+    ];
+    const neutral = (): boolean =>
+      pageText().includes(
+        "The writes to Apps waiting here can't be shown right now."
+      );
+    const before = content();
+    refuse("apps", "This chat can't be checked against an erasure right now.");
+    await changed();
+    const refused = {
+      content: content(),
+      neutral: neutral(),
+      answers: answersOf(),
+    };
+    await later(6000);
+    const stillRefused = content();
+    refuse("apps");
+    await later(6000);
+
+    expect({
+      before,
+      refused,
+      stillRefused,
+      after: { content: content(), neutral: neutral() },
+    }).toStrictEqual({
+      before: [true, true],
+      refused: { content: [false, false], neutral: true, answers: [] },
+      stillRefused: [false, false],
+      after: { content: [true, true], neutral: false },
+    });
+  });
+
+  it("drop a step's call that connect no longer returns, saying it can only be declined", async () => {
+    const { hold, changed } = await shown([issue]);
+    const before = pageText().includes("Send the invoice");
+    hold([]);
+    await changed();
+
+    expect({
+      before,
+      after: pageText().includes("Send the invoice"),
+      withheld: pageText().includes(
+        "Its details are withheld, so it can only be declined."
+      ),
+      details: [...document.querySelectorAll("button")].some((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Details")
+      ),
+      approves: approves().map(({ usable }) => usable),
+    }).toStrictEqual({
+      before: true,
+      after: false,
+      withheld: true,
+      details: false,
+      approves: [false],
+    });
+  });
+
+  it("show nothing of a step's calls while connect's read is refused, say they can't be shown now, and show them again once a read returns them", async () => {
+    const { refuse, changed, decides } = await shown([email]);
+    const content = (): boolean =>
+      ["ben@acme.test", "Invoice INV-7"].some((words) =>
+        pageText().includes(words)
+      );
+    const before = content();
+    refuse("actions", "Grasp can't be reached right now.");
+    await changed();
+    const refused = {
+      content: content(),
+      unshown: pageText().includes(
+        "Its details can't be shown right now, so it can only be declined."
+      ),
+      answers: answersOf(),
+      approves: approves().map(({ usable }) => usable),
+    };
+    refuse("actions");
+    await later(6000);
+    const after = content();
+    await press("Send: Send an email");
+
+    expect({ before, refused, after, decides }).toStrictEqual({
+      before: true,
+      refused: {
+        content: false,
+        unshown: true,
+        answers: ["Decline: Send an email", "Approve: Send an email"],
+        approves: [false],
+      },
+      after: true,
+      decides: [
+        [{ id: email.id, decision: "approve", inputHash: email.inputHash }],
+      ],
+    });
+  });
+
+  it("show a call connect let lapse as expired, nothing of what it held, while the step hasn't gone on", async () => {
+    const lapsing = { ...issue, endsAt: "2026-11-15T23:00:00.000Z" };
+    const { hold, changed } = await shown([lapsing]);
+    hold([]);
+    await changed();
+
+    expect({
+      status: document.querySelector("output")?.getAttribute("aria-label"),
+      input: pageText().includes("Send the invoice"),
+      answers: answersOf(),
+    }).toStrictEqual({
+      status: "Create issue: Expired",
+      input: false,
+      answers: [],
+    });
+  });
+
+  it("keep why a decision didn't go through on its call when the next step takes the card's place, on every read of it, until it is dismissed", async () => {
+    const page = await shown([issue], {
+      answer: async () => {
+        await Promise.resolve();
+        throw new Error("This step has ended.");
+      },
+    });
+    await press("Approve: Create issue");
+    page.step.step = "call-2";
+    page.step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    page.hold([visit]);
+    await page.changed();
+    // The new step read again, twice.
+    await page.changed();
+    await page.changed();
+    const kept = {
+      reason: pageText().split("This step has ended.").length - 1,
+      statuses: statuses(),
+      input: pageText().includes("Send the invoice"),
+      answers: answersOf(),
+    };
+    await press("Dismiss");
+
+    expect({
+      kept,
+      dismissed: {
+        reason: pageText().includes("This step has ended."),
+        statuses: statuses(),
+      },
+    }).toStrictEqual({
+      kept: {
+        reason: 1,
+        statuses: ["Create issue: Not done"],
+        input: false,
+        answers: [
+          "Decline: Open a web page on example.com",
+          "Approve: Open a web page on example.com",
+        ],
+      },
+      dismissed: { reason: false, statuses: [] },
+    });
+  });
+
+  it("hold every answer a moment when the card first comes, however long after the chat's other answers were read", async () => {
+    const page = await shown([issue], { later: true });
+    const release = page.stall();
+    page.begin();
+    await page.changed();
+    // The chat's other answers were read, and their pause is over, before
+    // core's step answers.
+    await later(pauseMs);
+    release();
+    await settled();
+    const arrived = approves().map(({ usable }) => usable);
+    await later(pauseMs);
+
+    expect({
+      arrived,
+      after: approves().map(({ usable }) => usable),
+    }).toStrictEqual({
+      arrived: [false],
+      after: [true],
+    });
+  });
+
+  it("hold a reason's Dismiss a moment too when the card changes, so a press meant for the row above drops no reason unseen", async () => {
+    const tasks: HeldAppCall = {
+      ...note,
+      id: "held-2",
+      appName: "Tasks",
+      expiresAt: tomorrow(),
+    };
+    const failed = "The App couldn't make that change.";
+    await shown([], {
+      apps: [tasks, { ...note, expiresAt: tomorrow() }],
+      appFailure: failed,
+    });
+    await press("Approve: Make a change in this App, 2 of 2");
+    await press("Approve: Make a change in this App, 1 of 2");
+    const dismiss = button("Dismiss");
+    const held =
+      dismiss.getAttribute("aria-disabled") ?? String(dismiss.disabled);
+    await pressAtOnce("Dismiss");
+    const kept = pageText().split(failed).length - 1;
+    await press("Dismiss");
+
+    expect({
+      held,
+      kept,
+      after: pageText().split(failed).length - 1,
+    }).toStrictEqual({
+      held: "true",
+      kept: 2,
+      after: 1,
+    });
+  });
+
+  it("keep a call whose decision core hasn't answered when the turn ends, and the reason core's answer brings", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const page = await shown([issue], { answer: async () => await promise });
+    await press("Approve: Create issue");
+    page.end();
+    await page.changed();
+    await page.run(false);
+    const meanwhile = document
+      .querySelector("output")
+      ?.getAttribute("aria-label");
+    resolve([
+      { id: issue.id, outcome: "refused", reason: "This step has ended." },
+    ]);
+    await settled();
+
+    expect({
+      meanwhile,
+      reason: pageText().includes("This step has ended."),
+    }).toStrictEqual({ meanwhile: "Create issue: Approved", reason: true });
+  });
+
+  it("keep an App write whose decline core hasn't answered when the turn ends, and why it didn't go through", async () => {
+    const { promise, reject } = Promise.withResolvers<undefined>();
+    const page = await shown([], {
+      apps: [{ ...note, expiresAt: tomorrow() }],
+      appDecline: async () => {
+        await promise;
+      },
+    });
+    await press("Decline: Make a change in this App");
+    page.holdApps([]);
+    page.end();
+    await page.changed();
+    await page.run(false);
+    const meanwhile = document
+      .querySelector("output")
+      ?.getAttribute("aria-label");
+    reject(new Error("Grasp can't be reached right now."));
+    await settled();
+
+    expect({
+      meanwhile,
+      reason: pageText().includes("Grasp can't be reached right now."),
+    }).toStrictEqual({
+      meanwhile: "Make a change in this App: Declined",
+      reason: true,
+    });
+  });
+
+  it("open a lone call's Details closed, whatever the one before it had open", async () => {
+    const page = await shown([issue]);
+    await press("Details: Create issue, 2 more");
+    const before = exactShown() !== undefined;
+    const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
+    page.step.step = "call-2";
+    page.step.calls = [{ id: next.id, state: "waiting", reason: null }];
+    page.hold([next]);
+    await page.changed();
+
+    expect({ before, after: exactShown() }).toStrictEqual({
+      before: true,
+      after: undefined,
+    });
+  });
+
+  it("make the exact input a stop for the keyboard, named, once it is taller than its bound", async () => {
+    // happy-dom lays nothing out: the block's sizes, and the size watch
+    // that reads them as the browser's first does, are given here.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+      function scrollHeight(this: HTMLElement) {
+        return this.tagName === "PRE" ? 900 : 0;
+      }
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+      function clientHeight(this: HTMLElement) {
+        return this.tagName === "PRE" ? 240 : 0;
+      }
+    );
+    vi.stubGlobal(
+      "ResizeObserver",
+      class implements ResizeObserver {
+        readonly #heard: ResizeObserverCallback;
+        #watching = false;
+        constructor(heard: ResizeObserverCallback) {
+          this.#heard = heard;
+        }
+        observe() {
+          this.#watching = true;
+          queueMicrotask(() => {
+            if (this.#watching) {
+              this.#heard([], this);
+            }
+          });
+        }
+        unobserve() {
+          this.#watching = false;
+        }
+        disconnect() {
+          this.#watching = false;
+        }
+      }
+    );
+    await shown([issue]);
+    await press("Details: Create issue, 2 more");
+    const block = document.querySelector("pre");
+
+    expect({
+      focusable: block?.tabIndex,
+      role: block?.getAttribute("role"),
+      name: block?.getAttribute("aria-label"),
+    }).toStrictEqual({
+      focusable: 0,
+      role: "region",
+      name: "Exactly what Grasp sends",
+    });
+  });
+});

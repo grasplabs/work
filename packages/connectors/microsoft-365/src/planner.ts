@@ -149,6 +149,7 @@ const createTask = defineTool({
   ],
   describe: {
     title: "Add a task to Planner",
+    shows: "task",
     fields: [
       { label: "Plan", input: "plan" },
       { label: "Title", input: "title" },

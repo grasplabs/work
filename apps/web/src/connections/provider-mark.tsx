@@ -1,6 +1,5 @@
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { colors, radius, size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
@@ -37,26 +36,30 @@ const styles = stylex.create({
   logo: { width: "60%", height: "60%", objectFit: "contain" },
 });
 
-/** An app's mark, beside its name: decorative, the name says who it is. */
+/**
+ * An app's mark: beside its name, decorative, as the name says who it is;
+ * where nothing beside it names the app (`decorative` false), named by it.
+ */
 export const ProviderMark = ({
   id,
   name,
   logo,
   size = "sm",
+  decorative = true,
 }: {
   /** Its catalog id: a native provider (`microsoft`) or a toolkit's slug. */
   id: string;
   name: string;
   logo: string | null;
   size?: MarkSize;
+  decorative?: boolean;
 }) => {
-  const { t } = useLingui();
   const [missing, setMissing] = useState<string>();
   const image = logo === null || logo === missing ? undefined : logo;
   if (image === undefined) {
     return (
       <BrandIcon
-        decorative
+        decorative={decorative}
         name={name}
         logo={logo === null && isBrand(id) ? brands[id].logo : undefined}
         size={size}
@@ -64,9 +67,12 @@ export const ProviderMark = ({
     );
   }
   return (
-    <span aria-hidden="true" {...stylex.props(styles.tile, styles[size])}>
+    <span
+      aria-hidden={decorative || undefined}
+      {...stylex.props(styles.tile, styles[size])}
+    >
       <img
-        alt={t`${name} logo`}
+        alt={name}
         decoding="async"
         loading="lazy"
         onError={() => {

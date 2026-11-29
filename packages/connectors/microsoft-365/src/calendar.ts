@@ -391,6 +391,7 @@ const createEvent = defineTool({
   ],
   describe: {
     title: "Put an event in your calendar",
+    shows: "event",
     fields: [
       { label: "Calendar", input: "mailbox" },
       { label: "Title", input: "subject" },

@@ -70,19 +70,21 @@ export const toolRules = (
 
 /**
  * A tool's action name in plain words: `GMAIL_SEND_EMAIL` reads "Send
- * email", `mail.list` reads "Mail list". The provider's own words, so not
- * translated.
+ * email", `LINEAR_CREATE_LINEAR_ISSUE` "Create issue", `mail.list` "Mail
+ * list". The app's own name is left out wherever it stands as a word, as
+ * its mark and name are shown beside it, and lowercased it would misspell
+ * a brand. The provider's own words, so not translated.
  */
 export const toolWords = (name: string, app: string): string => {
-  const prefix = `${app.replaceAll(/[^a-z0-9]/giu, "").toUpperCase()}_`;
-  const bare = name.toUpperCase().startsWith(prefix)
-    ? name.slice(prefix.length)
-    : name;
-  const words = bare
+  const own = app.replaceAll(/[^a-z0-9]/giu, "").toLowerCase();
+  const all = name
     .replaceAll(/[._-]+/gu, " ")
     .replaceAll(/(?<lower>[a-z])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .split(/\s+/u);
+  const kept = all.filter((word) => own === "" || word !== own);
+  const words = (kept.length === 0 ? all : kept).join(" ");
   return words === ""
     ? name
     : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

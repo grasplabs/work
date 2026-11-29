@@ -80,7 +80,10 @@ const thread = async (
   /** The question on its way, as the page passes it. */
   pending?: PendingQuestion,
   /** The connections' names, by ID, as the page passes them. */
-  sourceNames?: ReadonlyMap<string, { name: string; provider: string }>
+  sourceNames?: ReadonlyMap<
+    string,
+    { name: string; provider: string; logo: string | null }
+  >
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -1138,7 +1141,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      new Map([["conn-1", { name: "Gmail", provider: "gmail" }]])
+      new Map([["conn-1", { name: "Gmail", provider: "gmail", logo: null }]])
     );
     await openSteps();
     await act(async () => {

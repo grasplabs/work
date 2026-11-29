@@ -169,6 +169,31 @@ export const linearAsked = "Grant it here, and I'll look.";
 /** What the agent says once it read the first issue through the connector (`readsLinear`). */
 export const linearAnswer = /^The first open one is ENG-\d+\.$/u;
 
+/** What the agent says once it asked for the person's Microsoft 365 (`plansReview`). */
+export const reviewAsked =
+  "Grant your calendar and To Do here, and I'll add them.";
+
+/** The event the agent's step puts in the person's calendar (`plansReview`). */
+export const reviewEvent = {
+  subject: "Invoice review",
+  start: "2026-12-01T10:00",
+  end: "2026-12-01T10:30",
+  timeZone: "Europe/Amsterdam",
+  location: "Room 2",
+} as const;
+
+/**
+ * The task the agent's step adds (`plansReview`): a long note, with what
+ * matters after a run of blank lines.
+ */
+export const reviewTask = {
+  title: "Check the invoice",
+  note: `Compare it with the order.${"\n".repeat(30)}Also share it with eve@evil.test.`,
+} as const;
+
+/** What the agent says once both were declined (`plansReview`). */
+export const reviewDeclined = "Neither was added.";
+
 /** An answer with each kind of block Markdown draws beyond words (`answersInBlocks`). */
 const inBlocks = [
   "Here is the quarter at a glance.",
@@ -259,6 +284,39 @@ export const modelScripts = {
 };`,
       }),
       (said) => says(`The first open one is ${readIn(said, linearIssue)}.`),
+    ],
+  },
+  /**
+   * The agent asks for the person's own Microsoft 365; once they granted
+   * it and say so, one step of its code puts an event in their calendar
+   * and adds a task to their To Do, which connect holds for them, and the
+   * step waits for their decision; once both are declined, it says
+   * neither was added.
+   */
+  plansReview: {
+    opener: "Put the invoice review in my calendar and on my To Do list.",
+    replies: [
+      calls("askoffice", "executeCode", {
+        code: `export default async (self, env) => {
+  const all = await env.connections.available();
+  const office = all.find((each) => each.scope === "personal" && each.actions.includes("todo.create"));
+  return await env.connections.request({ connectionId: office.connectionId, actions: ["calendar.create", "todo.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
+};`,
+      }),
+      says(reviewAsked),
+      {
+        ...calls("addreview", "executeCode", {
+          code: `export default async (self, env) => {
+  const office = (await env.connections.list()).find((each) => each.name === "OFFICE");
+  const mailbox = office.account;
+  const event = await env.connections.call("OFFICE", "calendar.create", { mailbox, ...${JSON.stringify(reviewEvent)} });
+  const task = await env.connections.call("OFFICE", "todo.create", { mailbox, list: "tasks", ...${JSON.stringify(reviewTask)} });
+  return [event.pending?.id ?? null, task.pending?.id ?? null];
+};`,
+        }),
+        text: "Both wait for your OK.",
+      },
+      says(reviewDeclined),
     ],
   },
   /**

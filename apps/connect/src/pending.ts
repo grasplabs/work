@@ -270,6 +270,7 @@ export const descriptionOf = (
       ];
     }),
     complete: Object.keys(held).every((key) => shown.has(key)),
+    ...(describe.shows === undefined ? {} : { shows: describe.shows }),
   };
 };
 
