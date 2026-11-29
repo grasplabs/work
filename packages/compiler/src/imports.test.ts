@@ -1,13 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rewriteImports } from "./imports.ts";
-import { kitModuleName, packageModuleName } from "./kit.ts";
+import { oxcWasmModule } from "../oxc-wasm/wasm.ts";
+import {
+  iconsModuleCode,
+  pageIconsModule,
+  rewriteImports,
+  rewritePackageImports,
+} from "./imports.ts";
+import { iconFactory, kitModuleName, packageModuleName } from "./kit.ts";
 import type { Kit } from "./kit.ts";
+import { startOxc } from "./oxc.ts";
 
-/** A kit that provides recharts, as the release's does (build.ts). */
+startOxc(await oxcWasmModule());
+
+/** A kit that provides recharts and two icons, as the release's does (build.ts). */
 const kit: Kit = {
   imports: ["react", "recharts"],
-  icons: {},
+  icons: {
+    Inbox: "inbox",
+    InboxIcon: "inbox",
+    House: "house",
+    HouseIcon: "house",
+  },
+  iconData: {
+    inbox: '{"name":"inbox","size":24,"node":[]}',
+    house: '{"name":"house","size":24,"node":[]}',
+  },
   stylesheets: {},
   moduleCandidates: {},
   moduleImports: {},
@@ -19,7 +37,11 @@ const kit: Kit = {
 describe("a page's imports", () => {
   it("take recharts from the kit, where the kit's chart has it, even beside an approved copy", () => {
     const approvedCopy = packageModuleName("recharts", "a".repeat(64));
-    const imported = { app: new Set<string>(), kit: new Set<string>() };
+    const imported = {
+      app: new Set<string>(),
+      kit: new Set<string>(),
+      icons: new Set<string>(),
+    };
 
     const code = rewriteImports(
       'import { Bar } from "recharts";\nexport const Chart = Bar;\n',
@@ -38,5 +60,87 @@ describe("a page's imports", () => {
       kit: [kitModuleName("recharts")],
       app: [],
     });
+  });
+
+  it("take lucide-react's icons from the build's icons module, by the names they are imported and exported under", () => {
+    const imported = {
+      app: new Set<string>(),
+      kit: new Set<string>(),
+      icons: new Set<string>(),
+    };
+
+    const code = rewriteImports(
+      'import { InboxIcon as Mail, House } from "lucide-react";\nexport { InboxIcon } from "lucide-react";\nexport const icons = [Mail, House];\n',
+      "src/routes/index.tsx",
+      new Set(),
+      kit,
+      imported
+    );
+
+    expect({
+      code,
+      app: [...imported.app],
+      kit: [...imported.kit],
+      icons: [...imported.icons].toSorted(),
+    }).toStrictEqual({
+      code: `import{InboxIcon as Mail,House as House}from${JSON.stringify(pageIconsModule)};\nexport{InboxIcon as InboxIcon}from${JSON.stringify(pageIconsModule)};\nexport const icons = [Mail, House];\n`,
+      app: [pageIconsModule],
+      kit: [],
+      icons: ["House", "InboxIcon"],
+    });
+  });
+
+  it("make each icon once, under every name a build imports it by, the same bytes for the same icons", () => {
+    const code = iconsModuleCode(
+      ["InboxIcon", "House", "Inbox", "InboxIcon"],
+      kit
+    );
+
+    expect({
+      code,
+      again: iconsModuleCode(["Inbox", "InboxIcon", "House"], kit) === code,
+    }).toStrictEqual({
+      code: [
+        `import{createLucideIcon as c}from${JSON.stringify(kitModuleName(iconFactory))};`,
+        `const i0=c(${kit.iconData.house ?? ""});export{i0 as House};`,
+        `const i1=c(${kit.iconData.inbox ?? ""});export{i1 as Inbox,i1 as InboxIcon};`,
+      ].join("\n"),
+      again: true,
+    });
+  });
+
+  it("point an approved package at React's modules of the kit alone, never at its lucide-react", () => {
+    const withModules: Kit = {
+      ...kit,
+      moduleImports: {
+        [kitModuleName("react")]: ["kit~react.js"],
+        [kitModuleName(iconFactory)]: ["kit~base.js"],
+      },
+    };
+    const imported = {
+      app: new Set<string>(),
+      kit: new Set<string>(),
+      icons: new Set<string>(),
+    };
+
+    const react = rewritePackageImports(
+      'import { useState } from "react";\nexport const use = useState;\n',
+      withModules,
+      imported
+    );
+
+    expect({
+      react: react.includes(JSON.stringify(kitModuleName("react"))),
+      kit: [...imported.kit],
+    }).toStrictEqual({ react: true, kit: [kitModuleName("react")] });
+    expect(() =>
+      rewritePackageImports(
+        'import { createLucideIcon } from "lucide-react";\nexport const make = createLucideIcon;\n',
+        withModules,
+        imported
+      )
+    ).toThrow(
+      "An approved package imports lucide-react, which neither it nor the kit has."
+    );
   });
 });

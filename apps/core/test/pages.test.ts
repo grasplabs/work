@@ -1,10 +1,16 @@
-import { kitFileCode, kitFiles } from "@grasp-os/compiler";
-import { compatibilityDate } from "@grasp-os/shared/runtime";
+import {
+  appModuleName,
+  kitFileCode,
+  kitFiles,
+  kitModuleName,
+  pageIcons,
+} from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildKeepMs, buildPages, sweepBuilds } from "../src/pages.ts";
+import { evaluate, reexported } from "./page-frames.ts";
 
 /** A sample App: two pages on the kit, sharing one of its own components. */
 const sampleApp: Record<string, string> = {
@@ -85,17 +91,9 @@ const kitModulesNamed = async (
     if (!Object.hasOwn(modules, name)) {
       // oxlint-disable-next-line no-await-in-loop -- one file after another
       const code = modules[own] ?? (await kitCodeOf(name));
-      const [imports, exports] = parse(code);
+      const [imports] = parse(code);
       modules[own] = code;
-      modules[name] = [
-        `export * from "${own}";`,
-        ...(exports.some(
-          (exported) =>
-            exported.type !== "reexport-all" && exported.name === "default"
-        )
-          ? [`export { default } from "${own}";`]
-          : []),
-      ].join("\n");
+      modules[name] = reexported(own, code);
       queue.push(
         ...imports.flatMap(({ specifier }) =>
           typeof specifier === "string" ? [specifier] : []
@@ -104,33 +102,6 @@ const kitModulesNamed = async (
     }
   }
   return modules;
-};
-
-/**
- * Loads modules into a fresh isolate, as a page does with an import map,
- * and says what `imports` evaluate to there.
- */
-const evaluate = async (
-  code: Record<string, string>,
-  imports: string[]
-): Promise<unknown> => {
-  const modules = Object.fromEntries(
-    Object.entries(code).map(([name, js]) => [name, { js }])
-  );
-  const probe = `${imports.map((name, index) => `import * as m${index} from "${name}";`).join("\n")}
-export default {
-  fetch: () => Response.json({
-${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries(m${index}).map(([key, value]) => [key, typeof value])),`).join("\n")}
-  }),
-};`;
-  const worker = env.LOADER.load({
-    compatibilityDate,
-    mainModule: "probe.js",
-    modules: { ...modules, "probe.js": probe },
-    globalOutbound: null,
-  });
-  const response = await worker.getEntrypoint().fetch("https://probe/");
-  return await response.json();
 };
 
 /**
@@ -215,15 +186,37 @@ describe("page builds", { timeout: 60_000 }, () => {
     expect(built.css).toContain("--primary:");
   });
 
-  it("names only the kit modules the App needs", async () => {
-    const built = await buildPages(env, sampleApp, "app-test");
+  it("names only the kit modules the App needs, and holds the icons its pages draw in one module of its own", async () => {
+    const built = await buildPages(
+      env,
+      {
+        ...sampleApp,
+        // No route reaches it: its icon stays out.
+        "src/components/unused.tsx":
+          'import { HouseIcon } from "lucide-react";\nexport const Unused = () => <HouseIcon />;\n',
+      },
+      "app-test"
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.diagnostics, null, 2));
+    }
+    const icons = built.modules[appModuleName(pageIcons.path)] ?? "";
 
-    expect(built.ok && kitModulesOf(built)).toContain(
-      "lucide-react~icons~inbox.js"
-    );
-    expect(built.ok && kitModulesOf(built)).not.toContain(
-      "lucide-react~icons~house.js"
-    );
+    expect({
+      dialog: kitModulesOf(built).includes(
+        kitModuleName("@grasp-os/app-kit/components/dialog")
+      ),
+      icons: [...icons.matchAll(/"name":"(?<icon>[a-z-]+)"/gu)].map(
+        (match) => match.groups?.icon
+      ),
+      exported: [...icons.matchAll(/i\d+ as (?<name>\w+)/gu)].map(
+        (match) => match.groups?.name
+      ),
+    }).toStrictEqual({
+      dialog: false,
+      icons: ["inbox", "mail"],
+      exported: ["InboxIcon", "MailIcon"],
+    });
   });
 
   it("loads what the App's routes reach from their route tree, and nothing else of the App", async () => {
@@ -244,6 +237,7 @@ describe("page builds", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       entry: "app~src~routeTree.gen.js",
       modules: [
+        appModuleName(pageIcons.path),
         "app~src~components~greeting.js",
         "app~src~components~icons.js",
         "app~src~routeTree.gen.js",

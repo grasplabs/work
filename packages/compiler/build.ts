@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   EXIT_CRASHED,
@@ -59,6 +59,7 @@ import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
+  iconFactory,
   kitFilePath,
   kitModule,
   typesModule,
@@ -325,64 +326,59 @@ const sdkEntries = (extra: readonly string[] = []): Entry[] =>
   }));
 
 /**
- * Where an icon's entry is built from: a copy of its module (`iconCopies`).
- * The kit's own components import the module itself, which goes in their
- * file; a page's icon is then a file of its own, importing what draws an
- * icon from the file listed first that has it (`kitChunks`), which never
- * imports an icon's file back. A few hundred bytes twice, for the score
- * of icons the kit's components draw.
+ * lucide-react's icons: each export name App code imports one by, the
+ * name of its icon, and each icon's data (`Kit.iconData`), as its own
+ * module has it. Its index re-exports every icon module, one line each:
+ * `export { default as A, default as B } from './icons/a.mjs';`. Icons
+ * are no modules of the kit's: a page's are a module of its build
+ * (`pageIcons`), made from their data.
  */
-const iconCopyPrefix = "\0kit-icon:";
-
-/** Loads each icon's entry (`iconCopyPrefix`): its module's code, its imports resolved from where that is. */
-const iconCopies: Plugin = {
-  name: "kit-icon-copies",
-  enforce: "pre",
-  async resolveId(source, importer, options) {
-    if (source.startsWith(iconCopyPrefix)) {
-      return source;
-    }
-    return importer?.startsWith(iconCopyPrefix) === true
-      ? await this.resolve(source, importer.slice(iconCopyPrefix.length), {
-          ...options,
-          skipSelf: true,
-        })
-      : null;
-  },
-  load: (id) =>
-    id.startsWith(iconCopyPrefix)
-      ? readText(id.slice(iconCopyPrefix.length))
-      : null,
-};
-
-/**
- * lucide-react's icons, one module each (a copy, `iconCopyPrefix`), and
- * the export names App code imports them by. Its index re-exports every
- * icon module, one line each:
- * `export { default as A, default as B } from './icons/a.mjs';`.
- */
-const iconEntries = (): { entries: Entry[]; icons: Kit["icons"] } => {
+const lucideIcons = async (): Promise<Pick<Kit, "icons" | "iconData">> => {
   const dir = realpathSync(path.join(modules, "lucide-react"));
   const index = path.join(dir, manifestOf(dir).module ?? "");
   const lines = readText(index).matchAll(
     /^export \{ (?<names>[^}]+) \} from '\.\/icons\/(?<file>[\w-]+)\.mjs';$/gmu
   );
-  const entries: Entry[] = [];
   const icons: Kit["icons"] = {};
+  const files = new Set<string>();
   for (const [, names = "", file = ""] of lines) {
-    const specifier = `lucide-react/icons/${file}`;
-    entries.push({
-      specifier,
-      id: `${iconCopyPrefix}${path.join(path.dirname(index), "icons", `${file}.mjs`)}`,
-    });
+    files.add(file);
     for (const name of names.split(", ")) {
-      icons[name.split(" as ").at(-1) ?? name] = kitModuleName(specifier);
+      icons[name.split(" as ").at(-1) ?? name] = file;
     }
   }
-  if (entries.length === 0) {
+  if (files.size === 0) {
     throw new Error(`No icons found in ${index}`);
   }
-  return { entries, icons };
+  const iconData: Kit["iconData"] = {};
+  const iconSchema = z.object({
+    __iconData: z.looseObject({ name: z.string() }),
+  });
+  for (const file of files) {
+    const url = pathToFileURL(
+      path.join(path.dirname(index), "icons", `${file}.mjs`)
+    );
+    // oxlint-disable-next-line no-await-in-loop -- each loads in a moment, from disk
+    const { __iconData: data } = iconSchema.parse(await import(url.href));
+    iconData[file] = JSON.stringify(data);
+  }
+  return { icons, iconData };
+};
+
+/**
+ * The kit's module of lucide-react (`iconFactory`): its `createLucideIcon`
+ * alone, which draws every icon from its data, as the kit's components'
+ * do, with the one `LucideProvider` context they share.
+ */
+const iconFactoryId = "\0kit-icon-factory";
+
+const iconFactoryModule: Plugin = {
+  name: "kit-icon-factory",
+  resolveId: (id) => (id === iconFactoryId ? id : null),
+  load: (id) =>
+    id === iconFactoryId
+      ? 'export { createLucideIcon } from "lucide-react";'
+      : null,
 };
 
 /**
@@ -703,9 +699,10 @@ const component = (name: string): string =>
  * The files the kit ships as, each holding the entries listed, in this
  * order, and what of their code no entry listed before reaches: a page
  * loads the files of the entries it imports, and of the files those
- * import. An entry listed nowhere (an icon, each a few hundred bytes) is
- * a file of its own, as is code only `import()` reaches (a code block's
- * languages), loaded only when asked for.
+ * import. Every entry is listed (the build fails on one that isn't); code
+ * only `import()` reaches (a code block's languages) is a file of its
+ * own, loaded only when asked for. Icons are no entries: a page's are a
+ * module of its own build (`pageIcons`).
  *
  * A file per entry and per piece of code two entries share made a page
  * of a dozen components load about a hundred files; one file for the kit
@@ -739,6 +736,8 @@ const kitChunks: Readonly<Record<string, readonly string[]>> = {
   runtime: [pageRuntime, routerSpecifier, pageSdk],
   base: [
     "@grasp-os/app-kit/lib/utils",
+    // What draws a page's icons (`pageIcons`), and the kit's own.
+    iconFactory,
     "@grasp-os/app-kit/hooks/use-mobile",
     "@grasp-os/app-kit/hooks/use-settled",
     ...[
@@ -830,7 +829,9 @@ interface KitChunk {
 
 /**
  * The kit's files for `entries` (`kitChunks`), in their order, each with
- * the entries it holds; then one for each entry `kitChunks` doesn't list.
+ * the entries it holds. Fails for an entry `kitChunks` doesn't list: a
+ * file of its own would be one more request for every page that uses it,
+ * and the kit's files are few by design (`kitFileBudget`).
  */
 const kitChunksOf = (entries: readonly Entry[]): KitChunk[] => {
   const listed = new Set(Object.values(kitChunks).flat());
@@ -843,19 +844,18 @@ const kitChunksOf = (entries: readonly Entry[]): KitChunk[] => {
   if (unknown.length > 0) {
     throw new Error(`The kit has no entry ${unknown.join(", ")}`);
   }
-  const grouped = Object.entries(kitChunks).flatMap(([name, specifiers]) => {
+  const unlisted = entries.filter(({ specifier }) => !listed.has(specifier));
+  if (unlisted.length > 0) {
+    throw new Error(
+      `List ${unlisted.map(({ specifier }) => specifier).join(", ")} in the file of the kit's it belongs with (kitChunks).`
+    );
+  }
+  return Object.entries(kitChunks).flatMap(([name, specifiers]) => {
     const members = entries.filter(({ specifier }) =>
       specifiers.includes(specifier)
     );
     return members.length === 0 ? [] : [{ name: `kit~${name}`, members }];
   });
-  const alone = entries
-    .filter(({ specifier }) => !listed.has(specifier))
-    .map((entry) => ({
-      name: kitModuleName(entry.specifier).slice(0, -".js".length),
-      members: [entry],
-    }));
-  return [...grouped, ...alone];
 };
 
 /** Where a file of several modules (`KitChunk`) is built from: a module that re-exports them. */
@@ -992,12 +992,12 @@ interface KitBuild {
 }
 
 /**
- * The kit's modules: React, `@grasp-os/app-kit` and lucide-react's icons, built
- * together so they share one React and one copy of every dependency, into
- * the files `kitChunks` says. Files are named flat (`kit~base.js`,
- * `lucide-react~icons~inbox.js`, `kit~….js` for what only `import()`
- * reaches), and import each other by that name instead of by relative
- * path; an entry is the name of the file that holds it.
+ * The kit's modules: React, `@grasp-os/app-kit` and what draws lucide-react's
+ * icons, built together so they share one React and one copy of every
+ * dependency, into the files `kitChunks` says. Files are named flat
+ * (`kit~base.js`, `kit~….js` for what only `import()` reaches), and import
+ * each other by that name instead of by relative path; an entry is the
+ * name of the file that holds it.
  */
 const buildKitModules = async (
   entries: Entry[],
@@ -1020,7 +1020,7 @@ const buildKitModules = async (
       reactFamily(preview ? "development" : "production"),
       reactCompiler,
       withoutDomAtLoad,
-      iconCopies,
+      iconFactoryModule,
       kitChunking(chunks, reaches),
     ],
     build: {
@@ -2136,15 +2136,35 @@ const filesOf = ({ code, imports, lazy }: KitBuild): KitFiles => {
   };
 };
 
-/** Each file of the kits' code, under the path a release keeps it at (`kitFilePath`). */
+/**
+ * The most files the two kits may ship, together, a file both have once.
+ * Each is a static asset of the release, listed in its manifest twice,
+ * uploaded and checked as it is published, and a request for a page that
+ * loads it: a file per icon made them 3,758, and the manifest 1.6 MB, past
+ * the 1 MB the admin took (26.11.953). They are some 60 (`kitChunks`).
+ */
+const kitFileBudget = 100;
+
+/**
+ * Each file of the kits' code, under the path a release keeps it at
+ * (`kitFilePath`). Fails past `kitFileBudget`.
+ */
 const kitChunkFiles = (
   ...builds: readonly KitBuild[]
-): Record<string, string> =>
-  Object.fromEntries(
+): Record<string, string> => {
+  const files = Object.fromEntries(
     builds.flatMap(({ code }) =>
       Object.values(code).map((text) => [kitFilePath(fileNameOf(text)), text])
     )
   );
+  const count = Object.keys(files).length;
+  if (count > kitFileBudget) {
+    throw new Error(
+      `The kits would ship ${count} files, more than the ${kitFileBudget} a release takes (kitFileBudget): put what made them in the kit's files (kitChunks), not a file each.`
+    );
+  }
+  return files;
+};
 
 /** The module core imports the compiler's version from, as `#version`. */
 const releaseVersionModule = path.join(dist, "version.js");
@@ -2247,7 +2267,6 @@ const buildAppCompiler = async (
 ): Promise<void> => {
   // The kit's sources compile on oxc.wasm, as App code does.
   startOxc(await oxcWasmModule());
-  const { entries: icons, icons: iconNames } = iconEntries();
   const components = appKitEntries();
   const react = reactSpecifiers.map((specifier) => ({
     specifier,
@@ -2259,12 +2278,13 @@ const buildAppCompiler = async (
     id: realpathSync(fileURLToPath(import.meta.resolve(routerSpecifier))),
   };
   const charts = chartsEntry();
+  const iconEntry = { specifier: iconFactory, id: iconFactoryId };
   const kitBuild = await buildKitModules([
     ...react,
     router,
     charts,
     ...components,
-    ...icons,
+    iconEntry,
     ...sdkEntries(),
   ]);
   // The preview kit (spec 19.2.1): the same entries, React's development
@@ -2275,7 +2295,7 @@ const buildAppCompiler = async (
       router,
       charts,
       ...components,
-      ...icons,
+      iconEntry,
       ...sdkEntries([previewRefresh, previewRuntime]),
     ],
     "preview"
@@ -2306,7 +2326,7 @@ const buildAppCompiler = async (
   const typeSources = collectTypes(typed);
   const kit: Kit = {
     imports,
-    icons: iconNames,
+    ...(await lucideIcons()),
     stylesheets,
     moduleCandidates: candidatesByEntry(kitBuild.reaches),
     moduleImports: kitBuild.imports,

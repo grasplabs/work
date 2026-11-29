@@ -53,6 +53,8 @@ import {
   rewriteAppCodeImports,
   rewriteCodeImports,
   generatedWorkflowCode,
+  iconsModuleCode,
+  pageIconsModule,
   rewriteImports,
   rewritePackageImports,
   pageTypeImportError,
@@ -86,6 +88,7 @@ import {
 import {
   appModuleName,
   bundledPackagesOf,
+  iconFactory,
   packageEntriesOf,
   kitModuleName,
   packageModulesByName,
@@ -303,7 +306,11 @@ const compileFile = (
   if (errors.length > 0) {
     return { errors, calls };
   }
-  const imported: ModuleImports = { app: new Set(), kit: new Set() };
+  const imported: ModuleImports = {
+    app: new Set(),
+    kit: new Set(),
+    icons: new Set(),
+  };
   try {
     const code = rewriteImports(transformed.code, path, files, kit, imported);
     const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
@@ -397,6 +404,7 @@ const transformSource = (
       code: result.code,
       app: [...result.imported.app],
       kit: [...result.imported.kit],
+      icons: [...result.imported.icons],
       // The references' and the route tree's classes are the host's.
       candidates:
         path === pageReferences.path || path === routeTreePath
@@ -548,7 +556,11 @@ const addPackageModules = (
   imports: Map<string, ModuleImports>
 ): Diagnostic[] =>
   [...packages].flatMap(([name, code]) => {
-    const imported: ModuleImports = { app: new Set(), kit: new Set() };
+    const imported: ModuleImports = {
+      app: new Set(),
+      kit: new Set(),
+      icons: new Set(),
+    };
     try {
       modules[name] = rewritePackageImports(code, kit, imported);
       imports.set(name, imported);
@@ -557,6 +569,32 @@ const addPackageModules = (
       return [problem("imports", messageOf(error))];
     }
   });
+
+/**
+ * Adds the build's icons module (`pageIcons`) to its `modules` and
+ * `imports`, holding every icon the modules its route tree (`entry`)
+ * reaches import, when they import any: one module for every page, made
+ * afresh by every build, as the route tree is. A file no page reaches
+ * draws nothing, so its icons stay out.
+ */
+const addIconsModule = (
+  entry: string,
+  modules: Record<string, string>,
+  imports: Map<string, ModuleImports>
+): void => {
+  const icons = closureOf(
+    [entry],
+    (name) => imports.get(name)?.app ?? []
+  ).flatMap((name) => [...(imports.get(name)?.icons ?? [])]);
+  if (icons.length > 0) {
+    modules[pageIconsModule] = iconsModuleCode(icons, kit);
+    imports.set(pageIconsModule, {
+      app: new Set(),
+      kit: new Set([kitModuleName(iconFactory)]),
+      icons: new Set(),
+    });
+  }
+};
 
 /**
  * Each approved package entry as a module of no declared types, for a
@@ -720,7 +758,11 @@ export const buildPagesIncrementally = async (
   const take = (record: ModuleRecord): void => {
     const name = appModuleName(record.path);
     modules[name] = record.code;
-    imports.set(name, { app: new Set(record.app), kit: new Set(record.kit) });
+    imports.set(name, {
+      app: new Set(record.app),
+      kit: new Set(record.kit),
+      icons: new Set(record.icons),
+    });
     candidates.push(...record.candidates);
     if (record.calls.length > 0) {
       calls[record.path] = record.calls;
@@ -807,11 +849,12 @@ export const buildPagesIncrementally = async (
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
+  const entry = appModuleName(routeTreePath);
+  addIconsModule(entry, modules, imports);
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
   const css = await buildCss(candidates, kitModules);
-  const entry = appModuleName(routeTreePath);
   return done(
     {
       ok: true,
