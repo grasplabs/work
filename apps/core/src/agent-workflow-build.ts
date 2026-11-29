@@ -3,6 +3,7 @@ import { decisionLimits } from "@grasp-os/shared/decisions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import type { Subject } from "@grasp-os/shared/subject";
 import {
   catalogBindingKinds,
   workflowResourceErrors,
@@ -104,8 +105,8 @@ import {
 // - Its record. Every call is audited as `agent.call`, and what it changes
 //   (a draft saved, a permission requested) as the agent
 //   acting for the person (`buildingAs` sets the actor); each edit is a
-//   checkpoint naming the chat, its turn and code step, so the chat shows
-//   what it worked on (drafts.ts, `chatWork`).
+//   checkpoint naming the chat, its turn and code step, and the chat's
+//   work (chat-work.ts), so the chat shows what it worked on.
 
 /** A draft, as the agent reads it: without the editor's diagram. */
 export interface AgentWorkflowDraft {
@@ -171,17 +172,19 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
   };
 
   /**
-   * The chat whose agent writes, with the turn and code step that write,
-   * from the run's own record: never what the run's code says.
+   * The chat whose agent writes `subject`, with the turn and code step
+   * that write, from the run's own record: never what the run's code
+   * says. The chat keeps it as its work as it answers (chat-work.ts).
    */
-  async #writer(): Promise<ChatWriter> {
+  readonly #writer = async (subject: Subject): Promise<ChatWriter> => {
     const { workspaceId, chatId, personId, runId } = this.ctx.props;
     const run = await chatSession(this.env, { workspaceId, chatId }).codeRunOf(
       personId,
-      runId
+      runId,
+      subject
     );
     return { workspaceId, chatId, ...run };
-  }
+  };
 
   /**
    * The host catalog's contracts with their terms: what a definition can
@@ -231,7 +234,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
             by,
             workflow,
             { revision, source },
-            { chat: await this.#writer(), admit: this.#admit }
+            { chat: this.#writer, admit: this.#admit }
           )
         );
       },
@@ -270,7 +273,7 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
             by,
             workflow,
             { revision, edit: operation },
-            { chat: await this.#writer(), admit: this.#admit }
+            { chat: this.#writer, admit: this.#admit }
           )
         );
       },

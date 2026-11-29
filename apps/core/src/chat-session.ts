@@ -30,6 +30,7 @@ import type {
   ChatRating,
   ChatStopped,
   ChatToolEvent,
+  ChatWork,
 } from "@grasp-os/shared/chat";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -38,6 +39,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { modelEfforts } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
+import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -149,6 +151,7 @@ import type {
 } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
+import { ChatWorkRecord } from "./chat-work.ts";
 import { codeLimits, codeRuntime } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import migrations from "./db/chat/migrations/migrations.js";
@@ -426,6 +429,9 @@ export class ChatSession extends DurableObject<Env> {
   readonly #runs = new ChatCodeRuns(this.#db, this.ctx.storage, () =>
     this.#ref()
   );
+
+  /** What the chat worked on (chat-work.ts). */
+  readonly #worked = new ChatWorkRecord(this.#db, this.ctx.storage);
 
   #opened: Promise<ChatHarness> | undefined;
 
@@ -1503,15 +1509,47 @@ export class ChatSession extends DurableObject<Env> {
 
   /**
    * The turn and code step of the chat's code run `runId`, from the run's
-   * own record: what a draft's checkpoint names, never what the run's
-   * code says. Nulls for a run that isn't there.
+   * own record, for a write of `subject`'s draft the run makes: what the
+   * draft's checkpoint names, never what the run's code says. Kept as the
+   * chat's work in the same step, before it answers (chat-work.ts), so no
+   * write lands as the chat's that its work doesn't list. Nulls for a run
+   * that isn't there.
    */
   async codeRunOf(
     personId: string,
-    runId: string
+    runId: string,
+    subject: Subject
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.#ownedBy(personId);
-    return this.#runs.codeRunOf(runId);
+    const run = this.#runs.codeRunOf(runId);
+    this.#worked.keep(subject, run);
+    return run;
+  }
+
+  /**
+   * Keeps `subject`, which Build it just made from the chat's plan
+   * `callId` (chats-rpc.ts), as the chat's work, before its agent writes
+   * a thing: so the chat lists it the moment it is made.
+   */
+  async keepMade(
+    personId: string,
+    subject: Subject,
+    callId: string
+  ): Promise<void> {
+    await this.#ownedBy(personId);
+    this.#worked.keep(subject, { turnId: null, callId });
+  }
+
+  /** What the chat worked on, the latest first (`ChatsApi.worked`). */
+  async worked(personId: string): Promise<ChatWork[]> {
+    await this.#ownedBy(personId);
+    return this.#worked.list();
+  }
+
+  /** What the chat's turn `turnId` worked on (agent-builds.ts `turnCheck`). */
+  async turnWorked(personId: string, turnId: string): Promise<Subject[]> {
+    await this.#ownedBy(personId);
+    return this.#worked.ofTurn(turnId);
   }
 
   /**

@@ -5,6 +5,7 @@
  * release.
  */
 import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import { subjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -12,6 +13,7 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 import { codeRunStatuses } from "../../code-run-statuses.ts";
@@ -196,3 +198,25 @@ export const toolEvents = sqliteTable("tool_events", {
   event: text().notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+/**
+ * What the chat worked on (chat-work.ts): each App or workflow its agent
+ * set out to write, or its Build it made, once, as it last did: in turn
+ * `turn_id` (null for Build it), in the code step or plan `call_id` the
+ * chat's thread shows it in, at `at`. `id` is the order it last did so
+ * in, the latest highest.
+ */
+export const work = sqliteTable(
+  "work",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    subjectKind: text("subject_kind", { enum: subjectKinds }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    turnId: text("turn_id"),
+    callId: text("call_id"),
+    at: integer({ mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("work_subject").on(table.subjectKind, table.subjectId),
+  ]
+);

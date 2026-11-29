@@ -1,11 +1,10 @@
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { ChatWork } from "@grasp-os/shared/chat";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
+import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
@@ -29,7 +28,6 @@ import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
-import { ofChat } from "./chat-ref.ts";
 import {
   appVersions,
   draftBlobs,
@@ -58,9 +56,10 @@ import { appPreview, draftWatch } from "./durable-objects.ts";
 // differs by kind (who may write, which version a draft is over, a
 // version's files) is its `DraftKind` (apps.ts, workflow-resources.ts);
 // publishing a draft is publish.ts's, with each kind's `PublishSteps`.
-// What a chat worked on (`chatWork`, `turnSubjects`, `chatsWorkedOn`) is
-// read from the checkpoints here: an App's alone; a workflow's chats are
-// its draft object's to name (object-drafts.ts `chatsOfObject`).
+// Which chats worked on an App (`chatsWorkedOn`) is read from the
+// checkpoints here; a workflow's are its draft object's to name
+// (object-drafts.ts `chatsOfObject`). What a chat worked on is the chat's
+// own object's (chat-work.ts).
 //
 // Threat model, and how each is closed:
 //
@@ -1427,62 +1426,6 @@ export const rebaseDraft = async (
 };
 
 /**
- * The subjects whose drafts chat `chat`'s agent wrote in turn `turnId`:
- * those with a checkpoint of that turn's, kept with the draft, so a
- * restart forgets none.
- */
-export const turnSubjects = async (
-  env: Env,
-  chat: ChatRef,
-  turnId: string
-): Promise<Subject[]> => {
-  const rows = await drizzle(env.DB)
-    .selectDistinct({
-      kind: draftCheckpoints.subjectKind,
-      id: draftCheckpoints.subjectId,
-    })
-    .from(draftCheckpoints)
-    .where(
-      and(ofChat(draftCheckpoints, chat), eq(draftCheckpoints.turnId, turnId))
-    )
-    .all();
-  return rows;
-};
-
-/**
- * What chat `chat` worked on, the most recently first: each subject with
- * a checkpoint naming the chat (its agent's writes, and what its Build it
- * made, `keepMadeInChat`), at its latest one.
- */
-export const chatWork = async (
-  env: Env,
-  chat: ChatRef
-): Promise<ChatWork[]> => {
-  const rows = await drizzle(env.DB)
-    .select({
-      kind: draftCheckpoints.subjectKind,
-      id: draftCheckpoints.subjectId,
-      createdAt: draftCheckpoints.createdAt,
-      callId: draftCheckpoints.callId,
-    })
-    .from(draftCheckpoints)
-    .where(
-      and(
-        ofChat(draftCheckpoints, chat),
-        sql`${draftCheckpoints.number} = (SELECT MAX(number) FROM draft_checkpoints AS own WHERE own.subject_kind = ${draftCheckpoints.subjectKind} AND own.subject_id = ${draftCheckpoints.subjectId} AND own.workspace_id = ${chat.workspaceId} AND own.chat_id = ${chat.chatId})`
-      )
-    )
-    .orderBy(desc(draftCheckpoints.createdAt))
-    .all();
-  return rows.map(({ kind, id, createdAt, callId }) => ({
-    kind,
-    id,
-    updatedAt: createdAt.toISOString(),
-    callId,
-  }));
-};
-
-/**
  * The chats of workspace `workspaceId`'s that worked on `subject`, whose
  * agent wrote its draft or whose Build it made it (`keepMadeInChat`):
  * those a checkpoint names, for the subject's page to carry on in
@@ -1511,10 +1454,10 @@ export const chatsWorkedOn = async (
  * (`ChatsApi.build`), as worked on by that chat: its draft as it starts,
  * empty, kept as a checkpoint naming the chat and the plan's call
  * (`chat`), before the chat's agent writes a thing. So the chat is the
- * subject's (`chatsWorkedOn`) and lists it (`chatWork`) the moment it is
- * made, whether its turn then starts or not. The draft itself doesn't
- * move: nothing was written to it. A workflow's is its draft object's
- * (object-drafts.ts `keepMadeInObject`).
+ * subject's (`chatsWorkedOn`) the moment it is made, whether its turn
+ * then starts or not. The draft itself doesn't move: nothing was written
+ * to it. A workflow's is its draft object's (object-drafts.ts
+ * `keepMadeInObject`).
  */
 export const keepMadeInChat = async (
   env: Env,

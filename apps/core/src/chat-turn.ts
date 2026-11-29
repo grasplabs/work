@@ -32,7 +32,7 @@ import { channelText, turnCheckOf } from "./channels/stephen-rules.ts";
 import type { TurnCheck } from "./channels/stephen-rules.ts";
 import type { TurnEnd, TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
-import { chatWork } from "./drafts.ts";
+import { chatSession } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
@@ -151,23 +151,22 @@ export const throttled = (tell: (text: string) => unknown) => {
 };
 
 /**
- * The App chat `chat` worked on last, as its work names it (`chatWork` in
- * drafts.ts: the latest of the subjects its agent wrote or its Build it
- * made), for its instruction file; null when that is a workflow, or it
- * worked on nothing. Only in a chat of the person's own, in Grasp or
- * their direct message on a chat app: a shared thread is read by all in
- * it. Only its App's builders get its file, checked at each turn
+ * The App chat `chat` worked on last, as its work in its own object names
+ * it (chat-work.ts: the latest of the subjects its agent wrote or its
+ * Build it made), for its instruction file; null when that is a
+ * workflow, or it worked on nothing. Only in a chat of the person's own,
+ * in Grasp or their direct message on a chat app: a shared thread is read
+ * by all in it. Only its App's builders get its file, checked at each turn
  * (instruction-files.ts).
  */
 const lastAppOf = async (
   env: Env,
-  chat: ChatRef,
-  thread: string | null
+  { ref, personId, thread }: TurnChat
 ): Promise<string | null> => {
   if (thread !== null) {
     return null;
   }
-  const [last] = await chatWork(env, chat);
+  const [last] = await chatSession(env, ref).worked(personId);
   return last?.kind === "app" ? last.id : null;
 };
 
@@ -575,7 +574,7 @@ const turnInstructions = async (
   personal: boolean
 ): Promise<Awaited<ReturnType<typeof instructionFilesFor>>> => {
   try {
-    const appId = await lastAppOf(env, chat.ref, chat.thread);
+    const appId = await lastAppOf(env, chat);
     return await instructionFilesFor(
       env,
       authority,

@@ -1,5 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
+import type { Subject } from "@grasp-os/shared/subject";
 import {
   workflowDraftEditSchema,
   workflowStepEditSchema,
@@ -187,9 +188,12 @@ export const workflowDraft = async (
   return await shown(env, by, drafted.subject.id, revision, source);
 };
 
-/** How an edit is written: by a chat's agent, admitted, or a canvas step. */
+/**
+ * How an edit is written: by a chat's agent (`chat`, which names the turn
+ * and code step for the workflow it writes), admitted, or a canvas step.
+ */
 interface Edit {
-  chat?: ChatWriter;
+  chat?: (subject: Subject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
   step?: { kind: "change" | "insert"; pointer: string };
 }
@@ -231,7 +235,7 @@ const saveText = async (
               : { step: step.kind, stepPointer: step.pointer }),
           },
         }
-      : { chat }),
+      : { chat: await chat(drafted.subject) }),
   });
   return { shown: after, draft };
 };
