@@ -9,7 +9,8 @@
  *   of each blueprint in the folders `<blueprints>`, with the modules
  *   the host generates for it
  *   (`server/_generated/`), as core's save does
- *   (apps/core/src/draft-references.ts).
+ *   (apps/core/src/draft-references.ts), and those of `hello` grown to
+ *   the App's limits (app-at-limits.ts, {@link atLimits}).
  *   It loads the SDK and the App's code, so it runs without the cap.
  * - `node --max-heap-size=<MB> build-heap.ts build <release> <files.json>`
  *   builds each blueprint's pages, its preview and its server code in
@@ -30,6 +31,7 @@ import { getHeapStatistics } from "node:v8";
 
 import { z } from "zod";
 
+import { appAtLimits, atLimits } from "./app-at-limits.ts";
 import { configPath, migrationsFolder, schemaPath } from "./src/app-code.ts";
 import { withTypeCheck } from "./src/checked-build.ts";
 import type { Unchecked } from "./src/checked-build.ts";
@@ -46,6 +48,9 @@ const defaultExport = z.looseObject({ default: z.unknown() });
 const moduleSchema = z.record(z.string(), z.unknown());
 
 const blueprintsSchema = z.record(z.string(), z.record(z.string(), z.string()));
+
+/** The blueprint an App at its limits is made from (app-at-limits.ts). */
+const limitsBase = "hello";
 
 /**
  * Each blueprint's files, by path relative to the App, and the modules
@@ -364,7 +369,14 @@ const checkAll = async (
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "files") {
   const [out = "", ...folders] = args;
-  writeFileSync(out, JSON.stringify(await blueprintFiles(folders)));
+  const all = await blueprintFiles(folders);
+  const { [limitsBase]: base } = all;
+  if (base === undefined) {
+    throw new Error(
+      `No ${limitsBase} blueprint to build an App at its limits from`
+    );
+  }
+  writeFileSync(out, JSON.stringify({ ...all, [atLimits]: appAtLimits(base) }));
 } else if (mode === "build") {
   const [release = "", files = "", answers = ""] = args;
   await buildAll(release, files, answers);
