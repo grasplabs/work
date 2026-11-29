@@ -16,7 +16,11 @@ import type {
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
-import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
+import {
+  pageErrors,
+  pageFrameMounted,
+  pageFrameReady,
+} from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import type {
@@ -2496,6 +2500,50 @@ describe(AppWorkspace, () => {
       asked: true,
       before: [],
       calls: ["rollback invoice-desk 1 over 1 from 2"],
+    });
+  });
+
+  it("says the check is still building when core says so, never a list of no problems, and checks again on Try again", async () => {
+    // Core's build of the check outlasts its wait once, then is kept.
+    let building = true;
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-building",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () =>
+        building
+          ? await Promise.reject(pageErrors.create("page.build_slow"))
+          : await Promise.resolve(changesOf())
+    );
+    await settled();
+
+    await press(publishButton());
+    const slow = {
+      said: says("The App's pages are still building. Try again in a moment."),
+      problems: says("It can't be published yet"),
+      publish: off(panelButton("Publish")),
+    };
+    building = false;
+    await press(panelButton("Try again"));
+
+    expect({
+      slow,
+      again: {
+        facts: facts(),
+        said: says("still building"),
+        publish: off(panelButton("Publish")),
+      },
+    }).toStrictEqual({
+      slow: { said: true, problems: false, publish: true },
+      again: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        said: false,
+        publish: false,
+      },
     });
   });
 

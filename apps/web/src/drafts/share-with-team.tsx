@@ -152,11 +152,12 @@ type ReviewRead =
 
 /**
  * The draft's changes, read at each write of the draft (`revision`) and
- * each time the dialog asks (`again`), while `reading` (someone looks at
- * them, the draft has changes, and Grasp isn't writing it); otherwise the
- * last read stays. A read under way when `reading` ends still lands, so
- * the dialog opened after finds it; one asked for before another never
- * replaces it, whichever lands first. Publish never takes it for a later
+ * each time the dialog asks (`again`: Try again after a read that failed,
+ * such as a check still building, which drops the read before), while
+ * `reading` (someone looks at them, the draft has changes, and Grasp isn't
+ * writing it); otherwise the last read stays. A read under way when
+ * `reading` ends still lands, so the dialog opened after finds it; one
+ * asked for before another never replaces it, whichever lands first. Publish never takes it for a later
  * revision than it was read at.
  */
 const useReview = (
@@ -201,7 +202,9 @@ const useReview = (
   }, [core, kind, id, revision, reads, reading]);
   return {
     read: read?.key === key ? read.read : undefined,
+    // The dialog says it is checking until the new read lands.
     again: () => {
+      setRead(undefined);
       setReads((before) => before + 1);
     },
   };
@@ -889,6 +892,17 @@ const PublishDialog = ({
             {publishable.read?.state === "failed" ? (
               <Alert variant="destructive">
                 <AlertTitle>{publishable.read.text}</AlertTitle>
+                <AlertAction>
+                  <Button
+                    onClick={() => {
+                      publishable.again();
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    {t`Try again`}
+                  </Button>
+                </AlertAction>
               </Alert>
             ) : null}
             {publishable.review === undefined ? null : (

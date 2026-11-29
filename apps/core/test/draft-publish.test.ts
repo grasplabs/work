@@ -7,10 +7,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
+import { check as checkDraft } from "../src/publish.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { appVersionOf, appVersionsOf, commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { holdingBuilds } from "./build-holds.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -879,6 +881,65 @@ describe(
         passed: false,
         atThePage: true,
         refused: "app.draft_failed",
+      });
+    });
+
+    it("says the check is still building when its build outlasts the build wait, and passes the next check on what that build kept", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await appOf(builder);
+      // Content no other check built: the check's pages build is a cold one.
+      await writeDraft(builder, app, deskSaying(unique()));
+      const by = await builder.api.whoami();
+      // Builds held at their start until the test lets them go, as a slow
+      // one is; each pages build written to the cache, counted.
+      const held = Promise.withResolvers<boolean>();
+      const kept = Promise.withResolvers<boolean>();
+      let pageBuildsKept = 0;
+      const holding = holdingBuilds(env.FILES, held.promise);
+      const files: R2Bucket = new Proxy(holding, {
+        get: (target, property): unknown =>
+          property === "put"
+            ? async (...args: Parameters<R2Bucket["put"]>) => {
+                const put = await target.put(...args);
+                if (args[0].includes("/page-build/")) {
+                  pageBuildsKept += 1;
+                  kept.resolve(true);
+                }
+                return put;
+              }
+            : Reflect.get(target, property),
+      });
+
+      const slow = await outcome(
+        checkDraft(
+          { ...env, FILES: files, BUILD_WAIT_MS: "50" },
+          appKind,
+          by,
+          app
+        )
+      );
+      held.resolve(true);
+      // The build ran on after the wait, and kept what it built.
+      await kept.promise;
+      const keptLate = pageBuildsKept;
+      const again = await checkDraft(
+        { ...env, FILES: files },
+        appKind,
+        by,
+        app
+      );
+
+      expect({
+        slow,
+        keptLate,
+        again: { passed: again.passed, problems: again.problems },
+        rebuilt: pageBuildsKept - keptLate,
+      }).toStrictEqual({
+        // Never a check that fails with nothing listed.
+        slow: "page.build_slow",
+        keptLate: 1,
+        again: { passed: true, problems: [] },
+        rebuilt: 0,
       });
     });
 

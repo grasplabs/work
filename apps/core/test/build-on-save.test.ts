@@ -208,6 +208,41 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
   });
 
+  it("builds a page whose kept module record never answers, taking that read for a miss", async () => {
+    const files = page(crypto.randomUUID());
+    // Core's bucket, where a read of a module's record never answers, as
+    // a read of R2's slowest might not for tens of seconds.
+    const never = Promise.withResolvers<boolean>();
+    let moduleReads = 0;
+    const stuck: R2Bucket = new Proxy(env.FILES, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (property === "get") {
+          return async (
+            ...args: Parameters<R2Bucket["get"]>
+          ): Promise<R2ObjectBody | null> => {
+            if (args[0].includes("/module/")) {
+              moduleReads += 1;
+              await never.promise;
+            }
+            return await target.get(...args);
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    const built = await buildPages({ ...env, FILES: stuck }, files, "app-test");
+    never.resolve(true);
+
+    expect({ ok: built.ok, read: moduleReads > 0 }).toStrictEqual({
+      ok: true,
+      read: true,
+    });
+  });
+
   it("makes a version current without waiting on a page build, however long that takes", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await newApp(builder);

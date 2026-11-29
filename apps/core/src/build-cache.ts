@@ -144,7 +144,14 @@ export const writeCache = async (
   }
 };
 
-/** Most entries read or kept at once. */
+/**
+ * Most entries read or kept at once. More would gain nothing: a Worker's
+ * invocation has at most six calls to R2 (and fetches, KV and the cache)
+ * waiting for their answer's headers at once, and the rest wait in the
+ * platform's queue ("Simultaneous open connections" at
+ * developers.cloudflare.com/workers/platform/limits/, read 29 Nov 2026).
+ * Two over it keep the next reads queued as each answers.
+ */
 const concurrency = 8;
 
 /**
@@ -232,10 +239,25 @@ export const throughCache = async (
   return { text: made.text, outcome: "built" };
 };
 
-/** The parsed entry under `key`, or nothing. */
+/**
+ * How long one record's read (a module's, a file's lint) may take before
+ * it is taken for a miss. A build reads one per module, and the slowest
+ * read sets its time: on staging cold reads took a median of 270 to 320 ms
+ * and at most 2.8 s, but one took 39.8 s and held its build past the build
+ * wait (pages.ts, `buildWaitMs`). A miss costs only that record's work
+ * again, a module's transform or a file's lint, in the same call as the
+ * rest. The read itself isn't cancelled: R2's `get` takes no signal, so it
+ * answers into nothing.
+ */
+const recordReadMs = 2000;
+
+/** The parsed entry under `key`, or nothing, once `recordReadMs` passed. */
 const readJson = async (env: CacheEnv, key: string): Promise<unknown> => {
-  const text = await readCache(env, key);
-  if (text === undefined) {
+  const text = await Promise.race([
+    readCache(env, key),
+    scheduler.wait(recordReadMs).then(() => null),
+  ]);
+  if (typeof text !== "string") {
     return undefined;
   }
   try {
