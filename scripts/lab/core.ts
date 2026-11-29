@@ -46,6 +46,8 @@ import type {
 } from "@grasp-os/shared/lab";
 import type { ModelEffort } from "@grasp-os/shared/models";
 import { interviewKindSchema } from "@grasp-os/shared/onboarding";
+import { opportunityMapResultSchema } from "@grasp-os/shared/opportunity-map";
+import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import { z } from "zod";
 
 import { localStaff } from "../../apps/core/test/sign-in-config.ts";
@@ -447,6 +449,16 @@ export const drawnAgain = async (
   spent.drawings += drawings.length;
   return drawings;
 };
+
+/**
+ * The practice company's opportunity map, written by the local core as
+ * staff ask for it: minutes of the careful model, asked once (a map is
+ * not asked again while core is busy, for it costs a whole deck).
+ */
+export const mapOf = async (core: Core): Promise<OpportunityMapResult> =>
+  opportunityMapResultSchema.parse(
+    await labCall(core.session, { action: "map" })
+  );
 
 /** Runs `work` for every item, at most `limit` at a time, keeping their order. */
 export const inTurns = async <T, R>(

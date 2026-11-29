@@ -13,6 +13,7 @@ import type {
   SetupStepId,
 } from "./onboarding-flow.ts";
 import type { onboardingStages } from "./onboarding-summary.ts";
+import type { OpportunityMapResult } from "./opportunity-map.ts";
 
 // The onboarding's interviews: Stephen talks with every team lead and
 // then with everyone else, in the language they choose. Shared by core,
@@ -529,6 +530,12 @@ export interface OnboardingApi
    * Asked again, it finishes what a failed erase left.
    */
   eraseTeamsFromBrain: () => Promise<void>;
+  /**
+   * Writes the opportunity map: the audit's report, from what the company
+   * reads of its interviews and the kickoff, for Grasp's staff to present
+   * to its leadership. Grasp's staff alone; it takes minutes.
+   */
+  opportunityMap: () => Promise<OpportunityMapResult>;
 }
 
 /** Why the onboarding refused something. */

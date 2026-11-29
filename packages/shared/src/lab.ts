@@ -87,6 +87,11 @@ export const labRequestSchema = z.discriminatedUnion("action", [
     action: z.literal("interview"),
     person: z.string().max(nameMax),
   }),
+  /**
+   * The opportunity map of the practice company, written as staff ask for
+   * it (`onboarding.opportunityMap`), to read and score against its key.
+   */
+  z.strictObject({ action: z.literal("map") }),
 ]);
 export type LabRequest = z.output<typeof labRequestSchema>;
 

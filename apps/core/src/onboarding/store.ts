@@ -5053,6 +5053,28 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * The kickoff's transcript and what its reading brought, for the
+   * opportunity map alone (opportunity-map.ts), which Grasp's staff ask
+   * for: its quotes are checked against these words. Null before it is in.
+   */
+  kickoffForMap(): {
+    transcript: string;
+    fields: { field: string; text: string }[];
+  } | null {
+    const [row] = this.#db.select().from(kickoff).all();
+    if (row === undefined) {
+      return null;
+    }
+    const { fields } = storedReadingSchema.parse(JSON.parse(row.reading));
+    return {
+      transcript: row.transcript,
+      fields: Object.entries(fields).flatMap(([field, said]) =>
+        said === undefined ? [] : [{ field, text: said.text }]
+      ),
+    };
+  }
+
+  /**
    * When the kickoff the brain names as a source came in. Null when there
    * is none.
    */

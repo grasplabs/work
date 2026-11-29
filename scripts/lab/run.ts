@@ -45,6 +45,8 @@
  *                            often they agree: nine in ten at least
  *   report                   the page to read: where each bench stands, by
  *                            kind of moment, what went wrong, every run
+ *   map                      the practice company's opportunity map, as
+ *                            Grasp's staff ask for it, kept as JSON in out/
  *
  * `--practice <id>` names a practice company; the newest by default. Keys
  * 03 and 06 are the hidden test set, read from `LAB_HIDDEN`, outside the
@@ -54,8 +56,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
+import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 
-import { linksOf, openCore, spentLine } from "./core.ts";
+import { linksOf, mapOf, openCore, spentLine } from "./core.ts";
+import { folderOf, keepJson } from "./kept.ts";
 import { hiddenKeyIds, isHidden, keyOf, openKeys } from "./keys/index.ts";
 import { problemsIn } from "./keys/types.ts";
 import type { AnswerKey } from "./keys/types.ts";
@@ -247,6 +251,37 @@ const keepAll = async (): Promise<void> => {
   }
 };
 
+/** What became of a map, in a line or a few. */
+const mapLine = (result: OpportunityMapResult): string => {
+  if (result.status === "ready") {
+    return `The map is ready after ${result.rounds} rounds: ${result.map.headline}`;
+  }
+  if (result.status === "blocked") {
+    return `The map was held back after ${result.rounds} rounds:\n${result.problems.map((problem) => `  ${problem}`).join("\n")}`;
+  }
+  return `Too early for a map: ${result.reason}.`;
+};
+
+const writeMap = async (): Promise<void> => {
+  const practice = practiceNamed(values.practice);
+  const core = await openCore();
+  try {
+    const result = await mapOf(core);
+    const file = keepJson(
+      path.join(
+        folderOf("out", practice.key),
+        "maps",
+        `${practice.id}-${new Date().toISOString().replaceAll(":", "-")}.json`
+      ),
+      result
+    );
+    log(mapLine(result));
+    log(`Kept at ${file}. Spent: ${spentLine()}`);
+  } finally {
+    core.session.close();
+  }
+};
+
 const roundArgs = (): RoundArgs => ({
   rest,
   label: values.label,
@@ -291,6 +326,7 @@ const commands: Readonly<Record<string, () => Promise<void> | void>> = {
   report: async () => {
     await report(roundArgs());
   },
+  map: writeMap,
 };
 
 const run = commands[command ?? ""];

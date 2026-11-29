@@ -60,6 +60,7 @@ import type {
   SetupPlace,
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
+import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
@@ -97,6 +98,7 @@ import {
   eraseOwedKickoffs,
   eraseOwedRosters,
 } from "./new-brain.ts";
+import { mapInputOf, writeOpportunityMap } from "./opportunity-map.ts";
 import { mondayOf } from "./rules.ts";
 import { onboardingStore } from "./store.ts";
 import { summaryOf } from "./summary.ts";
@@ -404,6 +406,19 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       if (!(await eraseOwedKickoffs(this.#env))) {
         throw onboardingErrors.create("onboarding.kickoff_unfinished");
       }
+    });
+  }
+
+  async opportunityMap(): Promise<OpportunityMapResult> {
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      if (!person.staff) {
+        throw onboardingErrors.create("onboarding.staff_only");
+      }
+      const input = await mapInputOf(this.#env, person);
+      return typeof input === "string"
+        ? { status: "too_early", reason: input }
+        : await writeOpportunityMap(this.#env, input, actorOf(person));
     });
   }
 

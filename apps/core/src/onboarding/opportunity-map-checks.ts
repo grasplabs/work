@@ -1,0 +1,477 @@
+import type { InterviewLocale } from "@grasp-os/shared/onboarding";
+import { minTeamShown } from "@grasp-os/shared/onboarding";
+import type { OpportunityForm } from "@grasp-os/shared/opportunities";
+import {
+  eurosPerYear,
+  mapHourlyCostEur,
+  mapHours,
+  mapWeeksPerYear,
+} from "@grasp-os/shared/opportunity-map";
+import type {
+  MapAnalysis,
+  MapCoverage,
+  MapDraft,
+} from "@grasp-os/shared/opportunity-map";
+
+// The opportunity map's checks in code (opportunity-map.ts): what no model
+// gets the last word on, run on every draft before it is kept. Pure, so
+// each rule is tested on its own. A draft with any problem is sent back to
+// the writer with the problems; one still with problems after the last
+// round is held back, and staff see why.
+//
+// - What it rests on: every line names the inputs it rests on, by the ids
+//   the writer was shown, and an id it wasn't shown is refused.
+// - Quotes: words from the kickoff must be in its transcript word for word;
+//   words from an opinion, in that opinion's sentence.
+// - Nobody's name: no one on the staff list is named, but where the
+//   kickoff's own words name them (leadership may be quoted, by the
+//   owner's decision of 29 November).
+// - No small team: a team under `minTeamShown` is never named; it counts
+//   in "other teams", or in the company's totals alone (`foldTeams`).
+// - Numbers: every figure is one the inputs hold or the code worked out
+//   from them (`allowedNumbers`); a model's own arithmetic is refused.
+
+/** "Other teams", where the teams under five are counted together, in each language the map is written in. */
+export const otherTeams: Record<InterviewLocale, string> = {
+  en: "Other teams",
+  nl: "Overige teams",
+  de: "Weitere Teams",
+  fr: "Autres équipes",
+  es: "Otros equipos",
+};
+
+/** A team as the map's input knows it. */
+export interface MapTeam {
+  id: string;
+  name: string;
+  /** On the staff list. */
+  people: number;
+}
+
+/** An opportunity as the writer is shown it. */
+export interface MapInputOpportunity {
+  /** `opportunity:<routine>`. */
+  id: string;
+  name: string;
+  /** Its team as the map may name it (`foldTeams`); null for the company's totals alone. */
+  team: string | null;
+  steps: string[];
+  casesPerWeek: number | null;
+  hoursPerWeek: number | null;
+  form: OpportunityForm | null;
+  /** Systems not yet connected. */
+  setup: string[];
+  /** Steps a person approves. */
+  personApproves: number[];
+  /** The App that already covers it, by name. */
+  covers: string | null;
+}
+
+/** Everything the map is written from: what the company reads of its interviews, and the kickoff. */
+export interface MapInput {
+  locale: InterviewLocale;
+  kickoff: {
+    transcript: string;
+    /** What the kickoff's reading brought, by field. */
+    fields: { field: string; text: string }[];
+  };
+  /** The teams the map may name, by id, with how many people each has. */
+  teams: { id: string; name: string; people: number }[];
+  opportunities: MapInputOpportunity[];
+  claims: { id: string; team: string | null; kind: string; text: string }[];
+  opinions: { id: string; kind: string; text: string }[];
+  coverage: MapCoverage;
+  /** Everyone on the staff list, whose names never show. */
+  names: string[];
+  /** The teams under five, whose names never show. */
+  smallTeams: string[];
+}
+
+/**
+ * The name each team may go by on the map, by its id: its own from five
+ * people up; the teams under five together as "other teams" while they
+ * add up to five; null while even together they are fewer, so they count
+ * in the company's totals alone.
+ */
+export const foldTeams = (
+  teams: readonly MapTeam[],
+  locale: InterviewLocale
+): Map<string, string | null> => {
+  const small = teams.filter(({ people }) => people < minTeamShown);
+  const together = small.reduce((sum, { people }) => sum + people, 0);
+  const smallName = together >= minTeamShown ? otherTeams[locale] : null;
+  return new Map(
+    teams.map(({ id, name, people }) => [
+      id,
+      people < minTeamShown ? smallName : name,
+    ])
+  );
+};
+
+/** Text compared for a quote: case, quotation marks and spacing aside. */
+const comparable = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[‘’‚‛]/gu, "'")
+    .replaceAll(/[“”„‟]/gu, '"')
+    .replaceAll(/[^\p{L}\p{N}']+/gu, " ")
+    .trim();
+
+const escaped = (text: string): string =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/** Whether `text` holds `word` as a whole word (letters and digits around it don't count as a match). */
+const holdsWord = (text: string, word: string, caseless: boolean): boolean =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])${escaped(word)}(?![\\p{L}\\p{N}])`,
+    caseless ? "iu" : "u"
+  ).test(text);
+
+/** The shortest part of someone's name looked for alone: a single letter is an initial, or a word. */
+const namePartMin = 2;
+
+/**
+ * What of someone's name gives them away: the whole name, any way of
+ * case, and each part as written (capitalised, so "Bo" and not "bonus"
+ * or "bo"). A short part may be an ordinary word too ("Jan" in January's
+ * place): such a draft is sent back, the cheaper mistake.
+ */
+const nameMarks = (name: string): { word: string; caseless: boolean }[] => {
+  const whole = name.trim();
+  const parts = whole
+    .split(/\s+/u)
+    .filter((part) => part.length >= namePartMin);
+  return [
+    { word: whole, caseless: true },
+    ...parts.map((part) => ({ word: part, caseless: false })),
+  ];
+};
+
+/**
+ * A number written in a line: digits with their separators and a decimal,
+ * and the word for its scale after it, in the map's languages ("k",
+ * "million", "Mio", "miljoen", "bn"), which multiplies it: "€5 million"
+ * is five million, never five.
+ */
+const numberPattern =
+  /(?<digits>\d+(?:[.,]\d+)*)(?:\s?(?<scale>k|m|mln|mio|millions?|millionen|miljoen|miljoenen|millones|bn|billions?|mrd|miljard|milliarden?)(?![\p{L}]))?/giu;
+const thousands = /^\d{1,3}(?:[.,]\d{3})+$/u;
+const plainYear = /^20\d\d$/u;
+
+const scaleOf = (scale: string | undefined): number => {
+  const word = scale?.toLowerCase();
+  if (word === undefined) {
+    return 1;
+  }
+  if (word === "k") {
+    return 1000;
+  }
+  return ["bn", "billion", "billions", "mrd", "miljard"].includes(word) ||
+    word.startsWith("milliard")
+    ? 1_000_000_000
+    : 1_000_000;
+};
+
+/** A number as written: its value, and whether it reads as a year (four digits, nothing after). */
+interface Written {
+  value: number;
+  year: boolean;
+}
+
+const writtenIn = (text: string): Written[] =>
+  [...text.matchAll(numberPattern)].map((match) => {
+    const digits = match.groups?.digits ?? "";
+    const scale = match.groups?.scale;
+    const value = thousands.test(digits)
+      ? Number(digits.replaceAll(/[.,]/gu, ""))
+      : Number(digits.replace(",", "."));
+    return {
+      value: value * scaleOf(scale),
+      year: scale === undefined && plainYear.test(digits),
+    };
+  });
+
+/** The numbers `text` writes, as values. */
+export const numbersIn = (text: string): number[] =>
+  writtenIn(text).map(({ value }) => value);
+
+/** The counts any deck may say without a source: a few of something, a quarter's days, a year. */
+const freeNumbers = new Set([
+  ...Array.from({ length: 13 }, (_, index) => index),
+  30,
+  60,
+  90,
+  100,
+  mapHourlyCostEur,
+  mapWeeksPerYear,
+]);
+
+/** From this size on, a figure may be rounded: within this share of one the inputs hold. */
+const roundedFrom = 100;
+const roundedShare = 0.05;
+
+/** The hours a week of the three largest opportunities together: the writer is given them, and their share. */
+export const topThree = (input: MapInput): number =>
+  input.opportunities
+    .map(({ hoursPerWeek }) => hoursPerWeek ?? 0)
+    .toSorted((one, other) => other - one)
+    .slice(0, 3)
+    .reduce((sum, hours) => sum + hours, 0);
+
+/** The figures the map may say: those the inputs hold, and those code works out of them. */
+export const allowedNumbers = (
+  input: MapInput,
+  analysis: MapAnalysis
+): number[] => {
+  const held: number[] = [];
+  const hoursAndEuros = (hours: number): void => {
+    held.push(mapHours(hours), Math.round(hours), eurosPerYear(hours));
+  };
+  const byId = new Map(input.opportunities.map((each) => [each.id, each]));
+  let total = 0;
+  for (const each of input.opportunities) {
+    if (each.hoursPerWeek !== null) {
+      hoursAndEuros(each.hoursPerWeek);
+      total += each.hoursPerWeek;
+    }
+    if (each.casesPerWeek !== null) {
+      held.push(each.casesPerWeek, Math.round(each.casesPerWeek));
+    }
+    held.push(each.steps.length, ...each.personApproves);
+  }
+  hoursAndEuros(total);
+  const top = topThree(input);
+  hoursAndEuros(top);
+  if (total > 0) {
+    held.push(Math.round((top / total) * 100));
+  }
+  for (const theme of analysis.themes) {
+    const hours = theme.opportunities.reduce(
+      (sum, id) => sum + (byId.get(id)?.hoursPerWeek ?? 0),
+      0
+    );
+    hoursAndEuros(hours);
+    held.push(theme.opportunities.length);
+    if (total > 0) {
+      held.push(Math.round((hours / total) * 100));
+    }
+  }
+  const { talked, asked, teamsHeard, teams } = input.coverage;
+  held.push(
+    talked,
+    asked,
+    teamsHeard,
+    teams,
+    analysis.themes.length,
+    input.opportunities.length
+  );
+  if (asked > 0) {
+    held.push(Math.round((talked / asked) * 100));
+  }
+  held.push(...input.teams.map(({ people }) => people));
+  const texts = [
+    input.kickoff.transcript,
+    ...input.kickoff.fields.map(({ text }) => text),
+    ...input.teams.map(({ name }) => name),
+    ...input.opportunities.flatMap(({ name, steps, setup }) => [
+      name,
+      ...steps,
+      ...setup,
+    ]),
+    ...input.claims.map(({ text }) => text),
+    ...input.opinions.map(({ text }) => text),
+  ];
+  for (const text of texts) {
+    held.push(...numbersIn(text));
+  }
+  return held;
+};
+
+/** Whether a figure written is one the map may say. */
+const mayBe = ({ value, year }: Written, held: readonly number[]): boolean =>
+  freeNumbers.has(value) ||
+  year ||
+  held.some((one) =>
+    value >= roundedFrom
+      ? Math.abs(one - value) <= Math.abs(one) * roundedShare
+      : one === value
+  );
+
+/** A line of the draft, where it stands, and what it rests on. */
+interface Line {
+  where: string;
+  text: string;
+  /** Words the kickoff said, which may name its people. */
+  kickoffQuote: boolean;
+}
+
+const linesOf = (draft: MapDraft, analysis: MapAnalysis): Line[] => [
+  { where: "the headline", text: draft.headline, kickoffQuote: false },
+  ...analysis.themes.flatMap((theme, index) => [
+    { where: `theme ${index + 1}`, text: theme.title, kickoffQuote: false },
+    { where: `theme ${index + 1}`, text: theme.claim, kickoffQuote: false },
+  ]),
+  ...draft.slides.flatMap((slide, index) => {
+    const where = `slide ${index + 1} (${slide.kind})`;
+    return [
+      { where, text: slide.title, kickoffQuote: false },
+      ...slide.points.map(({ text }) => ({ where, text, kickoffQuote: false })),
+      ...slide.quotes.map(({ text, from }) => ({
+        where,
+        text,
+        kickoffQuote: from === "kickoff" || from.startsWith("kickoff:"),
+      })),
+    ];
+  }),
+];
+
+/** The ids the writer was shown, which a line may rest on. */
+const sourceIdsOf = (input: MapInput): Set<string> =>
+  new Set([
+    "coverage",
+    "kickoff",
+    ...input.kickoff.fields.map(({ field }) => `kickoff:${field}`),
+    ...input.opportunities.map(({ id }) => id),
+    ...input.claims.map(({ id }) => id),
+    ...input.opinions.map(({ id }) => id),
+    ...input.teams.map(({ id }) => `team:${id}`),
+  ]);
+
+/**
+ * What rests on nothing it was shown: an id it made up, a point resting
+ * on nothing, a quote from somewhere it wasn't given, or an opportunity
+ * in no theme or in more than one (which would count its hours twice).
+ * Problems say where, never the words, for they go to staff and a line
+ * may hold what the checks keep out.
+ */
+const sourceProblems = (
+  input: MapInput,
+  draft: MapDraft,
+  analysis: MapAnalysis
+): string[] => {
+  const known = sourceIdsOf(input);
+  const problems: string[] = [];
+  const themed = new Map<string, number>();
+  for (const [index, theme] of analysis.themes.entries()) {
+    for (const id of theme.opportunities) {
+      themed.set(id, (themed.get(id) ?? 0) + 1);
+      if (!input.opportunities.some((each) => each.id === id)) {
+        problems.push(
+          `theme ${index + 1} names "${id}", which it wasn't given.`
+        );
+      }
+    }
+  }
+  for (const { id, hoursPerWeek } of input.opportunities) {
+    const times = themed.get(id) ?? 0;
+    if (times > 1) {
+      problems.push(`"${id}" is in ${times} themes; put it in one.`);
+    }
+    if (times === 0 && hoursPerWeek !== null) {
+      problems.push(`"${id}" has hours and is in no theme.`);
+    }
+  }
+  for (const [index, slide] of draft.slides.entries()) {
+    const where = `slide ${index + 1} (${slide.kind})`;
+    for (const [at, point] of slide.points.entries()) {
+      if (point.sources.length === 0) {
+        problems.push(`${where}, point ${at + 1}, rests on nothing.`);
+      }
+      for (const id of point.sources.filter((one) => !known.has(one))) {
+        problems.push(
+          `${where}, point ${at + 1}, rests on "${id}", which it wasn't given.`
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+/** Quotes that aren't what was said. */
+const quoteProblems = (input: MapInput, draft: MapDraft): string[] => {
+  const transcript = comparable(input.kickoff.transcript);
+  const opinions = new Map(
+    input.opinions.map(({ id, text }) => [id, comparable(text)])
+  );
+  const problems: string[] = [];
+  for (const [index, slide] of draft.slides.entries()) {
+    for (const { text, from } of slide.quotes) {
+      const said = ` ${comparable(text)} `;
+      const fromKickoff = from === "kickoff" || from.startsWith("kickoff:");
+      const holds =
+        said.trim() !== "" &&
+        (fromKickoff
+          ? ` ${transcript} `.includes(said)
+          : ` ${opinions.get(from) ?? ""} `.includes(said));
+      if (!holds) {
+        problems.push(
+          `slide ${index + 1} (${slide.kind}) quotes words "${from}" doesn't say word for word.`
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+/** Names of people and of small teams, outside the kickoff's own words. */
+const nameProblems = (input: MapInput, lines: readonly Line[]): string[] => {
+  const problems: string[] = [];
+  for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
+    for (const name of input.names) {
+      if (
+        nameMarks(name).some(({ word, caseless }) =>
+          holdsWord(line.text, word, caseless)
+        )
+      ) {
+        problems.push(`${line.where} names someone on the staff list.`);
+      }
+    }
+    for (const team of input.smallTeams) {
+      if (holdsWord(line.text, team, true)) {
+        problems.push(
+          `${line.where} names the team "${team}", which has fewer than ${minTeamShown} people.`
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+/** Figures that rest on nothing the inputs hold. */
+const numberProblems = (
+  input: MapInput,
+  analysis: MapAnalysis,
+  lines: readonly Line[]
+): string[] => {
+  const held = allowedNumbers(input, analysis);
+  const problems: string[] = [];
+  for (const line of lines.filter(({ kickoffQuote }) => !kickoffQuote)) {
+    for (const written of writtenIn(line.text)) {
+      if (!mayBe(written, held)) {
+        problems.push(
+          `${line.where} says ${written.value}, which no input holds.`
+        );
+      }
+    }
+  }
+  return problems;
+};
+
+/**
+ * Every problem with a draft, each as a sentence the writer is given to
+ * put right; none for a draft that may be kept.
+ */
+export const mapProblems = (
+  input: MapInput,
+  analysis: MapAnalysis,
+  draft: MapDraft
+): string[] => {
+  const lines = linesOf(draft, analysis);
+  return [
+    ...sourceProblems(input, draft, analysis),
+    ...quoteProblems(input, draft),
+    ...nameProblems(input, lines),
+    ...numberProblems(input, analysis, lines),
+  ];
+};

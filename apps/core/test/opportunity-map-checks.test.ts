@@ -1,0 +1,305 @@
+import type {
+  MapAnalysis,
+  MapDraft,
+  MapSlide,
+} from "@grasp-os/shared/opportunity-map";
+import { eurosPerYear } from "@grasp-os/shared/opportunity-map";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  foldTeams,
+  mapProblems,
+  numbersIn,
+} from "../src/onboarding/opportunity-map-checks.ts";
+import type { MapInput } from "../src/onboarding/opportunity-map-checks.ts";
+
+// The opportunity map's checks in code (src/onboarding/opportunity-map-checks.ts),
+// run on every draft before it is kept: pure logic, so tested on its own.
+// The ways a draft can fail them, tried here:
+//
+// - Resting a line on something it wasn't given, or a theme on an
+//   opportunity that isn't the company's.
+// - A quote that isn't what the kickoff or an opinion said, word for word.
+// - Naming someone on the staff list: whole, by a part of their name, any
+//   way of case; while leadership may be quoted naming them.
+// - Naming a team under five people.
+// - A figure the model worked out itself, or made up; while rounding a
+//   large figure, a few of something and a year stay allowed.
+// - Teams under five shown on their own, or counted together while even
+//   together they are fewer than five.
+
+const input: MapInput = {
+  locale: "en",
+  kickoff: {
+    transcript:
+      "CEO: We want our finance team to stop retyping invoices. Ingrid Jansen in finance spends her mornings on it. We have about 120 invoices a week.",
+    fields: [{ field: "goals", text: "Stop retyping invoices in finance." }],
+  },
+  teams: [{ id: "finance", name: "Finance", people: 8 }],
+  opportunities: [
+    {
+      id: "opportunity:invoices",
+      name: "Supplier invoices",
+      team: "Finance",
+      steps: ["Open the PDF", "Type it into Exact", "Approve"],
+      casesPerWeek: 120,
+      hoursPerWeek: 31,
+      form: "workflow",
+      setup: ["Exact"],
+      personApproves: [3],
+      covers: null,
+    },
+  ],
+  claims: [
+    {
+      id: "claim:c1",
+      team: "Finance",
+      kind: "timeSink",
+      text: "Invoices are typed in by hand.",
+    },
+  ],
+  opinions: [
+    {
+      id: "opinion:o1",
+      kind: "blocker",
+      text: "Approvals wait days for one signature.",
+    },
+  ],
+  coverage: { talked: 41, asked: 50, teamsHeard: 9, teams: 10 },
+  names: ["Ingrid Jansen", "Bo Li"],
+  smallTeams: ["Legal"],
+};
+
+const analysis: MapAnalysis = {
+  themes: [
+    {
+      title: "Invoices without typing",
+      claim: "Finance loses 31 hours a week to typing invoices.",
+      opportunities: ["opportunity:invoices"],
+    },
+  ],
+  efforts: [{ opportunity: "opportunity:invoices", effort: "medium" }],
+};
+
+const slide = (changes: Partial<MapSlide> = {}): MapSlide => ({
+  kind: "summary",
+  title: `Finance can win back 31 hours a week, €${eurosPerYear(31).toLocaleString("en")} a year`,
+  points: [
+    {
+      text: "41 of 50 people took part, 82%.",
+      sources: ["coverage"],
+    },
+  ],
+  quotes: [],
+  ...changes,
+});
+
+const draftOf = (...slides: MapSlide[]): MapDraft => ({
+  headline: "Typing invoices costs Finance 31 hours a week",
+  slides,
+});
+
+describe("the opportunity map's checks", () => {
+  it("keeps a draft whose every line rests on what it was given", () => {
+    expect(mapProblems(input, analysis, draftOf(slide()))).toStrictEqual([]);
+  });
+
+  it("refuses a line resting on an id it wasn't given, and a theme of an opportunity that isn't the company's", () => {
+    const problems = mapProblems(
+      input,
+      {
+        ...analysis,
+        themes: [
+          {
+            title: "Payroll",
+            claim: "Payroll.",
+            opportunities: ["opportunity:payroll"],
+          },
+        ],
+      },
+      draftOf(
+        slide({ points: [{ text: "Typing hurts.", sources: ["claim:c9"] }] })
+      )
+    );
+    expect(problems).toHaveLength(3);
+    expect(problems.join(" ")).toContain("opportunity:payroll");
+    expect(problems.join(" ")).toContain("claim:c9");
+  });
+
+  it("refuses a quote that isn't word for word, and keeps one that is, whatever its case and quotation marks", () => {
+    const kept = slide({
+      kind: "asked",
+      quotes: [
+        {
+          text: "we want our finance team to stop retyping invoices",
+          from: "kickoff",
+        },
+        { text: "Approvals wait days", from: "opinion:o1" },
+      ],
+    });
+    expect(mapProblems(input, analysis, draftOf(kept))).toStrictEqual([]);
+    const made = slide({
+      kind: "asked",
+      quotes: [
+        { text: "We want to automate all of finance", from: "kickoff" },
+        { text: "Approvals wait weeks", from: "opinion:o1" },
+        { text: "Invoices are typed in by hand.", from: "opinion:o9" },
+      ],
+    });
+    expect(mapProblems(input, analysis, draftOf(made))).toHaveLength(3);
+  });
+
+  it("refuses anyone on the staff list by their whole name or a long part of it, but not in the kickoff's own words", () => {
+    for (const text of [
+      "ingrid jansen spends her mornings on it.",
+      "Jansen spends her mornings on it.",
+    ]) {
+      expect(
+        mapProblems(
+          input,
+          analysis,
+          draftOf(slide({ points: [{ text, sources: ["kickoff:goals"] }] }))
+        )
+      ).toHaveLength(1);
+    }
+    const quoted = slide({
+      quotes: [
+        {
+          text: "Ingrid Jansen in finance spends her mornings on it",
+          from: "kickoff",
+        },
+      ],
+    });
+    expect(mapProblems(input, analysis, draftOf(quoted))).toStrictEqual([]);
+  });
+
+  it("refuses a short part of a name as written, and leaves ordinary words alone", () => {
+    const named = "Bo spends her mornings on it.";
+    expect(
+      mapProblems(
+        input,
+        analysis,
+        draftOf(slide({ points: [{ text: named, sources: ["coverage"] }] }))
+      )
+    ).toHaveLength(1);
+    const plain = "A bonus for the team, and bo in lower case.";
+    expect(
+      mapProblems(
+        input,
+        analysis,
+        draftOf(slide({ points: [{ text: plain, sources: ["coverage"] }] }))
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("refuses a point resting on nothing, and an opportunity in two themes or in none, without repeating the draft's words", () => {
+    const twice: MapAnalysis = {
+      ...analysis,
+      themes: [
+        ...analysis.themes,
+        {
+          title: "Again",
+          claim: "Again.",
+          opportunities: ["opportunity:invoices"],
+        },
+      ],
+    };
+    const bare = slide({
+      points: [{ text: "Ingrid Jansen types all day.", sources: [] }],
+    });
+    const problems = mapProblems(input, twice, draftOf(bare));
+    expect(problems.join(" ")).toContain("in 2 themes");
+    expect(problems.join(" ")).toContain("rests on nothing");
+    expect(problems.join(" ")).not.toContain("Jansen");
+    const none = mapProblems(
+      input,
+      {
+        themes: [{ title: "Other", claim: "Other.", opportunities: [] }],
+        efforts: [],
+      },
+      draftOf(slide())
+    );
+    expect(none.join(" ")).toContain("in no theme");
+  });
+
+  it("refuses a team under five by name", () => {
+    const problems = mapProblems(
+      input,
+      analysis,
+      draftOf(
+        slide({
+          points: [
+            { text: "Legal waits on approvals.", sources: ["opinion:o1"] },
+          ],
+        })
+      )
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("Legal");
+  });
+
+  it("refuses a figure no input holds, and keeps rounded large figures, small counts and years", () => {
+    const made = slide({
+      points: [
+        {
+          text: "That is 52 hours a week across teams.",
+          sources: ["coverage"],
+        },
+        { text: "Worth €5 million a year.", sources: ["coverage"] },
+        { text: "Some 2,030 hours.", sources: ["coverage"] },
+      ],
+    });
+    expect(mapProblems(input, analysis, draftOf(made))).toHaveLength(3);
+    const rounded = slide({
+      title: `Finance can win back 31 hours a week, about €${Math.round(eurosPerYear(31) / 1000)}k a year`,
+      points: [
+        {
+          text: "Three themes, ready to start in 2027.",
+          sources: ["coverage"],
+        },
+        {
+          text: "Start in the first 30 days with 3 steps.",
+          sources: ["coverage"],
+        },
+        { text: "About 120 invoices a week.", sources: ["kickoff:goals"] },
+      ],
+    });
+    expect(mapProblems(input, analysis, draftOf(rounded))).toStrictEqual([]);
+  });
+
+  it("reads figures as they are written, with separators, decimals and thousands", () => {
+    expect(
+      numbersIn(
+        "€57,000 and 57.000 and 4,5 and 4.5 and €57k and €1.2 million and 3 Mio, in 5 minutes"
+      )
+    ).toStrictEqual([
+      57_000, 57_000, 4.5, 4.5, 57_000, 1_200_000, 3_000_000, 5,
+    ]);
+  });
+});
+
+describe("which teams the map may name", () => {
+  it("names a team of five or more, counts smaller ones together from five, and in the totals alone below", () => {
+    const together = foldTeams(
+      [
+        { id: "a", name: "Finance", people: 8 },
+        { id: "b", name: "Legal", people: 3 },
+        { id: "c", name: "Tax", people: 2 },
+      ],
+      "nl"
+    );
+    expect([...together]).toStrictEqual([
+      ["a", "Finance"],
+      ["b", "Overige teams"],
+      ["c", "Overige teams"],
+    ]);
+    const alone = foldTeams(
+      [
+        { id: "a", name: "Finance", people: 8 },
+        { id: "b", name: "Legal", people: 3 },
+      ],
+      "en"
+    );
+    expect(alone.get("b")).toBeNull();
+  });
+});

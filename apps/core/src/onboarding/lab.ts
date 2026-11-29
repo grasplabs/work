@@ -11,6 +11,7 @@ import type {
   LabVia,
 } from "@grasp-os/shared/lab";
 import { modelErrors } from "@grasp-os/shared/models";
+import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
@@ -22,6 +23,7 @@ import { boundedText, jsonOf } from "../request-body.ts";
 import { isLocalDevRequest } from "../router-secret.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { turnStream } from "./interview.ts";
+import { mapInputOf, writeOpportunityMap } from "./opportunity-map.ts";
 import { onboardingStore } from "./store.ts";
 
 // The Stephen Lab's way into a local core, `POST /api/lab` (GRA-337): the
@@ -203,6 +205,24 @@ const drawings = async (env: Env, requestId: string): Promise<Response> => {
   }
 };
 
+/** The practice company's opportunity map, as staff ask for it. */
+const opportunityMap = async (
+  env: Env,
+  staff: Identity,
+  requestId: string
+): Promise<Response> => {
+  try {
+    const input = await mapInputOf(env, staff);
+    const answered: OpportunityMapResult =
+      typeof input === "string"
+        ? { status: "too_early", reason: input }
+        : await writeOpportunityMap(env, input, actorOf(staff));
+    return Response.json(answered);
+  } catch (error) {
+    return refusalResponse(error, requestId);
+  }
+};
+
 /** The lab's request, on a local stack, from Grasp's staff. */
 export const labResponse = async (
   request: Request,
@@ -271,6 +291,9 @@ export const labResponse = async (
       interview: await onboardingStore(env).practiceInterviewOf(asked.person),
     };
     return Response.json(answered);
+  }
+  if (asked.action === "map") {
+    return await opportunityMap(env, person, requestId);
   }
   return await ask(env, person, asked, requestId);
 };
