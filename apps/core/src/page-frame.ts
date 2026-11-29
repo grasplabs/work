@@ -441,8 +441,9 @@ export const hasFrameAccess = async (
 //
 // A kit file is named by the SHA-256 of its bytes, and the MAC'd manifest
 // names which the frame loads. Core serves one from the release's own
-// static assets as they are, unhashed: only a deploy writes them, and
-// the build named each file by its bytes. An older release's file it
+// static assets, which only a deploy writes, only when its bytes hash to
+// its name, checked once per isolate (`releaseKitFile`). An older
+// release's file it
 // serves from where it archived it (`archiveKitFiles`, which hashes each
 // file before it puts it), only under core's MAC and only when its bytes
 // hash to its name (`archivedKitFile`). The import map names each file's
@@ -891,11 +892,15 @@ const kitArchived = new Set<string>();
  */
 const archiveKitFiles = async (
   env: Env,
-  code: Record<string, string>
+  { kit, kitCode }: Pick<FrameCode, "kit" | "kitCode">
 ): Promise<void> => {
   const release = await releaseKitFiles(env.ASSETS);
+  // Only the files the build loads (its lazy ones among them), which its
+  // artifact names: nothing else `kitCode` might hold.
+  const loaded = new Set(Object.values(kit));
   await Promise.all(
-    Object.entries(code)
+    Object.entries(kitCode)
+      .filter(([file]) => loaded.has(file))
       .filter(([file]) => !(release.has(file) && kitArchived.has(file)))
       .map(async ([file, text]) => {
         const key = kitArchiveKey(file);
@@ -948,6 +953,31 @@ const archivedKitFile = async (
   return undefined;
 };
 
+/** This release's kit files whose bytes this isolate found to hash to their name (`releaseKitFile`). */
+const kitChecked = new Set<string>();
+
+/**
+ * This release's kit file `file`, from its static assets: undefined when
+ * they have none, null when their bytes don't hash to its name (logged),
+ * checked once per isolate. A deploy writes them alone, so other bytes
+ * there are a broken deploy, never served for a year.
+ */
+const releaseKitFile = async (
+  assets: Fetcher,
+  file: string
+): Promise<ArrayBuffer | null | undefined> => {
+  const code = await kitFileCode(assets, file);
+  if (code === undefined || kitChecked.has(file)) {
+    return code;
+  }
+  if ((await sha256HexOfBytes(new Uint8Array(code))) !== file) {
+    log.error("page_frame.kit_file_corrupt", { file, kept: "assets" });
+    return null;
+  }
+  kitChecked.add(file);
+  return code;
+};
+
 /** A year, as long as caches keep anything. */
 const kitFileMaxAge = 365 * 24 * 60 * 60;
 
@@ -975,11 +1005,12 @@ export const kitFileResponse = async (
     return null;
   }
   const file = kitFileAddress.exec(url.pathname)?.groups?.file;
+  const released =
+    file === undefined ? undefined : await releaseKitFile(env.ASSETS, file);
   const code =
-    file === undefined
+    file === undefined || released === null
       ? undefined
-      : ((await kitFileCode(env.ASSETS, file)) ??
-        (await archivedKitFile(env, file)));
+      : (released ?? (await archivedKitFile(env, file)));
   if (code === undefined) {
     return new Response("Not found", {
       status: 404,
@@ -1103,7 +1134,7 @@ export const stageFrame = async (
     const now = options.now ?? new Date();
     const [staged] = await Promise.all([
       frameStaged(env, artifact, now),
-      archiveKitFiles(env, code.kitCode),
+      archiveKitFiles(env, code),
     ]);
     if (staged) {
       return false;

@@ -857,9 +857,10 @@ const PreviewArea = ({
  * the team has no version. For its builders (`building`), a version with
  * no page (an App of workflows alone) asks what the App should do
  * instead, until the App's next version; and a version published before
- * a Grasp update offers Publish again while the draft has no changes,
- * which publishes it as it is (core seals the same source on this
- * release); changes are published from the bar, as ever.
+ * a Grasp update offers Publish again once the draft is read and has no
+ * changes, which publishes it at the revision read (core seals the same
+ * source on this release, and refuses it as `draft.conflict` once the
+ * draft moved past it); changes are published from the bar, as ever.
  */
 const LivePreview = ({
   app,
@@ -872,7 +873,11 @@ const LivePreview = ({
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
   width: PreviewWidth;
-  building?: { running: boolean; changing: boolean };
+  /**
+   * With `unchanged`, the draft's revision as read while it has no
+   * changes: what Publish again publishes.
+   */
+  building?: { running: boolean; unchanged: number | undefined };
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
 }) => {
@@ -883,12 +888,12 @@ const LivePreview = ({
   // The version pushes after which core found no page to run.
   const [endedAt, setEndedAt] = useState<number>();
   const { name } = app;
-  const publishAgain = async (): Promise<boolean> => {
+  const publishAgain = async (revision: number): Promise<boolean> => {
     const subject = { kind: "app", id: app.id } as const;
-    const published = await settled(core, async (session) => {
-      const { revision } = await session.drafts.get(subject);
-      return await session.drafts.publish(subject, revision);
-    });
+    const published = await settled(
+      core,
+      async (session) => await session.drafts.publish(subject, revision)
+    );
     if (!published.ok) {
       toast.error(publishFailureText(published.error));
       return false;
@@ -897,6 +902,9 @@ const LivePreview = ({
     toast.success(t`${name} is live`);
     return true;
   };
+  // Offered for its builders only while Grasp isn't at work on the draft.
+  const publishable =
+    building?.running === false ? building.unchanged : undefined;
   if (building !== undefined && endedAt === pushes) {
     return <NoPageYet app={app.id} running={building.running} />;
   }
@@ -923,9 +931,9 @@ const LivePreview = ({
           }
         }}
         onStatus={onStatus}
-        {...(building === undefined || building.running || building.changing
+        {...(publishable === undefined
           ? {}
-          : { onPublish: publishAgain })}
+          : { onPublish: async () => await publishAgain(publishable) })}
       />
     </PreviewCanvas>
   );
@@ -1303,7 +1311,11 @@ const Building = ({
             <LivePreview
               app={app}
               at={page}
-              building={{ running, changing }}
+              building={{
+                running,
+                unchanged:
+                  draft === undefined || changing ? undefined : draft.revision,
+              }}
               key={`live/${reloads}`}
               onStatus={setStatus}
               width={width}

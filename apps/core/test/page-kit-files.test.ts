@@ -14,7 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { sealedPage } from "../src/app-releases.ts";
 import { derivedHmacKey } from "../src/derived-keys.ts";
-import { frameAccess, stageFrame } from "../src/page-frame.ts";
+import { frameAccess, kitFileResponse, stageFrame } from "../src/page-frame.ts";
 import { pageArtifact } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
 import { rewritePages } from "./app-releases-harness.ts";
@@ -224,6 +224,64 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         !Object.values(reopened.modules).includes("Not found"),
       kept: reopened?.modules["kit~older"],
     }).toStrictEqual({ lost: "Not found", started: true, kept: older });
+  });
+
+  it("serves none of this release's own files whose bytes aren't their name's, as a deploy broken so would hold them", async () => {
+    const named = `export const named = "${crypto.randomUUID()}";\n`;
+    const file = await sha256Hex(named);
+    const other = await sha256Hex(`other:${named}`);
+    // The release's static assets, holding `named` under both names.
+    const assets: Fetcher = {
+      fetch: async () =>
+        await Promise.resolve(
+          new Response(named, {
+            headers: { "content-type": "text/javascript" },
+          })
+        ),
+      connect: (address, options) => env.ASSETS.connect(address, options),
+    };
+    const served = { ...env, ASSETS: assets };
+    const [kept, broken] = await Promise.all(
+      [file, other].map(
+        async (name) =>
+          await kitFileResponse(
+            served,
+            new URL(`https://core${pageKitPath}/${name}.js`)
+          )
+      )
+    );
+
+    expect({
+      kept: kept?.status,
+      broken: [broken?.status, broken?.headers.get("cache-control")],
+    }).toStrictEqual({ kept: 200, broken: [404, "no-store"] });
+  });
+
+  it("keeps a build's kit files alone, nothing else its code holds", async () => {
+    const loaded = `export const loaded = "${crypto.randomUUID()}";\n`;
+    const besides = `export const besides = "${crypto.randomUUID()}";\n`;
+    const kit = await kitOf({ "kit~loaded": loaded });
+    const extra = await sha256Hex(besides);
+    const artifact = await sha256Hex(`besides:${besides}`);
+    await stageFrame(env, artifact, {
+      entry: "app~desk",
+      runtime: "kit~loaded",
+      modules: { "app~desk": 'import "kit~loaded";\nexport default 1;\n' },
+      addresses: { "app~desk": await sha256Hex(`desk:${besides}`) },
+      ...kit,
+      kitCode: { ...kit.kitCode, [extra]: besides },
+      css: "",
+    });
+
+    const [kept, notKept] = await Promise.all([
+      routed(`${pageKitPath}/${await sha256Hex(loaded)}.js`),
+      routed(`${pageKitPath}/${extra}.js`),
+    ]);
+
+    expect({ loaded: kept.status, besides: notKept.status }).toStrictEqual({
+      loaded: 200,
+      besides: 404,
+    });
   });
 
   it("answers nothing but a file under the kit's path", async () => {

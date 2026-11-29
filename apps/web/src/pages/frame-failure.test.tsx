@@ -126,6 +126,29 @@ describe("an App's frame whose page failed", () => {
     }).toStrictEqual({ published: 1, retried: 1 });
   });
 
+  it("lets Publish again be pressed again once publishing threw, and tries nothing", async () => {
+    const tried = { count: 0 };
+    const { host, retries } = shown(
+      { status: "failed", reason: "outdated" },
+      false,
+      undefined,
+      async () => {
+        tried.count += 1;
+        await Promise.resolve();
+        throw new Error("The connection dropped.");
+      }
+    );
+    await act(async () => {
+      button(host, "Publish again")?.click();
+      await Promise.resolve();
+    });
+    expect({
+      tried: tried.count,
+      retried: retries.count,
+      disabled: button(host, "Publish again")?.disabled,
+    }).toStrictEqual({ tried: 1, retried: 0, disabled: false });
+  });
+
   it("offers Publish again for nothing else that failed", () => {
     const { host } = shown(
       { status: "failed", reason: "corrupt" },

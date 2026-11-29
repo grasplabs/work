@@ -31,6 +31,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { reportError } from "../error-reports.ts";
 import { PageFailed } from "../frame/page-states.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
 
@@ -109,6 +110,22 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
+ * Whether `onPublish` published. What publishing refuses it says itself;
+ * anything it throws is reported as any error the page didn't expect,
+ * and Publish again may be pressed again.
+ */
+const publishedBy = async (
+  onPublish: (() => Promise<boolean>) | undefined
+): Promise<boolean> => {
+  try {
+    return (await onPublish?.()) === true;
+  } catch (error) {
+    void reportError("uncaught", error);
+    return false;
+  }
+};
+
+/**
  * The frame's failed or signed-out `state` (`preview` when it shows a
  * draft), with Try again (`onRetry`), Fix with Grasp (`onFix`) when given
  * and the draft caused it, and Publish again (`onPublish`, once at a
@@ -132,9 +149,9 @@ export const FrameFailure = ({
   const [publishing, setPublishing] = useState(false);
   const publish = async (): Promise<void> => {
     setPublishing(true);
-    const published = await onPublish?.();
+    const published = await publishedBy(onPublish);
     setPublishing(false);
-    if (published === true) {
+    if (published) {
       onRetry();
     }
   };
