@@ -5,8 +5,9 @@ import {
   isPageFile,
   buildFiles,
   kitModuleName,
-  kitModules,
-  kitPreviewModules,
+  kitFileCode,
+  kitFiles,
+  kitPreviewFiles,
   previewRuntime,
   pageRuntime,
   limitErrors,
@@ -27,6 +28,7 @@ import type {
   ExpressionTypeCheck,
   IncrementalBuild,
   GeneratedWorkflowBuild,
+  KitFiles,
   TypedExpression,
   PageBuild,
   SurfaceManifest,
@@ -704,7 +706,7 @@ const withPackages = async (
 
 /**
  * Builds an App's pages into ES modules and their CSS, in the compiler's
- * isolate. The modules import the release's kit modules (`kitModules(env.ASSETS)`);
+ * isolate. The modules import the release's kit modules (`kitFiles(env.ASSETS)`);
  * `pages` in the result names the ones each page needs. A build is
  * cached in R2.
  */
@@ -909,18 +911,54 @@ const pick = (
   );
 
 /**
+ * The kit's files a page's kit modules (`names`, its closure's) are in
+ * (`FrameCode.kit`), each with every name of a file it loads, their code
+ * as this release has it, and which of them load only on demand.
+ */
+const kitOfClosure = async (
+  assets: Fetcher,
+  { files, lazy }: KitFiles,
+  names: string[]
+): Promise<Pick<FrameCode, "kit" | "kitCode" | "lazyKit">> => {
+  const loaded = [...new Set(Object.values(pick(files, names)))];
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const kitCode = Object.fromEntries(
+    await Promise.all(
+      loaded.map(async (file) => {
+        const code = await kitFileCode(assets, file);
+        if (code === undefined) {
+          throw new Error(
+            `The kit's file ${file} is not among the static assets.`
+          );
+        }
+        return [file, decoder.decode(code)] as const;
+      })
+    )
+  );
+  return {
+    kit: Object.fromEntries(
+      Object.entries(files).filter(([, file]) => Object.hasOwn(kitCode, file))
+    ),
+    kitCode,
+    lazyKit: lazy.filter((file) => Object.hasOwn(kitCode, file)),
+  };
+};
+
+/**
  * The hash of a page's code built for `profile`: what an admin
  * approves, and what its frame is staged under. The profile is part of
- * it, so a preview's artifact never passes for production's.
+ * it, so a preview's artifact never passes for production's. The kit's
+ * files are in it by name, the hash of their bytes (`kitCode` is checked
+ * against it as it is staged).
  */
 export const pageArtifact = async (
   profile: BuildProfile,
-  { entry, runtime, modules, addresses, kit, css }: FrameCode
+  { entry, runtime, modules, addresses, kit, lazyKit, css }: FrameCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({
       profile,
-      code: { entry, runtime, modules, addresses, kit, css },
+      code: { entry, runtime, modules, addresses, kit, lazyKit, css },
     })
   );
 
@@ -959,14 +997,14 @@ export const versionPages = async (
         // A preview runs on the preview kit (spec 19.2.1), which its
         // build's closures name.
         profile === "preview"
-          ? kitPreviewModules(env.ASSETS)
-          : kitModules(env.ASSETS),
+          ? kitPreviewFiles(env.ASSETS)
+          : kitFiles(env.ASSETS),
       ])
   );
   if (loaded === "late") {
     throw pageErrors.create("page.build_slow");
   }
-  const [build, { modules: kit }] = loaded;
+  const [build, kit] = loaded;
   if (!build.ok && "stopped" in build) {
     throw pageErrors.create("page.build_slow");
   }
@@ -981,7 +1019,7 @@ export const versionPages = async (
     ),
     modules: pick(build.modules, closure.modules),
     addresses: pick(build.addresses, closure.modules),
-    kit: pick(kit, closure.kitModules),
+    ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules)),
     css: build.css,
   };
   // Which code a frame runs, in core's words: what an admin approves,

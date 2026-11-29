@@ -3,6 +3,7 @@ import type { Socket } from "node:dgram";
 import { once } from "node:events";
 
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
+import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
@@ -368,12 +369,13 @@ test("a page imports no module but its build's: not another App's, a file's or o
   const own = new URL(await frameEntry(page));
   const directory = new URL("./", own).href;
   const { origin } = own;
-  // Refused by the frame's policy: each is outside its two directories.
+  // Refused by the frame's policy: each is outside its App's directory,
+  // and no file of the kit's it loads.
   const outside = {
     anotherApp: other.href,
     // The URL parser resolves `%2e%2e` before the policy matches it.
     dotSegments: `${directory}%2e%2e/${scope}/1/${file}${other.search}`,
-    sharedKit: `${origin}/page-modules/kit/${file}`,
+    otherKitFile: `${origin}${pageKitPath}/${"0".repeat(64)}.js`,
     appFile: `${origin}${appFilesPath}/${"e".repeat(32)}/content`,
   };
   // Under its directory as the browser matches the path, another App's
@@ -405,7 +407,7 @@ test("a page imports no module but its build's: not another App's, a file's or o
   expect(tried).toStrictEqual({
     anotherApp: "blocked",
     dotSegments: "blocked",
-    sharedKit: "blocked",
+    otherKitFile: "blocked",
     appFile: "blocked",
     escapedSlash: "blocked",
     escapedBackslash: "blocked",

@@ -50,7 +50,8 @@ test.afterAll(() => {
   attacker.server.close();
 });
 
-const importMap = z.object({ imports: z.record(z.string(), z.url()) });
+/** What the frame's document says it runs: its page's module, by address. */
+const framePage = z.object({ entry: z.url() });
 
 /** What became of one attempt to run `url` in the product page. */
 const attempt = async (
@@ -110,7 +111,8 @@ const attempt = async (
 /**
  * Opens the App's page on `page` and waits for it to render, which it
  * does only once its frame has loaded its modules from /page-modules/;
- * returns the address of one, token and all, from the frame's import map.
+ * returns the address of the page's own, token and all, as its frame's
+ * document names it.
  */
 const openPage = async (page: Page): Promise<string> => {
   await page.goto(`/apps/${app}/full`);
@@ -118,18 +120,10 @@ const openPage = async (page: Page): Promise<string> => {
   await expect(appPage.getByRole("heading", { name: "Plain" })).toBeVisible({
     timeout: 30_000,
   });
-  const { imports } = importMap.parse(
-    JSON.parse(
-      (await appPage.locator('script[type="importmap"]').textContent()) ?? ""
-    )
+  const { entry } = framePage.parse(
+    JSON.parse((await appPage.locator("#page").textContent()) ?? "")
   );
-  const address = Object.values(imports).find((imported) =>
-    new URL(imported).pathname.startsWith("/page-modules/")
-  );
-  if (address === undefined) {
-    throw new Error("The page's frame imports its modules");
-  }
-  return address;
+  return entry;
 };
 
 test("the product page runs no page module, however its HTML is injected, and its pages still run theirs", async ({

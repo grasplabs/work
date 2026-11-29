@@ -93,11 +93,11 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * The policy of the document pages run in (page-frame.ts), for one
  * build: App code nobody reviewed line by line, so no network at all, and
  * no script but `scripts`, the hash sources of the document's own inline
- * scripts and the directories of the build's modules: a source ending in
- * `/` matches every path under it, and each directory holds one build's
- * modules alone and never changes (page-frame.ts says how), so the policy
- * stays a few hundred bytes however many modules a page loads, and allows
- * no more than naming each would.
+ * scripts, the directory of the build's App modules and each of the kit's
+ * files it loads: a source ending in `/` matches every path under it, and
+ * the directory holds one build's modules alone and never changes
+ * (page-frame.ts says how), so the policy stays small however many
+ * modules a page loads, and allows no more than naming each would.
  *
  * - `sandbox allow-scripts` gives it an opaque origin even when it is
  *   opened on its own, not framed: no cookies, storage or DOM of this

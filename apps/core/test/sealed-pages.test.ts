@@ -27,6 +27,7 @@ import {
   frameDocument,
   loadFrame,
   moduleKeyOf,
+  noKit,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -247,19 +248,33 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     ).resolves.toBe("version.artifact_corrupt");
   });
 
-  it("names the sha384 of every module its frame loads, of the very bytes served", async () => {
+  it("names the integrity of every module and kit file its frame loads, of the very bytes served", async () => {
     const { builder, app } = await published();
     const frame = await loadFrame(await builder.api.pages.open(app));
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
 
+    // The App's modules by their sha384, the kit's files by the SHA-256
+    // their address is.
     const expected = Object.fromEntries(
       await Promise.all(
-        Object.entries(frame.addresses).map(
-          async ([name, address]) =>
-            [address, await sha384(frame.modules[name] ?? "")] as const
-        )
+        Object.entries(frame.addresses).map(async ([name, address]) => {
+          const code = frame.modules[name] ?? "";
+          return [
+            address,
+            name.startsWith("app~")
+              ? await sha384(code)
+              : `sha256-${toBase64(
+                  new Uint8Array(
+                    await crypto.subtle.digest(
+                      "SHA-256",
+                      new TextEncoder().encode(code)
+                    )
+                  )
+                )}`,
+          ] as const;
+        })
       )
     );
     expect(frame.integrity).toStrictEqual(expected);
@@ -348,7 +363,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         runtime: "app~huge",
         modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
         addresses: { "app~huge": "d".repeat(64) },
-        kit: {},
+        ...noKit,
         css: "",
       });
     });
@@ -376,7 +391,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
-      kit: {},
+      ...noKit,
       css: "",
     };
     const artifact = "b".repeat(64);

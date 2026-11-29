@@ -4,12 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { testApp, withFiles } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  appModulesOf,
-  kitModulesOf,
-  loadFrame,
-  modulePartsOf,
-} from "./page-frames.ts";
+import { appModulesOf, kitModulesOf, loadFrame } from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -89,9 +84,20 @@ export const Route = createFileRoute("/heavy")({ component: Heavy });
   }
 );
 
-/** Everything a frame loads for a page: its modules, the kit's, its CSS. */
-const loaded = ({ modules, page }: LoadedFrame): string =>
-  [...Object.values(modules), page.css].join("\n");
+/**
+ * Everything a frame loads for a page: its modules, the kit's files (each
+ * once, however many of its modules the import map names), its CSS.
+ */
+const loaded = ({ modules, addresses, page }: LoadedFrame): string =>
+  [
+    ...new Map(
+      Object.entries(addresses).map(([name, address]) => [
+        address,
+        modules[name] ?? "",
+      ])
+    ).values(),
+    page.css,
+  ].join("\n");
 
 /** A text's size in bytes once gzipped, as a browser is sent it. */
 const gzipSize = async (text: string): Promise<number> => {
@@ -170,17 +176,10 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
       // The kit's own for both, the same code under the same names: one
       // of each on a page whatever the page, none built into the App's.
       different: both.filter((name) => heavyKit[name] !== smallKit[name]),
-      // At the same content address, each in its own set's directory:
-      // a frame's policy names its set's alone (page-frame.ts).
+      // At one address for both, the hash of its file's bytes: one copy
+      // for every App, in a browser that keeps it (page-frame.ts).
       moved: both.filter(
-        (name) =>
-          modulePartsOf(heavy.addresses[name] ?? "").hash !==
-          modulePartsOf(small.addresses[name] ?? "").hash
-      ),
-      shared: both.some(
-        (name) =>
-          modulePartsOf(heavy.addresses[name] ?? "").scope ===
-          modulePartsOf(small.addresses[name] ?? "").scope
+        (name) => heavy.addresses[name] !== small.addresses[name]
       ),
     }).toStrictEqual({
       small: {
@@ -203,7 +202,6 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
       empty: [],
       different: [],
       moved: [],
-      shared: false,
     });
     expect(both).toStrictEqual(
       expect.arrayContaining([

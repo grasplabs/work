@@ -35,6 +35,7 @@ import type {
   HostFileSystem,
   Diagnostic as TscDiagnostic,
 } from "@tsrs/wasm/core";
+import { parse as parseImports } from "es-module-lexer/js";
 import { rolldown } from "rolldown";
 import type { Plugin as RolldownPlugin } from "rolldown";
 import { dts } from "rolldown-plugin-dts";
@@ -58,6 +59,7 @@ import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
+  kitFilePath,
   kitModule,
   typesModule,
   kitModuleName,
@@ -71,7 +73,7 @@ import {
   pageSdk,
   sdkRoot,
 } from "./src/kit.ts";
-import type { Kit, KitModules } from "./src/kit.ts";
+import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { compilerOptions, serverLibs } from "./src/type-check.ts";
 import type { KitTypes } from "./src/type-check.ts";
@@ -323,8 +325,40 @@ const sdkEntries = (extra: readonly string[] = []): Entry[] =>
   }));
 
 /**
- * lucide-react's icons, one module each, and the export names App code
- * imports them by. Its index re-exports every icon module, one line each:
+ * Where an icon's entry is built from: a copy of its module (`iconCopies`).
+ * The kit's own components import the module itself, which goes in their
+ * file; a page's icon is then a file of its own that imports only what
+ * draws an icon, never one of the components' files (which import it
+ * back: the circle `kitChunks` keeps out). A few hundred bytes twice, for
+ * the score of icons the kit's components draw.
+ */
+const iconCopyPrefix = "\0kit-icon:";
+
+/** Loads each icon's entry (`iconCopyPrefix`): its module's code, its imports resolved from where that is. */
+const iconCopies: Plugin = {
+  name: "kit-icon-copies",
+  enforce: "pre",
+  async resolveId(source, importer, options) {
+    if (source.startsWith(iconCopyPrefix)) {
+      return source;
+    }
+    return importer?.startsWith(iconCopyPrefix) === true
+      ? await this.resolve(source, importer.slice(iconCopyPrefix.length), {
+          ...options,
+          skipSelf: true,
+        })
+      : null;
+  },
+  load: (id) =>
+    id.startsWith(iconCopyPrefix)
+      ? readText(id.slice(iconCopyPrefix.length))
+      : null,
+};
+
+/**
+ * lucide-react's icons, one module each (a copy, `iconCopyPrefix`), and
+ * the export names App code imports them by. Its index re-exports every
+ * icon module, one line each:
  * `export { default as A, default as B } from './icons/a.mjs';`.
  */
 const iconEntries = (): { entries: Entry[]; icons: Kit["icons"] } => {
@@ -339,7 +373,7 @@ const iconEntries = (): { entries: Entry[]; icons: Kit["icons"] } => {
     const specifier = `lucide-react/icons/${file}`;
     entries.push({
       specifier,
-      id: path.join(path.dirname(index), "icons", `${file}.mjs`),
+      id: `${iconCopyPrefix}${path.join(path.dirname(index), "icons", `${file}.mjs`)}`,
     });
     for (const name of names.split(", ")) {
       icons[name.split(" as ").at(-1) ?? name] = kitModuleName(specifier);
@@ -401,29 +435,50 @@ const requireAs = (
   }
 };
 
-const virtualEntry = "\0kit-entry:";
+/** The one module every specifier of React's (`reactSpecifiers`) is built from (`reactFamily`). */
+const reactFamilyId = "\0kit-react";
 const identifier = /^[A-Za-z_$][\w$]*$/u;
 
 /**
- * React's packages are CommonJS, whose exports a bundler can't list. Each
- * gets an ES module that re-exports what the package exports under Node,
- * in production, or in development for the preview kit.
+ * React's packages are CommonJS, whose exports a bundler can't list, so
+ * they come in as one ES module that re-exports what each exports under
+ * Node, in production, or in development for the preview kit. One module
+ * for all of them: they ship as one file (`kitChunks`), which a page's
+ * import map names for each of their specifiers, so those share its
+ * exports and its default, every package's exports in one object. That
+ * changes nothing an import reads, as every name two of them export is
+ * the same value (checked here: `version`, `Fragment`), and a default
+ * import reads names off its object.
  */
-const reactEntries = (mode: "production" | "development"): Plugin => ({
-  name: "kit-react-entries",
-  resolveId: (id) => (id.startsWith(virtualEntry) ? id : null),
+const reactFamily = (mode: "production" | "development"): Plugin => ({
+  name: "kit-react",
+  resolveId: (id) => (id === reactFamilyId ? id : null),
   load: (id) => {
-    if (!id.startsWith(virtualEntry)) {
+    if (id !== reactFamilyId) {
       return null;
     }
-    const specifier = id.slice(virtualEntry.length);
-    const exported = z
-      .record(z.string(), z.unknown())
-      .parse(requireAs(specifier, mode));
+    const exported: Record<string, unknown> = {};
+    for (const specifier of reactSpecifiers) {
+      const own = z
+        .record(z.string(), z.unknown())
+        .parse(requireAs(specifier, mode));
+      for (const [name, value] of Object.entries(own)) {
+        if (
+          Object.hasOwn(exported, name) &&
+          !Object.is(exported[name], value)
+        ) {
+          throw new Error(
+            `${specifier} exports ${name} as another value than the rest of React does.`
+          );
+        }
+        exported[name] = value;
+      }
+    }
     const names = Object.keys(exported).filter(
       (name) => identifier.test(name) && name !== "default"
     );
-    return `import m from "${specifier}";
+    return `${reactSpecifiers.map((specifier, index) => `import m${index} from "${specifier}";`).join("\n")}
+const m = Object.assign({}, ${reactSpecifiers.map((_, index) => `m${index}`).join(", ")});
 export const { ${names.join(", ")} } = m;
 export default m;`;
   },
@@ -498,33 +553,49 @@ const reactCompiler: Plugin = {
 /** Built modules by flat name: their code, imports and source files. */
 interface FlatModules {
   code: Record<string, string>;
+  /** What each imports, at once or on demand. */
   imports: Record<string, string[]>;
+  /** What each imports at once. */
+  staticImports: Record<string, string[]>;
   /** The files bundled into each module, by path. */
   sources: Record<string, string[]>;
 }
 
+/** The quotes a bundler writes a specifier in: an `import()`'s in backticks. */
+const specifierQuotes = ['"', "'", "`"] as const;
+
 /**
  * Built chunks as modules by flat name, importing each other by that name
  * instead of by relative path, what each imports and what it was built from.
+ * An `import()` too: a relative one would resolve against the address the
+ * module is served at, which names no other module.
  */
 const flatModules = (chunks: Rolldown.OutputChunk[]): FlatModules => {
   const code: Record<string, string> = {};
   const imports: Record<string, string[]> = {};
+  const staticImports: Record<string, string[]> = {};
   const sources: Record<string, string[]> = {};
   for (const chunk of chunks) {
     let flat = chunk.code;
     const imported = [...chunk.imports, ...chunk.dynamicImports];
     for (const name of imported) {
-      flat = flat.replaceAll(`"./${name}"`, `"${name}"`);
+      for (const quote of specifierQuotes) {
+        flat = flat.replaceAll(
+          `${quote}./${name}${quote}`,
+          `${quote}${name}${quote}`
+        );
+      }
     }
-    if (flat.includes('"./')) {
+    const [left] = parseImports(flat);
+    if (left.some(({ specifier }) => specifier?.startsWith("./") === true)) {
       throw new Error(`${chunk.fileName} still imports by relative path`);
     }
     code[chunk.fileName] = flat;
     imports[chunk.fileName] = imported;
+    staticImports[chunk.fileName] = chunk.imports;
     sources[chunk.fileName] = chunk.moduleIds;
   }
-  return { code, imports, sources };
+  return { code, imports, staticImports, sources };
 };
 
 /**
@@ -569,23 +640,30 @@ const classSource = /\/node_modules\/streamdown\/dist\/[^/]+\.js$/u;
 
 /**
  * Tailwind class candidates in the kit's own sources and in `classSource`,
- * by the module each file was built into (`Kit.moduleCandidates`): a page
- * gets a dependency's classes only with the module that draws with it.
- * Every own source must be in a module: one that isn't would lose its
+ * by the entry that reaches each file (`Kit.moduleCandidates`, from
+ * `KitBuild.reaches`): a page gets a dependency's classes only with an
+ * entry that draws with it, whatever else the file that holds the entry
+ * holds. Every own source must be reached: one that isn't would lose its
  * classes without a word.
  */
-const candidatesByModule = (
-  sources: FlatModules["sources"]
+const candidatesByEntry = (
+  reaches: KitBuild["reaches"]
 ): Record<string, string[]> => {
   const own = new Set(sourcesIn(path.join(appKit, "src")));
   const placed = new Set<string>();
   const candidates: Record<string, string[]> = {};
-  for (const [name, files] of Object.entries(sources)) {
+  const ofFile = new Map<string, string[]>();
+  const candidatesOf = (file: string): string[] => {
+    const found = ofFile.get(file) ?? extractCandidates(readText(file));
+    ofFile.set(file, found);
+    return found;
+  };
+  for (const [name, files] of Object.entries(reaches)) {
     const mine = files.filter((file) => own.has(file));
     const found = [
       ...mine,
       ...files.filter((file) => classSource.test(file)),
-    ].flatMap((file) => extractCandidates(readText(file)));
+    ].flatMap((file) => candidatesOf(file));
     if (found.length > 0) {
       candidates[name] = [...new Set(found)].toSorted();
     }
@@ -600,19 +678,316 @@ const candidatesByModule = (
   return candidates;
 };
 
+/** An `@grasp-os/app-kit` component's specifier. */
+const component = (name: string): string =>
+  `@grasp-os/app-kit/components/${name}`;
+
+/**
+ * The files the kit ships as, each holding the entries listed, in this
+ * order, and what of their code no entry listed before reaches: a page
+ * loads the files of the entries it imports, and of the files those
+ * import. An entry listed nowhere (an icon, each a few hundred bytes) is
+ * a file of its own, as is code only `import()` reaches (a code block's
+ * languages), loaded only when asked for.
+ *
+ * A file per entry and per piece of code two entries share made a page
+ * of a dozen components load about a hundred files; one file for the kit
+ * would load all of it, 3 MB, for one button. So the entries are grouped
+ * by what pages use together (the kit's demos and examples, the Apps
+ * the tests and the demo company build), and by the code they share,
+ * measured as the kit builds: React's specifiers, and what renders every
+ * page, come first, as every page loads them; then what most pages use
+ * (a button, a card, a field); then each family that shares code of its
+ * own (dialogs, what floats beside its trigger, lists to pick from,
+ * menus), and the large ones alone (a chart, Markdown). Code that
+ * entries of several files share goes to the first of them, so a file
+ * only ever imports files listed before it, never in a circle. A page of
+ * a few components loads about ten files, some of what it doesn't use
+ * among them; the bytes, measured, are in the pull request that chose
+ * these.
+ *
+ * Two entries of one file are one module, as the import map names the
+ * file for each: they must not export one name as two things (the build
+ * fails on that, `NAMESPACE_CONFLICT`), nor both a default (React's
+ * share theirs, `reactFamily`). That is why recharts, whose `Label` and
+ * `Tooltip` are its own, is never with the kit's.
+ */
+const kitChunks: Readonly<Record<string, readonly string[]>> = {
+  react: reactSpecifiers,
+  runtime: [pageRuntime, routerSpecifier, pageSdk],
+  // The preview kit's own, whose `runPage` is the runtime's with React
+  // Fast Refresh.
+  preview: [previewRuntime, previewRefresh],
+  base: [
+    "@grasp-os/app-kit/lib/utils",
+    "@grasp-os/app-kit/hooks/use-mobile",
+    "@grasp-os/app-kit/hooks/use-settled",
+    ...[
+      "alert",
+      "aspect-ratio",
+      "avatar",
+      "badge",
+      "breadcrumb",
+      "button",
+      "button-group",
+      "card",
+      "checkbox",
+      "direction",
+      "empty",
+      "field",
+      "input",
+      "input-group",
+      "item",
+      "kbd",
+      "label",
+      "marker",
+      "native-select",
+      "pagination",
+      "progress",
+      "separator",
+      "skeleton",
+      "spinner",
+      "switch",
+      "table",
+      "textarea",
+      "toggle",
+    ].map(component),
+  ],
+  dialog: ["alert-dialog", "dialog", "sheet"].map(component),
+  select: ["combobox", "select"].map(component),
+  controls: [
+    "accordion",
+    "collapsible",
+    "radio-group",
+    "scroll-area",
+    "slider",
+    "tabs",
+    "toggle-group",
+  ].map(component),
+  menu: ["context-menu", "dropdown-menu", "menubar"].map(component),
+  popover: ["hover-card", "popover", "tooltip"].map(component),
+  command: [component("command")],
+  toast: [component("toast")],
+  "data-table": [component("data-table")],
+  navigation: ["navigation-menu", "sidebar"].map(component),
+  calendar: [component("calendar")],
+  chart: [chartsSpecifier, component("chart")],
+  // Markdown draws its code with the code block.
+  markdown: [
+    "@grasp-os/app-kit/hooks/use-highlighted-code",
+    "@grasp-os/app-kit/lib/highlighter",
+    component("code-block"),
+    component("markdown"),
+  ],
+  conversation: [
+    "attachment",
+    "bubble",
+    "message",
+    "message-scroller",
+    "trace",
+  ].map(component),
+  form: [
+    "@grasp-os/app-kit/form",
+    sdkRoot,
+    component("input-otp"),
+    component("questionnaire"),
+  ],
+  carousel: [component("carousel")],
+  resizable: [component("resizable")],
+  drawer: [component("drawer")],
+};
+
+/** How the kit's build splits its files (Rolldown's `output.codeSplitting`). */
+type CodeSplitting = Exclude<
+  NonNullable<Rolldown.OutputOptions["codeSplitting"]>,
+  boolean
+>;
+
+/** One file of the kit: its name, without `.js`, and the entries it holds. */
+interface KitChunk {
+  name: string;
+  members: Entry[];
+}
+
+/**
+ * The kit's files for `entries` (`kitChunks`), in their order, each with
+ * the entries it holds; then one for each entry `kitChunks` doesn't list.
+ */
+const kitChunksOf = (entries: readonly Entry[]): KitChunk[] => {
+  const listed = new Set(Object.values(kitChunks).flat());
+  const known = new Set(entries.map(({ specifier }) => specifier));
+  // Only the preview kit has these.
+  const previewOnly = new Set([previewRuntime, previewRefresh]);
+  const unknown = [...listed].filter(
+    (specifier) => !(known.has(specifier) || previewOnly.has(specifier))
+  );
+  if (unknown.length > 0) {
+    throw new Error(`The kit has no entry ${unknown.join(", ")}`);
+  }
+  const grouped = Object.entries(kitChunks).flatMap(([name, specifiers]) => {
+    const members = entries.filter(({ specifier }) =>
+      specifiers.includes(specifier)
+    );
+    return members.length === 0 ? [] : [{ name: `kit~${name}`, members }];
+  });
+  const alone = entries
+    .filter(({ specifier }) => !listed.has(specifier))
+    .map((entry) => ({
+      name: kitModuleName(entry.specifier).slice(0, -".js".length),
+      members: [entry],
+    }));
+  return [...grouped, ...alone];
+};
+
+/** Where a file of several modules (`KitChunk`) is built from: a module that re-exports them. */
+const chunkEntryPrefix = "\0kit-chunk:";
+
+/** The module each file of the kit is built from: its entry's, or one re-exporting its entries'. */
+const inputOf = ({ name, members }: KitChunk): string => {
+  const ids = new Set(members.map(({ id }) => id));
+  const [only] = ids;
+  return ids.size === 1 && only !== undefined
+    ? only
+    : `${chunkEntryPrefix}${name}`;
+};
+
+/**
+ * Builds each of `chunks` into one file (`kitChunks`): from a module that
+ * re-exports its entries, the default of the one that has one. Fills
+ * `reaches` with every module each entry's module reaches, at once or on
+ * demand, it among them, once all are loaded.
+ */
+const kitChunking = (
+  chunks: readonly KitChunk[],
+  reaches: Map<string, Set<string>>
+): Plugin => ({
+  name: "kit-chunking",
+  resolveId: (id) => (id.startsWith(chunkEntryPrefix) ? id : null),
+  async load(id) {
+    if (!id.startsWith(chunkEntryPrefix)) {
+      return null;
+    }
+    const name = id.slice(chunkEntryPrefix.length);
+    const chunk = chunks.find((each) => each.name === name);
+    const ids = [...new Set(chunk?.members.map((member) => member.id))];
+    const loaded = await Promise.all(
+      ids.map(async (member) => await this.load({ id: member }))
+    );
+    const defaults = loaded.filter(({ exports }) =>
+      exports.includes("default")
+    );
+    if (defaults.length > 1) {
+      throw new Error(
+        `${name} would hold more than one default: ${defaults.map((info) => info.id).join(", ")}`
+      );
+    }
+    return [
+      ...ids.map((member) => `export * from ${JSON.stringify(member)};`),
+      ...defaults.map(
+        (info) => `export { default } from ${JSON.stringify(info.id)};`
+      ),
+    ].join("\n");
+  },
+  buildEnd() {
+    for (const { id } of chunks.flatMap(({ members }) => members)) {
+      if (!reaches.has(id)) {
+        const reached = new Set<string>();
+        const queue = [id];
+        for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+          if (!reached.has(next)) {
+            reached.add(next);
+            const info = this.getModuleInfo(next);
+            queue.push(
+              ...(info?.importedIds ?? []),
+              ...(info?.dynamicallyImportedIds ?? [])
+            );
+          }
+        }
+        reaches.set(id, reached);
+      }
+    }
+  },
+});
+
+/**
+ * The file of `chunks` each module goes in: the first in order that
+ * imports it at once, as `split`, a build of them split as a bundler does
+ * by default (a file per set of them that shares code), says. That build
+ * holds only what each uses, where a module's imports overstate it: an
+ * index that re-exports every part of its package reaches them all. Fails
+ * for a file of one entry that a file before it imports: that one would
+ * hold it, and it would be no file of its own.
+ */
+const claimsOf = (
+  chunks: readonly KitChunk[],
+  split: readonly Rolldown.OutputChunk[]
+): Map<string, string> => {
+  const byFile = new Map(split.map((chunk) => [chunk.fileName, chunk]));
+  const claimed = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const { name } of chunks) {
+    const queue = [`${name}.js`];
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+      const chunk = byFile.get(file);
+      if (!seen.has(file) && chunk !== undefined) {
+        seen.add(file);
+        for (const id of chunk.moduleIds) {
+          if (!claimed.has(id)) {
+            claimed.set(id, name);
+          }
+        }
+        queue.push(...chunk.imports);
+      }
+    }
+  }
+  for (const chunk of chunks) {
+    const input = inputOf(chunk);
+    const holder = claimed.get(input);
+    if (holder !== undefined && holder !== chunk.name) {
+      throw new Error(
+        `${chunk.name} is imported by ${holder}, before it: list it there, or before ${holder} (kitChunks).`
+      );
+    }
+    // Its own file, the module it is built from among the rest: one
+    // that only re-exports holds no code a build would place.
+    claimed.set(input, chunk.name);
+  }
+  return claimed;
+};
+
+/** The kit, built: its files, what each name of it imports, and what its pages draw with. */
+interface KitBuild {
+  /** Each file's code, by its flat name. */
+  code: Record<string, string>;
+  /**
+   * What each name imports: an entry's, the file that holds it; a
+   * file's, the files it imports, at once or on demand.
+   */
+  imports: Record<string, string[]>;
+  /** The files no entry reaches but through an `import()`. */
+  lazy: string[];
+  /** The files bundled into each file, by path. */
+  sources: Record<string, string[]>;
+  /** Each entry's module and every module it reaches, at once or on demand, by the entry's flat name. */
+  reaches: Record<string, string[]>;
+}
+
 /**
  * The kit's modules: React, `@grasp-os/app-kit` and lucide-react's icons, built
- * together so they share one React and one copy of every dependency. Entries
- * and the chunks they share are named flat (`react.js`, `kit~….js`), and
- * import each other by that name instead of by relative path. Returns their
- * code and what each imports, by flat name.
+ * together so they share one React and one copy of every dependency, into
+ * the files `kitChunks` says. Files are named flat (`kit~base.js`,
+ * `lucide-react~icons~inbox.js`, `kit~….js` for what only `import()`
+ * reaches), and import each other by that name instead of by relative
+ * path; an entry is the name of the file that holds it.
  */
 const buildKitModules = async (
   entries: Entry[],
   profile: KitProfile = "production"
-): Promise<FlatModules> => {
+): Promise<KitBuild> => {
   const preview = profile === "preview";
-  const config: InlineConfig = {
+  const chunks = kitChunksOf(entries);
+  const reaches = new Map<string, Set<string>>();
+  const config = (codeSplitting?: CodeSplitting): InlineConfig => ({
     configFile: false,
     root,
     logLevel: "warn",
@@ -623,27 +998,34 @@ const buildKitModules = async (
     // (`reactCompiler`): Vite's own transform has nothing left to do.
     oxc: false,
     plugins: [
-      reactEntries(preview ? "development" : "production"),
+      reactFamily(preview ? "development" : "production"),
       reactCompiler,
       withoutDomAtLoad,
+      iconCopies,
+      kitChunking(chunks, reaches),
     ],
     build: {
       write: false,
-      minify: true,
+      // Only the files shipped are worth the time.
+      minify: codeSplitting !== undefined,
       target: "es2022",
       modulePreload: false,
       copyPublicDir: false,
       rolldownOptions: {
         input: Object.fromEntries(
-          entries.map(({ specifier, id }) => [
-            kitModuleName(specifier).slice(0, -".js".length),
-            id,
-          ])
+          chunks.map((chunk) => [chunk.name, inputOf(chunk)])
         ),
-        preserveEntrySignatures: "strict",
-        // Base UI marks its modules "use client", for React Server
-        // Components; pages only render on the client.
+        // A file's entries keep their exports; it may export more, for
+        // the files that import it.
+        preserveEntrySignatures: "allow-extension",
         onLog: (level, log, handle) => {
+          // Two entries of one file export one name as two things: that
+          // name would be neither's (`kitChunks`).
+          if (log.code === "NAMESPACE_CONFLICT") {
+            throw new Error(log.message);
+          }
+          // Base UI marks its modules "use client", for React Server
+          // Components; pages only render on the client.
           if (log.code !== "MODULE_LEVEL_DIRECTIVE") {
             handle(level, log);
           }
@@ -652,18 +1034,50 @@ const buildKitModules = async (
           format: "es",
           entryFileNames: "[name].js",
           chunkFileNames: "kit~[name]-[hash].js",
+          ...(codeSplitting === undefined ? {} : { codeSplitting }),
         },
       },
     },
-  };
-  const built = flatModules(chunksOf(await build(config)));
-  for (const { specifier } of entries) {
-    if (built.code[kitModuleName(specifier)] === undefined) {
-      throw new Error(`The kit has no module for ${specifier}`);
+  });
+  const claimed = claimsOf(chunks, chunksOf(await build(config())));
+  // Each module where `claimsOf` put it, and nothing pulled after it:
+  // what only `import()` reaches is left to the bundler, a file of its own.
+  const shipped = config({
+    includeDependenciesRecursively: false,
+    groups: [{ name: (id) => claimed.get(id) ?? null }],
+  });
+  const built = flatModules(chunksOf(await build(shipped)));
+  const imports: Record<string, string[]> = { ...built.imports };
+  const reached: Record<string, string[]> = {};
+  for (const { name, members } of chunks) {
+    const file = `${name}.js`;
+    if (built.code[file] === undefined) {
+      throw new Error(`The kit has no file ${file}`);
+    }
+    for (const { specifier, id } of members) {
+      const entry = kitModuleName(specifier);
+      if (entry !== file) {
+        imports[entry] = [file];
+      }
+      reached[entry] = [...(reaches.get(id) ?? [])];
+    }
+  }
+  const loaded = new Set<string>();
+  const queue = chunks.map(({ name }) => `${name}.js`);
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+    if (!loaded.has(file)) {
+      loaded.add(file);
+      queue.push(...(built.staticImports[file] ?? []));
     }
   }
   assertSinglePackages(built.sources);
-  return built;
+  return {
+    code: built.code,
+    imports,
+    lazy: Object.keys(built.code).filter((file) => !loaded.has(file)),
+    sources: built.sources,
+    reaches: reached,
+  };
 };
 
 /**
@@ -1675,6 +2089,43 @@ const modulesOf = (code: Record<string, string>): KitModules => ({
   modules: code,
 });
 
+/** The name of a kit file's code (`KitFiles`): the SHA-256 of its bytes, in hex. */
+const fileNameOf = (code: string): string =>
+  createHash("sha256").update(code).digest("hex");
+
+/** The kit as pages load it (`KitFiles`): the file each name is, and which load only on demand. */
+const filesOf = ({ code, imports, lazy }: KitBuild): KitFiles => {
+  const named = Object.fromEntries(
+    Object.entries(code).map(([name, text]) => [name, fileNameOf(text)])
+  );
+  const files: Record<string, string> = { ...named };
+  for (const [name, [held]] of Object.entries(imports)) {
+    // An entry's import is the file that holds it.
+    if (!Object.hasOwn(code, name) && held !== undefined) {
+      files[name] = named[held] ?? "";
+    }
+  }
+  const lazyFiles = lazy.flatMap((name) => named[name] ?? []).toSorted();
+  return {
+    version: createHash("sha256")
+      .update(JSON.stringify({ files, lazy: lazyFiles }))
+      .digest("hex")
+      .slice(0, 16),
+    files,
+    lazy: lazyFiles,
+  };
+};
+
+/** Each file of the kits' code, under the path a release keeps it at (`kitFilePath`). */
+const kitChunkFiles = (
+  ...builds: readonly KitBuild[]
+): Record<string, string> =>
+  Object.fromEntries(
+    builds.flatMap(({ code }) =>
+      Object.values(code).map((text) => [kitFilePath(fileNameOf(text)), text])
+    )
+  );
+
 /** The module core imports the compiler's version from, as `#version`. */
 const releaseVersionModule = path.join(dist, "version.js");
 
@@ -1709,6 +2160,7 @@ const writeRelease = (
   const written = mkdtempSync(path.join(assets, ".compiler-"));
   try {
     for (const [file, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(written, file)), { recursive: true });
       writeFileSync(path.join(written, file), content);
     }
     // Only what a build that was killed left of this release, if anything.
@@ -1779,19 +2231,15 @@ const buildAppCompiler = async (
   const components = appKitEntries();
   const react = reactSpecifiers.map((specifier) => ({
     specifier,
-    id: `${virtualEntry}${specifier}`,
+    id: reactFamilyId,
   }));
   const router = {
     specifier: routerSpecifier,
     // Its ES module build, as the kit bundles every entry: its exports named.
-    id: fileURLToPath(import.meta.resolve(routerSpecifier)),
+    id: realpathSync(fileURLToPath(import.meta.resolve(routerSpecifier))),
   };
   const charts = chartsEntry();
-  const {
-    code: kitCode,
-    imports: moduleImports,
-    sources,
-  } = await buildKitModules([
+  const kitBuild = await buildKitModules([
     ...react,
     router,
     charts,
@@ -1801,18 +2249,17 @@ const buildAppCompiler = async (
   ]);
   // The preview kit (spec 19.2.1): the same entries, React's development
   // builds, and React Fast Refresh, which the production kit never has.
-  const { code: previewKitCode, imports: previewModuleImports } =
-    await buildKitModules(
-      [
-        ...react,
-        router,
-        charts,
-        ...components,
-        ...icons,
-        ...sdkEntries([previewRefresh, previewRuntime]),
-      ],
-      "preview"
-    );
+  const previewKitBuild = await buildKitModules(
+    [
+      ...react,
+      router,
+      charts,
+      ...components,
+      ...icons,
+      ...sdkEntries([previewRefresh, previewRuntime]),
+    ],
+    "preview"
+  );
   const imports = [
     ...reactImports,
     routerSpecifier,
@@ -1841,9 +2288,9 @@ const buildAppCompiler = async (
     imports,
     icons: iconNames,
     stylesheets,
-    moduleCandidates: candidatesByModule(sources),
-    moduleImports,
-    previewModuleImports,
+    moduleCandidates: candidatesByEntry(kitBuild.reaches),
+    moduleImports: kitBuild.imports,
+    previewModuleImports: previewKitBuild.imports,
     components: componentVariants(components),
     colors: await themeColors(stylesheets),
   };
@@ -1862,8 +2309,8 @@ const buildAppCompiler = async (
   // oxc's transform and parser, which the compiler's isolate runs, and
   // oxlint's and oxfmt's, which Ultracite's does, as pinned.
   const oxc = await oxcWasm();
-  const kitModules = modulesOf(kitCode);
-  const kitPreviewModules = modulesOf(previewKitCode);
+  const kitFiles = filesOf(kitBuild);
+  const kitPreviewFiles = filesOf(previewKitBuild);
   // The run hosts', App tests' and JSON workflows' isolates share one set:
   // each imports only its own entry of it (imports.ts).
   const workflowSdkModules = modulesOf(
@@ -1878,8 +2325,8 @@ const buildAppCompiler = async (
   const version = createHash("sha256")
     .update(compiler)
     .update(kitJson)
-    .update(kitModules.version)
-    .update(kitPreviewModules.version)
+    .update(kitFiles.version)
+    .update(kitPreviewFiles.version)
     .update(workflowSdkModules.version)
     .update(serverSdkModules.version)
     .update(ultracite)
@@ -1896,8 +2343,9 @@ const buildAppCompiler = async (
     [compilerAssets.ultracite]: ultracite,
     [compilerAssets.oxcWasm]: oxc,
     [compilerAssets.kit]: kitJson,
-    [compilerAssets.kitModules]: JSON.stringify(kitModules),
-    [compilerAssets.kitPreviewModules]: JSON.stringify(kitPreviewModules),
+    [compilerAssets.kitFiles]: JSON.stringify(kitFiles),
+    [compilerAssets.kitPreviewFiles]: JSON.stringify(kitPreviewFiles),
+    ...kitChunkFiles(kitBuild, previewKitBuild),
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.packageBuilder]: packageBuilder,
@@ -1919,9 +2367,9 @@ const buildAppCompiler = async (
     renameSync(written, versionModule);
   }
   pruneReleases(assets);
-  const kitSize = Object.values(kitCode).join("").length;
+  const kitSize = Object.values(kitBuild.code).join("").length;
   console.info(
-    `App compiler ${version}: ${(compiler.length / 1e6).toFixed(1)} MB, Ultracite's lint ${(ultracite.length / 1e6).toFixed(1)} MB, and ${(kitJson.length / 1e6).toFixed(1)} MB of what it knows of the kit; kit ${kitModules.version}: ${Object.keys(kitCode).length} modules, ${(kitSize / 1e6).toFixed(1)} MB`
+    `App compiler ${version}: ${(compiler.length / 1e6).toFixed(1)} MB, Ultracite's lint ${(ultracite.length / 1e6).toFixed(1)} MB, and ${(kitJson.length / 1e6).toFixed(1)} MB of what it knows of the kit; kit ${kitFiles.version}: ${Object.keys(kitBuild.code).length} files, ${(kitSize / 1e6).toFixed(1)} MB`
   );
 };
 

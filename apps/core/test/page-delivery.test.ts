@@ -25,7 +25,8 @@ import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
   appModulesOf,
-  kitModulesOf,
+  kitAddressesOf,
+  kitFileOf,
   loadFrame,
   modulePartsOf,
 } from "./page-frames.ts";
@@ -554,7 +555,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
                   modulePartsOf(frame.addresses[name] ?? "").hash,
                 ])
               ),
-              kit: kitModulesOf(frame),
+              // The kit's files by name, none of them loaded on demand.
+              kit: Object.fromEntries(
+                Object.entries(kitAddressesOf(frame)).map(([name, address]) => [
+                  name,
+                  kitFileOf(address),
+                ])
+              ),
+              lazyKit: [],
               css: frame.page.css,
             },
           })

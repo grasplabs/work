@@ -1,0 +1,260 @@
+import {
+  fromHex,
+  sha256Hex,
+  sha256HexOfBytes,
+  toBase64,
+  toBase64Url,
+} from "@grasp-os/shared/encoding";
+import { canonicalJson } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
+import { pageKitPath } from "@grasp-os/shared/pages";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { derivedHmacKey } from "../src/derived-keys.ts";
+import { frameAccess, stageFrame } from "../src/page-frame.ts";
+import { testApp } from "./app-definitions.ts";
+import { release } from "./apps.ts";
+import { mockIdp } from "./idp.ts";
+import {
+  allowsScript,
+  kitAddressesOf,
+  kitFileOf,
+  kitOf,
+  loadFrame,
+  pathOf,
+  routed,
+} from "./page-frames.ts";
+import { signedInApi } from "./sign-in.ts";
+
+// The kit's files, as a page's frame loads them (page-frame.ts
+// `kitFileResponse`): the platform's code, the same for every App and
+// organisation, so public, under the hash of their bytes, and kept by any
+// cache for a year. The ways it could fail, and what each test holds:
+//
+// - Other bytes at a file's address (a bucket written without core's
+//   secret, a file kept for a release since gone): never served, and
+//   gone, so nothing caches them; the import fails, and the frame with it.
+// - Anything else under the kit's path: a 404 no cache keeps.
+// - A file of the kit's an App or a person's data could reach: none, a
+//   file is code alone, and needs no token or session.
+// - An older release's file gone with its release, under a frame of a
+//   build of it (a version sealed on it, a draft's last build): kept
+//   where its build was staged, and served from there.
+// - A frame of the release before, staged during the deploy: served with
+//   its kit's modules as that release kept them, for one release.
+
+const idp = mockIdp();
+
+const files = testApp(
+  { name: "Kit files", tables: {} },
+  {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { Button } from "@grasp-os/app-kit/components/button";
+
+function Desk() {
+  return <Button>Go</Button>;
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+  }
+);
+
+/** Core's MAC under `purpose` over `subject`, as staging makes one. */
+const macOf = async (purpose: string, subject: Json): Promise<string> => {
+  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
+  return toBase64Url(
+    new Uint8Array(
+      await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(canonicalJson(subject))
+      )
+    )
+  );
+};
+
+/** A module's Subresource Integrity, as the release before named one. */
+const sri = async (text: string): Promise<string> =>
+  `sha384-${toBase64(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-384", new TextEncoder().encode(text))
+    )
+  )}`;
+
+/** A synthetic build whose one kit file `code` is none of this release's. */
+const staged = async (code: string): Promise<string> => {
+  const artifact = await sha256Hex(`kit-files:${code}`);
+  await stageFrame(env, artifact, {
+    entry: "app~desk",
+    runtime: "kit~gone",
+    modules: { "app~desk": 'import "kit~gone";\nexport default 1;\n' },
+    addresses: { "app~desk": await sha256Hex(`desk:${code}`) },
+    ...(await kitOf({ "kit~gone": code })),
+    css: "",
+  });
+  return artifact;
+};
+
+describe("the kit's files", { timeout: 60_000 }, () => {
+  it("are served to anyone, kept by any cache for a year, as the bytes their address and the frame's integrity name", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Kit files" });
+    await release(builder, app, files);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    if (frame === null) {
+      throw new Error("An opened page has a frame");
+    }
+    const addresses = [...new Set(Object.values(kitAddressesOf(frame)))];
+    // Without a session or token: the router's request, nothing else.
+    const served = await Promise.all(
+      addresses.map(async (address) => {
+        const response = await routed(pathOf(address));
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const file = kitFileOf(address);
+        return {
+          status: response.status,
+          cache: response.headers.get("cache-control"),
+          cors: response.headers.get("access-control-allow-origin"),
+          type: response.headers.get("content-type"),
+          named: (await sha256HexOfBytes(bytes)) === file,
+          integrity:
+            frame.integrity[address] ===
+            `sha256-${toBase64(fromHex(file) ?? new Uint8Array())}`,
+          allowed: allowsScript(frame, address),
+        };
+      })
+    );
+
+    expect(addresses.length).toBeGreaterThan(1);
+    expect(served).toStrictEqual(
+      addresses.map(() => ({
+        status: 200,
+        cache: "public, max-age=31536000, immutable",
+        cors: "*",
+        type: "text/javascript; charset=utf-8",
+        named: true,
+        integrity: true,
+        allowed: true,
+      }))
+    );
+  });
+
+  it("serves a file no release has any more from where its build kept it, and nothing at its address but its bytes", async () => {
+    const code = `export const gone = "${crypto.randomUUID()}";\n`;
+    const artifact = await staged(code);
+    const file = await sha256Hex(code);
+    const kept = await routed(`${pageKitPath}/${file}.js`);
+    const keptCode = await kept.text();
+
+    // Its kept bytes swapped for others: refused, and gone.
+    const key = `kit-files/${file}.js`;
+    await env.FILES.put(key, "export const gone = 'other';\n");
+    const swapped = await routed(`${pageKitPath}/${file}.js`);
+    const frame = await loadFrame({
+      artifact,
+      frameToken: await frameAccess(env, artifact),
+    });
+
+    expect({
+      kept: { status: kept.status, same: keptCode === code },
+      swapped: {
+        status: swapped.status,
+        cache: swapped.headers.get("cache-control"),
+        left: (await env.FILES.head(key)) !== null,
+      },
+      // Its frame names it all the same, and its import of it fails.
+      framed: frame?.modules["kit~gone"],
+    }).toStrictEqual({
+      kept: { status: 200, same: true },
+      swapped: { status: 404, cache: "no-store", left: false },
+      framed: "Not found",
+    });
+  });
+
+  it("answers nothing but a file under the kit's path", async () => {
+    const file = await sha256Hex("no such file");
+    const asked = await Promise.all(
+      [
+        `${pageKitPath}/${file}.js`,
+        `${pageKitPath}/${file.toUpperCase()}.js`,
+        `${pageKitPath}/${file.slice(1)}.js`,
+        `${pageKitPath}/${file}.js/`,
+        `${pageKitPath}/${file}`,
+        `${pageKitPath}/`,
+        `${pageKitPath}/x/${file}.js`,
+      ].map(async (path) => {
+        const response = await routed(path);
+        return [response.status, response.headers.get("cache-control")];
+      })
+    );
+
+    expect(asked).toStrictEqual(asked.map(() => [404, "no-store"]));
+  });
+
+  it("serves a frame the release before staged, its kit's modules behind their token, during a deploy", async () => {
+    // Staged as the release before stages a build: its kit's modules in a
+    // directory of their set, under core's MAC, and a manifest of format 4.
+    const kitCode = `export const before = "${crypto.randomUUID()}";\n`;
+    const appCode = 'import "kit~before";\nexport default 1;\n';
+    const kitHash = await sha256Hex(canonicalJson(["kit~before", kitCode]));
+    const appHash = await sha256Hex(appCode);
+    const artifact = await sha256Hex(`release-before:${kitCode}`);
+    const kitScope = `kit-${await sha256Hex(
+      canonicalJson(["kit", { "kit~before": kitHash }])
+    )}`;
+    for (const [scope, hash, text] of [
+      [kitScope, kitHash, kitCode],
+      [artifact, appHash, appCode],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- two, one after the other
+      await env.FILES.put(`page-modules/${scope}/${hash}.js`, text, {
+        customMetadata: {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          mac: await macOf("grasp-os page module", [
+            scope,
+            hash,
+            // oxlint-disable-next-line no-await-in-loop -- see above
+            await sha256Hex(text),
+          ]),
+        },
+      });
+    }
+    const manifest = JSON.stringify({
+      entry: "app~desk",
+      runtime: "kit~before",
+      css: "",
+      scope: artifact,
+      kit: { "kit~before": kitHash },
+      app: { "app~desk": appHash },
+      integrity: {
+        [kitHash]: await sri(kitCode),
+        [appHash]: await sri(appCode),
+      },
+      preview: false,
+    });
+    await env.FILES.put(`page-frames/${artifact}.v4.json`, manifest, {
+      customMetadata: {
+        mac: await macOf("grasp-os page frame manifest", [artifact, manifest]),
+      },
+    });
+    const frame = await loadFrame({
+      artifact,
+      frameToken: await frameAccess(env, artifact),
+    });
+    const address = frame?.addresses["kit~before"] ?? "";
+    const page = await routed(pathOf(frame?.page.entry ?? "https://core/"));
+
+    expect({
+      kit: frame?.modules["kit~before"],
+      app: await page.text(),
+      tokened: new URL(address).searchParams.has("token"),
+      allowed: frame !== null && allowsScript(frame, address),
+    }).toStrictEqual({
+      kit: kitCode,
+      app: appCode,
+      tokened: true,
+      allowed: true,
+    });
+  });
+});

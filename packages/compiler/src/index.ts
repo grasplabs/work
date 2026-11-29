@@ -17,8 +17,8 @@ import type { SharedRun, Turns } from "@grasp-os/shared/shared-runs";
 import { version } from "#version";
 
 import type TypeChecker from "./checker.ts";
-import { compilerAssets, kitModule, typesModule } from "./kit.ts";
-import type { KitModules } from "./kit.ts";
+import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
+import type { KitFiles, KitModules } from "./kit.ts";
 import type PackageBuilder from "./packages/worker.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
@@ -28,7 +28,7 @@ export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
 export type { TypeCheckRequest } from "./type-check.ts";
-export type { KitModules } from "./kit.ts";
+export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
 export type {
   ExpressionScopeTypes,
@@ -254,17 +254,59 @@ const readModules = async (
 ): Promise<KitModules> =>
   await modulesRead(assets, file, async () => await parseModules(assets, file));
 
-/** The kit's modules, which every App's modules import: one set per release. */
-export const kitModules = async (assets: Fetcher): Promise<KitModules> =>
-  await readModules(assets, compilerAssets.kitModules);
+const isKitFiles = (value: unknown): value is KitFiles =>
+  typeof value === "object" &&
+  value !== null &&
+  "version" in value &&
+  "files" in value &&
+  "lazy" in value;
+
+/** The kit's files (`KitFiles`), kept (`reader`), as every page build names some. */
+const filesRead = reader<KitFiles>(true);
+
+/** A kit's files from the static assets, read once per isolate (`reader`). */
+const readFiles = async (assets: Fetcher, file: string): Promise<KitFiles> =>
+  await filesRead(assets, file, async () => {
+    const parsed: unknown = JSON.parse(
+      await readCompilerFile(assets, file, "json")
+    );
+    if (!isKitFiles(parsed)) {
+      throw new Error(`${file} is not in the expected shape.`);
+    }
+    return parsed;
+  });
+
+/** The kit's files, which every App's modules import: one set per release. */
+export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>
+  await readFiles(assets, compilerAssets.kitFiles);
 
 /**
- * The preview kit's modules (spec 19.2.1), which a chat's preview of a
+ * The preview kit's files (spec 19.2.1), which a chat's preview of a
  * draft loads in place of the kit's: React's development builds and
  * React Fast Refresh. One set per release.
  */
-export const kitPreviewModules = async (assets: Fetcher): Promise<KitModules> =>
-  await readModules(assets, compilerAssets.kitPreviewModules);
+export const kitPreviewFiles = async (assets: Fetcher): Promise<KitFiles> =>
+  await readFiles(assets, compilerAssets.kitPreviewFiles);
+
+/**
+ * The code of the kit's file `file` (`KitFiles`), either kit's, as this
+ * release has it among the static assets; undefined when it has no such
+ * file (another release's).
+ */
+export const kitFileCode = async (
+  assets: Fetcher,
+  file: string
+): Promise<ArrayBuffer | undefined> => {
+  const response = await assets.fetch(
+    `https://assets${compilerAssets.directory(version)}/${kitFilePath(file)}`
+  );
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!(response.ok && contentType.includes("javascript"))) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  return await response.arrayBuffer();
+};
 
 /**
  * The SDK's modules the isolates core runs outside the pages load (a

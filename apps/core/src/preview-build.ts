@@ -10,7 +10,7 @@ import { draftReferences } from "./draft-runs.ts";
 import type { Sealer } from "./draft-runs.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftState } from "./drafts.ts";
-import { kitAddress, previewFrame, stageFrame } from "./page-frame.ts";
+import { previewFrame, stageFrame } from "./page-frame.ts";
 import { versionPages } from "./pages.ts";
 import type { BuiltPage } from "./pages.ts";
 
@@ -31,11 +31,11 @@ const encoder = new TextEncoder();
  * (`PreviewRefresh.appVersion`), and whether it runs in place of server
  * code that doesn't build (`PreviewRefresh.serverUnbuilt`).
  */
-export const refreshOf = async (
+export const refreshOf = (
   revision: number,
   { code, serverUnbuilt }: Pick<PreviewPage, "code" | "serverUnbuilt">,
   appVersion: number | undefined
-): Promise<PreviewRefresh> => ({
+): PreviewRefresh => ({
   ...(serverUnbuilt ? { serverUnbuilt: true } : {}),
   revision,
   entry: code.addresses[code.entry] ?? "",
@@ -46,14 +46,10 @@ export const refreshOf = async (
     ])
   ),
   css: code.css,
-  // By address, the hash of each one's name and bytes, as it is staged: a
-  // release of the kit changes what a name holds, and a frame's import
-  // map, fixed once it loaded, holds the old.
-  kit: await Promise.all(
-    Object.entries(code.kit).map(
-      async ([name, source]) => await kitAddress(name, source)
-    )
-  ),
+  // Its files, each the hash of its bytes: a release of the kit changes
+  // what a name holds, and a frame's import map, fixed once it loaded,
+  // holds the old.
+  kit: [...new Set(Object.values(code.kit))],
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -321,7 +317,7 @@ export const draftPreview = async (
   return {
     revision: now.revision,
     artifact,
-    refresh: await refreshOf(now.revision, built, shown.shows),
+    refresh: refreshOf(now.revision, built, shown.shows),
     graphs: graphsOfModules(Object.keys(built.code.addresses)),
     ...(shown === now ? {} : { fallback: true }),
     staged,

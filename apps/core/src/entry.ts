@@ -86,7 +86,11 @@ import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
-import { pageFrameResponse, pageModuleResponse } from "./page-frame.ts";
+import {
+  kitFileResponse,
+  pageFrameResponse,
+  pageModuleResponse,
+} from "./page-frame.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -253,8 +257,8 @@ const linkResponse = async (
 };
 
 /**
- * The code pages' frames load, their modules, never to the product page
- * itself (`isRefusedToProductPage`).
+ * The code pages' frames load: the kit's files, public, and their App
+ * modules, never to the product page itself (`isRefusedToProductPage`).
  */
 const frameCodeResponse = async (
   request: Request,
@@ -269,7 +273,9 @@ const frameCodeResponse = async (
       requestId
     );
   }
-  return await pageModuleResponse(env, url);
+  return (
+    (await kitFileResponse(env, url)) ?? (await pageModuleResponse(env, url))
+  );
 };
 
 /**

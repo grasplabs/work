@@ -187,8 +187,9 @@ export const wholeRelease = (
 export const releaseFiles = [
   compilerAssets.source,
   compilerAssets.kit,
-  compilerAssets.kitModules,
-  compilerAssets.kitPreviewModules,
+  compilerAssets.kitFiles,
+  compilerAssets.kitPreviewFiles,
+  compilerAssets.kitCode,
   compilerAssets.workflowSdkModules,
   compilerAssets.serverSdkModules,
   compilerAssets.packageBuilder,
