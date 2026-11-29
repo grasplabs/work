@@ -276,9 +276,10 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("uploads a first deploy's static files before core's script, so they don't spend its send limit", async () => {
-    // Forty static files, each upload answered after 50 ms: one file a
-    // request in the script's window would take 2 s of its 500 ms.
+  it("uploads a first deploy's static files before core's script, bound by neither's send limit", async () => {
+    // Forty static files, their upload answered after 600 ms: past the
+    // 500 ms limit of a call that changes the client's Workers, as a
+    // release's thousands of files outlast its 150 s.
     const manifest = await importRelease({
       assets: Object.fromEntries(
         Array.from({ length: 40 }, (_, index) => [
@@ -290,7 +291,7 @@ describe("provisioning a placed client", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (new URL(request.url).pathname.endsWith("/workers/assets/upload")) {
-        await scheduler.wait(50);
+        await scheduler.wait(600);
       }
       return await cloudflare.fetch(request);
     });

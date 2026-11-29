@@ -36,10 +36,11 @@ on:
         type: string
         required: true
     outputs:
-      # "true" when the run's commit is still main's head (head, below):
-      # CI publishes the commit's release only then.
+      # "true" when the run's commit was still main's head as the platform
+      # deployed (deploy-platform, below): CI publishes the commit's
+      # release only then.
       current:
-        value: ${{ jobs.head.outputs.current }}
+        value: ${{ jobs.deploy-platform.outputs.current }}
   workflow_dispatch:
     inputs:
       stage:
@@ -103,45 +104,79 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.stage }}
+    outputs:
+      current: ${{ steps.head.outputs.current }}
     env:
       STAGE: ${{ inputs.stage }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # From CI: still main's head, asked again here, not taken from head's
+      # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
+      # doesn't re-run, so a re-run of an older push whose deploy failed
+      # would deploy the older platform over the newer one. Asked once the
+      # job holds its stage's group (concurrency, above), so a newer push's
+      # deploy goes after this one's. Its `current` gates every step after
+      # it, and CI's publish: one main has moved past writes nothing and
+      # ends green. A run by hand deploys its commit.
+      - id: head
+        name: Check the commit is still main's head
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not deploying $GITHUB_SHA: main's head is $head now, which deploys the platform itself"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Node.js, node_modules and oxc.wasm (.github/actions/setup).
-      - uses: ./.github/actions/setup
+      - if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/setup
       # The stage's Cloudflare API token, from its 1Password Environment:
       # OP_SERVICE_ACCOUNT_TOKEN, the environment's secret, is the only value
       # kept in GitHub. With it, who the admin's alert mail is from and the
       # one staff mailbox it goes to, which the admin's deploy binds when
       # both are set (apps/admin/cloudflare.config.ts): addresses kept out of
       # this public repo, and masked in the log.
-      - uses: ./.github/actions/load-1password
+      - if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/load-1password
         with:
           environment: ${{ inputs.stage }}
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           secrets: CLOUDFLARE_API_TOKEN ALERTS_MAIL_FROM ALERTS_MAIL_TO
           required: CLOUDFLARE_API_TOKEN
       # Grasp Work's account and its one Secrets Store, by the names module.
-      - run: |
+      - if: steps.head.outputs.current == 'true'
+        run: |
           set -euo pipefail
           echo "CLOUDFLARE_ACCOUNT_ID=$(vp exec node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
           echo "SECRETS_STORE_ID=$(vp exec node scripts/platform-names.ts "$STAGE" secretsStoreId)" >> "$GITHUB_ENV"
       # Every secret the stage's admin and router bind, by the name
       # 1Password keeps: what's loaded right below, and cleared after.
       - id: secrets
+        if: steps.head.outputs.current == 'true'
         run: echo "names=$(vp exec node scripts/store-secrets.ts names "$STAGE")" >> "$GITHUB_OUTPUT"
       # Loaded right before the copy and cleared right after, so no deploy
       # sees them. Not required here: the copy itself stops on a required
       # one that's missing, naming it, before it writes anything, and skips
       # an optional one, leaving the store's as it is.
-      - uses: ./.github/actions/load-1password
+      - if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/load-1password
         with:
           environment: ${{ inputs.stage }}
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           secrets: ${{ steps.secrets.outputs.names }}
       - name: Copy the secrets to Secrets Store
+        if: steps.head.outputs.current == 'true'
         run: vp exec node scripts/store-secrets.ts copy "$STAGE"
       - name: Clear the secrets from the job's env
         if: always()
@@ -156,7 +191,7 @@ jobs:
       # admin's database before its first deploy. One that exists outside
       # the EU stops the deploy; it has to be recreated.
       - name: Create the admin database in the EU
-        if: ${{ !inputs.secrets-only }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         # The admin's database, deploy and migrations go through Cloudflare's
         # cf CLI (the admin's dev dependency, apps/admin/cloudflare.config.ts),
         # with the job's token.
@@ -174,7 +209,7 @@ jobs:
       # D1 migrations are additive, so the running admin keeps working on
       # the new schema until the deploy after them replaces it. Recorded in
       # d1_migrations, as Wrangler records them.
-      - if: ${{ !inputs.secrets-only }}
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
         run: |
           set -euo pipefail
@@ -188,21 +223,21 @@ jobs:
       # Secrets Store, the job's token needs Workers KV Storage (read, to
       # find the map) and Workflows (edit: the admin's deploy registers
       # its provisioning Workflow).
-      - if: ${{ !inputs.secrets-only }}
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
       # The connect gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
       # dispatch namespace through it. The admin only binds placed cores to
       # it, so deploying it changes nothing for anyone until it does.
-      - if: ${{ !inputs.secrets-only }}
+      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
       # The admin's settings are its wrangler.jsonc vars, per stage; a stage
       # without its Access application (CF_ACCESS_AUD and CF_ACCESS_ISS),
       # which would lock staff out, isn't deployed (apps/admin/cf-worker.ts).
       - name: Deploy the admin
-        if: ${{ !inputs.secrets-only }}
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
           # What apps/admin/cf-worker.ts fills in: the store, the stage's
