@@ -1659,16 +1659,18 @@ export class ChatSession extends DurableObject<Env> {
     sources?: readonly string[]
   ): Promise<ReadonlySet<string>> {
     const unchecked = await this.#replaceErasedNow(sources);
+    // What its followers were sent withheld: none before the first check
+    // in this object's life, as no stored message goes before it (`#flush`).
+    const sent = this.#unchecked ?? new Set<string>();
     // What every frame of the chat shows withheld from now on (`#masked`):
     // a full check sets it; one of a few sources only ever adds to it.
-    const before = this.#maskedRuns();
     if (sources === undefined) {
       this.#unchecked = unchecked;
     } else if (unchecked.size > 0) {
-      this.#unchecked = new Set([...before, ...unchecked]);
+      this.#unchecked = new Set([...this.#maskedRuns(), ...unchecked]);
     }
     // Results its followers were shown withheld, readable again: sent again.
-    const freed = [...before].filter((run) => !this.#maskedRuns().has(run));
+    const freed = [...sent].filter((run) => !this.#maskedRuns().has(run));
     if (freed.length > 0) {
       this.#resendReplaced(this.#host.transcript.resultsOf(freed));
       this.#watchChanged();
@@ -4260,19 +4262,20 @@ export class ChatSession extends DurableObject<Env> {
    */
   #flush(): void {
     // Before any check in this object's life (its followers outlived a
-    // restart) none is sent stored messages: one is made first, and the
-    // flush after it sends them as it left them (`#maskedRuns`).
-    if (this.#unchecked === undefined) {
-      if (this.#checking === undefined) {
-        this.#checking = this.#checkForFollowers();
-        this.ctx.waitUntil(this.#checking);
-      }
-      return;
+    // restart) none is sent stored messages, only what the turn shows now:
+    // one is made first, and the flush after it sends them as it left them
+    // (`#maskedRuns`).
+    const checked = this.#unchecked !== undefined;
+    if (!checked && this.#checking === undefined) {
+      this.#checking = this.#checkForFollowers();
+      this.ctx.waitUntil(this.#checking);
     }
     const state = this.#watchState();
     pushChatUpdates(this.ctx, (socket, after) => {
       const updates = this.#followOf(socket);
-      const frame = this.#frameAfter(after);
+      const frame = checked
+        ? this.#frameAfter(after)
+        : { messages: [], through: after, more: false };
       updates.add(frame.messages);
       const update = updates.next(state, () => this.#provenance());
       if (frame.more || updates.againLeft) {

@@ -33,6 +33,7 @@ import {
 import type { ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { messages } from "./db/chat/schema.ts";
+import { inList } from "./db/d1.ts";
 
 // A chat's transcript as its person reads it, kept in the chat's own
 // object (chat-session.ts) beside pi's entries it is copied from: each
@@ -696,7 +697,7 @@ export class ChatTranscript {
         and(
           gt(messages.id, after),
           before === undefined ? undefined : lt(messages.id, before),
-          only === undefined ? undefined : inArray(messages.id, [...only])
+          only === undefined ? undefined : inList(messages.id, only)
         )
       )
       .orderBy(asc(messages.id))

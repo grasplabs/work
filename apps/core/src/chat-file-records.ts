@@ -5,21 +5,11 @@ import type {
   ChatFileType,
   ChatPictureType,
 } from "@grasp-os/shared/chat";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  gt,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  or,
-} from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { files } from "./db/chat/schema.ts";
+import { inList } from "./db/d1.ts";
 
 // The records of a chat's files, in its own object (db/chat/schema.ts):
 // their bytes are in the bucket (chat-file-store.ts). A record is kept
@@ -147,7 +137,7 @@ export class ChatFileRecords {
       .from(files)
       .where(
         and(
-          inArray(files.id, [...fileIds]),
+          inList(files.id, fileIds),
           eq(files.state, "ready"),
           isNull(files.messageId)
         )
@@ -172,7 +162,7 @@ export class ChatFileRecords {
       this.#db
         .update(files)
         .set({ messageId })
-        .where(and(inArray(files.id, [...fileIds]), isNull(files.messageId)))
+        .where(and(inList(files.id, fileIds), isNull(files.messageId)))
         .run();
     }
   }
@@ -259,10 +249,7 @@ export class ChatFileRecords {
   /** Drops records `ids`, as `sweepable` named them. */
   drop(ids: readonly string[]): void {
     if (ids.length > 0) {
-      this.#db
-        .delete(files)
-        .where(inArray(files.id, [...ids]))
-        .run();
+      this.#db.delete(files).where(inList(files.id, ids)).run();
     }
   }
 }

@@ -1,12 +1,13 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
-import { personalChatsOf, says } from "./agent-chat.ts";
-import { followChat as follow } from "./chat-follow.ts";
+import { model, personalChatsOf, says } from "./agent-chat.ts";
+import { followChat as follow, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
@@ -239,6 +240,79 @@ describe("a chat followed on its own object", () => {
         oldest: oldest.closed.code,
         next: next.closed.code,
       }).toStrictEqual({ oldest: watchEnds.displaced, next: undefined });
+    }
+  );
+
+  it(
+    "keeps serving a long chat whose every result its code read from somewhere, with a page following it, as its object wakes: a page read back, another page, its held writes, a turn",
+    slow,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const chats = await personalChatsOf(userId, says("Noted."), says("Ok."));
+      const { chat, ask } = await chats.newChat();
+      await ask("Remember the gate code.");
+      const object = chatSession(env, {
+        workspaceId: chats.id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      // More results that read a source than one statement binds values.
+      await runInDurableObject(object, (_instance, state) => {
+        for (let run = 0; run < 150; run += 1) {
+          const runId = `run-${run}`;
+          state.storage.sql.exec(
+            "INSERT INTO messages (role, message, created_at) VALUES ('toolResult', ?, ?)",
+            JSON.stringify({
+              role: "toolResult",
+              toolCallId: `call-${run}`,
+              toolName: "executeCode",
+              content: [{ type: "text", text: `Result ${run}` }],
+              details: { runId },
+              isError: false,
+              timestamp: Date.now(),
+            }),
+            Date.now()
+          );
+          state.storage.sql.exec(
+            "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
+            runId,
+            `upload:${crypto.randomUUID()}`
+          );
+        }
+      });
+      const request = JSON.stringify({ title: "Gate code" });
+      await object.holdAppCall(
+        userId,
+        {
+          agentId: chats.agent.agentId,
+          appId: crypto.randomUUID(),
+          function: "notes.create",
+          kind: "mutation",
+          request,
+          requestHash: await sha256Hex(request),
+        },
+        Date.now()
+      );
+      await followedChat(object, userId);
+      /** What `entry` answers once the object woke again, its page still following. */
+      const woken = async (entry: () => Promise<unknown>) => {
+        await evictDurableObject(object);
+        return await outcome(entry());
+      };
+
+      expect({
+        history: await woken(async () => await object.history(userId, 1e9)),
+        page: await woken(async () => await followedChat(object, userId)),
+        held: await woken(
+          async () => await object.heldAppCalls(userId, "web", Date.now())
+        ),
+        turn: await woken(
+          async () =>
+            await chats.stub.ask(chatIdSchema.parse(chat.id), {
+              text: "And now?",
+              model,
+            })
+        ),
+      }).toStrictEqual({ history: "ok", page: "ok", held: "ok", turn: "ok" });
     }
   );
 });
