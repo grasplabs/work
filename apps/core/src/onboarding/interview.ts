@@ -92,6 +92,11 @@ const partNotesTokens = 8000;
 const notesEvery = 4;
 /** How often a turn whose notes are still being written says it is still there: well within the page's patience. */
 const aliveMs = 5000;
+/**
+ * How long the notes of a part may take, each try: two tries stay within
+ * what the page waits for them before the read-back (loop.ts `writtenWaitMs`).
+ */
+const partNotesMs = 25_000;
 
 /**
  * A turn as Stephen is asked for it: the page's request, without the link
@@ -270,7 +275,7 @@ export const notesBriefOf = (
     `The conversation, with their answers not written down yet marked ${unwrittenMark}:`,
     ...turn.lines.map(
       (line, at) =>
-        `${line.from === "person" && at >= turn.since ? `${unwrittenMark} ` : ""}${line.from === "stephen" ? self : context.name}: ${answerOf(line.text)}${line.file === undefined ? "" : ` [shared a file called "${fileCalled(line.file)}"]`}`
+        `${line.from === "person" && at >= turn.since ? `${unwrittenMark} ` : ""}${line.from === "stephen" ? self : context.name}: ${answerOf(line.text.replaceAll(unwrittenMark, ""))}${line.file === undefined ? "" : ` [shared a file called "${fileCalled(line.file)}"]`}`
     ),
   ].join("\n");
 };
@@ -454,6 +459,7 @@ const writePart = async (held: Turn): Promise<unknown> => {
       input: `${notesBrief}\n\n${onlyPartNotes}`,
       schema: notesSchema,
       maxTokens: partNotesTokens,
+      timeoutMs: partNotesMs,
       signal,
     } satisfies ModelCall<unknown>);
     count({
@@ -466,12 +472,17 @@ const writePart = async (held: Turn): Promise<unknown> => {
     return output;
   };
   try {
-    return await ask(careful);
-  } catch (error) {
-    if (signal.aborted || careful === quick) {
-      throw error;
+    try {
+      return await ask(careful);
+    } catch (error) {
+      if (signal.aborted || careful === quick) {
+        throw error;
+      }
+      return await ask(quick);
     }
-    return await ask(quick);
+  } catch (error) {
+    const code = modelErrors.codeOf(error);
+    throw code === undefined ? lostThread() : refusalOf(code);
   }
 };
 
@@ -538,7 +549,10 @@ const holdTurn = async (held: Turn): Promise<void> => {
   let opened = false;
   let early = false;
   let steered = false;
-  const noting: { notes: Promise<Settled> | null } = { notes: null };
+  const noting: { notes: Promise<Settled> | null; readsBack: boolean } = {
+    notes: null,
+    readsBack: false,
+  };
   const writeNotes = (): void => {
     if (noting.notes !== null) {
       return;
@@ -569,6 +583,7 @@ const holdTurn = async (held: Turn): Promise<void> => {
       return;
     }
     if (perAnswer || partEnds(turn, unwritten.length, next)) {
+      noting.readsBack = next?.wants === "readback" || next?.wants === "end";
       writeNotes();
     }
   };
@@ -618,7 +633,9 @@ const holdTurn = async (held: Turn): Promise<void> => {
   }
   const written = noting.notes === null ? null : await noting.notes;
   if (written?.ok === false) {
-    if (perAnswer) {
+    // Going to the read-back, no later part writes them down: the page
+    // asks for the turn again.
+    if (perAnswer || noting.readsBack) {
       throw written.error;
     }
     log.warn("interview.notes_failed", { requestId });

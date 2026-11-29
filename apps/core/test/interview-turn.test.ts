@@ -299,6 +299,42 @@ describe("an interview turn", { timeout: 60_000 }, () => {
     });
   });
 
+  it("fails the turn when the notes of the last part fail on the way to the read-back: no later part writes them down", async () => {
+    const link = await opened();
+    const { result } = await answering(
+      [
+        {
+          text: "COVERED: none\nTONE: none\nSAY: Good. I will now read back what I wrote down.\nPART: readback\nWANTS: readback\nMORE: no\nAGREED: no\n",
+          inputTokens: 1500,
+          outputTokens: 40,
+        },
+        { text: "", inputTokens: 1600, outputTokens: 1, refused: true },
+      ],
+      async () =>
+        await eventsOf(
+          await ask(link, {
+            event: "answer",
+            locale: "en",
+            lines: [
+              {
+                from: "person",
+                text: "I use it to draft emails.",
+                typed: true,
+              },
+            ],
+            facts: [],
+            phase: "you",
+            minutes: 12,
+          })
+        )
+    );
+    expect({
+      spoke: result.some((event) => "line" in event),
+      failed: result.some((event) => "error" in event),
+      turn: turnOf(result),
+    }).toStrictEqual({ spoke: true, failed: true, turn: undefined });
+  });
+
   it("puts a line right that breaks his rules, and leaves out a fact whose words weren't said", async () => {
     const link = await opened();
     const { result } = await answering(
@@ -435,7 +471,8 @@ describe("an interview turn", { timeout: 60_000 }, () => {
         {
           ...line("Okay. And who checks it after you?"),
           pause: {
-            at: 18,
+            // Mid-way through his line, past the line of what was covered.
+            at: 32,
             until: held.promise,
             reached: () => {
               reached.resolve(null);

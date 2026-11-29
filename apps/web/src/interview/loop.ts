@@ -1,6 +1,8 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type {
   InterviewFact,
   InterviewLine,
+  InterviewProgress,
 } from "@grasp-os/shared/interview-links";
 import { readBackParts, storyKey } from "@grasp-os/shared/interview-story";
 import type {
@@ -144,6 +146,8 @@ const notedMs = 2600;
 const penMs = 1400;
 /** How long nothing may come in of a turn before that try is given up. */
 const quietMs = 20_000;
+/** How long the read-back waits for the notes of a part still being written: two tries of core's. */
+const writtenWaitMs = 55_000;
 /** How long a story is waited for once he said which part it is. */
 const storyWaitMs = 2500;
 /** How he sounds saying that something doesn't work. */
@@ -578,7 +582,11 @@ const requestOf = (
   }
   const now = progressNow();
   // What is written down already, or being written down, as a place in the lines sent.
-  const written = Math.max(notingTo, now.notedTo ?? 0);
+  // Never past the lines kept: what they just said is not written down yet.
+  const written = Math.min(
+    Math.max(notingTo, now.notedTo ?? 0),
+    now.lines.length
+  );
   const since = lines
     .slice(0, written)
     .filter(({ removed }) => removed !== true).length;
@@ -809,7 +817,11 @@ const whenWritten = (go: () => void): void => {
     }
   };
   afterWriting.push(once);
-  window.setTimeout(once, quietMs);
+  window.setTimeout(() => {
+    if (on) {
+      once();
+    }
+  }, writtenWaitMs);
 };
 
 /** What he does once his line is said, but the read-back only once the notes of a part still being written are in. */
@@ -909,16 +921,23 @@ interface Turn {
   upTo: number;
   /** It is writing down what was said (`noting`). */
   noting: boolean;
+  /** How many of the conversation's lines were written down, or being written, when it was asked: its notes start there. */
+  from: number;
 }
 
-/** A turn writes down what was said from where the last notes stopped. */
+/**
+ * A turn writes down what was said from where the last notes stopped. The
+ * next turn's notes start after it only once his line is said: a turn
+ * given up before that writes nothing anyone keeps.
+ */
 const startsNoting = (known: Turn): void => {
-  if (known.noting) {
-    return;
+  if (!known.noting) {
+    known.noting = true;
+    writing += 1;
   }
-  known.noting = true;
-  writing += 1;
-  notingTo = Math.max(notingTo, known.upTo);
+  if (known.mine.spoke) {
+    notingTo = Math.max(notingTo, known.upTo);
+  }
 };
 
 /**
@@ -955,8 +974,24 @@ const sentOf = (
     // What they just said goes in the conversation once his line begins (`conversed`).
     ...(said === undefined ? [] : [-1]),
   ],
-  upTo: lines.length + (said === undefined ? 0 : 1),
+  upTo: Math.min(
+    lines.length + (said === undefined ? 0 : 1),
+    interviewLimits.lines
+  ),
 });
+
+/**
+ * How far a turn's notes say the conversation is written down: to its
+ * lines, when it wrote them down from where the notes before it stopped.
+ * Notes of a later stretch while an earlier one never came leave that
+ * where it was, to be written down again with the next part.
+ */
+const notedOf = (
+  turn: StephenTurn,
+  { from, upTo }: Pick<Turn, "from" | "upTo">,
+  progress: InterviewProgress
+): { noted?: number } =>
+  turn.noted === true && from <= (progress.notedTo ?? 0) ? { noted: upTo } : {};
 
 /** Whether what a turn wrote down is kept: it was, and he spoke, or nothing came after it. */
 const notesKept = (
@@ -1046,7 +1081,7 @@ const taken = (turn: StephenTurn | TurnFailed, known: Turn): void => {
         answered,
         kind: kindNow(),
         ...(inRead ? { pin: part } : {}),
-        ...(turn.noted === true ? { noted: known.upTo } : {}),
+        ...notedOf(turn, known, progress),
       }
     )
   );
@@ -1123,6 +1158,9 @@ const earlyOf = (
     pending = null;
     troubled = 0;
     mine.spoke = true;
+    if (known.noting) {
+      startsNoting(known);
+    }
     meter.line(performance.now());
     known.answered = conversed(said);
     if (whole) {
@@ -1199,7 +1237,7 @@ const answer = (turn: StephenTurn, known: Turn, after: () => void): void => {
         answered,
         kind: kindNow(),
         ...(inRead ? { pin: part } : {}),
-        ...(turn.noted === true ? { noted: known.upTo } : {}),
+        ...notedOf(turn, known, progress),
       }
     )
   );
@@ -1271,6 +1309,7 @@ const ask = async (
     opening: null,
     ...sentOf(now.lines, said),
     noting: false,
+    from: Math.min(Math.max(notingTo, now.notedTo ?? 0), now.lines.length),
   };
   // Spoken, he looks as if he listens a moment longer: the floor says when he thinks.
   const looksListening =
