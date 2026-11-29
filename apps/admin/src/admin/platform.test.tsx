@@ -614,6 +614,13 @@ const asked = (yours: boolean): ChannelProgress["request"] => ({
   yours,
 });
 
+/** What deciding `asked`'s request sends: that very request, by its rollout and release. */
+const bound = {
+  channel: "stable",
+  rolloutId: "r-asked",
+  releaseId: "39.01.10",
+};
+
 /** The dialog open now. */
 const asking = () => document.querySelector('[role="dialog"]');
 
@@ -688,8 +695,8 @@ describe("moving Stable with a second staff member", () => {
       title: true,
       who: true,
       holds: true,
-      approved: [{ channel: "stable" }],
-      declined: [{ channel: "stable" }],
+      approved: [bound],
+      declined: [bound],
     });
   });
 
@@ -708,7 +715,7 @@ describe("moving Stable with a second staff member", () => {
     }).toStrictEqual({
       line: true,
       approve: true,
-      withdrawn: [{ channel: "stable" }],
+      withdrawn: [bound],
     });
   });
 });

@@ -22,7 +22,7 @@ import {
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { releaseToEdge, stableRequest } from "./edge.ts";
 import { callServerFn } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
 import { ended, followAdminRuns } from "./runs.ts";
@@ -168,11 +168,9 @@ const changes: {
       const releaseId = await stableAsked("feat(core): approved");
       return {
         make: async () =>
-          await callServerFn(
-            approvePromotionFn,
-            { channel: "stable" },
-            { email: caller }
-          ),
+          await callServerFn(approvePromotionFn, await stableRequest(env), {
+            email: caller,
+          }),
         audited: {
           action: "channel.promote",
           clientId: null,
@@ -192,11 +190,9 @@ const changes: {
         .get();
       return {
         make: async () =>
-          await callServerFn(
-            declinePromotionFn,
-            { channel: "stable" },
-            { email: caller }
-          ),
+          await callServerFn(declinePromotionFn, await stableRequest(env), {
+            email: caller,
+          }),
         audited: {
           action: "rollout.decline",
           clientId: null,

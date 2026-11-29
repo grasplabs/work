@@ -17,6 +17,7 @@ import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import {
   channelsOfReleases,
+  isSamePerson,
   pendingMoves,
   promotionHistory,
 } from "./channels.ts";
@@ -148,8 +149,7 @@ const progressOf = async (
             ...waiting,
             notes: notes.get(waiting.releaseId) ?? "",
             back: had(waiting.releaseId),
-            yours:
-              waiting.requestedBy.toLowerCase() === reader.email.toLowerCase(),
+            yours: isSamePerson(waiting.requestedBy, reader.email),
           },
   };
 };

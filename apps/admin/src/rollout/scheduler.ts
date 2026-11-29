@@ -12,7 +12,7 @@
  *
  * Each pass, while it holds the `reconciler` lease (src/db/lease.ts):
  * 1. lapses each move of Stable nobody approved in time
- *    (`lapseRequests`), and self-heals each channel's rollout row
+ *    (`tendRequests`, which also alerts each still waiting again), and self-heals each channel's rollout row
  *    (`healRollouts`): one the
  *    channel's release lacks is started by `system`, and a live one of
  *    a release the channel no longer has is superseded, as after an older
@@ -72,7 +72,7 @@ import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
-import { lapseRequests } from "./channels.ts";
+import { tendRequests } from "./channels.ts";
 import { recordEnd, recordRunEnded } from "./deploy.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { ChannelReleases, SharedByWorker } from "./desired.ts";
@@ -858,7 +858,7 @@ const passOnce = async (
   renew: () => Promise<boolean>
 ): Promise<void> => {
   const now = new Date();
-  await lapseRequests(db, now);
+  await tendRequests(db, now);
   await healRollouts(db, now);
   const releases = await channelReleases(db);
   // Before the clients: a rollout resumed after this is read as halted,

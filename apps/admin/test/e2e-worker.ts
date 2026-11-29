@@ -36,6 +36,7 @@ import { base } from "./cloudflare-api-kit.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
+import { stableRequest } from "./edge.ts";
 import { approver } from "./hosting.ts";
 
 export { AdminRuns } from "../src/run-object.ts";
@@ -166,7 +167,7 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/approve" && request.method === "POST") {
-      await approvePromotion(env, approver, { channel: "stable" });
+      await approvePromotion(env, approver, await stableRequest(env));
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/seed-create" && request.method === "POST") {

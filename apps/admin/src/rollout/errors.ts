@@ -34,6 +34,11 @@ export const rolloutErrorCodes = [
   "approval_pending",
   /** No move of the channel waits for approval. */
   "no_request",
+  /**
+   * Another move of the channel waits than the one the staff member
+   * looked at: withdrawn, and asked again since. Look at it again.
+   */
+  "request_changed",
   /** Whoever asked for a move of Stable can't approve it: a second staff member must. */
   "own_request",
   /** The move waited longer than a request lasts: ask again. */

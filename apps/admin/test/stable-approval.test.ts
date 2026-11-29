@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { fetchChannels } from "../src/admin/platform-data.ts";
+import { adminDatabase } from "../src/db/act.ts";
 import { alerts, auditEvents, channels, rollouts } from "../src/db/schema.ts";
 import {
   approvePromotion,
@@ -20,10 +21,11 @@ import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promoteToStable, releaseToEdge } from "./edge.ts";
+import { promoteToStable, releaseToEdge, stableRequest } from "./edge.ts";
 import { approver, db, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { placedRelease } from "./placed.ts";
+import { racingDb } from "./racing-db.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // The two-person rule for Stable (src/rollout/channels.ts): promoting to
@@ -144,19 +146,25 @@ describe("moving Stable takes two people", () => {
     };
     const ownApproval = await callServerFn(
       approvePromotionFn,
-      { channel: "stable" },
+      await stableRequest(env),
       { email: staff.email }
     );
     // The same person, under another case of the same address.
     const shouted = await callServerFn(
       approvePromotionFn,
-      { channel: "stable" },
+      await stableRequest(env),
       { email: staff.email.toUpperCase() }
+    );
+    // The same mailbox, by a `+tag` of its address.
+    const tagged = await callServerFn(
+      approvePromotionFn,
+      await stableRequest(env),
+      { email: "staff+review@grasp.test" }
     );
     const [waiting] = await stableRollouts();
     const approved = await callServerFn(
       approvePromotionFn,
-      { channel: "stable" },
+      await stableRequest(env),
       { email: approver.email }
     );
     const told = await db.select({ event: alerts.event }).from(alerts);
@@ -171,6 +179,7 @@ describe("moving Stable takes two people", () => {
       beforeApproval,
       ownApproval,
       shouted,
+      tagged,
       approved,
       waiting: waiting?.status,
       stable: await stableRelease(),
@@ -197,6 +206,7 @@ describe("moving Stable takes two people", () => {
       },
       ownApproval: { done: false, refused: "own_request" },
       shouted: { done: false, refused: "own_request" },
+      tagged: { done: false, refused: "own_request" },
       approved: { done: true, refused: null },
       waiting: "pending",
       stable: release,
@@ -250,15 +260,15 @@ describe("moving Stable takes two people", () => {
     const another = await refusalOf(
       promoteRelease(env, approver, { channel: "stable", releaseId: second })
     );
-    await declinePromotion(env, approver, { channel: "stable" });
+    await declinePromotion(env, approver, await stableRequest(env));
     const afterDecline = await waitingAs(staff.email);
     await promoteRelease(env, staff, { channel: "stable", releaseId: second });
-    await declinePromotion(env, staff, { channel: "stable" });
+    await declinePromotion(env, staff, await stableRequest(env));
     const approvingNone = await refusalOf(
-      approvePromotion(env, approver, { channel: "stable" })
+      approvePromotion(env, approver, await stableRequest(env))
     );
     const decliningNone = await refusalOf(
-      declinePromotion(env, approver, { channel: "stable" })
+      declinePromotion(env, approver, await stableRequest(env))
     );
 
     expect({
@@ -308,7 +318,7 @@ describe("moving Stable takes two people", () => {
     await promoteRelease(env, staff, { channel: "stable", releaseId: before });
     const waiting = await waitingAs(approver.email);
     const pointing = await channelReleases(db);
-    await approvePromotion(env, approver, { channel: "stable" });
+    await approvePromotion(env, approver, await stableRequest(env));
     const requests = await stableEventsOf("rollout.request");
 
     expect({
@@ -335,12 +345,12 @@ describe("moving Stable takes two people", () => {
     await db.update(rollouts).set({ status: "halted" }).where(beta);
 
     const halted = await refusalOf(
-      approvePromotion(env, approver, { channel: "stable" })
+      approvePromotion(env, approver, await stableRequest(env))
     );
     const stillWaiting = await waitingAs(approver.email);
     await db.update(rollouts).set({ status: "running" }).where(beta);
     const approved = await refusalOf(
-      approvePromotion(env, approver, { channel: "stable" })
+      approvePromotion(env, approver, await stableRequest(env))
     );
 
     expect({
@@ -362,8 +372,8 @@ describe("moving Stable takes two people", () => {
     const other = { email: "another@grasp.test", sub: "sub-another" };
 
     const outcomes = await Promise.all([
-      refusalOf(approvePromotion(env, approver, { channel: "stable" })),
-      refusalOf(approvePromotion(env, other, { channel: "stable" })),
+      refusalOf(approvePromotion(env, approver, await stableRequest(env))),
+      refusalOf(approvePromotion(env, other, await stableRequest(env))),
     ]);
     const rows = await stableRollouts();
     const promotions = await stableEventsOf("channel.promote");
@@ -384,6 +394,88 @@ describe("moving Stable takes two people", () => {
     });
   });
 
+  it("refuses an approval or a decline of a request that changed since it was looked at: withdrawn, and asked again to set Stable back", async () => {
+    const before = await onBeta("feat(core): Stable's before");
+    await promoteToStable(env, before);
+    const release = await onBeta("feat(core): Stable's now");
+    await promoteToStable(env, release);
+    const newer = await onBeta("feat(core): asked first");
+    await promoteRelease(env, staff, { channel: "stable", releaseId: newer });
+    // What the approver's dialog holds.
+    const seen = await stableRequest(env);
+    await declinePromotion(env, staff, seen);
+    await promoteRelease(env, staff, { channel: "stable", releaseId: before });
+
+    const approved = await refusalOf(approvePromotion(env, approver, seen));
+    const declined = await refusalOf(declinePromotion(env, approver, seen));
+    const waiting = await waitingAs(approver.email);
+
+    expect({
+      approved,
+      declined,
+      stable: await stableRelease(),
+      waiting: waiting?.releaseId,
+    }).toStrictEqual({
+      approved: "request_changed",
+      declined: "request_changed",
+      stable: release,
+      // The new request stands, for someone to look at.
+      waiting: before,
+    });
+  });
+
+  it("refuses an approval whose request was withdrawn, or lapsed, between its checks and the batch that moves Stable, moving nothing", async () => {
+    const release = await onBeta("feat(core): withdrawn as approved");
+    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+    const seen = await stableRequest(env);
+    const withdrawing = racingDb(async (database) => {
+      await adminDatabase(database)
+        .delete(rollouts)
+        .where(eq(rollouts.status, "pending"));
+    });
+    const withdrawn = await refusalOf(
+      approvePromotion({ ...env, DB: withdrawing }, approver, seen)
+    );
+    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+    const again = await stableRequest(env);
+    const lapsing = racingDb(async (database) => {
+      await adminDatabase(database)
+        .update(rollouts)
+        .set({ startedAt: new Date(Date.now() - requestLapseMs - 60_000) })
+        .where(eq(rollouts.status, "pending"));
+    });
+    const lapsed = await refusalOf(
+      approvePromotion({ ...env, DB: lapsing }, approver, again)
+    );
+    const rows = await stableRollouts();
+
+    expect({
+      withdrawn,
+      lapsed,
+      stable: await stableRelease(),
+      running: rows.filter(({ status }) => status !== "pending"),
+    }).toStrictEqual({
+      withdrawn: "no_request",
+      lapsed: "request_lapsed",
+      stable: null,
+      running: [],
+    });
+  });
+
+  it("tells a waiting move's alert again at each rollout pass, so one its Worker never recorded isn't lost", async () => {
+    const release = await onBeta("feat(core): alert lost");
+    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+    // As if the Worker stopped between the request's batch and its alert.
+    await db.delete(alerts);
+
+    await rolloutPass(env);
+    const told = await db.select({ event: alerts.event }).from(alerts);
+
+    expect(
+      told.map(({ event }) => detailSchema.parse(JSON.parse(event)).kind)
+    ).toStrictEqual(["approval_waiting"]);
+  });
+
   it("lapses a move nobody approved within a day: refused to approve then, and taken away by the rollout pass, audited", async () => {
     const release = await onBeta("feat(core): nobody approved");
     await promoteRelease(env, staff, { channel: "stable", releaseId: release });
@@ -394,7 +486,7 @@ describe("moving Stable takes two people", () => {
       .where(eq(rollouts.status, "pending"));
 
     const lapsed = await refusalOf(
-      approvePromotion(env, approver, { channel: "stable" })
+      approvePromotion(env, approver, await stableRequest(env))
     );
     await rolloutPass(env);
 
@@ -428,7 +520,7 @@ describe("moving Stable takes two people", () => {
 
     await rolloutPass(env);
     const refused = await refusalOf(
-      approvePromotion(env, approver, { channel: "stable" })
+      approvePromotion(env, approver, await stableRequest(env))
     );
     const rows = await stableRollouts();
 

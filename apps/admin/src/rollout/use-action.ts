@@ -18,6 +18,8 @@ const refusals: Readonly<Record<RolloutErrorCode, string>> = {
     "A move of that channel waits for approval already: approve, decline or withdraw it first.",
   no_request:
     "No move of that channel waits for approval any more: look at it again.",
+  request_changed:
+    "That request changed since you opened it: look at it again before deciding.",
   own_request: "You asked for this move, so someone else at Grasp approves it.",
   request_lapsed:
     "That request waited a day without an approval and lapsed: ask again.",

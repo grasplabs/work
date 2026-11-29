@@ -21,7 +21,7 @@
  *   (`approvePromotion`, its `approved_by`), every check run again then.
  *   Anyone may decline it, its asker too, which withdraws it
  *   (`declinePromotion`); one nobody acts on lapses after
- *   `requestLapseMs` (`lapseRequests`, from the rollout pass). One waits
+ *   `requestLapseMs` (`tendRequests`, from the rollout pass, which also tells its alert again). One waits
  *   a channel at a time. With one staff member, Stable doesn't move.
  * - Resume sets a halted rollout going again, its failed organizations
  *   tried again (`resumeRollout`); Retry tries one client's failed deploy
@@ -41,7 +41,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lte,
   ne,
   or,
   sql,
@@ -205,6 +204,9 @@ const previousHalted = (channel: Channel, releaseId: string): SQL => {
     : sql`EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.channel} = ${previous} AND ${rollouts.releaseId} = ${releaseId} AND ${rollouts.status} = 'halted')`;
 };
 
+/** How long a move of Stable waits for approval before it lapses: a day. */
+export const requestLapseMs = 24 * 60 * 60 * 1000;
+
 /** A move of Stable a staff member asked for, as its pending row has it. */
 interface MoveRequest {
   rolloutId: string;
@@ -256,8 +258,10 @@ const startRollout = (
  * from `from`, as read, so two changes at once land one, and, unless it
  * goes `back`, not while the release's rollout on the channel before is
  * halted. With `request`, `actor` approves that pending rollout: it
- * becomes the one that runs, only while it's still pending, so two
- * approvals at once land one. Returns whether it changed.
+ * becomes the one that runs, only while it's still pending for
+ * `releaseId` and hasn't lapsed, so two approvals at once land one, and
+ * one that meets another request than its approver saw lands none.
+ * Returns whether it changed.
  */
 const pointChannel = async (
   db: AdminDatabase,
@@ -277,10 +281,12 @@ const pointChannel = async (
       ? sql`NOT EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${channel})`
       : sql`EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${channel} AND ${channels.releaseId} = ${from})`;
   const going = sql`${pointing} AND NOT ${back ? sql`0` : previousHalted(channel, releaseId)}`;
+  // An approval holds only for the request it names, its release, while
+  // it waits and hasn't lapsed: checked in the batch that moves the channel.
   const when =
     request === null
       ? going
-      : sql`${going} AND EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId} AND ${rollouts.status} = 'pending')`;
+      : sql`${going} AND EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.id} = ${rolloutId} AND ${rollouts.releaseId} = ${releaseId} AND ${rollouts.status} = 'pending' AND ${rollouts.startedAt} > ${now.getTime() - requestLapseMs})`;
   const [supersede, start] = startRollout(
     db,
     actor,
@@ -416,9 +422,37 @@ const checkMove = async (
 };
 
 /**
+ * A request `rolloutId` refused once it no longer waits: declined,
+ * withdrawn or lapsed and taken away (`no_request`), or older than a
+ * request lasts while the pass hasn't taken it away yet
+ * (`request_lapsed`).
+ */
+const assertStillWaiting = async (
+  db: AdminDatabase,
+  rolloutId: string
+): Promise<void> => {
+  const row = await db
+    .select({ startedAt: rollouts.startedAt })
+    .from(rollouts)
+    .where(and(eq(rollouts.id, rolloutId), eq(rollouts.status, "pending")))
+    .get();
+  if (row === undefined) {
+    throw new RolloutError(
+      "no_request",
+      `Request ${rolloutId} no longer waits`
+    );
+  }
+  if (row.startedAt.getTime() + requestLapseMs <= Date.now()) {
+    throw new RolloutError("request_lapsed", `Request ${rolloutId} lapsed`);
+  }
+};
+
+/**
  * Moves `channel` as `checkMove` found it may, as `actor`, approving
  * `request` when given; refused when the channel changed as it was set
- * (`channel_changed`), or the release's rollout before halted since.
+ * (`channel_changed`), or the release's rollout before halted since, and
+ * for an approval, when its request was declined, withdrawn or lapsed
+ * meanwhile (`no_request`, `request_lapsed`).
  */
 const moveChannel = async (
   db: AdminDatabase,
@@ -434,6 +468,9 @@ const moveChannel = async (
     request
   );
   if (!changed) {
+    if (request !== null) {
+      await assertStillWaiting(db, request.rolloutId);
+    }
     // Its rollout before halted since it was checked, or the channel moved.
     if (!back) {
       await assertPreviousGoing(db, channel, releaseId);
@@ -445,12 +482,35 @@ const moveChannel = async (
   }
 };
 
-/** How long a move of Stable waits for approval before it lapses: a day. */
-export const requestLapseMs = 24 * 60 * 60 * 1000;
+/** Alerts that request `rolloutId` waits for approval: once, however often it's told (`alert`). */
+const alertWaiting = async (
+  db: AdminDatabase,
+  move: Promotion & {
+    rolloutId: string;
+    requestedBy: string;
+    requestedAt: Date;
+    back: boolean;
+  }
+): Promise<void> => {
+  await alert(
+    db,
+    {
+      kind: "approval_waiting",
+      rolloutId: move.rolloutId,
+      channel: move.channel,
+      releaseId: move.releaseId,
+      requestedBy: move.requestedBy,
+      back: move.back,
+      lapsesAt: move.requestedAt.getTime() + requestLapseMs,
+    },
+    move.requestedAt
+  );
+};
 
 /**
  * Asks for `channel` to move to `releaseId`, as `staff`, audited
- * (`rollout.request`) and alerted: its rollout, pending, in one batch.
+ * (`rollout.request`) and alerted (`alertWaiting`): its rollout, pending,
+ * in one batch.
  * Refused while another move of it waits (`approval_pending`): the
  * insert checks that in its own statement, so two asks at once land one.
  */
@@ -485,19 +545,16 @@ const requestMove = async (
       `A move of ${channel} waits for approval already`
     );
   }
-  await alert(
-    db,
-    {
-      kind: "approval_waiting",
-      rolloutId,
-      channel,
-      releaseId,
-      requestedBy: staff.email,
-      back,
-      lapsesAt: now.getTime() + requestLapseMs,
-    },
-    now
-  );
+  // Told again by each rollout pass (`tendRequests`), which `alert`
+  // records once: a Worker that stops right here never loses it.
+  await alertWaiting(db, {
+    rolloutId,
+    channel,
+    releaseId,
+    requestedBy: staff.email,
+    requestedAt: now,
+    back,
+  });
 };
 
 /**
@@ -558,21 +615,72 @@ export const pendingMoves = async (
   );
 };
 
-/** Approving or declining a channel's move that waits. */
-export const decideSchema = z.object({ channel: z.enum(channelIds) });
-
-/** Whether `staff` is the staff member `email` names: one person, whatever the case of its address. */
-const isSame = (staff: Staff, email: string): boolean =>
-  staff.email.toLowerCase() === email.toLowerCase();
+/**
+ * Approving or declining a channel's move that waits: the very request
+ * the staff member looked at, by its rollout and its release, so one that
+ * changed since (withdrawn, and asked again for another release) is
+ * refused, never decided unseen.
+ */
+export const decideSchema = z.object({
+  channel: z.enum(channelIds),
+  rolloutId: z.string().min(1),
+  releaseId: releaseIdSchema,
+});
 
 /**
- * Approves `input.channel`'s move that waits, as `staff`: the channel
- * moves and its rollout starts, audited (`channel.promote` by `staff`,
- * with who asked), once every check `promoteRelease` ran passes again
- * now. Refused when none waits (`no_request`), to whoever asked for it
- * (`own_request`: with one staff member, Stable doesn't move), once it
- * lapsed (`request_lapsed`), and as `checkMove` refuses; the move keeps
- * waiting then, but for a lapsed one.
+ * An address's mailbox: lower case, and its local part without a `+tag`,
+ * which most mail hosts deliver to the same mailbox.
+ */
+const mailboxOf = (email: string): string => {
+  const lower = email.toLowerCase();
+  const at = lower.lastIndexOf("@");
+  const local = at === -1 ? lower : lower.slice(0, at);
+  const plus = local.indexOf("+");
+  return `${plus === -1 ? local : local.slice(0, plus)}${at === -1 ? "" : lower.slice(at)}`;
+};
+
+/**
+ * Whether addresses `a` and `b`, as Access verified them, are one
+ * person's: the same mailbox by `mailboxOf`. Access's `sub` is one per address
+ * and account, so it tells no more than the address does; one person
+ * with two mailboxes Access admits stays two (the PR's access policy note).
+ */
+export const isSamePerson = (a: string, b: string): boolean =>
+  mailboxOf(a) === mailboxOf(b);
+
+/**
+ * The request `input` names, as it waits now: refused when none waits
+ * (`no_request`), or another waits than the staff member looked at
+ * (`request_changed`).
+ */
+const waitingAsSeen = async (
+  db: AdminDatabase,
+  { channel, rolloutId, releaseId }: z.infer<typeof decideSchema>
+): Promise<PendingMove> => {
+  const pending = await pendingMoves(db);
+  const waiting = pending.get(channel);
+  if (waiting === undefined) {
+    throw new RolloutError("no_request", `No move of ${channel} waits`);
+  }
+  if (waiting.rolloutId !== rolloutId || waiting.releaseId !== releaseId) {
+    throw new RolloutError(
+      "request_changed",
+      `The move of ${channel} waiting now isn't ${rolloutId} to ${releaseId}`
+    );
+  }
+  return waiting;
+};
+
+/**
+ * Approves `input.channel`'s move that waits, the one `input` names, as
+ * `staff`: the channel moves and its rollout starts, audited
+ * (`channel.promote` by `staff`, with who asked), once every check
+ * `promoteRelease` ran passes again now. Refused when none waits
+ * (`no_request`), when another waits than the one named
+ * (`request_changed`), to whoever asked for it (`own_request`: with one
+ * staff member, Stable doesn't move), once it lapsed
+ * (`request_lapsed`), and as `checkMove` refuses; the move keeps waiting
+ * then, but for a lapsed one.
  */
 export const approvePromotion = async (
   env: Env,
@@ -580,13 +688,10 @@ export const approvePromotion = async (
   input: z.infer<typeof decideSchema>
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel } = decideSchema.parse(input);
-  const pending = await pendingMoves(db);
-  const waiting = pending.get(channel);
-  if (waiting === undefined) {
-    throw new RolloutError("no_request", `No move of ${channel} waits`);
-  }
-  if (isSame(staff, waiting.requestedBy)) {
+  const decision = decideSchema.parse(input);
+  const { channel } = decision;
+  const waiting = await waitingAsSeen(db, decision);
+  if (isSamePerson(staff.email, waiting.requestedBy)) {
     throw new RolloutError(
       "own_request",
       `${staff.email} asked for this move of ${channel}`
@@ -614,7 +719,11 @@ const dropRequest = async (
   action: "rollout.decline" | "rollout.lapse",
   { rolloutId, channel, releaseId, requestedBy }: PendingMove & Promotion
 ): Promise<boolean> => {
-  const still = and(eq(rollouts.id, rolloutId), eq(rollouts.status, "pending"));
+  const still = and(
+    eq(rollouts.id, rolloutId),
+    eq(rollouts.releaseId, releaseId),
+    eq(rollouts.status, "pending")
+  );
   const [recorded] = await db.batch([
     // Before the delete, which it would otherwise see gone.
     db
@@ -629,10 +738,11 @@ const dropRequest = async (
 };
 
 /**
- * Declines `input.channel`'s move that waits, as `staff`, audited
- * (`rollout.decline`, with who asked): the channel stays where it is.
- * Whoever asked may too, which withdraws it. Refused when none waits
- * (`no_request`).
+ * Declines `input.channel`'s move that waits, the one `input` names, as
+ * `staff`, audited (`rollout.decline`, with who asked): the channel stays
+ * where it is. Whoever asked may too, which withdraws it. Refused when
+ * none waits (`no_request`), or another than the one named
+ * (`request_changed`).
  */
 export const declinePromotion = async (
   env: Env,
@@ -640,11 +750,10 @@ export const declinePromotion = async (
   input: z.infer<typeof decideSchema>
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const { channel } = decideSchema.parse(input);
-  const pending = await pendingMoves(db);
-  const waiting = pending.get(channel);
+  const decision = decideSchema.parse(input);
+  const { channel } = decision;
+  const waiting = await waitingAsSeen(db, decision);
   if (
-    waiting === undefined ||
     !(await dropRequest(db, staff, "rollout.decline", { ...waiting, channel }))
   ) {
     throw new RolloutError("no_request", `No move of ${channel} waits`);
@@ -652,16 +761,18 @@ export const declinePromotion = async (
 };
 
 /**
- * Lapses each move that waited `requestLapseMs` by `now` and nobody
- * approved, as the admin itself, audited (`rollout.lapse`, with who
- * asked): its channel stays where it is. From the rollout pass, each
- * minute.
+ * Each move that waits, at `now`: one that waited `requestLapseMs` and
+ * nobody approved lapses, as the admin itself, audited (`rollout.lapse`,
+ * with who asked), its channel staying where it is; one still waiting is
+ * alerted again, which `alert` records once, so an alert its request's
+ * Worker stopped before recording is never lost. From the rollout pass,
+ * each minute.
  */
-export const lapseRequests = async (
+export const tendRequests = async (
   db: AdminDatabase,
   now: Date
 ): Promise<void> => {
-  const lapsed = await db
+  const waiting = await db
     .select({
       rolloutId: rollouts.id,
       channel: rollouts.channel,
@@ -670,18 +781,23 @@ export const lapseRequests = async (
       requestedAt: rollouts.startedAt,
     })
     .from(rollouts)
-    .where(
-      and(
-        eq(rollouts.status, "pending"),
-        lte(rollouts.startedAt, new Date(now.getTime() - requestLapseMs))
-      )
-    );
-  for (const row of lapsed) {
+    .where(eq(rollouts.status, "pending"));
+  const history = await channelsOfReleases(
+    db,
+    waiting.map(({ releaseId }) => releaseId)
+  );
+  for (const row of waiting) {
+    const lapsesAt = new Date(row.requestedAt.getTime() + requestLapseMs);
     // oxlint-disable-next-line no-await-in-loop -- one a channel at most
-    await dropRequest(db, "system", "rollout.lapse", {
-      ...row,
-      lapsesAt: new Date(row.requestedAt.getTime() + requestLapseMs),
-    });
+    await (lapsesAt.getTime() <= now.getTime()
+      ? dropRequest(db, "system", "rollout.lapse", { ...row, lapsesAt })
+      : alertWaiting(db, {
+          ...row,
+          back: history.some(
+            ({ channel, releaseId }) =>
+              channel === row.channel && releaseId === row.releaseId
+          ),
+        }));
   }
 };
 

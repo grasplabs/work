@@ -12,7 +12,7 @@ import {
 } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
-import { releaseToEdge } from "./edge.ts";
+import { releaseToEdge, stableRequest } from "./edge.ts";
 import { approver, client, db, staff } from "./hosting.ts";
 import { placedRelease } from "./placed.ts";
 
@@ -63,7 +63,7 @@ describe("changing the desired state", () => {
     const skipping = await promoting("stable", first);
     const toBeta = await promoting("beta", first);
     const toStable = await promoting("stable", first);
-    await approvePromotion(env, approver, { channel: "stable" });
+    await approvePromotion(env, approver, await stableRequest(env));
     await releaseToEdge(env, [second]);
     await promoteRelease(env, staff, { channel: "beta", releaseId: second });
     const back = await promoting("beta", first);

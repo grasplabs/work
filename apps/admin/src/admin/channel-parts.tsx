@@ -328,7 +328,14 @@ const MoveWaiting = ({
           async () =>
             await (
               decision === "approve" ? approvePromotionFn : declinePromotionFn
-            )({ data: { channel: channel.channel } }),
+            )({
+              // The request this page shows: one changed since is refused.
+              data: {
+                channel: channel.channel,
+                rolloutId: request.rolloutId,
+                releaseId: request.releaseId,
+              },
+            }),
           async () => {
             await router.invalidate({ sync: true });
           }

@@ -34,7 +34,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promoteToStable, releaseToEdge } from "./edge.ts";
+import { promoteToStable, releaseToEdge, stableRequest } from "./edge.ts";
 import { approver, db, staff } from "./hosting.ts";
 import {
   livePlacedClient,
@@ -498,7 +498,7 @@ describe("release channels", () => {
 
     await runs.converge();
     const waiting = await releasesOf(client.clientId);
-    await approvePromotion(env, approver, { channel: "stable" });
+    await approvePromotion(env, approver, await stableRequest(env));
     await runs.converge();
 
     expect({
