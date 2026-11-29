@@ -117,7 +117,7 @@ describe("a release build compared with the one its tests ran on", () => {
         withCore((core) => {
           core.modules.push({ name: "extra.js", sha256: "0".repeat(64) });
         }),
-        "core module extra.js: only in this build",
+        "workers.core.modules[extra.js]: only in this build",
       ],
       [
         withCore((core) => {
@@ -127,19 +127,32 @@ describe("a release build compared with the one its tests ran on", () => {
             migration.sha256 = "1".repeat(64);
           }
         }),
-        "core migration DB/0000_fixture.sql:",
+        "workers.core.d1Databases[DB].migrations[0000_fixture.sql].sha256:",
       ],
       [
         withCore((core) => {
           Reflect.deleteProperty(core.assets.manifest, "/index.html");
         }),
-        "core static file /index.html: only in the tested build",
+        "workers.core.assets.manifest[/index.html]: only in the tested build",
+      ],
+      [{ ...golden, compatibilityDate: "2026-09-16" }, "compatibilityDate:"],
+      [{ ...golden, commit: "1".repeat(40) }, "commit:"],
+      // A field no hash covers: a module's type, and the modules' order.
+      [
+        withCore((core) => {
+          const [first] = core.modules;
+          if (first !== undefined) {
+            first.type = "data";
+          }
+        }),
+        'workers.core.modules[0123abcd-0000_events.sql].type: "data" here, "text" tested',
       ],
       [
-        { ...golden, compatibilityDate: "2026-09-16" },
-        "setting compatibilityDate:",
+        withCore((core) => {
+          core.modules.reverse();
+        }),
+        "workers.core.modules (order):",
       ],
-      [{ ...golden, commit: "1".repeat(40) }, "setting commit:"],
     ];
     expect(
       apart.map(([manifest, line], index) => {

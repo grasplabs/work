@@ -12,9 +12,8 @@
  * The merge queue keeps what the release its e2e stack ran on ships
  * (e2e/build.ts; CI's e2e-build, `release-tested`); main's build of the same
  * commit is published only if it ships the same (CI's release-as-tested),
- * and when it doesn't, this says which modules, migrations, static files
- * and settings differ. Only Node's own modules, so that job runs it with
- * nothing installed.
+ * and when it doesn't, this says where: every field the digest covers.
+ * Only Node's own modules, so that job runs it with nothing installed.
  *
  * Usage:
  *   node scripts/release/release-digest.ts tested <release dir> <file>
@@ -49,9 +48,6 @@ const isFields = (value: unknown): value is Fields =>
 /** `value`'s fields, or none: a manifest is read as data, never trusted to have a shape. */
 const fieldsOf = (value: unknown): Fields => (isFields(value) ? value : {});
 
-const listOf = (value: unknown): unknown[] =>
-  Array.isArray(value) ? value : [];
-
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map(sorted);
@@ -83,75 +79,107 @@ const canonical = (shipped: Fields): string => JSON.stringify(sorted(shipped));
 const digestOf = (shipped: Fields): string =>
   createHash("sha256").update(canonical(shipped)).digest("hex");
 
-/**
- * Each thing `shipped` names, by a label that says what it is, with what
- * it is: every module, migration and static file by its hash, and every
- * other field of the release and of each Worker by its value.
- */
-const partsOf = (shipped: Fields): Map<string, string> => {
-  const parts = new Map<string, string>();
-  for (const [key, value] of Object.entries(shipped)) {
-    // Every static file is in its Worker's asset manifest below too.
-    if (key !== "workers" && key !== "assets") {
-      parts.set(`setting ${key}`, canonical({ value }));
-    }
-  }
-  for (const [worker, entry] of Object.entries(fieldsOf(shipped.workers))) {
-    const fields = fieldsOf(entry);
-    for (const [key, value] of Object.entries(fields)) {
-      if (!["modules", "d1Databases", "assets"].includes(key)) {
-        parts.set(`${worker} setting ${key}`, canonical({ value }));
-      }
-    }
-    for (const module of listOf(fields.modules)) {
-      const { name, sha256 } = fieldsOf(module);
-      parts.set(`${worker} module ${String(name)}`, String(sha256));
-    }
-    for (const database of listOf(fields.d1Databases)) {
-      const { binding, migrations } = fieldsOf(database);
-      for (const migration of listOf(migrations)) {
-        const { name, sha256 } = fieldsOf(migration);
-        parts.set(
-          `${worker} migration ${String(binding)}/${String(name)}`,
-          String(sha256)
-        );
-      }
-      parts.set(
-        `${worker} setting d1Databases ${String(binding)}`,
-        canonical({ ...fieldsOf(database), migrations: undefined })
-      );
-    }
-    const { manifest: files, ...assets } = fieldsOf(fields.assets);
-    for (const [file, asset] of Object.entries(fieldsOf(files))) {
-      parts.set(`${worker} static file ${file}`, String(fieldsOf(asset).hash));
-    }
-    parts.set(`${worker} setting assets`, canonical(assets));
-  }
-  return parts;
+/** A value as one line of a report. */
+const shown = (value: unknown): string => {
+  const text = JSON.stringify(sorted(value)) ?? "undefined";
+  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
 };
 
-/** What differs between two releases' parts, one line each. */
+/**
+ * The key each entry of `list` is known by, where every entry names one
+ * of its own (a module or migration by `name`, a database by `binding`):
+ * then entries are compared by it, and their order on its own.
+ */
+const keysOf = (list: unknown[]): string[] | undefined => {
+  const keys = list.map((entry) => {
+    const { name, binding } = fieldsOf(entry);
+    const key = typeof name === "string" ? name : binding;
+    return typeof key === "string" ? key : undefined;
+  });
+  return keys.every((key) => key !== undefined) &&
+    new Set(keys).size === keys.length
+    ? keys
+    : undefined;
+};
+
+/** `list`'s entries by their keys (`keysOf`). */
+const byKey = (list: unknown[], keys: string[]): Map<string, unknown> =>
+  new Map(keys.map((key, index) => [key, list[index]]));
+
+/** `keys`, those `other` has too, in their order. */
+const common = (keys: string[], other: Map<string, unknown>): string[] =>
+  keys.filter((key) => other.has(key));
+
+/** Where field `key` is, under `at`: dotted, or in brackets when it isn't a name. */
+const fieldAt = (at: string, key: string): string => {
+  if (at === "") {
+    return key;
+  }
+  return /^[\w$]+$/u.test(key) ? `${at}.${key}` : `${at}[${key}]`;
+};
+
+/**
+ * Every place where `built` and `tested` differ, one line each: the very
+ * structure the digest hashes, every field of it, objects by their keys,
+ * lists by their entries' own keys (or positions) and their order.
+ */
 const differences = (
-  built: Map<string, string>,
-  tested: Map<string, string>
-): string[] =>
-  [...new Set([...built.keys(), ...tested.keys()])]
-    .toSorted()
-    .flatMap((label) => {
-      const ours = built.get(label);
-      const theirs = tested.get(label);
-      if (ours === theirs) {
-        return [];
+  built: unknown,
+  tested: unknown,
+  at = "",
+  lines: string[] = []
+): string[] => {
+  if (canonical({ value: built }) === canonical({ value: tested })) {
+    return lines;
+  }
+  const label = at === "" ? "the manifest" : at;
+  if (built === undefined || tested === undefined) {
+    lines.push(
+      `${label}: only in ${built === undefined ? "the tested build" : "this build"}`
+    );
+    return lines;
+  }
+  if (Array.isArray(built) && Array.isArray(tested)) {
+    const builtKeys = keysOf(built);
+    const testedKeys = keysOf(tested);
+    if (builtKeys !== undefined && testedKeys !== undefined) {
+      const ours = byKey(built, builtKeys);
+      const theirs = byKey(tested, testedKeys);
+      for (const key of new Set([...builtKeys, ...testedKeys])) {
+        differences(ours.get(key), theirs.get(key), `${at}[${key}]`, lines);
       }
-      if (ours === undefined) {
-        return [`${label}: only in the tested build`];
+      if (
+        shown(common(builtKeys, theirs)) !== shown(common(testedKeys, ours))
+      ) {
+        lines.push(
+          `${at} (order): ${shown(builtKeys)} here, ${shown(testedKeys)} tested`
+        );
       }
-      return [
-        theirs === undefined
-          ? `${label}: only in this build`
-          : `${label}: ${ours.slice(0, 64)} here, ${theirs.slice(0, 64)} tested`,
-      ];
-    });
+      return lines;
+    }
+    for (
+      let index = 0;
+      index < Math.max(built.length, tested.length);
+      index += 1
+    ) {
+      differences(built[index], tested[index], `${at}[${index}]`, lines);
+    }
+    return lines;
+  }
+  if (isFields(built) && isFields(tested)) {
+    const keys = [...new Set([...Object.keys(built), ...Object.keys(tested)])];
+    // The release's blob index (`assets`) last: each of its files is named
+    // first by its path, under its Worker.
+    for (const key of at === ""
+      ? keys.toSorted((a, b) => Number(a === "assets") - Number(b === "assets"))
+      : keys) {
+      differences(built[key], tested[key], fieldAt(at, key), lines);
+    }
+    return lines;
+  }
+  lines.push(`${label}: ${shown(built)} here, ${shown(tested)} tested`);
+  return lines;
+};
 
 const releaseIn = (dir: string): Fields =>
   shippedOf(readFileSync(path.join(dir, "manifest.json"), "utf-8"));
@@ -186,16 +214,22 @@ if (import.meta.main) {
     if (ours === theirs) {
       console.info(`This build is the one its tests ran on: ${ours}`);
     } else {
-      const differ = differences(partsOf(built), partsOf(tested));
+      const differ = differences(built, tested);
       const listed = differ.slice(0, listedDifferences);
       const more = differ.length - listed.length;
       console.error(
         [
           `Not published: this build of the release is ${ours}, the merge queue's build of the same commit, which its tests ran on, ${theirs}.`,
           "",
-          `What differs (${differ.length}):`,
-          ...listed.map((line) => `  ${line}`),
-          ...(more > 0 ? [`  and ${more} more`] : []),
+          ...(differ.length === 0
+            ? [
+                "The manifests differ but no field-level difference was found: compare the two files.",
+              ]
+            : [
+                `What differs (${differ.length}):`,
+                ...listed.map((line) => `  ${line}`),
+                ...(more > 0 ? [`  and ${more} more`] : []),
+              ]),
           "",
           'What to do: "Re-run all jobs" on this run, which builds the release again. If it differs again, the build isn\'t reproducible or one of the two builds was tampered with: find which from the list above, and fix it through the merge queue; the next merge publishes its changes.',
         ].join("\n")
