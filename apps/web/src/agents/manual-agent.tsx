@@ -23,6 +23,7 @@ import { Backdrop } from "../chat/backdrop/backdrop.tsx";
 import { wait } from "../core.ts";
 import { orNull } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useGone } from "../use-gone.ts";
 import { briefOf, instructionsOf, ownBrief } from "./agent-brief.ts";
 import { AgentFailure } from "./agent-facts.tsx";
 import { agentTemplates } from "./agent-templates.ts";
@@ -208,7 +209,7 @@ const Becoming = ({ setup, step }: { setup: Setup; step: Step }) => {
 };
 
 /** How long "ready" stands before its page opens: seen once, so longer than an answer. */
-const readyFor = 1600;
+export const readyFor = 1600;
 
 /**
  * The agent coming to life once Make agent is pressed: the setup gives
@@ -270,6 +271,7 @@ export const ManualAgent = ({
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const router = useRouter();
+  const gone = useGone();
   const { failure, run } = useCoreAction();
   // Who it may be for: one of their own only while the company lets them,
   // the company's only for its admins.
@@ -346,6 +348,7 @@ export const ManualAgent = ({
   };
 
   const make = async (): Promise<void> => {
+    const left = gone();
     setPhase("making");
     const job = setup.job.trim();
     const { instructions } = setup;
@@ -448,9 +451,10 @@ export const ManualAgent = ({
     const search = made.told ? {} : { tab: "instructions" as const };
     // Its page is read while it stands ready, so the page comes whole, with
     // no loading step between (Ruben, 21 November: "very smooth"); one
-    // that can't be read now loads as any page does.
+    // that can't be read now loads as any page does. Someone who left this
+    // page meanwhile stays where they went: no page opens over theirs.
     await Promise.all([
-      wait(readyFor),
+      wait(readyFor, left),
       // One that fails to read now is read again as the page opens.
       orNull(
         async () =>
@@ -461,6 +465,9 @@ export const ManualAgent = ({
           })
       ),
     ]);
+    if (left.aborted) {
+      return;
+    }
     // The ready agent fades into its page (a view transition), where the
     // browser has them; at once where it doesn't, or with less motion.
     await navigate({
