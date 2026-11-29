@@ -14,6 +14,7 @@ import {
   notFound,
 } from "@tanstack/react-router";
 
+import { movedBy } from "../../../admin/channel-parts.tsx";
 import { PageLoading } from "../../../admin/failure.tsx";
 import { EmptyPart, PagePart } from "../../../admin/page-part.tsx";
 import {
@@ -22,7 +23,6 @@ import {
   platformCrumb,
   releasesCrumb,
 } from "../../../admin/platform-nav.tsx";
-import { actorWords } from "../../../admin/setup-history.ts";
 import { Facts } from "../../../admin/setup-parts.tsx";
 import { formatTime } from "../../../releases/format.ts";
 import { fetchRelease } from "../../../releases/functions.ts";
@@ -78,7 +78,7 @@ const ReleasePage = () => {
               <Item key={`${event.at.getTime()}-${event.channel}`} size="sm">
                 <ItemContent>
                   <ItemTitle>{channelWords[event.channel]}</ItemTitle>
-                  <ItemDescription>{`${actorWords(event.actor)} · ${formatTime(event.at)}`}</ItemDescription>
+                  <ItemDescription>{`${movedBy(event)} · ${formatTime(event.at)}`}</ItemDescription>
                 </ItemContent>
               </Item>
             ))}

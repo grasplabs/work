@@ -15,7 +15,7 @@ import { promoteRelease } from "../src/rollout/channels.ts";
 import { promoteReleaseFn, resumeRolloutFn } from "../src/rollout/functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promoteToStable, releaseToEdge } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
@@ -86,7 +86,7 @@ const crowdTheList = async (): Promise<void> => {
 const toStable = async (releaseId: string): Promise<void> => {
   await releaseToEdge(env, [releaseId]);
   await promoteRelease(env, staff, { channel: "beta", releaseId });
-  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await promoteToStable(env, releaseId);
 };
 
 /**

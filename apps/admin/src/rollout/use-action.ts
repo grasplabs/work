@@ -14,6 +14,13 @@ const refusals: Readonly<Record<RolloutErrorCode, string>> = {
     "The channel changed just now: look at it again before promoting.",
   previous_channel_halted:
     "That release's rollout halted on the channel before: resume it there, or promote a fix, first.",
+  approval_pending:
+    "A move of that channel waits for approval already: approve, decline or withdraw it first.",
+  no_request:
+    "No move of that channel waits for approval any more: look at it again.",
+  own_request: "You asked for this move, so someone else at Grasp approves it.",
+  request_lapsed:
+    "That request waited a day without an approval and lapsed: ask again.",
   not_halted: "The channel's rollout isn't halted: there's nothing to resume.",
   unknown_client: "There's no such company.",
 };

@@ -11,7 +11,9 @@
  * no trigger tells of, such as shared secrets copied into the store.
  *
  * Each pass, while it holds the `reconciler` lease (src/db/lease.ts):
- * 1. self-heals each channel's rollout row (`healRollouts`): one the
+ * 1. lapses each move of Stable nobody approved in time
+ *    (`lapseRequests`), and self-heals each channel's rollout row
+ *    (`healRollouts`): one the
  *    channel's release lacks is started by `system`, and a live one of
  *    a release the channel no longer has is superseded, as after an older
  *    admin moved a channel;
@@ -42,7 +44,6 @@ import {
   gt,
   inArray,
   isNull,
-  ne,
   sql,
 } from "drizzle-orm";
 
@@ -71,6 +72,7 @@ import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import { deployerToken } from "./api-budget.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
+import { lapseRequests } from "./channels.ts";
 import { recordEnd, recordRunEnded } from "./deploy.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { ChannelReleases, SharedByWorker } from "./desired.ts";
@@ -482,8 +484,8 @@ const deploysOut = async (db: AdminDatabase): Promise<number> => {
 /**
  * Gives every channel's release a rollout row, in one batch: a live
  * rollout of a release its channel no longer has is superseded, and a
- * channel whose release has no row but superseded ones gets one, started
- * by `system`. Nothing while every row is as the channels' moves left
+ * channel whose release has no row but superseded or pending ones gets
+ * one, started by `system`. Nothing while every row is as the channels' moves left
  * them, which write their rows in the batch that moves them
  * (src/rollout/channels.ts); this mends what an older admin's moves left.
  */
@@ -501,7 +503,7 @@ const healRollouts = async (db: AdminDatabase, now: Date): Promise<void> => {
     db
       .insert(rollouts)
       .select(
-        sql`SELECT lower(hex(randomblob(16))), ${channels.id}, ${channels.releaseId}, 'running', 'system', ${now.getTime()}, NULL, NULL, NULL, 0, 0 FROM ${channels} WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.channel} = ${channels.id} AND ${rollouts.releaseId} = ${channels.releaseId} AND ${rollouts.status} != 'superseded')`
+        sql`SELECT lower(hex(randomblob(16))), ${channels.id}, ${channels.releaseId}, 'running', 'system', ${now.getTime()}, NULL, NULL, NULL, 0, 0, NULL, NULL FROM ${channels} WHERE NOT EXISTS (SELECT 1 FROM ${rollouts} WHERE ${rollouts.channel} = ${channels.id} AND ${rollouts.releaseId} = ${channels.releaseId} AND ${rollouts.status} IN ('running', 'halted', 'done'))`
       ),
   ]);
 };
@@ -551,7 +553,8 @@ const currentRollouts = async (
           and(
             eq(rollouts.channel, channel),
             eq(rollouts.releaseId, releaseId),
-            ne(rollouts.status, "superseded")
+            // Never one waiting for approval: its channel hasn't moved.
+            inArray(rollouts.status, [...liveRolloutStatuses, "done"])
           )
         )
         .orderBy(desc(rollouts.startedAt));
@@ -562,7 +565,11 @@ const currentRollouts = async (
       ofChannel.find(({ status }) =>
         liveRolloutStatuses.some((live) => live === status)
       ) ?? ofChannel[0];
-    if (row === undefined || row.status === "superseded") {
+    if (
+      row === undefined ||
+      row.status === "superseded" ||
+      row.status === "pending"
+    ) {
       return [];
     }
     return [
@@ -851,6 +858,7 @@ const passOnce = async (
   renew: () => Promise<boolean>
 ): Promise<void> => {
   const now = new Date();
+  await lapseRequests(db, now);
   await healRollouts(db, now);
   const releases = await channelReleases(db);
   // Before the clients: a rollout resumed after this is read as halted,

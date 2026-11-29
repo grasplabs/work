@@ -2,19 +2,25 @@
  * Each channel as the Platform pages show it, derived live from the desired
  * state and each client's last deploy (src/rollout/desired.ts): its
  * release, whether its rollout halted, how many of its clients run it,
- * each client's state, and the moves it may make.
+ * each client's state, the moves it may make, and a move of it that waits
+ * for approval.
  */
 import "@tanstack/react-start/server-only";
 import { eq } from "drizzle-orm";
 
+import type { Staff } from "../access.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients, rollouts } from "../db/schema.ts";
 import { listDeployableReleases } from "../releases/queries.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
-import { channelsOfReleases, promotionHistory } from "./channels.ts";
-import type { PromotionEvent } from "./channels.ts";
+import {
+  channelsOfReleases,
+  pendingMoves,
+  promotionHistory,
+} from "./channels.ts";
+import type { PendingMove, PromotionEvent } from "./channels.ts";
 import { promotableReleases, stateOf } from "./desired.ts";
 import type { ClientState, Promotion, SharedByWorker } from "./desired.ts";
 import { eachPage } from "./scheduler.ts";
@@ -35,6 +41,16 @@ export interface ClientProgress {
   error: string | null;
 }
 
+/** A move of a channel that waits for approval, as the staff member reading it sees it. */
+export interface MoveRequest extends PendingMove {
+  /** That release's note, as CI wrote it. Empty without one. */
+  notes: string;
+  /** Whether it sets the channel back to a release it had. */
+  back: boolean;
+  /** Whether the staff member reading it asked for it: they can't approve it. */
+  yours: boolean;
+}
+
 /** A channel, as its progress shows it. */
 export interface ChannelProgress {
   channel: Channel;
@@ -53,6 +69,8 @@ export interface ChannelProgress {
   clients: ClientProgress[];
   /** The releases it may be set to, newest first; `back` for one it had before. */
   promotable: { releaseId: string; back: boolean }[];
+  /** Its move that waits for a second staff member's approval; null for none. */
+  request: MoveRequest | null;
 }
 
 /** One channel's progress, its clients read a page at a time. */
@@ -67,6 +85,8 @@ const progressOf = async (
     imported,
     notes,
     halted,
+    pending,
+    reader,
   }: {
     releases: Awaited<ReturnType<typeof channelReleases>>;
     desired: SharedByWorker | null;
@@ -75,6 +95,8 @@ const progressOf = async (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
     halted: ReadonlySet<Channel>;
+    pending: ReadonlyMap<Channel, PendingMove>;
+    reader: Staff;
   }
 ): Promise<ChannelProgress> => {
   const rows: ClientProgress[] = [];
@@ -98,6 +120,12 @@ const progressOf = async (
   const following = rows.filter(
     ({ pinnedReleaseId }) => pinnedReleaseId === null
   );
+  const had = (releaseId: string) =>
+    history.some(
+      (promotion) =>
+        promotion.channel === channel && promotion.releaseId === releaseId
+    );
+  const waiting = pending.get(channel);
   return {
     channel,
     releaseId: releases[channel],
@@ -112,22 +140,30 @@ const progressOf = async (
       releases[channel],
       history,
       imported
-    ).map((releaseId) => ({
-      releaseId,
-      back: history.some(
-        (promotion) =>
-          promotion.channel === channel && promotion.releaseId === releaseId
-      ),
-    })),
+    ).map((releaseId) => ({ releaseId, back: had(releaseId) })),
+    request:
+      waiting === undefined
+        ? null
+        : {
+            ...waiting,
+            notes: notes.get(waiting.releaseId) ?? "",
+            back: had(waiting.releaseId),
+            yours:
+              waiting.requestedBy.toLowerCase() === reader.email.toLowerCase(),
+          },
   };
 };
 
 /** How many changes of a channel's release the Platform page lists: the latest. */
 export const historyShown = 20;
 
-/** Every channel's progress, Edge first, and the latest changes of a channel's release. */
+/**
+ * Every channel's progress, Edge first, as `reader` sees it, and the
+ * latest changes of a channel's release.
+ */
 export const channelsProgress = async (
-  env: Env
+  env: Env,
+  reader: Staff
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
@@ -151,6 +187,8 @@ export const channelsProgress = async (
     notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
     imported,
     halted: new Set(haltedRows.map(({ channel }) => channel)),
+    pending: await pendingMoves(db),
+    reader,
   };
   const channels = await Promise.all(
     channelIds.map(async (channel) => await progressOf(db, channel, context))

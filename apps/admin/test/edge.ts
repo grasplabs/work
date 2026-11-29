@@ -1,7 +1,12 @@
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 
 import { adminDatabase } from "../src/db/act.ts";
-import { toEdge } from "../src/rollout/channels.ts";
+import {
+  approvePromotion,
+  promoteRelease,
+  toEdge,
+} from "../src/rollout/channels.ts";
+import { approver, staff } from "./hosting.ts";
 
 /**
  * Takes Edge to the newest of `imported`, releases the admin has, as the
@@ -18,4 +23,16 @@ export const releaseToEdge = async (
   }
   const db = adminDatabase(env.DB);
   await db.batch(toEdge(db, newest));
+};
+
+/**
+ * Takes Stable to `releaseId` as two staff members do: `staff` asks, and
+ * `approver` approves it.
+ */
+export const promoteToStable = async (
+  env: Env,
+  releaseId: string
+): Promise<void> => {
+  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await approvePromotion(env, approver, { channel: "stable" });
 };

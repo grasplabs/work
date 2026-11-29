@@ -227,7 +227,7 @@ describe("the Platform page's data", () => {
     await promoteRelease(env, staff, { channel: "beta", releaseId: older.id });
     await releaseToEdge(env, [newer.id]);
 
-    const data = await platformData(env);
+    const data = await platformData(env, staff);
 
     expect({
       channels: data.channels.map(({ channel, releaseId, notes }) => ({

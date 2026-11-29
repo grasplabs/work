@@ -242,6 +242,7 @@ describe("Platform's overview at a glance", () => {
       from: `39.01.${String(11 - at)}`,
       back: at % 2 === 1,
       actor: "staff@grasp.test",
+      requestedBy: null,
       at: new Date(Date.now() - at * 60_000),
     }));
     const { container } = await openAdmin("/platform", {
@@ -458,6 +459,7 @@ const beta: ChannelProgress = {
     },
   ],
   promotable: [{ releaseId: "39.01.10", back: false }],
+  request: null,
 };
 
 /** Platform with Beta, every move applied; what it sent, by function. */
@@ -575,6 +577,138 @@ describe("moving a channel's companies", () => {
       ],
       promoted: [],
       resumed: [],
+    });
+  });
+});
+
+/** Stable: on 39.01.09, its one company up to date, 39.01.10 to promote, and the move `request` waiting for approval, if given. */
+const stableWith = (request: ChannelProgress["request"]): ChannelProgress => ({
+  ...beta,
+  channel: "stable",
+  halted: false,
+  total: 1,
+  upToDate: 1,
+  following: 1,
+  clients: [
+    {
+      id: "c",
+      name: "Cork",
+      state: "up_to_date",
+      running: "39.01.09",
+      pinnedReleaseId: null,
+      error: null,
+    },
+  ],
+  request,
+});
+
+/** A move of Stable to 39.01.10 asked for by ops@grasp.test; `yours` when the reader asked. */
+const asked = (yours: boolean): ChannelProgress["request"] => ({
+  rolloutId: "r-asked",
+  releaseId: "39.01.10",
+  notes: "feat(core): faster search",
+  requestedBy: "ops@grasp.test",
+  requestedAt: new Date(Date.UTC(2039, 0, 9, 10, 12)),
+  lapsesAt: new Date(Date.UTC(2039, 0, 10, 10, 12)),
+  back: false,
+  yours,
+});
+
+/** The dialog open now. */
+const asking = () => document.querySelector('[role="dialog"]');
+
+/** Platform with Stable as `stable` has it; what it sent, by function. */
+const openStable = async (stable: ChannelProgress) => {
+  const page = await openAdmin("/platform", {
+    ...platformAnswers(ready),
+    fetchPlatform: { channels: [stable], history: [], events: [] },
+    fetchChannels: [stable],
+    promoteReleaseFn: { done: true, refused: null },
+    approvePromotionFn: { done: true, refused: null },
+    declinePromotionFn: { done: true, refused: null },
+  });
+  const sent = (fn: string) =>
+    page.calls.filter((call) => call.fn === fn).map((call) => call.data);
+  const panel = () =>
+    page.container.querySelector('section[aria-labelledby="channel-stable"]') ??
+    page.container;
+  return { ...page, sent, panel };
+};
+
+describe("moving Stable with a second staff member", () => {
+  it("asks for a promotion to Stable, saying nothing moves until someone else approves it", async () => {
+    const page = await openStable(stableWith(null));
+    await press(page.panel, "Promote");
+    const words = question()?.textContent ?? "";
+    await press(() => question() ?? document, "Ask for approval");
+    await until(() => page.sent("promoteReleaseFn").length > 0);
+
+    expect({
+      title: words.includes("Ask to promote 39.01.10 to Stable?"),
+      waits: words.includes(
+        "Nothing moves until a second staff member approves it; if nobody does within a day, it lapses. Once approved, 1 company on Stable moves to 39.01.10, in stages."
+      ),
+      sent: page.sent("promoteReleaseFn"),
+    }).toStrictEqual({
+      title: true,
+      waits: true,
+      sent: [{ channel: "stable", releaseId: "39.01.10" }],
+    });
+  });
+
+  it("shows another's move waiting with Approve, which asks first with what the release holds, and Decline, and no Promote", async () => {
+    const page = await openStable(stableWith(asked(false)));
+    const shown = page.panel().textContent ?? "";
+    await press(page.panel, "Approve");
+    const words = asking()?.textContent ?? "";
+    await press(() => asking() ?? document, "Approve");
+    await until(() => page.sent("approvePromotionFn").length > 0);
+    await press(page.panel, "Decline");
+    await until(() => page.sent("declinePromotionFn").length > 0);
+
+    expect({
+      badge: shown.includes("Waiting for approval"),
+      line: shown.includes(
+        "Waiting for approval: promote 39.01.10 to StableAsked by ops@grasp.test on 9 Jan 2039, 10:12 UTC. Look at what it holds, then approve or decline it. It lapses on 10 Jan 2039, 10:12 UTC."
+      ),
+      promote: buttonIn(page.panel(), "Promote") === undefined,
+      withdraw: buttonIn(page.panel(), "Withdraw") === undefined,
+      title: words.includes("Approve: promote 39.01.10 to Stable?"),
+      who: words.includes(
+        "ops@grasp.test asked for it. Once you approve, 1 company on Stable moves to 39.01.10, in stages."
+      ),
+      holds: words.includes("Its note: Faster searchEverything 39.01.10 holds"),
+      approved: page.sent("approvePromotionFn"),
+      declined: page.sent("declinePromotionFn"),
+    }).toStrictEqual({
+      badge: true,
+      line: true,
+      promote: true,
+      withdraw: true,
+      title: true,
+      who: true,
+      holds: true,
+      approved: [{ channel: "stable" }],
+      declined: [{ channel: "stable" }],
+    });
+  });
+
+  it("shows whoever asked only Withdraw: they can't approve their own move", async () => {
+    const page = await openStable(stableWith(asked(true)));
+    const shown = page.panel().textContent ?? "";
+    await press(page.panel, "Withdraw");
+    await until(() => page.sent("declinePromotionFn").length > 0);
+
+    expect({
+      line: shown.includes(
+        "Asked by you on 9 Jan 2039, 10:12 UTC. Someone else at Grasp approves it."
+      ),
+      approve: buttonIn(page.panel(), "Approve") === undefined,
+      withdrawn: page.sent("declinePromotionFn"),
+    }).toStrictEqual({
+      line: true,
+      approve: true,
+      withdrawn: [{ channel: "stable" }],
     });
   });
 });

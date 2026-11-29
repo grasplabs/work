@@ -63,7 +63,8 @@ export interface AlertCard {
   next: AlertWords[];
   fields: AlertField[];
   link: string | null;
-  tone: "failure" | "recovery" | "test";
+  /** A failure, its recovery, a request for a person's decision, or a sample. */
+  tone: "failure" | "recovery" | "request" | "test";
 }
 
 /**
@@ -109,7 +110,9 @@ const pathOf = (event: AlertEvent): string => {
   if ("clientId" in event) {
     return `/organizations/${encodeURIComponent(event.clientId)}/setup`;
   }
-  return event.kind === "rollout_halted" || event.kind === "rollout_blocked"
+  return event.kind === "rollout_halted" ||
+    event.kind === "rollout_blocked" ||
+    event.kind === "approval_waiting"
     ? "/platform"
     : "/platform/releases";
 };
@@ -316,6 +319,19 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       fields: stageOnly,
     };
   }
+  if (event.kind === "approval_waiting") {
+    const channel = channelWords[event.channel];
+    const asked = event.back
+      ? `to set ${channel} back to ${event.releaseId}`
+      : `to promote ${event.releaseId} to ${channel}`;
+    return {
+      what: ["Approval needed", "Approvals needed"],
+      about: `${channel} ${event.releaseId}`,
+      line: say`${event.requestedBy} asked at ${moment(at)} ${asked}. ${channel} doesn't move until a second staff member approves it.`,
+      next: say`Anyone at Grasp but ${event.requestedBy} can approve or decline it on the Platform page. If nobody does, it lapses at ${dated(new Date(event.lapsesAt))}.`,
+      fields: stageOnly,
+    };
+  }
   if (event.kind === "rollout_blocked") {
     return {
       what: ["Rollouts paused", "Rollouts paused"],
@@ -424,6 +440,9 @@ export const cardOf = (
   const recovered =
     facts.event.kind === "imported" || facts.event.kind === "deployed";
   let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
+  if (facts.event.kind === "approval_waiting") {
+    tone = "request";
+  }
   if (facts.test) {
     tone = "test";
   }

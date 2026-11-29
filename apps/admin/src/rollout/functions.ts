@@ -12,7 +12,10 @@ import { adminDatabase } from "../db/act.ts";
 import { deploySecrets, MissingStoreSecretError } from "../deploy/context.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import {
+  approvePromotion,
   channelSchema,
+  declinePromotion,
+  decideSchema,
   pinClient,
   pinSchema,
   promoteRelease,
@@ -65,6 +68,24 @@ export const promoteReleaseFn = createServerFn({ method: "POST" })
     async ({ data, context }) =>
       await change(async () => {
         await promoteRelease(env, context.staff, data);
+      })
+  );
+
+export const approvePromotionFn = createServerFn({ method: "POST" })
+  .validator(decideSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await approvePromotion(env, context.staff, data);
+      })
+  );
+
+export const declinePromotionFn = createServerFn({ method: "POST" })
+  .validator(decideSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await declinePromotion(env, context.staff, data);
       })
   );
 

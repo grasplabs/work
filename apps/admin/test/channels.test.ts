@@ -19,6 +19,7 @@ import {
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
 import {
+  approvePromotion,
   pinClient,
   promoteRelease,
   resumeRollout,
@@ -33,8 +34,8 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
-import { db, staff } from "./hosting.ts";
+import { promoteToStable, releaseToEdge } from "./edge.ts";
+import { approver, db, staff } from "./hosting.ts";
 import {
   livePlacedClient,
   placedClientRecord,
@@ -261,7 +262,7 @@ const promoteTo = async (channel: Channel, releaseId: string) => {
   }
   await promoteRelease(env, staff, { channel: "beta", releaseId });
   if (channel === "stable") {
-    await promoteRelease(env, staff, { channel: "stable", releaseId });
+    await promoteToStable(env, releaseId);
   }
 };
 
@@ -487,6 +488,25 @@ describe("release channels", () => {
     });
   });
 
+  it("deploys nothing to Stable's clients while a move of Stable waits for approval, and takes them to it once a second staff member approves", async () => {
+    const before = await placedRelease("feat(core): Stable runs it");
+    const client = await live("stable", before);
+    const release = await placedRelease("feat(core): waits for approval");
+    await using runs = followRuns();
+    await promoteTo("beta", release);
+    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+
+    await runs.converge();
+    const waiting = await releasesOf(client.clientId);
+    await approvePromotion(env, approver, { channel: "stable" });
+    await runs.converge();
+
+    expect({
+      waiting,
+      approved: await releasesOf(client.clientId),
+    }).toStrictEqual({ waiting: on(before), approved: on(release) });
+  });
+
   it("refuses a release that skips a channel, and sets a channel back to a release it had", async () => {
     const previous = await placedRelease("feat(core): the one before");
     const client = await live("beta", previous);
@@ -572,7 +592,7 @@ describe("release channels", () => {
       cloudflare.failNext(await coreUpload(clientId), 400);
     }
 
-    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+    await promoteToStable(env, release);
     await runs.converge();
     const rollout = await rolloutOf("stable");
     const id = rollout?.id ?? "";

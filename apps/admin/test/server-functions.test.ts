@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { and, eq, ne, or } from "drizzle-orm";
+import { and, eq, gt, ne, or, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -10,8 +10,11 @@ import {
   setSignInFn,
 } from "../src/clients/functions.ts";
 import { act, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
+import { auditEvents, channels, clients, rollouts } from "../src/db/schema.ts";
+import { promoteRelease } from "../src/rollout/channels.ts";
 import {
+  approvePromotionFn,
+  declinePromotionFn,
   pinClientFn,
   promoteReleaseFn,
   setChannelFn,
@@ -47,6 +50,18 @@ const signIn = {
 /** A release a placed client runs, imported. */
 const importedRelease = async (notes: string): Promise<string> =>
   await placedRelease(notes);
+
+/**
+ * A release taken to Beta, and a move of Stable to it asked for by
+ * `setup`, waiting for a second staff member.
+ */
+const stableAsked = async (notes: string): Promise<string> => {
+  const releaseId = await importedRelease(notes);
+  await releaseToEdge(env, [releaseId]);
+  await promoteRelease(env, setup, { channel: "beta", releaseId });
+  await promoteRelease(env, setup, { channel: "stable", releaseId });
+  return releaseId;
+};
 
 /** An active client, recorded on a new account in the fake. */
 const recordClient = async (): Promise<string> => {
@@ -85,9 +100,10 @@ interface Audited {
 
 /**
  * The audit events of `audited`'s action about its client, or else its
- * target, that someone made: none of the admin's own (actor `system`).
+ * target, that someone made: none of the admin's own (actor `system`),
+ * and none recorded before `after` (a row id), such as what set it up.
  */
-const eventsOf = async ({ action, clientId, target }: Audited) =>
+const eventsOf = async ({ action, clientId, target }: Audited, after: number) =>
   await db
     .select({
       actor: auditEvents.actor,
@@ -99,6 +115,7 @@ const eventsOf = async ({ action, clientId, target }: Audited) =>
       and(
         eq(auditEvents.action, action),
         ne(auditEvents.actor, "system"),
+        gt(sql`rowid`, after),
         or(
           eq(auditEvents.clientId, clientId ?? target ?? ""),
           eq(auditEvents.target, target ?? clientId ?? "")
@@ -141,6 +158,49 @@ const changes: {
           action: "channel.promote",
           clientId: null,
           target: releaseId,
+        },
+      };
+    },
+  },
+  {
+    name: "approving a move of Stable another staff member asked for",
+    arrange: async () => {
+      const releaseId = await stableAsked("feat(core): approved");
+      return {
+        make: async () =>
+          await callServerFn(
+            approvePromotionFn,
+            { channel: "stable" },
+            { email: caller }
+          ),
+        audited: {
+          action: "channel.promote",
+          clientId: null,
+          target: releaseId,
+        },
+      };
+    },
+  },
+  {
+    name: "declining a move of Stable another staff member asked for",
+    arrange: async () => {
+      await stableAsked("feat(core): declined");
+      const waiting = await db
+        .select({ id: rollouts.id })
+        .from(rollouts)
+        .where(eq(rollouts.status, "pending"))
+        .get();
+      return {
+        make: async () =>
+          await callServerFn(
+            declinePromotionFn,
+            { channel: "stable" },
+            { email: caller }
+          ),
+        audited: {
+          action: "rollout.decline",
+          clientId: null,
+          target: waiting?.id ?? null,
         },
       };
     },
@@ -271,6 +331,7 @@ describe("the admin's changes, through its entry", () => {
       .set({ status: "offboarded" })
       .where(eq(clients.status, "active"));
     await db.delete(channels);
+    await db.delete(rollouts).where(eq(rollouts.status, "pending"));
   });
 
   it.each(changes.map(({ name, arrange }) => [name, arrange] as const))(
@@ -279,11 +340,18 @@ describe("the admin's changes, through its entry", () => {
       // A change may start runs: their retries and sleeps going at once.
       await using _runs = followAdminRuns();
       const { make, audited, settled } = await arrange();
+      const arranged = await db
+        .select({ last: sql<number | null>`max(rowid)` })
+        .from(auditEvents)
+        .get();
 
       const { refused } = await make();
       await settled?.();
 
-      expect({ refused, events: await eventsOf(audited) }).toStrictEqual({
+      expect({
+        refused,
+        events: await eventsOf(audited, arranged?.last ?? 0),
+      }).toStrictEqual({
         refused: null,
         events: [
           {
@@ -316,11 +384,10 @@ describe("the admin's changes, through its entry", () => {
       .where(eq(clients.id, clientId));
     expect({
       channel: client?.channel,
-      events: await eventsOf({
-        action: "client.channel",
-        clientId,
-        target: null,
-      }),
+      events: await eventsOf(
+        { action: "client.channel", clientId, target: null },
+        0
+      ),
     }).toStrictEqual({ channel: "stable", events: [] });
   });
 });

@@ -1,7 +1,8 @@
 /**
  * Telling staff when a release or a rollout needs a person: a release
  * that didn't import, an organization whose deploy failed, and each one's
- * recovery. Whatever writes the audit event of such a failure, or of its
+ * recovery; and a move of Stable that waits for a second staff member
+ * (src/rollout/channels.ts). Whatever writes the audit event of such a failure, or of its
  * end, calls `alert` beside it: the import (src/releases/import.ts), a
  * deploy's end (src/rollout/deploy.ts), the rollout pass for a halt
  * (src/rollout/scheduler.ts), and an organization's rollout for a 429
@@ -58,7 +59,9 @@ const failedAtSchema = z.number().int().optional();
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
- * row (`since` its last deploy started: each time its own). Identifiers,
+ * row (`since` its last deploy started: each time its own); a move of
+ * Stable a staff member asked for, waiting for another to approve it
+ * (`requestedBy`, and when it `lapsesAt`). Identifiers,
  * codes, counts and times, as the audit event has them, and an import's
  * error message, which is about the release CI built and never anything
  * written in Grasp: each code and message redacted and cut short
@@ -111,6 +114,15 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     since: z.number().int(),
   }),
   z.object({ kind: z.literal("rollout_blocked"), until: z.number().int() }),
+  z.object({
+    kind: z.literal("approval_waiting"),
+    rolloutId: z.string(),
+    channel: z.enum(channelIds),
+    releaseId: z.string(),
+    requestedBy: z.string(),
+    back: z.boolean(),
+    lapsesAt: z.number().int(),
+  }),
   z.object({
     kind: z.literal("deploy_set_aside"),
     clientId: z.string(),
@@ -169,8 +181,9 @@ const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
 
 /**
  * What `event` is about, one row a thing, and whether it says that thing
- * fails. A halt and a block are each a thing of their own, told once and
- * never recovered: a rollout halted again after a resume is a new halt.
+ * fails. A halt, a block and a move waiting for approval are each a
+ * thing of their own, told once and never recovered: a rollout halted
+ * again after a resume is a new halt.
  */
 const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
   if (event.kind === "rollout_halted") {
@@ -178,6 +191,9 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
   }
   if (event.kind === "rollout_blocked") {
     return { key: `blocked:${event.until}`, failing: true };
+  }
+  if (event.kind === "approval_waiting") {
+    return { key: `approval:${event.rolloutId}`, failing: true };
   }
   if (event.kind === "deploy_set_aside") {
     return { key: `aside:${event.clientId}:${event.since}`, failing: true };

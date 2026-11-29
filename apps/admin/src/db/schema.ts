@@ -146,14 +146,21 @@ export const rollouts = sqliteTable(
     releaseId: text("release_id")
       .notNull()
       .references(() => releases.id),
+    /**
+     * `pending` while a move of Stable waits for a second staff member's
+     * approval (src/rollout/channels.ts): its channel hasn't moved, and
+     * the row is deleted if it's declined, withdrawn or lapses.
+     */
     status: text({
-      enum: ["running", "halted", "done", "superseded"],
+      enum: ["pending", "running", "halted", "done", "superseded"],
     }).notNull(),
     /**
-     * Who approved it: the staff member who promoted or rolled back, or
-     * `system` for an import's Edge rollout.
+     * Who started it: the staff member who promoted or rolled back (for
+     * Stable, who asked: `approvedBy` approved it), or `system` for an
+     * import's Edge rollout.
      */
     startedBy: text("started_by").notNull(),
+    /** When it started: for Stable, when it was asked for. */
     startedAt: timestamp("started_at").notNull(),
     /** When it was done or superseded; null while it runs or is halted. */
     endedAt: timestamp("ended_at"),
@@ -168,6 +175,13 @@ export const rollouts = sqliteTable(
     done: integer().notNull().default(0),
     /** Organizations it failed on since it started or was last resumed. */
     failed: integer().notNull().default(0),
+    /**
+     * The second staff member who approved a move of Stable, never its
+     * `startedBy`; null for Edge and Beta, and while it's pending.
+     */
+    approvedBy: text("approved_by"),
+    /** When it was approved; null as `approvedBy` is. */
+    approvedAt: timestamp("approved_at"),
   },
   (table) => [
     uniqueIndex("rollouts_live_channel_idx")

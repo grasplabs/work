@@ -39,21 +39,44 @@ const visit = async (page: Page, path: string): Promise<void> => {
 const channel = (page: Page, name: "Edge" | "Beta" | "Stable") =>
   page.getByRole("region", { name, exact: true });
 
-/** Sets `name` to `releaseId` from its panel on Platform. */
-const promote = async (
-  page: Page,
-  name: "Beta" | "Stable",
-  releaseId: string
-): Promise<void> => {
+/** Sets Beta to `releaseId` from its panel on Platform. */
+const promoteBeta = async (page: Page, releaseId: string): Promise<void> => {
   await visit(page, "/platform");
-  const panel = channel(page, name);
-  await panel.getByLabel(`Release for ${name}`).selectOption(releaseId);
+  const panel = channel(page, "Beta");
+  await panel.getByLabel("Release for Beta").selectOption(releaseId);
   await panel.getByRole("button", { name: "Promote" }).click();
   // Every company on the channel moves: it asks first, naming the move.
   const asked = page.getByRole("alertdialog", {
-    name: `Promote ${releaseId} to ${name}?`,
+    name: `Promote ${releaseId} to Beta?`,
   });
   await asked.getByRole("button", { name: "Promote" }).click();
+  await expect(panel.getByRole("link", { name: releaseId })).toBeVisible();
+};
+
+/**
+ * Asks to set Stable to `releaseId` (`move` in the question's words) from
+ * its panel on Platform, sees it wait with only Withdraw for whoever
+ * asked, and has a second staff member approve it.
+ */
+const promoteStable = async (
+  page: Page,
+  request: APIRequestContext,
+  releaseId: string,
+  move: string
+): Promise<void> => {
+  await visit(page, "/platform");
+  const panel = channel(page, "Stable");
+  await panel.getByLabel("Release for Stable").selectOption(releaseId);
+  await panel.getByRole("button", { name: "Promote" }).click();
+  const asked = page.getByRole("alertdialog", { name: `Ask to ${move}?` });
+  await asked.getByRole("button", { name: "Ask for approval" }).click();
+  await expect(panel.getByText(`Waiting for approval: ${move}`)).toBeVisible();
+  // Whoever asked can't approve it.
+  await expect(panel.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  const approved = await request.post("/__e2e/approve");
+  expect(approved.status()).toBe(204);
+  await visit(page, "/platform");
   await expect(panel.getByRole("link", { name: releaseId })).toBeVisible();
 };
 
@@ -84,7 +107,7 @@ const stableUpToDate = async (
 const setupOf = (clientId: string, tab: string): string =>
   `/organizations/${clientId}/setup?tab=${tab}`;
 
-test("staff promote a release from Edge to Beta to Stable, and its company takes it", async ({
+test("staff promote a release from Edge to Beta to Stable, approved by a second, and its company takes it", async ({
   page,
   request,
 }) => {
@@ -95,8 +118,13 @@ test("staff promote a release from Edge to Beta to Stable, and its company takes
     channel(page, "Stable").getByRole("option", { name: releaseId })
   ).toHaveCount(0);
 
-  await promote(page, "Beta", releaseId);
-  await promote(page, "Stable", releaseId);
+  await promoteBeta(page, releaseId);
+  await promoteStable(
+    page,
+    request,
+    releaseId,
+    `promote ${releaseId} to Stable`
+  );
 
   await stableUpToDate(page, request);
   await visit(page, setupOf(clientId, "releases"));
@@ -118,11 +146,21 @@ test("staff set Stable back to the release it had, and its company goes back to 
   request,
 }) => {
   const { clientId, releaseId, previousReleaseId } = await seed(request);
-  await promote(page, "Beta", releaseId);
-  await promote(page, "Stable", releaseId);
+  await promoteBeta(page, releaseId);
+  await promoteStable(
+    page,
+    request,
+    releaseId,
+    `promote ${releaseId} to Stable`
+  );
   await stableUpToDate(page, request);
 
-  await promote(page, "Stable", previousReleaseId);
+  await promoteStable(
+    page,
+    request,
+    previousReleaseId,
+    `set Stable back to ${previousReleaseId}`
+  );
 
   await stableUpToDate(page, request);
   await visit(page, setupOf(clientId, "releases"));

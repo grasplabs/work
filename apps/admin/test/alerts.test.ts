@@ -377,6 +377,54 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
+  it("tells once that a move of Stable waits for approval: who asked, who may decide and where, and when it lapses", async () => {
+    const mail = mailbox();
+    await withWebhook();
+    await switchChannel("mail", true);
+    await switchChannel("discord", true);
+    const at = new Date(Date.UTC(2026, 10, 28, 9, 0));
+    const waiting = {
+      kind: "approval_waiting",
+      rolloutId: "r-waiting",
+      channel: "stable",
+      releaseId: "26.11.40",
+      requestedBy: "ops@grasp.test",
+      back: false,
+      lapsesAt: Date.UTC(2026, 10, 29, 9, 0),
+    } as const;
+
+    await alert(db, waiting, at);
+    await deliver(mail.env);
+    await alert(db, waiting, at);
+    await alert(
+      db,
+      { ...waiting, rolloutId: "r-back", releaseId: "26.11.39", back: true },
+      at
+    );
+    await deliver(mail.env);
+
+    const [card] = discord.posts[0]?.embeds ?? [];
+    expect({
+      mail: mail.sent.map(({ subject, text }) => ({ subject, text })),
+      discord: { title: card?.title, color: card?.color },
+    }).toStrictEqual({
+      mail: [
+        {
+          subject: "Approval needed: Stable 26.11.40",
+          text: "ops@grasp.test asked at 09:00 UTC to promote 26.11.40 to Stable. Stable doesn't move until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it on the Platform page. If nobody does, it lapses at 29 Nov 09:00 UTC.\n\nStage: production",
+        },
+        {
+          subject: "Approval needed: Stable 26.11.39",
+          text: "ops@grasp.test asked at 09:00 UTC to set Stable back to 26.11.39. Stable doesn't move until a second staff member approves it.\n\nAnyone at Grasp but ops@grasp.test can approve or decline it on the Platform page. If nobody does, it lapses at 29 Nov 09:00 UTC.\n\nStage: production",
+        },
+      ],
+      discord: {
+        title: "Approval needed: Stable 26.11.40",
+        color: 0x58_65_f2,
+      },
+    });
+  });
+
   it("never tells a channel switched on after the change, nor one switched off since", async () => {
     const mail = mailbox();
     await withWebhook();

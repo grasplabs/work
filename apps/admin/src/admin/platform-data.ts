@@ -12,7 +12,7 @@ import { platformData } from "./platform-reads.ts";
 
 /** The Platform page's channels, history and staff's actions. */
 export const fetchPlatform = createServerFn({ method: "GET" }).handler(
-  async () => await platformData(env)
+  async ({ context }) => await platformData(env, context.staff)
 );
 
 /**
@@ -21,8 +21,8 @@ export const fetchPlatform = createServerFn({ method: "GET" }).handler(
  * company's core), stays as it was read.
  */
 export const fetchChannels = createServerFn({ method: "GET" }).handler(
-  async (): Promise<ChannelProgress[]> => {
-    const { channels } = await channelsProgress(env);
+  async ({ context }): Promise<ChannelProgress[]> => {
+    const { channels } = await channelsProgress(env, context.staff);
     return channels;
   }
 );

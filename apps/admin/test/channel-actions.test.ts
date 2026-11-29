@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { auditEvents, channels, clients, releases } from "../src/db/schema.ts";
 import {
+  approvePromotion,
   pinClient,
   promoteRelease,
   promotionHistory,
@@ -12,7 +13,7 @@ import {
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
 import { releaseToEdge } from "./edge.ts";
-import { client, db, staff } from "./hosting.ts";
+import { approver, client, db, staff } from "./hosting.ts";
 import { placedRelease } from "./placed.ts";
 
 // What staff and the import change of the desired state
@@ -62,6 +63,7 @@ describe("changing the desired state", () => {
     const skipping = await promoting("stable", first);
     const toBeta = await promoting("beta", first);
     const toStable = await promoting("stable", first);
+    await approvePromotion(env, approver, { channel: "stable" });
     await releaseToEdge(env, [second]);
     await promoteRelease(env, staff, { channel: "beta", releaseId: second });
     const back = await promoting("beta", first);

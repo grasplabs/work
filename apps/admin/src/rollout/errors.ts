@@ -27,6 +27,17 @@ export const rolloutErrorCodes = [
    * Stable) is halted: resume it, or promote a fix, first.
    */
   "previous_channel_halted",
+  /**
+   * A move of the channel waits for approval already: approve, decline
+   * or withdraw it first.
+   */
+  "approval_pending",
+  /** No move of the channel waits for approval. */
+  "no_request",
+  /** Whoever asked for a move of Stable can't approve it: a second staff member must. */
+  "own_request",
+  /** The move waited longer than a request lasts: ask again. */
+  "request_lapsed",
   /** The channel's rollout isn't halted: there's nothing to resume. */
   "not_halted",
   /** No such client. */

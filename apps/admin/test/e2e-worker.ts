@@ -18,6 +18,8 @@
  *   `POST /__e2e/seed-organizations` an organization's journeys' and
  *   `POST /__e2e/seed-create` the create journey's (test/e2e-seed.ts).
  *   `POST /__e2e/tick` runs the cron's rollout pass once.
+ *   `POST /__e2e/approve` approves the move of Stable that waits, as a
+ *   second staff member: the dev bypass is one person, who can't.
  *   `POST /__e2e/core` holds a seeded core's snapshot answer for a while,
  *   or lets it answer at once again, and answers how many snapshots it
  *   answered so far.
@@ -27,12 +29,14 @@ import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
 import { z } from "zod";
 
+import { approvePromotion } from "../src/rollout/channels.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import server from "../src/server.ts";
 import { base } from "./cloudflare-api-kit.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "./cloudflare-api.ts";
 import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
+import { approver } from "./hosting.ts";
 
 export { AdminRuns } from "../src/run-object.ts";
 
@@ -159,6 +163,10 @@ export default {
     // starts at the next tick (src/rollout/scheduler.ts).
     if (url.pathname === "/__e2e/tick" && request.method === "POST") {
       await rolloutPass(env);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/__e2e/approve" && request.method === "POST") {
+      await approvePromotion(env, approver, { channel: "stable" });
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__e2e/seed-create" && request.method === "POST") {

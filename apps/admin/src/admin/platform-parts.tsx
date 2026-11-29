@@ -97,6 +97,8 @@ export const eventWords = (
   const target = event.target ?? "";
   const what: Record<StaffEvent["action"], string> = {
     "channel.promote": `set a channel to ${target}`,
+    "rollout.request": "asked to move Stable to another release",
+    "rollout.decline": "declined or withdrew a move of Stable",
     "channel.retry": "retried a channel's failed deploys",
     "client.retry": `retried ${company}'s failed deploy`,
     "client.create": `added ${company}`,

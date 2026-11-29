@@ -7,6 +7,7 @@
 import "@tanstack/react-start/server-only";
 import { and, desc, inArray, ne } from "drizzle-orm";
 
+import type { Staff } from "../access.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
@@ -16,7 +17,8 @@ import type { ChannelProgress } from "../rollout/progress.ts";
 
 /**
  * What someone at Grasp does to the platform by hand, as the admin's
- * audit log names it: promoting a release, retrying a channel or a
+ * audit log names it: promoting a release, asking for or declining a
+ * move of Stable, retrying a channel or a
  * client's deploy, adding, moving, pinning or rotating a client, and
  * switching or testing an alert channel. The
  * admin's own jobs (actor `system`) and each deploy's steps aren't "done
@@ -24,6 +26,8 @@ import type { ChannelProgress } from "../rollout/progress.ts";
  */
 export const staffActions = [
   "channel.promote",
+  "rollout.request",
+  "rollout.decline",
   "channel.retry",
   "client.retry",
   "client.create",
@@ -94,10 +98,14 @@ export interface PlatformData {
   events: StaffEvent[];
 }
 
-export const platformData = async (envOf: Env): Promise<PlatformData> => {
+/** What the Platform page reads, as `reader` sees it. */
+export const platformData = async (
+  envOf: Env,
+  reader: Staff
+): Promise<PlatformData> => {
   const db = adminDatabase(envOf.DB);
   const [{ channels, history }, events] = await Promise.all([
-    channelsProgress(envOf),
+    channelsProgress(envOf, reader),
     staffEvents(db),
   ]);
   return { channels, history, events };

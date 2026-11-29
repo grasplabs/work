@@ -14,7 +14,7 @@ import { clients } from "../src/db/schema.ts";
 import { promoteRelease } from "../src/rollout/channels.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promoteToStable, releaseToEdge } from "./edge.ts";
 import { onChannel, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { deployPlaced, placedClientRecord, placedRelease } from "./placed.ts";
@@ -33,7 +33,7 @@ export interface Seeded {
 const toStable = async (releaseId: string): Promise<void> => {
   await releaseToEdge(env, [releaseId]);
   await promoteRelease(env, staff, { channel: "beta", releaseId });
-  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await promoteToStable(env, releaseId);
 };
 
 /** The admin's migrations, as drizzle-kit writes them (src/db/migrations). */

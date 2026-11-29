@@ -16,6 +16,8 @@ import { buildRelease } from "./releases.ts";
 
 export const db = adminDatabase(env.DB);
 export const staff = { email: "staff@grasp.test", sub: "sub-staff" };
+/** A second staff member, who approves what `staff` asks of Stable. */
+export const approver = { email: "approver@grasp.test", sub: "sub-approver" };
 
 let destinations = 0;
 /**
