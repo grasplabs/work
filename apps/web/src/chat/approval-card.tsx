@@ -3,7 +3,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
@@ -21,6 +20,7 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatList } from "../format.ts";
@@ -76,6 +76,12 @@ const styles = stylex.create({
   address: { display: "block", overflowWrap: "anywhere", hyphens: "none" },
 });
 
+/** The IDs of a call's status and of why it can only be declined. */
+interface CallIds {
+  status: string;
+  held: string;
+}
+
 /** Whether the person can still answer `call`. */
 const isWaiting = (call: CardCall): boolean => call.state.is === "waiting";
 
@@ -119,18 +125,19 @@ const Meta = ({ call }: { call: CardCall }) => {
 
 /**
  * One call as a row: its mark, its sentence and quiet line, and its
- * answers or how it stands, which takes focus once it is pressed (`focus`).
+ * answers or how it stands. `ids`: the IDs of its status and of why it can
+ * only be declined, which the card names.
  */
 const CallRow = ({
   call,
   onDecide,
   alone,
-  focus,
+  ids,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
-  focus: boolean;
+  ids: CallIds;
 }) => {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -176,25 +183,27 @@ const CallRow = ({
         {waiting && call.private ? <PrivateLine /> : null}
         {waiting && call.withheld !== undefined ? (
           <ItemDescription>
-            {call.withheld === "revoked" ? (
-              <Trans>
-                Its details are withheld, so it can only be declined.
-              </Trans>
-            ) : (
-              <Trans>
-                Its details can&apos;t be shown right now, so it can only be
-                declined.
-              </Trans>
-            )}
+            <span id={ids.held}>
+              {call.withheld === "revoked" ? (
+                <Trans>
+                  Its details are withheld, so it can only be declined.
+                </Trans>
+              ) : (
+                <Trans>
+                  Its details can&apos;t be shown right now, so it can only be
+                  declined.
+                </Trans>
+              )}
+            </span>
           </ItemDescription>
         ) : null}
         <FailureLine>{reason}</FailureLine>
       </ItemContent>
       <ItemActions>
         {waiting ? (
-          <Answers call={call} focus={focus} onDecide={onDecide} />
+          <Answers call={call} heldId={ids.held} onDecide={onDecide} />
         ) : (
-          <Status focus={focus} name={nameOf(call)} state={call.state} />
+          <Status id={ids.status} name={nameOf(call)} state={call.state} />
         )}
       </ItemActions>
       {open && waiting ? (
@@ -211,32 +220,31 @@ const Call = ({
   call,
   onDecide,
   alone,
-  focus,
+  ids,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
-  focus: boolean;
+  ids: CallIds;
 }) =>
   call.draft !== undefined && isWaiting(call) ? (
     <DraftView
       alone={alone}
       call={call}
       draft={call.draft}
-      focus={focus}
       onDecide={onDecide}
     />
   ) : (
-    <CallRow alone={alone} call={call} focus={focus} onDecide={onDecide} />
+    <CallRow alone={alone} call={call} ids={ids} onDecide={onDecide} />
   );
 
 /**
  * Every call one step holds: one alone as its row or draft, two or more
  * on one card, approved all at once from its corner. `onDecide` is told
  * each answer as it is pressed; the card shows what it is then given.
- * Focus stays with the call last pressed, on how it stands now. Two calls
- * of one sentence are named by their place too, so no two controls share
- * a name.
+ * Two calls of one sentence are named by their place too, so no two
+ * controls share a name. Nothing over the rows comes or goes as a call
+ * changes, so no control moves under the pointer.
  */
 export const ApprovalCard = ({
   calls: given,
@@ -246,11 +254,30 @@ export const ApprovalCard = ({
   onDecide: (decisions: CallDecision[]) => void;
 }) => {
   const { t } = useLingui();
-  const heldId = useId();
-  const [pressed, setPressed] = useState<string>();
+  const prefix = useId();
+  const idsOf = ({ id }: CardCall): CallIds => ({
+    status: `${prefix}-${id}-status`,
+    held: `${prefix}-${id}-held`,
+  });
+  // A press flips its call at once, and the button pressed goes with it:
+  // focus goes to how that call stands now, then and only then, and only
+  // if it was on what went (never from the box being typed in).
   const onDecide = (decisions: CallDecision[]): void => {
-    setPressed(decisions[0]?.id);
-    decide(decisions);
+    const from = document.activeElement;
+    flushSync(() => {
+      decide(decisions);
+    });
+    const [first] = decisions;
+    if (
+      first !== undefined &&
+      (from === null || from === document.body || !from.isConnected)
+    ) {
+      document
+        .querySelector<HTMLElement>(
+          `#${CSS.escape(`${prefix}-${first.id}-status`)}`
+        )
+        ?.focus();
+    }
   };
   const total = given.length;
   const calls = given.map((call, index) => {
@@ -262,15 +289,13 @@ export const ApprovalCard = ({
   });
   const [only] = calls;
   if (calls.length === 1 && only !== undefined) {
-    return (
-      <Call alone call={only} focus={only.id === pressed} onDecide={onDecide} />
-    );
+    return <Call alone call={only} ids={idsOf(only)} onDecide={onDecide} />;
   }
   const waiting = calls.filter(isWaiting);
   const count = waiting.length;
   // Approve all is for what can be approved, all of it: while one can only
-  // be declined, each is approved by itself.
-  const someWithheld = waiting.some(({ withheld }) => withheld !== undefined);
+  // be declined, each is approved by itself, and that row says why.
+  const withheld = waiting.find((call) => call.withheld !== undefined);
   let title = t`Asked for your OK`;
   if (count === 1) {
     title = t`Waiting for your OK`;
@@ -281,19 +306,14 @@ export const ApprovalCard = ({
     <Card size="sm" style={styles.card}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        {someWithheld ? (
-          <CardDescription>
-            <span id={heldId}>
-              <Trans>One of these can only be declined.</Trans>
-            </span>
-          </CardDescription>
-        ) : null}
         {count > 1 ? (
           <CardAction>
             <Button
-              aria-describedby={someWithheld ? heldId : undefined}
-              disabled={someWithheld}
-              focusableWhenDisabled={someWithheld}
+              aria-describedby={
+                withheld === undefined ? undefined : idsOf(withheld).held
+              }
+              disabled={withheld !== undefined}
+              focusableWhenDisabled={withheld !== undefined}
               onClick={() => {
                 onDecide(waiting.map(({ id }) => ({ id, approve: true })));
               }}
@@ -311,7 +331,7 @@ export const ApprovalCard = ({
             <Call
               alone={false}
               call={call}
-              focus={call.id === pressed}
+              ids={idsOf(call)}
               key={call.id}
               onDecide={onDecide}
             />

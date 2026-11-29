@@ -14,7 +14,7 @@ import {
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { formatDate, formatList, formatTime } from "../format.ts";
 import type { HeldDraft } from "./held-drafts.ts";
@@ -146,21 +146,6 @@ export interface CardCall {
 
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
-
-/**
- * A ref for what takes focus once `focus` holds: where focus goes after a
- * press, as the pressed button goes (the call's status, or its answers
- * again when core refused it), never to the page's start.
- */
-export const useFocused = <T extends HTMLElement>(focus: boolean) => {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    if (focus) {
-      ref.current?.focus();
-    }
-  }, [focus]);
-  return ref;
-};
 
 /** The person's answer to one call. */
 export interface CallDecision {
@@ -321,18 +306,20 @@ export const SummaryList = ({ summary }: { summary: Summary }) => {
   );
 };
 
-/** How a decided call stands: one quiet badge, where focus goes once it is pressed (`focus`). */
+/**
+ * How a decided call stands: one quiet badge, focusable (`id`) so focus
+ * can go there once the button pressed goes (approval-card.tsx).
+ */
 export const Status = ({
   state,
   name,
-  focus,
+  id,
 }: {
   state: CallState;
   name: string;
-  focus: boolean;
+  id: string;
 }) => {
   const { t } = useLingui();
-  const ref = useFocused<HTMLOutputElement>(focus);
   let words = t`Approved`;
   let badge = (
     <Badge icon={CheckIcon} variant="success">
@@ -356,7 +343,7 @@ export const Status = ({
     badge = <Badge>{words}</Badge>;
   }
   return (
-    <output aria-label={t`${name}: ${words}`} ref={ref} tabIndex={-1}>
+    <output aria-label={t`${name}: ${words}`} id={id} tabIndex={-1}>
       {badge}
     </output>
   );
@@ -463,27 +450,28 @@ export const DetailsPanel = ({
 
 /**
  * Decline and Approve for one call; Approve by its own words, as a draft
- * names it. Decline takes focus as they come back (`focus`).
+ * names it. Both always stand, in the same places: while its input is
+ * withheld Approve is out of use, described by why (`heldId`), so neither
+ * moves under the pointer once the input shows.
  */
 export const Answers = ({
   call,
   onDecide,
-  focus,
+  heldId,
   approve,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
-  focus: boolean;
+  heldId: string;
   approve?: string;
 }) => {
   const { t } = useLingui();
   const what = nameOf(call);
-  const decline = useFocused<HTMLButtonElement>(focus);
+  const held = call.withheld !== undefined;
   return (
     <>
       <Button
         aria-label={t`Decline: ${what}`}
-        ref={decline}
         onClick={() => {
           onDecide([{ id: call.id, approve: false }]);
         }}
@@ -492,18 +480,21 @@ export const Answers = ({
       >
         {t`Decline`}
       </Button>
-      {call.withheld === undefined ? (
-        <Button
-          aria-label={t`Approve: ${what}`}
-          onClick={() => {
+      <Button
+        aria-describedby={held ? heldId : undefined}
+        aria-label={t`Approve: ${what}`}
+        disabled={held}
+        focusableWhenDisabled={held}
+        onClick={() => {
+          if (!held) {
             onDecide([{ id: call.id, approve: true }]);
-          }}
-          size="sm"
-          variant="success"
-        >
-          {approve ?? t`Approve`}
-        </Button>
-      ) : null}
+          }
+        }}
+        size="sm"
+        variant="success"
+      >
+        {approve ?? t`Approve`}
+      </Button>
     </>
   );
 };

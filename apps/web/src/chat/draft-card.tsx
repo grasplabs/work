@@ -25,7 +25,6 @@ import {
   nameOf,
   PrivateLine,
   SummaryList,
-  useFocused,
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -260,26 +259,22 @@ const useKind = (draft: HeldDraft) => {
 
 /**
  * A waiting call as the thing it makes: alone on a card of its own, or
- * one row of a card of several (`alone` false). Decline takes focus as it
- * comes back after a press core refused (`focus`).
+ * one row of a card of several (`alone` false).
  */
 export const DraftView = ({
   call,
   draft,
   onDecide,
   alone,
-  focus,
 }: {
   call: CardCall;
   draft: HeldDraft;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
-  focus: boolean;
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const decline = useFocused<HTMLButtonElement>(focus);
   const { icon, head, make } = useKind(draft);
   const what = nameOf(call);
   const reason = call.state.is === "waiting" ? call.state.reason : undefined;
@@ -304,7 +299,6 @@ export const DraftView = ({
           onClick={() => {
             onDecide([{ id: call.id, approve: false }]);
           }}
-          ref={decline}
           size="sm"
           variant="ghost"
         >

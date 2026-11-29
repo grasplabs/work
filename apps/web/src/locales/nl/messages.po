@@ -12746,10 +12746,6 @@ msgstr "een van de opties"
 msgid "One of the company's agents"
 msgstr "Een van de agents van het bedrijf"
 
-#: src/chat/approval-card.tsx
-msgid "One of these can only be declined."
-msgstr "Eén hiervan kun je alleen weigeren."
-
 #: src/interview/words.ts
 msgid "One real case"
 msgstr "Eén echt geval"

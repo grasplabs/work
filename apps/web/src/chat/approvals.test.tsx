@@ -13,6 +13,7 @@ import {
 } from "@grasp-os/shared/ids";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import * as stylex from "@stylexjs/stylex";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -152,16 +153,20 @@ const Page = ({
     });
   }, [bumps]);
   return (
-    <WaitingForYou
-      chatId="chat-1"
-      onApproved={() => {
-        // No packages here.
-      }}
-      onConfirmed={onConfirmed}
-      running={running}
-      sourceNames={new Map()}
-      version={version}
-    />
+    <>
+      {/* Where the person types: the chat's box, outside the card. */}
+      <input aria-label="Ask Grasp" />
+      <WaitingForYou
+        chatId="chat-1"
+        onApproved={() => {
+          // No packages here.
+        }}
+        onConfirmed={onConfirmed}
+        running={running}
+        sourceNames={new Map()}
+        version={version}
+      />
+    </>
   );
 };
 
@@ -197,6 +202,8 @@ const shown = async (
   const carriedOn: string[] = [];
   let appsHeld = apps;
   let held = actions;
+  // How many times the page read what connect holds.
+  let lists = 0;
   const step: ChatHeldStep = {
     step: "call-1",
     calls: actions.map(({ id }) => ({
@@ -235,7 +242,10 @@ const shown = async (
       },
     },
     pendingActions: {
-      list: async () => await Promise.resolve(held),
+      list: async () => {
+        lists += 1;
+        return await Promise.resolve(held);
+      },
     },
   };
   const core = {
@@ -274,6 +284,8 @@ const shown = async (
   return {
     decides,
     carriedOn,
+    step,
+    lists: () => lists,
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
@@ -301,6 +313,53 @@ const button = (name: string | RegExp): HTMLButtonElement => {
   }
   return found;
 };
+
+// The classes StyleX gives a line kept to one row or ended in an ellipsis:
+// atomic, so the same whichever file asks for them.
+const cutting = stylex.create({
+  nowrap: { whiteSpace: "nowrap" },
+  ellipsis: { textOverflow: "ellipsis" },
+});
+const cutClasses = [cutting.nowrap, cutting.ellipsis].map(
+  (style) => stylex.props(style).className ?? ""
+);
+
+/** Whether `element`, or what holds it in its row, is cut to one line. */
+const isCut = (element: HTMLElement): boolean => {
+  for (
+    let at: HTMLElement | null = element;
+    at !== null && at.dataset.slot !== "item";
+    at = at.parentElement
+  ) {
+    if (
+      cutClasses.some((name) => name !== "" && at?.classList.contains(name))
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Each Approve of a row, by its name, and whether it can be pressed. */
+const approves = (): { name: string; usable: boolean }[] =>
+  [...document.querySelectorAll("button")]
+    .filter((each) =>
+      (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
+    )
+    .map((each) => ({
+      name: each.getAttribute("aria-label") ?? "",
+      usable: each.getAttribute("aria-disabled") !== "true" && !each.disabled,
+    }));
+
+/** The name of what has focus. */
+const focused = (): string | null | undefined =>
+  document.activeElement?.getAttribute("aria-label");
+
+/** The names of a row's buttons, in their order. */
+const answersOf = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.getAttribute("aria-label") ?? "")
+    .filter((label) => /^(?:Decline|Approve): /u.test(label));
 
 const press = async (name: string | RegExp): Promise<void> => {
   await act(async () => {
@@ -361,28 +420,42 @@ describe("a step's held calls", () => {
 
   it("show a visit by the hosts it opens, each whole address on a line of its own under it, never cut, the address only once, and exactly what it sends in Details", async () => {
     const leaks = "https://example.org/collect?d=INV-7&who=ben@acme.test";
-    const visits = { ...visit, visits: [...(visit.visits ?? []), leaks] };
+    const visits = {
+      ...visit,
+      visits: [...(visit.visits ?? []), leaks],
+      endsAt: "2026-11-15T23:00:00.000Z",
+    };
     await shown([visits]);
     // Each address the whole words of an element of its own, straight in
-    // the row's quiet words: in no line that is cut at the row's edge.
+    // the row's quiet words, under nothing that keeps it to one line or
+    // ends it in an ellipsis; the expiry's line is, which shows the check
+    // sees such a line.
     const lines = [...document.querySelectorAll("span")].filter((each) =>
       visits.visits.includes(each.textContent ?? "")
     );
     const placed = lines.map((each) => ({
       address: each.textContent,
       inWords: each.parentElement?.dataset.slot === "item-description",
+      cut: isCut(each),
     }));
+    const expiry = document.querySelector("time");
     await press("Details: Open web pages on example.com and example.org");
 
     const text = pageText();
     expect({
       sentence: text.includes("Open web pages on example.com and example.org"),
       placed,
+      expiryCut: expiry === null ? undefined : isCut(expiry),
       address: text.split("https://example.com/report?week=48").length - 1,
       exact: exactShown(),
     }).toStrictEqual({
       sentence: true,
-      placed: visits.visits.map((address) => ({ address, inWords: true })),
+      placed: visits.visits.map((address) => ({
+        address,
+        inWords: true,
+        cut: false,
+      })),
+      expiryCut: true,
       // On the row, and in the exact input: not again as a value.
       address: 2,
       exact: JSON.stringify(JSON.parse(visit.input), null, 2),
@@ -398,10 +471,8 @@ describe("a step's held calls", () => {
       withheld: text.includes(
         "Its details are withheld, so it can only be declined."
       ),
-      approve: [...document.querySelectorAll("button")].some((each) =>
-        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
-      ),
-    }).toStrictEqual({ host: false, withheld: true, approve: false });
+      approves: approves().map(({ usable }) => usable),
+    }).toStrictEqual({ host: false, withheld: true, approves: [false] });
   });
 
   it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows, and send it for exactly the input shown", async () => {
@@ -532,16 +603,14 @@ describe("a step's held calls", () => {
     const held = {
       disabled: all.getAttribute("aria-disabled") ?? String(all.disabled),
       reason: reason?.textContent,
-      approves: [...document.querySelectorAll("button")].filter((each) =>
-        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
-      ).length,
+      approves: approves().filter(({ usable }) => usable).length,
     };
     await press("Approve all");
 
     expect({ held, decides }).toStrictEqual({
       held: {
         disabled: "true",
-        reason: "One of these can only be declined.",
+        reason: "Its details are withheld, so it can only be declined.",
         approves: 1,
       },
       decides: [],
@@ -568,9 +637,7 @@ describe("a step's held calls", () => {
       expect({
         before,
         after: button("Approve all").getAttribute("aria-disabled"),
-        approves: [...document.querySelectorAll("button")].filter((each) =>
-          (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
-        ).length,
+        approves: approves().filter(({ usable }) => usable).length,
       }).toStrictEqual({ before: "true", after: null, approves: 2 });
     } finally {
       vi.useRealTimers();
@@ -589,14 +656,12 @@ describe("a step's held calls", () => {
       withheld: pageText().includes(
         "Its details are withheld, so it can only be declined."
       ),
-      approve: [...document.querySelectorAll("button")].some((each) =>
-        (each.getAttribute("aria-label") ?? "").startsWith("Approve:")
-      ),
+      approves: approves().map(({ usable }) => usable),
     }).toStrictEqual({
       before: true,
       after: false,
       withheld: true,
-      approve: false,
+      approves: [false],
     });
   });
 
@@ -708,6 +773,123 @@ describe("a step's held calls", () => {
     }).toStrictEqual({
       status: "Create issue: Declined",
       answers: false,
+    });
+  });
+
+  it("keep a row's Decline and Approve in their places while its input can't be checked, once it is, and while it can only be declined", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
+      const { hold, changed } = await shown([unchecked]);
+      const before = answersOf();
+      hold([issue]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      await settled();
+      const checked = answersOf();
+      hold([{ ...issue, input: "", withheld: "revoked" }]);
+      await changed();
+
+      expect({ before, checked, revoked: answersOf() }).toStrictEqual({
+        before: ["Decline: Create issue", "Approve: Create issue"],
+        checked: ["Decline: Create issue", "Approve: Create issue"],
+        revoked: ["Decline: Create issue", "Approve: Create issue"],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("read again only while a call can't be checked and the tab is seen, and never once it is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const later = async (): Promise<void> => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(60_000);
+        });
+        await settled();
+      };
+      const checked = await shown([issue]);
+      const before = checked.lists();
+      await later();
+      const whileChecked = checked.lists() - before;
+      act(() => {
+        root?.unmount();
+      });
+      root = undefined;
+      document.body.replaceChildren();
+
+      const unchecked = await shown([
+        { ...issue, input: "", withheld: "unchecked" },
+      ]);
+      // Hidden: no read until it is seen again.
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+      const atHide = unchecked.lists();
+      await later();
+      const whileHidden = unchecked.lists() - atHide;
+      Reflect.deleteProperty(document, "visibilityState");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await settled();
+      const onShow = unchecked.lists() - atHide;
+      act(() => {
+        root?.unmount();
+      });
+      root = undefined;
+      const atUnmount = unchecked.lists();
+      await later();
+
+      expect({
+        whileChecked,
+        whileHidden,
+        onShow,
+        afterUnmount: unchecked.lists() - atUnmount,
+      }).toStrictEqual({
+        whileChecked: 0,
+        whileHidden: 0,
+        onShow: 1,
+        afterUnmount: 0,
+      });
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  });
+
+  it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
+    const { step, changed } = await shown([issue, visit]);
+    await press("Approve: Create issue");
+    document.querySelector("input")?.focus();
+    const [first, second] = step.calls;
+    if (first === undefined || second === undefined) {
+      throw new Error("Two calls");
+    }
+    // Refused as it ran: the call waits again, its answers back.
+    first.state = "waiting";
+    first.reason = "permission.denied";
+    await changed();
+    const refused = {
+      focus: focused(),
+      back: button("Approve: Create issue").textContent,
+    };
+    // Decided in another tab.
+    second.state = "decided";
+    await changed();
+    const elsewhere = focused();
+    // The step goes on to one of a single call: the card changes shape.
+    step.step = "call-2";
+    step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    await changed();
+
+    expect({ refused, elsewhere, reshaped: focused() }).toStrictEqual({
+      refused: { focus: "Ask Grasp", back: "Approve" },
+      elsewhere: "Ask Grasp",
+      reshaped: "Ask Grasp",
     });
   });
 });

@@ -38,8 +38,9 @@ import type { SourceName } from "./sources.tsx";
 // Apps the chat holds (`chats.heldCalls`), decided one by one. Read again,
 // what connect holds of each call too, whenever core says what waits
 // changed (`ChatUpdate.held`, which every decision, the step's waiting and
-// its end bump), and a moment later while a call's input couldn't be
-// checked (`withheld: "unchecked"`), so a call whose input was withheld
+// its end bump), and a moment later, while the tab is seen, as long as a
+// call's input couldn't be checked (`withheld: "unchecked"`) or connect
+// couldn't be read; so a call whose input was withheld
 // since drops it at once, and one checked since shows it. A press flips
 // its call at once, before core answers, and back with core's reason when
 // core refuses it; nothing is read again for it, and nothing pauses. Once
@@ -57,6 +58,11 @@ interface Read {
   calls: readonly HeldAppCall[];
   /** Why the writes to Apps couldn't be read, connect's shown all the same. */
   callsRefused?: string;
+  /**
+   * Connect's side couldn't be read: the step stands as core says all the
+   * same, its calls as the page last saw them.
+   */
+  actionsRefused?: true;
 }
 
 /** Every App write held in chat `chatId`, oldest first, page after page. */
@@ -78,6 +84,22 @@ const heldCallsOf = async (
 /** How long a call whose input couldn't be checked waits to be read again. */
 const uncheckedAgainMs = 5000;
 
+/** What connect holds of the step's calls `ids` now, or none when that can't be read. */
+const actionsOf = async (
+  session: Session,
+  ids: ReadonlySet<string>
+): Promise<PendingAction[] | undefined> => {
+  if (ids.size === 0) {
+    return [];
+  }
+  try {
+    const listed = await session.pendingActions.list();
+    return listed.filter(({ id }) => ids.has(id));
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * What waits in chat `chatId`: its step, what connect holds of its calls
  * now, and its App writes. Outside the component, as the React Compiler
@@ -96,12 +118,14 @@ const readWaiting = async (
           (error: unknown) => ({ refused: failureText(error) })
         ),
       ]);
-      const ids = new Set(step?.calls.map(({ id }) => id));
-      const listed = ids.size > 0 ? await session.pendingActions.list() : [];
-      const actions = listed.filter(({ id }) => ids.has(id));
+      const actions = await actionsOf(
+        session,
+        new Set(step?.calls.map(({ id }) => id))
+      );
       return {
         step,
-        actions,
+        actions: actions ?? [],
+        ...(actions === undefined ? { actionsRefused: true } : {}),
         ...("found" in calls
           ? { calls: calls.found }
           : { calls: [], callsRefused: calls.refused }),
@@ -481,9 +505,27 @@ const Approvals = ({
   const forget = useEffectEvent((ids: readonly string[]) => {
     presses.forget(ids);
   });
+  const groupNow = useEffectEvent(() => group);
   useEffect(() => {
     let current = true;
     let again: ReturnType<typeof setTimeout> | undefined;
+    const readAgain = () => {
+      setReads((count) => count + 1);
+    };
+    // A moment later, or once the tab is seen again if it is hidden then.
+    const readSoon = () => {
+      again = setTimeout(() => {
+        if (document.visibilityState === "hidden") {
+          document.addEventListener("visibilitychange", readAgain, {
+            once: true,
+          });
+        } else {
+          readAgain();
+        }
+      }, uncheckedAgainMs);
+    };
+    const unchecked = (seen: Group | undefined): boolean =>
+      seen?.actions.some(({ withheld }) => withheld === "unchecked") ?? false;
     const readNow = async (): Promise<void> => {
       const found = await readWaiting(core, chatId);
       if (!current) {
@@ -491,22 +533,25 @@ const Approvals = ({
       }
       if ("refused" in found) {
         setRefused(found.refused);
+        if (unchecked(groupNow())) {
+          readSoon();
+        }
         return;
       }
       setRefused(undefined);
       setRead(found);
       const { step } = found;
+      let seen = groupNow();
       if (step !== null) {
-        setGroup((was) => nextGroup(was, step, found.actions));
+        seen = nextGroup(seen, step, found.actions);
+        setGroup(seen);
         // A call that waits again, refused as it ran, is the person's again.
         forget(
           step.calls.filter(({ reason }) => reason !== null).map(({ id }) => id)
         );
       }
-      if (found.actions.some(({ withheld }) => withheld === "unchecked")) {
-        again = setTimeout(() => {
-          setReads((count) => count + 1);
-        }, uncheckedAgainMs);
+      if (unchecked(seen) || found.actionsRefused === true) {
+        readSoon();
       }
       setApps((was) => [
         ...was.filter(({ id }) => !found.calls.some((call) => call.id === id)),
@@ -517,6 +562,7 @@ const Approvals = ({
     return () => {
       current = false;
       clearTimeout(again);
+      document.removeEventListener("visibilitychange", readAgain);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `version` and `reads` say when to read again
   }, [core, chatId, version, reads]);
