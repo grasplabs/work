@@ -22,7 +22,7 @@ import { appKind, createApp, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { draftOf } from "../src/drafts.ts";
+import { draftOf, emptyDraft } from "../src/drafts.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
@@ -41,7 +41,7 @@ import type {
 import { storeOfNewApp } from "./app-stores.ts";
 import { commitDefined, failingDb, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { makeLive } from "./live-version.ts";
+import { makeLive, restoredAndPublished } from "./live-version.ts";
 import { failure, person, sweptAway } from "./sealed-apps.ts";
 
 // Publishing a version of spec 8's layout seals it on the App's one
@@ -454,36 +454,41 @@ describe(
       await makeLive(env, owner, app, 3);
       const admin = await person("admin");
 
-      // Revoked before: refused at the check.
+      // Revoked before: what it held is refused, restored and published.
       await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
       await expect(
-        failure(async () => await makeLive(env, owner, app, 1))
+        failure(async () => await restoredAndPublished(env, owner, app, 1))
       ).resolves.toBe("version.revoked");
 
       // Revoked between the check and the change: refused by the change.
+      const { version: next } = await commitDefined(
+        env,
+        owner,
+        app,
+        notesFiles("Notes 4")
+      );
       const racing = racingDb(async () => {
-        await revokeRelease(env, admin, { app, version: 2 }, "Leaks data");
+        await revokeRelease(env, admin, { app, version: next }, "Leaks data");
       }, /update "apps"/iu);
       await expect(
         failure(
-          async () => await makeLive({ ...env, DB: racing }, owner, app, 2)
+          async () => await makeLive({ ...env, DB: racing }, owner, app, next)
         )
       ).resolves.toBe("version.revoked");
       await expect(currentOf(app)).resolves.toBe(3);
     });
 
-    it("rolls back onto the App's own store, making no second one, sealed again or not", async () => {
+    it("seals an older version restored and published on the App's own store, making no second one, its release kept or not", async () => {
       const { owner, app } = await appWith(notesFiles());
       await makeLive(env, owner, app, 1);
       const [own] = await defaultStores(app);
       await commitDefined(env, owner, app, notesFiles("Notes 2"));
       await makeLive(env, owner, app, 2);
-      // A rollback to a release still kept seals nothing.
-      await makeLive(env, owner, app, 1);
-      await makeLive(env, owner, app, 2);
-      // One whose release retention let go is sealed again, on the same store.
+      await restoredAndPublished(env, owner, app, 1);
+      await restoredAndPublished(env, owner, app, 2);
+      // One whose release retention let go, on the same store too.
       await sweptAway(app, 1);
-      const back = await makeLive(env, owner, app, 1);
+      const back = await restoredAndPublished(env, owner, app, 1);
       const bound = await env.DB.prepare(
         "SELECT DISTINCT target_id AS store FROM sdk_resource_bindings WHERE resource_id = ? AND kind = 'store'"
       )
@@ -494,13 +499,13 @@ describe(
         stores: await defaultStores(app),
         bound: bound.results.map(({ store }) => store),
       }).toStrictEqual({
-        current: 1,
+        current: 5,
         stores: [own],
         bound: [own?.storeId],
       });
     });
 
-    it("rolls back onto a fresh store once retention let go of the version and its store, and later versions share it", async () => {
+    it("seals an older version restored and published on a fresh store once retention let go of its release and an admin of its store, and later versions share it", async () => {
       const { owner, app } = await appWith(notesFiles());
       await makeLive(env, owner, app, 1);
       const [deleted] = await defaultStores(app);
@@ -511,16 +516,16 @@ describe(
       await sweptAway(app, 1);
       await deleteStore(env, owner, deleted?.storeId ?? "");
 
-      // Published again, sealed anew on the App's fresh default store: its
-      // records went with the store an admin deleted.
-      const back = await makeLive(env, owner, app, 1);
-      expect(back.version).toBe(1);
+      // Restored and published, sealed on the App's fresh default store:
+      // its records went with the store an admin deleted.
+      const back = await restoredAndPublished(env, owner, app, 1);
+      expect(back.version).toBe(3);
 
-      await commitDefined(env, owner, app, notesFiles("Notes 3"));
-      await makeLive(env, owner, app, 3);
+      await commitDefined(env, owner, app, notesFiles("Notes 4"));
+      await makeLive(env, owner, app, 4);
       const [fresh] = await defaultStores(app);
       expect(fresh?.storeId).not.toBe(deleted?.storeId);
-      const release = await loadRelease(env, app, 3);
+      const release = await loadRelease(env, app, 4);
       expect(release.store?.storeId).toBe(fresh?.storeId);
       await expect(
         call(owner, release, "notes.create", { title: "Fresh" })
@@ -533,8 +538,9 @@ describe(
       const [store] = await defaultStores(app);
       await commitDefined(env, owner, app, withoutNotes);
       await makeLive(env, owner, app, 2);
+      await commitDefined(env, owner, app, notesFiles("Notes 3"));
       // Its store gone as the statement runs (deletion itself is refused
-      // while version 1 is kept: this is the guard behind that).
+      // while a version bound to it is kept: this is the guard behind that).
       const racing = racingDb(async () => {
         await env.DB.prepare(
           "UPDATE business_stores SET deleted_at = ? WHERE id = ?"
@@ -544,7 +550,7 @@ describe(
       }, /update "apps"/iu);
       await expect(
         failure(
-          async () => await makeLive({ ...env, DB: racing }, owner, app, 1)
+          async () => await makeLive({ ...env, DB: racing }, owner, app, 3)
         )
       ).resolves.toBe("data.store_unavailable");
       await expect(currentOf(app)).resolves.toBe(2);
@@ -858,7 +864,7 @@ describe(
   "a version's schema applied as it is published",
   { timeout: 180_000 },
   () => {
-    it("applies an optional field, and an older version made current again keeps its values", async () => {
+    it("applies an optional field, and an older version restored and published keeps its values", async () => {
       const { owner, app } = await appWith(evolvingFiles());
       await makeLive(env, owner, app, 1);
       await valueOf(owner, app, "notes.create", { title: "Launch" });
@@ -878,9 +884,9 @@ describe(
         category: "press",
       });
 
-      // Back to the first version: it reads and writes its own fields,
-      // and the store keeps what the second stored.
-      await makeLive(env, owner, app, 1);
+      // The first version restored and published: it reads and writes its
+      // own fields, and the store keeps what the second stored.
+      await restoredAndPublished(env, owner, app, 1);
       await valueOf(owner, app, "notes.rename", {
         id: renamed,
         title: "Hired",
@@ -891,7 +897,7 @@ describe(
       });
       const firstRows = await valueOf(owner, app, "notes.rows");
 
-      await makeLive(env, owner, app, second);
+      await restoredAndPublished(env, owner, app, second);
       expect({
         first: firstRows,
         second: await valueOf(owner, app, "notes.rows"),
@@ -942,7 +948,7 @@ describe(
       });
     });
 
-    it("makes an older version current again after a newer one changed only its indexes", async () => {
+    it("restores and publishes an older version after a newer one changed only its indexes", async () => {
       const { owner, app } = await appWith(evolvingFiles());
       await makeLive(env, owner, app, 1);
       await valueOf(owner, app, "notes.create", { title: "Launch" });
@@ -953,12 +959,12 @@ describe(
       );
       await makeLive(env, owner, app, indexed);
 
-      await makeLive(env, owner, app, 1);
+      await restoredAndPublished(env, owner, app, 1);
 
       expect({
         current: await currentOf(app),
         rows: await valueOf(owner, app, "notes.rows"),
-      }).toStrictEqual({ current: 1, rows: [{ title: "Launch" }] });
+      }).toStrictEqual({ current: 3, rows: [{ title: "Launch" }] });
     });
 
     it("refuses a type change without a migration, losing nothing, and the current version keeps running", async () => {
@@ -1001,11 +1007,11 @@ describe(
 
       await makeLive(env, owner, app, defaulted);
       const filled = await valueOf(owner, app, "notes.rows");
-      // The first version, made current again, writes without the field;
-      // made current again, the defaulted one fills it in.
-      await makeLive(env, owner, app, 1);
+      // The first version, restored and published, writes without the
+      // field; restored and published again, the defaulted one fills it in.
+      await restoredAndPublished(env, owner, app, 1);
       await valueOf(owner, app, "notes.create", { title: "Hiring" });
-      await makeLive(env, owner, app, defaulted);
+      const again = await restoredAndPublished(env, owner, app, defaulted);
       const events = await allEvents();
 
       // One event per fill, counting its records: none per record.
@@ -1024,14 +1030,9 @@ describe(
           { title: "Hiring", category: "general" },
           { title: "Launch", category: "general" },
         ],
-        audited: [1, 1].map((records) => ({
+        audited: [defaulted, again.version].map((version) => ({
           actor: { type: "person", userId: owner.userId },
-          detail: {
-            table: "notes",
-            field: "category",
-            version: defaulted,
-            records,
-          },
+          detail: { table: "notes", field: "category", version, records: 1 },
         })),
       });
     });
@@ -1077,7 +1078,7 @@ describe(
       });
     });
 
-    it("keeps a renamed field's values by its stable ID, back and forth across a rollback", async () => {
+    it("keeps a renamed field's values by its stable ID, back and forth as older versions are restored and published", async () => {
       const first = evolvingFiles({ category: "v.string()" });
       const { owner, app } = await appWith(first);
       await makeLive(env, owner, app, 1);
@@ -1107,9 +1108,9 @@ describe(
         title: "Hiring",
         topic: "jobs",
       });
-      await makeLive(env, owner, app, 1);
+      await restoredAndPublished(env, owner, app, 1);
       const back = await valueOf(owner, app, "notes.rows");
-      await makeLive(env, owner, app, second);
+      await restoredAndPublished(env, owner, app, second);
 
       expect({
         moved,
@@ -1368,25 +1369,25 @@ describe(
         app,
         evolvingFiles({ category: "v.string()" })
       );
-      await makeLive(env, owner, app, second);
-      // A rollback that stopped after its store took the first version's
-      // schema, and before core made it current.
+      // A publish of it that stopped after its store took its schema, and
+      // before core made it current.
+      await sealRelease(env, { app, version: second, by: owner });
       await applyVersionSchema(
         env,
         owner,
-        await readBackRelease(env, app, 1),
-        second
+        await readBackRelease(env, app, second),
+        1
       );
 
-      await makeLive(env, owner, app, 1);
+      await makeLive(env, owner, app, second);
 
       const events = await allEvents();
       const made = events.filter(
         (event) =>
           event.action === "version.published" &&
           event.target?.id === app &&
-          event.detail.version === 1 &&
-          event.detail.previous === second
+          event.detail.version === second &&
+          event.detail.previous === 1
       );
       expect({
         current: await currentOf(app),
@@ -1395,10 +1396,31 @@ describe(
           async () =>
             await valueOf(owner, app, "notes.create", { title: "After" })
         ),
-      }).toStrictEqual({ current: 1, changed: [false], writes: "ok" });
+      }).toStrictEqual({ current: second, changed: [false], writes: "ok" });
     });
 
-    it("says a publish is unfinished when its migration can't be taken back, audits it, and finishes it as it is published again", async () => {
+    /**
+     * App `app`'s store as a minute after its schema was last applied, past
+     * the settle window in which a publish over another version waits
+     * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
+     */
+    const aMinuteLater = async (app: AppId): Promise<void> => {
+      const [own] = await defaultStores(app);
+      const store = env.DATA_STORES.getByName(own?.storeId ?? "");
+      await runInDurableObject(store, (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
+        );
+      });
+    };
+
+    /**
+     * App `app`, live at version 1 with a record whose `category` is text,
+     * and a publish of its migration to a number whose batch failed after
+     * the store took the schema: what that publish refused with, what the
+     * live version's calls answer then, and the version it left stranded.
+     */
+    const unfinished = async () => {
       const first = evolvingFiles({ category: "v.string()" });
       const { owner, app } = await appWith(first);
       await makeLive(env, owner, app, 1);
@@ -1406,26 +1428,49 @@ describe(
         title: "Launch",
         category: "news",
       });
-      const second = await nextVersion(
+      // The migration as the draft, as a builder's change leaves it.
+      const migrated = await nextVersion(
         owner,
         app,
         await migratedFiles(first, "row.category.length")
       );
-
+      const { revision } = await draftOf(env, appKind, app);
+      const drafted = await restoreVersion(
+        env,
+        appKind,
+        owner,
+        app,
+        migrated,
+        revision
+      );
       // Its migration applied, then core's batch failing: the first
       // version's schema can't hold the numbers again.
       const refused = await failure(
         async () =>
-          await makeLive(
+          await publish(
             { ...env, DB: failingDb(/update "apps"/iu) },
+            appKind,
             owner,
             app,
-            second
+            drafted.revision
           )
       );
-      const stranded = await codeOfCall(owner, app, "notes.rows");
+      return {
+        owner,
+        app,
+        refused,
+        stranded: await codeOfCall(owner, app, "notes.rows"),
+        version: migrated + 1,
+      };
+    };
+
+    it("says a publish is unfinished when its migration can't be taken back, audits it, and finishes it as the draft is published again", async () => {
+      const { owner, app, refused, stranded, version } = await unfinished();
       const events = await allEvents();
-      await makeLive(env, owner, app, second);
+      await aMinuteLater(app);
+      // The draft still holds the changes: the failed batch emptied nothing.
+      const { revision } = await draftOf(env, appKind, app);
+      const live = await publish(env, appKind, owner, app, revision);
 
       expect({
         refused,
@@ -1436,19 +1481,44 @@ describe(
               action === "app.version.unfinished" && target?.id === app
           )
           .map(({ detail }) => detail),
+        live: live.version,
         current: await currentOf(app),
         rows: await valueOf(owner, app, "notes.rows"),
       }).toStrictEqual({
         refused: "app.publish_unfinished",
         stranded: "migration.not_current",
-        audited: [
-          {
-            version: second,
-            current: 1,
-            code: "migration.required",
-          },
-        ],
-        current: second,
+        audited: [{ version, current: 1, code: "migration.required" }],
+        live: version + 1,
+        current: version + 1,
+        rows: [{ title: "Launch", category: 4 }],
+      });
+    });
+
+    it("finishes an unfinished publish whose draft was discarded, from the version restored and published", async () => {
+      const { owner, app, version } = await unfinished();
+      await aMinuteLater(app);
+      const read = await draftOf(env, appKind, app);
+      await emptyDraft(env, appKind, app, {
+        revision: read.revision,
+        base: await appKind.liveBase(env, app),
+        by: owner,
+      });
+      const { revision } = await draftOf(env, appKind, app);
+      const restored = await restoreVersion(
+        env,
+        appKind,
+        owner,
+        app,
+        version,
+        revision
+      );
+      const live = await publish(env, appKind, owner, app, restored.revision);
+
+      expect({
+        live: live.version,
+        rows: await valueOf(owner, app, "notes.rows"),
+      }).toStrictEqual({
+        live: version + 1,
         rows: [{ title: "Launch", category: 4 }],
       });
     });
@@ -1585,7 +1655,7 @@ describe("resetting an App's data", { timeout: 120_000 }, () => {
       await resetAppData(env, admin, app, "Notes");
     });
     // Its tables back, and empty: the reset took every record.
-    await makeLive(env, owner, app, 1);
+    await restoredAndPublished(env, owner, app, 1);
 
     expect({
       reset,

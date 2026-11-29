@@ -726,20 +726,6 @@ export default appTest(schema, {
       },
     });
   });
-
-  it("don't run again when the current version is made current again", async () => {
-    const built = await appWith(
-      withFiles(appFiles, {
-        "tests/notes.test.ts": passingSuite,
-      })
-    );
-    await makeLive(env, built.owner, built.app, 1);
-    // Where the tests can't run at all, the current version is still
-    // made current again: nothing ran them.
-    await expect(
-      makeLive(unbounded, built.owner, built.app, 1)
-    ).resolves.toMatchObject({ version: 1 });
-  });
 });
 
 /** A sealed App's release, for fixture stores with its schema. */

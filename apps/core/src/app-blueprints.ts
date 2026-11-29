@@ -1025,8 +1025,9 @@ export const blueprintUpdate = async (
  * moved on to the code it took, in one audited batch. Refused as
  * `app.conflict` when what they saw no longer holds: the blueprint
  * changed again, a version was committed meanwhile, or the update was
- * accepted already. Nothing goes live: a builder publishes the version
- * (`VersionsApi.rollback`, publish.ts), and it asks for nothing.
+ * accepted already. Nothing goes live: a builder restores the version as
+ * the draft and publishes it (`VersionsApi.restore`, publish.ts), and it
+ * asks for nothing.
  */
 /**
  * Whether the update is still the one offered: the blueprint at the same

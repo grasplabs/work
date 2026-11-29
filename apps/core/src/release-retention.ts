@@ -37,7 +37,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //
 // - A release is deleted while something still runs on it, or might: it
 //   is kept while it is the App's current version, while it is
-//   one of the App's last `keptReleases` releases (a rollback's), for a
+//   one of the App's last `keptReleases` releases, for a
 //   day after its seal (a publish under way), while an open page's lease
 //   on it holds (15 minutes from the last renewal), while any pin holds
 //   it (a compatible migration, a pinned trigger, an admin's legal hold),

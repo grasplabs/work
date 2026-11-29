@@ -200,8 +200,20 @@ const fakeApps = ({
         },
         [Symbol.dispose]: () => {},
       }),
-    checkpoints: async (): Promise<DraftCheckpoint[]> =>
-      await Promise.resolve(history),
+    // A page at a time, as core reads them: the newest fifty, or the fifty
+    // before checkpoint `before`.
+    checkpoints: async (
+      _subject: { kind: string; id: string },
+      before?: number
+    ): Promise<DraftCheckpoint[]> => {
+      await Promise.resolve();
+      if (before !== undefined) {
+        asked.push(["checkpoints before", before]);
+      }
+      return history
+        .filter(({ number }) => before === undefined || number < before)
+        .slice(0, 50);
+    },
     restore: async (
       { id }: { kind: string; id: string },
       number: number,
@@ -344,7 +356,8 @@ const section = (id: "draft-unpublished" | "draft-published") =>
 const titles = (id: "draft-unpublished" | "draft-published"): string[] =>
   [...(section(id)?.querySelectorAll('[data-slot="item"]') ?? [])].map((line) =>
     [
-      line.querySelector('[data-slot="item-title"]'),
+      // A version's title, or a checkpoint's one line.
+      line.querySelector('[data-slot="item-title"], [data-slot="text"]'),
       ...line.querySelectorAll('[data-slot="badge"]'),
     ]
       .map((part) => part?.textContent?.trim() ?? "")
@@ -363,7 +376,7 @@ describe("An App's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the draft's checkpoints that changed something, newest first, work published since too: who, how and what each touched", async () => {
+  it("lists the draft's checkpoints since the last publish, newest first: who, how and what each touched, on one line", async () => {
     const { session } = fakeApps({
       role: "builder",
       changed: ["src/routes/index.tsx"],
@@ -376,7 +389,10 @@ describe("An App's History", () => {
         "src/routes/index.tsx and server/notes.ts"
       ),
     }).toStrictEqual({
-      lines: ["Grasp, in Ann's chatNow", "Ben edited it", "Ann edited it"],
+      lines: [
+        "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.tsNow",
+        "Ben edited it · src/routes/index.tsx",
+      ],
       touched: true,
     });
   });
@@ -419,15 +435,57 @@ describe("An App's History", () => {
       heading: unpublished.querySelector("h3")?.textContent,
       lines: titles("draft-unpublished"),
       seeIt,
-      undo: button("Undo changes", unpublished),
+      undo: button("Discard all unpublished changes", unpublished),
       asked,
     }).toStrictEqual({
       heading: "Checkpoints",
       // None is the draft now: each can be brought back.
-      lines: ["Grasp, in Ann's chat", "Ben edited it", "Ann edited it"],
-      seeIt: 3,
+      lines: [
+        "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.ts",
+        "Ben edited it · src/routes/index.tsx",
+      ],
+      seeIt: 2,
       undo: undefined,
       asked: [["restore", appId, 4, 7]],
+    });
+  });
+
+  it("shows the newest five checkpoints and more on Show more, reading an older page from core once those read are shown", async () => {
+    const many = Array.from({ length: 60 }, (_, at) =>
+      point(60 - at, { touched: ["notes.md"] })
+    );
+    const { session, asked } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    await shown(session, person("user-owner", "builder"));
+    const first = titles("draft-unpublished").length;
+    await press(button("Show more"));
+    const second = titles("draft-unpublished").length;
+    // On to the fiftieth, all of the newest page.
+    for (let pressed = 0; pressed < 8; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    const read = [...asked];
+    await press(button("Show more"));
+    await settled();
+
+    expect({
+      first,
+      second,
+      read,
+      older: asked,
+      shown: titles("draft-unpublished").length,
+      more: button("Show more") !== undefined,
+    }).toStrictEqual({
+      first: 5,
+      second: 10,
+      read: [],
+      older: [["checkpoints before", 11]],
+      shown: 55,
+      more: true,
     });
   });
 
@@ -449,10 +507,10 @@ describe("An App's History", () => {
         document.querySelector('[role="alertdialog"]') ?? document
       )
     );
-    await press(button("Undo changes"));
+    await press(button("Discard all unpublished changes"));
     await press(
       button(
-        "Undo changes",
+        "Discard changes",
         document.querySelector('[role="alertdialog"]') ?? document
       )
     );

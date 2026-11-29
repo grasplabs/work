@@ -1371,6 +1371,40 @@ export const requireUnrevoked = async (
 };
 
 /**
+ * Refuses `version` of `app` when it holds what a version whose release an
+ * admin revoked holds, its files and its definition alike
+ * (`version.revoked`): revoked code never goes live again as a new
+ * version, from a checkpoint restored, a version restored or written anew.
+ */
+export const requireContentUnrevoked = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  const row = await drizzle(env.DB)
+    .select({ version: appVersions.version })
+    .from(appVersions)
+    .where(
+      and(
+        eq(appVersions.appId, app),
+        eq(appVersions.version, version),
+        sql`EXISTS (SELECT 1 FROM app_versions AS revoked
+          JOIN sdk_release_manifests AS manifest
+            ON manifest.app_id = revoked.app_id
+            AND manifest.version = revoked.version
+          WHERE revoked.app_id = ${app}
+            AND revoked.tree = ${appVersions.tree}
+            AND revoked.definition_hash IS ${appVersions.definitionHash}
+            AND manifest.revoked_at IS NOT NULL)`
+      )
+    )
+    .get();
+  if (row !== undefined) {
+    throw versionErrors.create("version.revoked");
+  }
+};
+
+/**
  * Refuses `version` of `app` unless it has a sealed release that isn't
  * revoked, on a store that isn't deleted: `version.not_sealed`,
  * `version.revoked` or `data.store_unavailable`.
@@ -1486,8 +1520,9 @@ const rebound = ({
  * release, read back from storage here first, every byte
  * checked, so a publish never switches to bytes changed since they were
  * sealed. Its tests ran as it was published, never again
- * here. It takes its label (`nextLabel`) the first time it goes live, in
- * the batch that makes it live, and keeps it after; its first live
+ * here. It takes its label (`nextLabel`) as it goes live, in the batch
+ * that makes it live, and one that was live before is refused
+ * (`draft.invalid`): a version goes live once. Its first live
  * version opens the App to everyone it is shared with. `alsoWhenLive`
  * adds to that batch what goes only with it: the draft emptied over the
  * version (drafts.ts, `emptyDraftStatements`), audited as
@@ -1510,6 +1545,11 @@ export const activateVersion = async (
   const { version: number } = row;
   if (found.currentVersion === number) {
     return found;
+  }
+  // A version goes live once, as it is published: one live before never
+  // again, as nothing but a publish makes a version live.
+  if (row.label !== null) {
+    throw draftErrors.create("draft.invalid");
   }
   // Published over the version current then: any other since is a change
   // its publish never saw.
@@ -1627,6 +1667,8 @@ export const activateVersion = async (
                 isNull(apps.archivedAt),
                 runnableReleaseSql(appId, number),
                 publishedSql(appId, number),
+                // Never live before: the label taken below is its own.
+                sql`(SELECT ${appVersions.label} FROM ${appVersions} WHERE ${appVersions.appId} = ${appId} AND ${appVersions.version} = ${number}) IS NULL`,
                 // A workflow granted a function since it was checked.
                 boundFunctionsServedSql(appId, served),
                 // A workflow it binds deleted, or made live at another
@@ -1723,11 +1765,13 @@ export const activateVersion = async (
 };
 
 /**
- * App `app`'s live version, or while none is live its latest whose
- * publish didn't fail (the first of an App made from a blueprint): what a
+ * App `app`'s live version, or while none is live its latest that was
+ * built and passed, or its first while nothing built it yet (that of an
+ * App made from a blueprint): what a
  * draft with no changes is over, and the only base a draft is published
  * over (publish.ts). Never simply the latest: a draft whose publish failed
- * leaves its version behind, which a discard must not bring back.
+ * leaves its version behind, which a discard must not bring back, and one
+ * a publish is still building isn't for another to make live.
  */
 const liveBase = async (env: Env, app: string): Promise<number | null> => {
   const { id, currentVersion } = await findApp(env, app);
@@ -1738,7 +1782,12 @@ const liveBase = async (env: Env, app: string): Promise<number | null> => {
     .select({ version: appVersions.version })
     .from(appVersions)
     .where(
-      and(eq(appVersions.appId, id), sql`${appVersions.status} IS NOT 'failed'`)
+      and(
+        eq(appVersions.appId, id),
+        // Built and passed, or the first version, never built yet (an App
+        // made from a blueprint): never one a publish is still building.
+        sql`(${appVersions.status} = 'published' OR (${appVersions.parent} IS NULL AND ${appVersions.status} IS NULL))`
+      )
     )
     .orderBy(desc(appVersions.version))
     .limit(1)

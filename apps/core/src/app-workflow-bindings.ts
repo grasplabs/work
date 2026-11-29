@@ -101,9 +101,9 @@ import type { StartFiles } from "./workflows/start-files.ts";
 //   was checked against, and the App version published, and binds only
 //   if the switch landed, so both land or neither. A batch tried again
 //   after one that landed binds nothing twice.
-// - A rollback: making an older version current binds what its release
-//   sealed, checked as above, so its pages and its starts name the same
-//   workflows again.
+// - An older version restored and published: the new version binds what
+//   its release sealed, checked as above, so its pages and its starts name
+//   the same workflows again.
 //
 // The admin's `start` grant covers every version of the workflow, so a
 // rebinding widens nothing a grant didn't.

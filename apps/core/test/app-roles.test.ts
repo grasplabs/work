@@ -102,7 +102,16 @@ const callsOn = async ({ api }: Person, app: string) => ({
   versions: await outcome(api.versions.list({ kind: "app", id: app })),
   version: await outcome(api.versions.get({ kind: "app", id: app }, 1)),
   diff: await outcome(api.versions.diff({ kind: "app", id: app }, 1, 1)),
-  publish: await outcome(makeLive(env, await api.whoami(), app, 1)),
+  // An earlier version as the draft, to publish: a builder's.
+  restore: await outcome(
+    (async () => {
+      const subject = { kind: "app", id: app } as const;
+      const { revision } = await api.drafts
+        .get(subject)
+        .catch(() => ({ revision: 0 }));
+      return await api.versions.restore(subject, 1, revision);
+    })()
+  ),
   errors: await outcome(api.pages.errors(app)),
   permission: await outcome(
     api.permissions.request({
@@ -129,7 +138,7 @@ const asUser = {
   versions: "role.forbidden",
   version: "role.forbidden",
   diff: "role.forbidden",
-  publish: "role.forbidden",
+  restore: "role.forbidden",
   errors: "role.forbidden",
   permission: "role.forbidden",
   share: "role.forbidden",
@@ -222,7 +231,7 @@ describe("App roles", { timeout: 60_000 }, () => {
       versions: "ok",
       version: "ok",
       diff: "ok",
-      publish: "ok",
+      restore: "ok",
       errors: "ok",
       permission: "ok",
       // Refused for the team there isn't, past the role check.

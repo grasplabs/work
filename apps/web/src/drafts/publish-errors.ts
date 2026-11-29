@@ -8,7 +8,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 
 // What the page says when core refuses to publish the draft of an App or
-// a workflow (share-with-team.tsx) or to go back to an earlier version
+// a workflow (share-with-team.tsx), or to restore or discard it
 // (draft-history.tsx, Undo in share-with-team.tsx). Core's own messages
 // are English and written for the API; these are the page's, in every
 // locale, and say what to do next. A refusal the page doesn't know keeps
@@ -41,6 +41,7 @@ const refusals: Readonly<Record<string, MessageDescriptor>> = {
   "app.draft_failed": msg`It doesn't pass its checks. Fix the problems, then share.`,
   "workflow.definition_invalid": msg`It doesn't pass its checks. Fix the problems, then share.`,
   "app.archived": msg`This App is archived. Restore it to share it.`,
+  "app.publish_unfinished": msg`The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it.`,
   "page.build_failed": msg`The App's pages don't build. Fix the problems, then share.`,
   "version.tests_failed": msg`The App's tests fail, so nothing was shared. Fix them, then share.`,
   "version.tests_unavailable": msg`The App's tests can't run on this deployment, so nothing was shared.`,

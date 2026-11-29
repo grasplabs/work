@@ -2,20 +2,18 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { publishApp } from "./app-definitions.ts";
 import { grantReviewed, reviewedOf } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { makeLive } from "./live-version.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // An App's next version and what an admin granted the App. An approval
 // is of access, never of a version: what was granted stays granted
 // whichever version runs, and only access the App doesn't have yet waits
 // for an admin (permissions.ts). These tests start from the ways that can
-// fail: a publish or a roll back taking access away, or asking an admin
+// fail: a publish, an older version's restored included, taking access away, or asking an admin
 // again for what they granted; new access going live with a publish
 // unasked; and an admin granting over code they never saw.
 
@@ -89,7 +87,7 @@ const permissionsOf = async (admin: Person, app: AppId) => {
 };
 
 describe("An App's next version", { timeout: 60_000 }, () => {
-  it("keeps every grant when a builder publishes it or rolls back to an older one, asking nothing again", async () => {
+  it("keeps every grant when a builder publishes it or restores an older one and publishes that, asking nothing again", async () => {
     const [admin, builder] = await Promise.all([
       personApi("admin"),
       personApi("builder"),
@@ -99,7 +97,10 @@ describe("An App's next version", { timeout: 60_000 }, () => {
 
     const events = await auditedDuring(async () => {
       await changedBy(builder, app, "Another page.");
-      await makeLive(env, await builder.api.whoami(), app, 1);
+      const subject = { kind: "app", id: app } as const;
+      const { revision } = await builder.api.drafts.get(subject);
+      const restored = await builder.api.versions.restore(subject, 1, revision);
+      await builder.api.drafts.publish(subject, restored.revision);
     });
 
     expect({

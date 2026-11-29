@@ -18,6 +18,7 @@ import {
   commitDraft,
   draftDefinition,
   editableApp,
+  findApp,
   latestVersion,
 } from "../src/apps.ts";
 import { draftOf, filesOf } from "../src/drafts.ts";
@@ -222,7 +223,11 @@ export const published = async (app: string): Promise<void> => {
   };
   const latest = await latestVersion(env, appIdSchema.parse(app));
   if (latest !== null) {
-    await makeLive(env, by, app, latest);
+    // Live already, as its test may have made it.
+    const { currentVersion } = await findApp(env, app);
+    if (currentVersion !== latest) {
+      await makeLive(env, by, app, latest);
+    }
     return;
   }
   const { version } = await commitDefined(env, by, app, {

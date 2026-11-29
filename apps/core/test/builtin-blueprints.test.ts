@@ -972,7 +972,7 @@ describe("the built-in blueprints", () => {
     });
   });
 
-  it("leave what a copy was granted as its builder makes a version current, a release changes the built-in, or a rollback", async () => {
+  it("leave what a copy was granted as its builder makes a version current, a release changes the built-in, or an older version is restored", async () => {
     await reinstall();
     const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
@@ -986,8 +986,8 @@ describe("the built-in blueprints", () => {
     const copy = { type: "app", appId: created.app.id } as const;
 
     // Its first version, then a new release of the built-in, then code
-    // of the builder's own, then back to the first: the grant is of the
-    // access, whichever version runs.
+    // of the builder's own, then the first restored and published: the
+    // grant is of the access, whichever version runs.
     const kept = await auditedDuring(async () => {
       await makeLive(env, await builder.api.whoami(), created.app.id, 1);
       await expect(
@@ -1005,7 +1005,10 @@ describe("the built-in blueprints", () => {
         [greetings]: `${hello().files[greetings]}\n// Mine.\n`,
       });
       await makeLive(env, await builder.api.whoami(), created.app.id, version);
-      await makeLive(env, await builder.api.whoami(), created.app.id, 1);
+      const subject = { kind: "app", id: created.app.id } as const;
+      const { revision } = await builder.api.drafts.get(subject);
+      const restored = await builder.api.versions.restore(subject, 1, revision);
+      await builder.api.drafts.publish(subject, restored.revision);
     });
 
     expect({

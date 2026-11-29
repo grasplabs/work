@@ -10,7 +10,7 @@ import {
   stopRunsStartedBy,
 } from "../src/workflows/resource-runs.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
-import { publishDefined, racingDb } from "./apps.ts";
+import { commitApp, publishDefined, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -579,7 +579,10 @@ describe("an App's archive", () => {
     );
     const versions = await builder.api.versions.list({ kind: "app", id: app });
     await restoredRaw(app);
-    // Version 1 live again.
+    // A version committed since, made live as a publish makes it.
+    const { version: next } = await commitApp(builder.api, app, {
+      "notes.md": "Later",
+    });
     const published = await outcome(
       makeLive(
         {
@@ -588,7 +591,7 @@ describe("an App's archive", () => {
         },
         by,
         app,
-        1
+        next
       )
     );
     await restoredRaw(app);
@@ -609,7 +612,7 @@ describe("an App's archive", () => {
       versions: [version, 1],
       published: "app.archived",
       currentVersion: version,
-      versionsAfter: [version, 1],
+      versionsAfter: [next, version, 1],
     });
   });
 

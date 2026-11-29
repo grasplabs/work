@@ -6260,6 +6260,18 @@ msgstr "Ça n’a pas marché"
 msgid "Directory"
 msgstr "Annuaire"
 
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes"
+msgstr "Abandonner toutes les modifications non publiées"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes?"
+msgstr "Abandonner toutes les modifications non publiées ?"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard changes"
+msgstr "Abandonner les modifications"
+
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 msgid "Disconnect"
@@ -16186,6 +16198,7 @@ msgstr "Afficher moins"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/connect-steps.tsx
 #: src/onboarding/place-picker.tsx
@@ -17682,6 +17695,10 @@ msgstr "Les données de l’App ont continué de changer pendant le partage. Ré
 #: src/apps/draft-changes.tsx
 msgid "The App's data stays as it is."
 msgstr "Les données de l’App restent telles quelles."
+
+#: src/drafts/publish-errors.ts
+msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+msgstr "Les données de l’App ont reçu ces modifications, mais elles n’ont pas pu être mises en ligne. Publiez à nouveau vos modifications dans un instant pour terminer."
 
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
@@ -19247,14 +19264,6 @@ msgstr "Annuler"
 msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Annuler"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo changes"
-msgstr "Annuler les modifications"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo the changes only you see?"
-msgstr "Annuler les modifications que vous seul voyez ?"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"

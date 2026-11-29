@@ -1,5 +1,6 @@
 import { applyOperation, readDefinition } from "@grasp-os/runtime/definition";
 import type { DefinitionOperation } from "@grasp-os/runtime/definition";
+import { appErrors } from "@grasp-os/shared/apps";
 import type { Json } from "@grasp-os/shared/json";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { executionErrors } from "@grasp-os/shared/workflows";
@@ -7,6 +8,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { appKind } from "../src/apps.ts";
+import { draftOf } from "../src/drafts.ts";
+import { publish, restoreVersion } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appCallKey } from "../src/workflows/app-calls.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
@@ -44,7 +48,10 @@ export const ${create} = mutation({
 export const titles = query({
   args: {},
   returns: v.array(v.string()),
-  handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.map((note) => note.title);
+  },
 });
 `;
 
@@ -347,23 +354,26 @@ export const create = mutation({
     const run = runOf(workflow.id, builder.userId);
 
     await called(run, app, create, { title: "Still mine" });
-    // Version 1 live again, past the rename, the ID is `create` at its
-    // old path again: the function it always was.
-    const rolledBack = await makeLive(
-      env,
-      await admin.api.whoami(),
-      app,
-      1
-    ).then(
+    // Version 1 restored from History and published, past the rename, is
+    // refused: it would give `create`'s old path back to its ID while the
+    // live version's other function holds it, which only a version of its
+    // own may undo. The ID still calls the function it always was.
+    const by = await admin.api.whoami();
+    const { revision } = await draftOf(env, appKind, app);
+    const restored = await restoreVersion(env, appKind, by, app, 1, revision);
+    const back = await publish(env, appKind, by, app, restored.revision).then(
       ({ version }) => version,
-      (error: unknown) => error
+      (error: unknown) => appErrors.codeOf(error)
     );
     await called(run, app, create, { title: "Mine again" });
 
     expect({
-      rolledBack,
+      back,
       titles: await titlesOf(run, app, await idOf(app, "notes.titles")),
-    }).toStrictEqual({ rolledBack: 1, titles: ["Still mine", "Mine again"] });
+    }).toStrictEqual({
+      back: "app.definition_invalid",
+      titles: ["Still mine", "Mine again"],
+    });
   });
 
   it("answers a retried or replayed mutation from its receipt, writing once", async () => {

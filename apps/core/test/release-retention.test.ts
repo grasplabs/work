@@ -36,7 +36,7 @@ import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, lostAnswerDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { makeLive } from "./live-version.ts";
+import { makeLive, restoredAndPublished } from "./live-version.ts";
 import {
   appWith,
   artifactKey,
@@ -686,7 +686,7 @@ describe("revocation", { timeout: 120_000 }, () => {
 });
 
 describe("a deleted release", { timeout: 120_000 }, () => {
-  it("runs again only once published again, sealed anew and tested", async () => {
+  it("runs again only once restored and published, as a new version sealed and tested", async () => {
     const start = new Date();
     const { app, owner } = await twoVersions(start);
     await sweptAway(app, 1);
@@ -701,13 +701,13 @@ describe("a deleted release", { timeout: 120_000 }, () => {
             .run()
       )
     ).resolves.toContain("apps are made current from a published version");
-    const back = await makeLive(env, owner, app, 1);
+    const back = await restoredAndPublished(env, owner, app, 1);
     const events = await allEvents();
     const published = events.filter(
       (event) =>
         event.action === "app.version.built" &&
         event.target?.id === app &&
-        event.detail?.version === 1
+        event.detail?.version === back.version
     );
     const deleted = events.filter(
       (event) =>
@@ -717,10 +717,12 @@ describe("a deleted release", { timeout: 120_000 }, () => {
       current: back.version,
       published: published.length,
       deleted: deleted.map(({ actor, detail }) => [actor, detail?.version]),
-      loads: await failure(async () => await loadRelease(env, app, 1)),
+      loads: await failure(
+        async () => await loadRelease(env, app, back.version)
+      ),
     }).toStrictEqual({
-      current: 1,
-      published: 2,
+      current: 3,
+      published: 1,
       deleted: [[{ type: "system" }, 1]],
       loads: "ok",
     });

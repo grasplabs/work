@@ -6260,6 +6260,18 @@ msgstr "Werkte niet"
 msgid "Directory"
 msgstr "Directory"
 
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes"
+msgstr "Alle niet-gepubliceerde wijzigingen verwijderen"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes?"
+msgstr "Alle niet-gepubliceerde wijzigingen verwijderen?"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard changes"
+msgstr "Wijzigingen verwijderen"
+
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 msgid "Disconnect"
@@ -16186,6 +16198,7 @@ msgstr "Minder tonen"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/connect-steps.tsx
 #: src/onboarding/place-picker.tsx
@@ -17682,6 +17695,10 @@ msgstr "De gegevens van de App bleven veranderen tijdens het delen. Probeer het 
 #: src/apps/draft-changes.tsx
 msgid "The App's data stays as it is."
 msgstr "De gegevens van de App blijven zoals ze zijn."
+
+#: src/drafts/publish-errors.ts
+msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+msgstr "De gegevens van de App hebben deze wijzigingen overgenomen, maar ze konden niet live gaan. Publiceer je wijzigingen zo opnieuw om het af te ronden."
 
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
@@ -19247,14 +19264,6 @@ msgstr "Ongedaan maken"
 msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Ongedaan maken"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo changes"
-msgstr "Wijzigingen ongedaan maken"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo the changes only you see?"
-msgstr "De wijzigingen die alleen jij ziet ongedaan maken?"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"

@@ -17,7 +17,7 @@ import { requireMemberAdmin } from "./permissions.ts";
 import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 
 // A version's schema applied to its App's store as the version is made
-// current, by a publish or a rollback alike (apps.ts, `activateVersion`): the
+// current by a publish (apps.ts, `activateVersion`): the
 // one step that changes what the store holds. Its migrations, those from
 // the schema the store holds, run first, once, their output staged in the
 // store (migration-run.ts); then the store diffs the version's schema
@@ -45,12 +45,15 @@ import type { AppliedSchema, SchemaApply } from "./store-host.ts";
 //   it applied, so nothing else's publish is in the way). Where it can't
 //   (the version migrated or narrowed a field), or the publish stopped
 //   before it could, the publish is unfinished: refused loudly and
-//   audited, the store's refusal names the version it holds, and
-//   publishing that version again finishes it, the store holding its
-//   schema already.
-// - A rollback after a schema change: the older version's schema is
-//   applied like any other. Fields and tables it leaves out keep their
-//   values, so making the newer version current again finds them.
+//   audited, and the store's refusal names the version it holds.
+//   Publishing the same changes again finishes it, as a new version (or
+//   that version restored from History and published, once its draft was
+//   discarded): once the stranded schema has stood its settle window
+//   (store-host.ts, `publishSettleMs`), the store takes the new version's
+//   schema over it, the same one.
+// - An older version restored and published after a schema change: its
+//   schema is applied like any other. Fields and tables it leaves out keep
+//   their values, so a later version that has them again finds them.
 // - The IDs aren't the ones the release was sealed with: they come from
 //   the version's definition, immutable and read back by its hash, which
 //   must be the hash the release names (`definitionHash`); and its
@@ -143,8 +146,8 @@ const recordUnfinished = async (
  * migrated or narrowed a field the current version's schema can't hold
  * again), the store stays on `version`'s schema and only `version` can
  * run on it: refused loudly (`app.publish_unfinished`, audited as
- * `app.version.unfinished`), and publishing `version` again finishes it
- * (the store holds its schema already). Only while the store holds what
+ * `app.version.unfinished`), and publishing the same changes again
+ * finishes it, once the store's settle window passed (see the header). Only while the store holds what
  * this publish applied at `appliedAt`: another publish of the same
  * version that applied it again since answers for the store, and nothing
  * is put back under it. The store and D1 share no transaction, so such a

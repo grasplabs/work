@@ -2822,9 +2822,9 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(button("Undo"));
-    const asked = says("Undo the changes only you see?");
+    const asked = says("Discard all unpublished changes?");
     const before = [...fake.calls];
-    await press(button("Undo changes"));
+    await press(button("Discard changes"));
 
     expect({ asked, before, calls: fake.calls }).toStrictEqual({
       asked: true,

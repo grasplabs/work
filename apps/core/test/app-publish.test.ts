@@ -11,7 +11,7 @@ import { readDraft } from "../src/drafts.ts";
 import { publish } from "../src/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
-import { commitDefined, markPublished, racingDb } from "./apps.ts";
+import { commitDefined, failingDb, markPublished, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
@@ -301,15 +301,32 @@ export const hello = query({
     });
   });
 
-  it("refuses a rollback whose release changed in storage since it was published", async () => {
+  /**
+   * App `app`, live at version 1, its version 2 built and passed but never
+   * made current: its publish's batch failed as it went live.
+   */
+  const builtNotLive = async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await committed(owner, app, helloFiles("two"));
     await makeLive(env, owner, app, 1);
-    await makeLive(env, owner, app, 2);
+    await failure(
+      async () =>
+        await makeLive(
+          { ...env, DB: failingDb(/update "apps"/iu) },
+          owner,
+          app,
+          2
+        )
+    );
+    return { owner, app };
+  };
+
+  it("refuses a built version whose release changed in storage before it goes live", async () => {
+    const { owner, app } = await builtNotLive();
     const first = await loadRelease(env, app, 1);
     const second = await loadRelease(env, app, 2);
-    const shared = new Set(second.manifest.artifacts.map((a) => a.sha256));
-    const own = first.manifest.artifacts.find(
+    const shared = new Set(first.manifest.artifacts.map((a) => a.sha256));
+    const own = second.manifest.artifacts.find(
       ({ path, sha256 }) => path.startsWith("modules/") && !shared.has(sha256)
     );
     const key = await artifactKey(own?.sha256 ?? "");
@@ -317,40 +334,37 @@ export const hello = query({
     // The isolate's cache of verified releases is warm from the load above.
     await env.FILES.put(key, `${(await stored?.text()) ?? ""} `);
     expect({
-      refused: await failure(async () => await makeLive(env, owner, app, 1)),
+      refused: await failure(async () => await makeLive(env, owner, app, 2)),
       current: await currentOf(app),
-    }).toStrictEqual({ refused: "version.artifact_corrupt", current: 2 });
+    }).toStrictEqual({ refused: "version.artifact_corrupt", current: 1 });
   });
 
   it("counts a version published only while the release it tested is stored, whoever deleted it", async () => {
-    const { owner, app } = await appWith(helloFiles("one"));
-    await committed(owner, app, helloFiles("two"));
-    await makeLive(env, owner, app, 1);
-    await makeLive(env, owner, app, 2);
+    const { owner, app } = await builtNotLive();
     // Deleted as an earlier release of core's sweep deletes it: the
     // version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 1"
+      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
-    const status = await statusOf(app, 1);
-    const byHand = await refusedByHand(app, 1);
-    const back = await makeLive(env, owner, app, 1);
+    const status = await statusOf(app, 2);
+    const byHand = await refusedByHand(app, 2);
+    const made = await makeLive(env, owner, app, 2);
     expect({
       status,
       byHand,
-      current: back.version,
+      current: made.version,
       published: await audited(app, "app.version.built"),
     }).toStrictEqual({
       status: "published",
       byHand: true,
-      current: 1,
+      current: 2,
       // Sealed anew and tested again before it ran.
       published: [
         ["app.version.built", 1],
         ["app.version.built", 2],
-        ["app.version.built", 1],
+        ["app.version.built", 2],
       ],
     });
   });

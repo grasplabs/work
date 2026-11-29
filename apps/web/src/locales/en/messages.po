@@ -6260,6 +6260,18 @@ msgstr "Didn't work"
 msgid "Directory"
 msgstr "Directory"
 
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes"
+msgstr "Discard all unpublished changes"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes?"
+msgstr "Discard all unpublished changes?"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard changes"
+msgstr "Discard changes"
+
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 msgid "Disconnect"
@@ -16186,6 +16198,7 @@ msgstr "Show less"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/connect-steps.tsx
 #: src/onboarding/place-picker.tsx
@@ -17682,6 +17695,10 @@ msgstr "The App's data kept changing while this was shared. Try again in a momen
 #: src/apps/draft-changes.tsx
 msgid "The App's data stays as it is."
 msgstr "The App's data stays as it is."
+
+#: src/drafts/publish-errors.ts
+msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+msgstr "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
 
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
@@ -19247,14 +19264,6 @@ msgstr "Undo"
 msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Undo"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo changes"
-msgstr "Undo changes"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo the changes only you see?"
-msgstr "Undo the changes only you see?"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"

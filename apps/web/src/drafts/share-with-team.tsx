@@ -415,6 +415,8 @@ const versionToPublish = (
   draft: Draft | undefined
 ): number | undefined =>
   draft !== undefined &&
+  // Only an App's: one made from a blueprint has a version never live.
+  draft.subject.kind === "app" &&
   !hasChanges(draft) &&
   live === null &&
   draft.base !== null

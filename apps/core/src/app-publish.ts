@@ -23,6 +23,7 @@ import {
   isPublished,
   nextVersion,
   publishedSql,
+  requireContentUnrevoked,
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
@@ -39,9 +40,9 @@ import { outlastedWait } from "./save-builds.ts";
 // stores (app-tests.ts), and marks it `published` (`buildRelease`);
 // activating it makes it current (apps.ts, `activateVersion`), which
 // applies its schema to the store, its migrations with it, in one
-// transaction (app-schema.ts), each step audited. A version built already
-// is only made current: a rollback runs no tests again, and its schema is
-// applied as any other.
+// transaction (app-schema.ts), each step audited. Every publish builds a
+// new version, an older one restored from History included: its tests run
+// again, and its schema is applied as any other.
 //
 // Threat model: no path makes code current that didn't pass. How each way
 // it could fail is closed:
@@ -77,9 +78,9 @@ import { outlastedWait } from "./save-builds.ts";
 //   new access a version declares waits for an admin (permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
-//   App (data-stores.ts, `appStoreFor`), and a rollback to a published
-//   version seals nothing; one whose release went is sealed again on that
-//   same store, or on its replacement once an admin deleted it.
+//   App (data-stores.ts, `appStoreFor`); a version whose release went is
+//   sealed again on that same store, or on its replacement once an admin
+//   deleted it.
 
 /**
  * Seals `version` of `app` on the App's one store (data-stores.ts,
@@ -153,6 +154,8 @@ const buildRelease = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   try {
+    // Nothing revoked comes back as a new version, however it was written.
+    await requireContentUnrevoked(env, app, version);
     const files = await versionFiles(env, app, version);
     const manifestHash = await sealed(env, by, app, version);
     requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);

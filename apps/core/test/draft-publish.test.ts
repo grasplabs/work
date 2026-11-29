@@ -337,6 +337,25 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("makes the version never live live from a draft that changes nothing, never a later one a publish is still building", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    await commitApp(builder.api, app, deskSaying("Approve"));
+    // Committed by a publish that is building it still: not built yet.
+    await commitApp(builder.api, app, deskSaying("Sign"));
+    const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
+
+    const made = await builder.api.drafts.publish(
+      { kind: "app", id: app },
+      revision
+    );
+
+    expect({
+      made: made.version,
+      live: await liveOf(builder, app),
+    }).toStrictEqual({ made: 1, live: 1 });
+  });
+
   it("publishes nothing over a revision the draft moved past", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);
@@ -659,6 +678,32 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       live: 3,
       desk: deskSaying("Approve")["src/routes/index.tsx"],
       revoked: "version.revoked",
+    });
+  });
+
+  it("never publishes again what a revoked version held, from the checkpoint it was published from", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await publishing(builder, app, deskSaying("Approve"));
+    const signed = await writeDraft(builder, app, deskSaying("Sign"));
+    await builder.api.drafts.publish(subject, signed);
+    await publishing(builder, app, deskSaying("Review"));
+    const admin = await signedInApi(idp, "admin");
+    await admin.api.apps.releases.revoke(app, 2, { reason: "Leaks" });
+    const points = await builder.api.drafts.checkpoints(subject);
+    const before = points.find(({ revision }) => revision === signed);
+    const { revision } = await builder.api.drafts.get(subject);
+    await builder.api.drafts.restore(subject, before?.number ?? 0, revision);
+    const restored = await builder.api.drafts.get(subject);
+
+    const refused = await outcome(
+      builder.api.drafts.publish(subject, restored.revision)
+    );
+
+    expect({ refused, live: await liveOf(builder, app) }).toStrictEqual({
+      refused: "version.revoked",
+      live: 3,
     });
   });
 
