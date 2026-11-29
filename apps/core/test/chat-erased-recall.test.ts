@@ -798,6 +798,8 @@ describe("what a chat shows of what it read from the Brain", () => {
         // the follow got, as its socket keeps it.
         const sent = frames.length;
         from = frames.flat()[0]?.id ?? 0;
+        // The chat's last message, before any frame of the catch-up comes.
+        const last = Math.max(...frames.flat().map(({ id }) => id));
         await runInDurableObject(object, (_instance, state) => {
           for (const socket of state.getWebSockets()) {
             const kept = z
@@ -816,7 +818,6 @@ describe("what a chat shows of what it read from the Brain", () => {
         });
         // Found by the next check, mid catch-up.
         await person.api.chats.history(chat.id, Number.MAX_SAFE_INTEGER);
-        const last = frames.flat().at(-1)?.id ?? 0;
         after = await vi.waitFor(
           () => {
             const since = frames.slice(sent).flat();
