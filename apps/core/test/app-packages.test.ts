@@ -212,6 +212,35 @@ describe("an App's approved packages", () => {
     });
   });
 
+  it("are imported by name from a CommonJS package, as Node imports one, its re-exports included", async () => {
+    const page = await chart();
+    const server = named("common");
+    await publish({
+      name: server,
+      version: "1.0.0",
+      manifest: { main: "index.js", license: "MIT" },
+      files: {
+        "index.js": 'module.exports = require("./lib/maths.js");',
+        "lib/maths.js":
+          "exports.double = (n) => n * 2;\nexports.reach = async () => 'never';",
+      },
+    });
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server]);
+    await seal(fixture);
+    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+
+    const doubled = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+
+    expect(doubled).toMatchObject({ ok: true, value: 42 });
+  });
+
   it("add up: a second request adds its package to the App's, and both stay usable", async () => {
     const [page, server] = [await chart(), await maths()];
     const files = appFiles(page, server);

@@ -34,6 +34,8 @@ import type {
   PackageBuildAnswer,
   PackageTarball,
 } from "@grasp-os/shared/packages";
+import { parse as parseCommonJs } from "cjs-module-lexer";
+import { parse as parseModule } from "es-module-lexer/js";
 import type {
   ImportKind,
   Message,
@@ -425,9 +427,16 @@ const isLocated = (value: unknown): value is Located =>
 /** What a file is once the last build loaded it: still there, no longer held. */
 const loaded = new Uint8Array();
 
+/** How the lock's plugin resolves an import of `path` from `from`. */
+type Resolve = (
+  path: string,
+  from: Located | undefined,
+  kind: ImportKind
+) => OnResolveResult;
+
 /**
  * The plugin that resolves and loads every module of a build from the
- * lock's packages alone (see the top of this file).
+ * lock's packages alone (see the top of this file), and how it resolves.
  */
 const lockPlugin = (
   lock: GraspLock,
@@ -435,7 +444,7 @@ const lockPlugin = (
   target: PackageTarget,
   /** Whether this build is the last to read the files: it lets each go once loaded. */
   last: boolean
-): Plugin => {
+): { plugin: Plugin; resolve: Resolve } => {
   const conditions = conditionsOf[target];
   /** Package `name` as `from` depends on it, or as the lock's direct one. */
   const dependency = (name: string, from?: Located): string | undefined => {
@@ -571,13 +580,18 @@ const lockPlugin = (
     }
     // A page's React is the kit's, whatever version a package asks for:
     // left for the page build to point at the kit's module, and refused
-    // past what the kit has, never bundled as a second copy.
+    // past what the kit has, never bundled as a second copy. CommonJS
+    // requires it through a module of the bundle that imports it, as
+    // esbuild can't leave a `require()` to a page, which has none.
     if (target === "browser" && reactPackages.has(name)) {
-      return kitPeers.includes(specifier)
-        ? { path: specifier, external: true }
-        : refused(
-            `${who} imports ${specifier}, which the kit's React doesn't have.`
-          );
+      if (!kitPeers.includes(specifier)) {
+        return refused(
+          `${who} imports ${specifier}, which the kit's React doesn't have.`
+        );
+      }
+      return kind === "require-call"
+        ? { path: specifier, namespace: "kit" }
+        : { path: specifier, external: true };
     }
     const key = packageOf(name, from);
     const pkg = key === undefined ? undefined : packages.get(key);
@@ -643,39 +657,50 @@ const lockPlugin = (
       `${from.key} imports ${path}, which isn't a file of its own.`
     );
   };
-  return {
+  const resolve: Resolve = (path, from, kind) => {
+    if (from === undefined) {
+      return bare(path, undefined, kind);
+    }
+    if (!isPath(path) && packages.get(from.key)?.browser.has(path) === true) {
+      return bare(path, from, kind);
+    }
+    const node = path.startsWith("node:") ? nodeModuleOf(path) : undefined;
+    if (node !== undefined) {
+      return refused(needsNode(from.key, node));
+    }
+    if (remote.test(path)) {
+      return refused(`${from.key} imports ${path}, which is never fetched.`);
+    }
+    return path.startsWith("#") || path.startsWith(".") || path.startsWith("/")
+      ? within(path, from, kind)
+      : bare(path, from, kind);
+  };
+  const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
-      on.onResolve({ filter: anything }, ({ path, pluginData, kind }) => {
-        const from = isLocated(pluginData) ? pluginData : undefined;
-        if (kind === "entry-point") {
-          return bare(path, undefined, kind);
+      on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
+        path,
+        external: true,
+      }));
+      on.onResolve(
+        { filter: anything },
+        ({ path, pluginData, kind, importer }) => {
+          const from = isLocated(pluginData) ? pluginData : undefined;
+          // The entry, or what the module standing in for it imports: the
+          // App's own dependency.
+          if (kind === "entry-point" || importer === "<stdin>") {
+            return resolve(path, undefined, kind);
+          }
+          return from === undefined
+            ? refused(`Nothing imports ${path}.`)
+            : resolve(path, from, kind);
         }
-        if (
-          from !== undefined &&
-          !isPath(path) &&
-          packages.get(from.key)?.browser.has(path) === true
-        ) {
-          return bare(path, from, kind);
-        }
-        const node = path.startsWith("node:") ? nodeModuleOf(path) : undefined;
-        if (node !== undefined) {
-          return refused(needsNode(from?.key ?? "The code", node));
-        }
-        if (remote.test(path)) {
-          return refused(
-            `${from?.key ?? "The code"} imports ${path}, which is never fetched.`
-          );
-        }
-        if (from === undefined) {
-          return refused(`Nothing imports ${path}.`);
-        }
-        return path.startsWith("#") ||
-          path.startsWith(".") ||
-          path.startsWith("/")
-          ? within(path, from, kind)
-          : bare(path, from, kind);
-      });
+      );
+      // The kit's React, as CommonJS requires it: its named exports.
+      on.onLoad({ filter: anything, namespace: "kit" }, ({ path }) => ({
+        contents: `export * from ${JSON.stringify(path)};`,
+        loader: "js",
+      }));
       // What a `browser` map leaves out: an empty module, as esbuild's.
       on.onLoad({ filter: anything, namespace: "empty" }, () => ({
         contents: "",
@@ -714,6 +739,90 @@ const lockPlugin = (
       });
     },
   };
+  return { plugin, resolve };
+};
+
+/**
+ * The names Node's lexer finds exported by the CommonJS module `at`
+ * resolves to, and by the modules it re-exports: undefined when it is an
+ * ES module, JSON, or nothing of a package's.
+ */
+const commonJsNames = (
+  at: OnResolveResult,
+  resolve: Resolve,
+  packages: ReadonlyMap<string, Unpacked>,
+  seen: Set<string>
+): Set<string> | undefined => {
+  const where: unknown = at.pluginData;
+  if (
+    at.namespace !== "pkg" ||
+    !isLocated(where) ||
+    where.file.endsWith(".json")
+  ) {
+    return undefined;
+  }
+  const id = `${where.key}/${where.file}`;
+  const bytes = packages.get(where.key)?.files.get(where.file);
+  if (bytes === undefined || seen.has(id)) {
+    return undefined;
+  }
+  seen.add(id);
+  let found: { exports: string[]; reexports: string[] };
+  try {
+    const source = utf8.decode(bytes);
+    if (parseModule(source)[3]) {
+      return undefined;
+    }
+    found = parseCommonJs(source);
+  } catch {
+    return undefined;
+  }
+  const names = new Set(found.exports);
+  for (const reexported of found.reexports) {
+    for (const name of commonJsNames(
+      resolve(reexported, where, "require-call"),
+      resolve,
+      packages,
+      seen
+    ) ?? []) {
+      names.add(name);
+    }
+  }
+  return names;
+};
+
+/**
+ * What stands in for `entry` when its module is CommonJS: an ES module
+ * exporting each name Node's lexer finds, as Node gives an ES module
+ * that imports a CommonJS one (nodejs.org/api/esm.html, "CommonJS
+ * namespaces"), its `module.exports` as the default. A page or an App's
+ * server imports a package by name from a module of its own, which a
+ * CommonJS module's `export default` alone would leave without them.
+ * Undefined for an ES module, which is built as it is.
+ */
+const commonJsEntry = (
+  entry: string,
+  resolve: Resolve,
+  packages: ReadonlyMap<string, Unpacked>
+): string | undefined => {
+  const names = commonJsNames(
+    resolve(entry, undefined, "entry-point"),
+    resolve,
+    packages,
+    new Set()
+  );
+  if (names === undefined) {
+    return undefined;
+  }
+  const named = [...names].filter((name) => name !== "default").toSorted();
+  return [
+    `import * as entry from ${JSON.stringify(entry)};`,
+    "export default entry.default;",
+    ...named.map(
+      (name, at) => `const e${at} = entry[${JSON.stringify(name)}];`
+    ),
+    `export { ${named.map((name, at) => `e${at} as ${JSON.stringify(name)}`).join(", ")} };`,
+  ].join("\n");
 };
 
 /** esbuild, started once per isolate on the module it was loaded with. */
@@ -770,10 +879,19 @@ export const buildLock = async (
   const unbuilt: Record<string, string[]> = {};
   for (const [at, entry] of lock.entries.entries()) {
     try {
+      const { plugin, resolve } = lockPlugin(
+        lock,
+        packages,
+        target,
+        at === lock.entries.length - 1
+      );
+      const commonJs = commonJsEntry(entry, resolve, packages);
       // One entry at a time: esbuild's memory is the isolate's.
       // oxlint-disable-next-line no-await-in-loop
       const result = await build({
-        entryPoints: [entry],
+        ...(commonJs === undefined
+          ? { entryPoints: [entry] }
+          : { stdin: { contents: commonJs, loader: "js" } }),
         bundle: true,
         format: "esm",
         platform: "neutral",
@@ -786,9 +904,7 @@ export const buildLock = async (
         // Packages branch on it for their production build; neither a page
         // nor an isolate has a `process` to read it from.
         define: { "process.env.NODE_ENV": '"production"' },
-        plugins: [
-          lockPlugin(lock, packages, target, at === lock.entries.length - 1),
-        ],
+        plugins: [plugin],
       });
       modules[entry] = result.outputFiles[0]?.text ?? "";
     } catch (error) {

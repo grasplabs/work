@@ -43,6 +43,7 @@
     "@tanstack/router-generator": "catalog:",
     "@tsrs/wasm": "catalog:",
     "@tybys/wasm-util": "catalog:",
+    "cjs-module-lexer": "catalog:",
     "es-module-lexer": "catalog:",
     "esbuild-wasm": "catalog:",
     "lucide-react": "catalog:",
