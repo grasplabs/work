@@ -9,9 +9,13 @@
  *
  * Threat model, and how each is closed:
  *
- * - Customer data reaching a channel. A message is built from identifiers,
- *   a code, and the organization's name and channel as the admin keeps
- *   them (src/alerts/message.ts): nothing anyone wrote in Grasp.
+ * - Customer data or secrets reaching a channel. A message is built from
+ *   identifiers, codes, counts and times, the organization's name as the
+ *   admin keeps it, and an import's error message, which is about the
+ *   release CI built (src/alerts/message.ts): nothing anyone wrote in
+ *   Grasp. Each code and message is redacted (`redact`, from
+ *   `@grasp-os/shared/redact`), put on one line and cut short before it's
+ *   recorded (src/alerts/alert.ts); no stack trace is ever kept.
  * - Text from outside formatting or linking in Discord: see
  *   src/alerts/discord.ts.
  * - Mail going anywhere else. The binding may send from one address to
@@ -33,20 +37,7 @@ import "@tanstack/react-start/server-only";
 import { ifStored, storeSecret } from "../deploy/context.ts";
 import type { AlertChannel } from "./alert-channels.ts";
 import { discordPostOf } from "./discord.ts";
-import type { AlertFacts } from "./message.ts";
-
-/**
- * One alert as a channel sends it: a subject line, its text and the
- * admin's page for it, as mail has them, and the alerts it tells, for
- * Discord's cards (src/alerts/discord.ts): one, or a test's samples.
- */
-export interface AlertMessage {
-  subject: string;
-  text: string;
-  /** The admin's page for it, in full; null while the admin has no hostname. */
-  link: string | null;
-  alerts: readonly AlertFacts[];
-}
+import type { AlertMessage } from "./message.ts";
 
 /** Sends a message: null once the channel took it, else a code saying why not. Never throws. */
 export type AlertSender = (message: AlertMessage) => Promise<string | null>;

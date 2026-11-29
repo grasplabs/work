@@ -1,23 +1,28 @@
 /**
- * An alert's words and facts (src/alerts/alert.ts): what mail says of it,
- * and what Discord's card lays out (src/alerts/discord.ts), from the same
- * event, organization and time. A test alert builds its samples here too
- * (src/alerts/channels.ts), so it shows what a real one does.
+ * An alert's words (src/alerts/alert.ts), built once for every channel:
+ * a card of what happened and why, what happens next and whether someone
+ * must act, and a few fields, which mail writes out as text and Discord
+ * lays out (src/alerts/discord.ts). Changes of one kind told in the same
+ * run share one card, a line each. A test alert builds its samples here
+ * too (src/alerts/channels.ts), so it shows what a real one does.
+ *
+ * What a card may carry is what the event does (src/alerts/alert.ts):
+ * identifiers, codes, counts and times, an organization's name as the
+ * admin keeps it, and an import's error message, redacted and cut short.
+ * Nothing anyone wrote in Grasp. Times are in UTC, and say so.
  */
 import "@tanstack/react-start/server-only";
-import type { Channel } from "../rollout/channel-ids.ts";
+import { operationErrorWords } from "../hosting/words.ts";
+import { importRefusalWords } from "../releases/import-refusals.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { AlertEvent } from "./alert.ts";
-import type { AlertMessage } from "./senders.ts";
 
 /** The organization an alert is about, as the admin keeps it. */
 export interface AlertOrganization {
   name: string;
-  channel: Channel;
-  pinnedReleaseId: string | null;
 }
 
-/** One alert, for a channel that lays it out: what changed, to what, when, and where to look. */
+/** One alert: what changed, to what, when, and where to look. */
 export interface AlertFacts {
   event: AlertEvent;
   /** Null for a release, or an organization the admin doesn't hold. */
@@ -29,6 +34,40 @@ export interface AlertFacts {
   stage: string;
   /** A sample, sent by hand: nothing happened. */
   test: boolean;
+}
+
+/** One field of a card: a code or an id is shown as code. */
+export interface AlertField {
+  name: string;
+  value: string;
+  code: boolean;
+}
+
+/**
+ * What a channel tells of one or more alerts of a kind: `what` happened
+ * to what (`about`, text from outside), a line each saying when and why,
+ * what happens next, and the fields they share.
+ */
+export interface AlertCard {
+  what: string;
+  about: string;
+  lines: string[];
+  next: string[];
+  fields: AlertField[];
+  link: string | null;
+  tone: "failure" | "recovery" | "test";
+}
+
+/**
+ * One message as a channel sends it: a subject line and its text, as
+ * mail has them, the admin's page for it, and its cards, for Discord.
+ */
+export interface AlertMessage {
+  subject: string;
+  text: string;
+  /** The admin's page for it, in full; null while the admin has no hostname. */
+  link: string | null;
+  cards: readonly AlertCard[];
 }
 
 /** Place `path` in this stage's admin, by its own hostname, while it has one. */
@@ -78,107 +117,282 @@ export const factsOf = (
   test,
 });
 
-/** What a test's mail says first. */
-const testLine =
-  "A test from the admin, sent by hand: no organization is affected and nothing failed. A real alert reads like this:";
-
-/** What `event` says in mail: what happened, to which release and organization, and its code. */
-const wordsOf = (
-  event: AlertEvent,
-  name: string | null
-): { subject: string; text: string } => {
-  if (event.kind === "rollout_halted") {
-    const channel = channelWords[event.channel];
-    return {
-      subject: `${channel} rollout of ${event.releaseId} halted`,
-      text: `The ${channel} rollout of release ${event.releaseId} halted: ${event.failed} organizations failed on it since it started or was last resumed (${event.done} done). Nothing new starts on ${channel} until staff resume it, or promote another release.`,
-    };
-  }
-  if (event.kind === "rollout_blocked") {
-    return {
-      subject: "Rollouts paused by Cloudflare's rate limit",
-      text: `Cloudflare refused the deployer token for making too many requests. No organization starts deploying until ${new Date(event.until).toISOString()}; the runs out wait it out.`,
-    };
-  }
-  if (event.kind === "import_failed") {
-    return {
-      subject: `Release ${event.releaseId} didn't import`,
-      text: `The admin couldn't import release ${event.releaseId} (${event.code}, attempt ${event.attempt}). It tries again by itself, waiting longer each time; it reaches no channel until it imports.`,
-    };
-  }
-  if (event.kind === "imported") {
-    return {
-      subject: `Release ${event.releaseId} imported`,
-      text: `Release ${event.releaseId} imported after failing before.`,
-    };
-  }
-  const organization =
-    name === null ? event.clientId : `${name} (${event.clientId})`;
-  if (event.kind === "deploy_set_aside") {
-    return {
-      subject: `${organization} set aside from the rollout of ${event.releaseId}`,
-      text: `The deploys of release ${event.releaseId} to ${organization} kept failing for the platform, not the release (${event.code}), so it was set aside and the rollout goes on without it. Retry it on its Setup, or resume the rollout, once what stopped it is fixed.`,
-    };
-  }
-  if (event.kind === "restore_refused") {
-    return {
-      subject: `Urgent: ${organization} stays on ${event.releaseId}, which failed`,
-      text: `The deploy of release ${event.releaseId} to ${organization} failed (${event.code}), and going back to the release before was refused: that release can't open what this one stored. It may serve broken until a fix is released to it.`,
-    };
-  }
-  if (event.kind === "restore_failed") {
-    return {
-      subject: `Urgent: ${organization} failed ${event.releaseId} and the release before`,
-      text: `The deploy of release ${event.releaseId} to ${organization} failed (${event.code}), and putting the release before back failed too. It may serve nothing: look at its Setup now.`,
-    };
-  }
-  return event.kind === "deploy_failed"
-    ? {
-        subject: `${organization}: deploy of ${event.releaseId} failed`,
-        text: `The deploy of release ${event.releaseId} to ${organization} failed (${event.code}). Retry it on its Setup once what stopped it is fixed.`,
-      }
-    : {
-        subject: `${organization} deployed ${event.releaseId}`,
-        text: `${organization} runs release ${event.releaseId} now, after a failed deploy.`,
-      };
-};
-
-/**
- * `facts` as a message: what happened, to which release and organization,
- * its code, and where in the admin to look; a test's says so first.
- */
-export const messageOf = (env: Env, facts: AlertFacts): AlertMessage => {
-  const { subject, text } = wordsOf(
-    facts.event,
-    facts.organization?.name ?? null
-  );
-  return {
-    subject: subjectFor(env, facts.test ? `Test: ${subject}` : subject),
-    text: facts.test ? `${testLine}\n\n${text}` : text,
-    link: facts.link,
-    alerts: [facts],
-  };
-};
-
 /** A minute, in milliseconds. */
 const minute = 60_000;
 
 /**
- * A test's samples, at `now`: an organization's deploy that failed a
- * while ago, and its recovery, as real alerts tell them, marked as tests
- * and linked to the Maintenance page. Nobody's: no organization of that
- * id exists, and nothing records them as alerts.
+ * When an import's try due at `due` starts: the import runs on the cron,
+ * at each minute, so at the first whole minute at or after it.
  */
-const samplesOf = (env: Env, now: Date): [AlertFacts, AlertFacts] => {
+const tryAt = (due: number): Date => new Date(Math.ceil(due / minute) * minute);
+
+const dayFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+
+/**
+ * `date` as a clock in UTC, "07:33 UTC", with its day when it isn't the
+ * day of `at`: "27 Nov 22:10 UTC".
+ */
+const clock = (date: Date, at: Date): string => {
+  const time = `${date.toISOString().slice(11, 16)} UTC`;
+  const day = dayFormat.format(date);
+  return day === dayFormat.format(at) ? time : `${day} ${time}`;
+};
+
+const units = [
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+] as const;
+
+/** `ms` in its two largest whole units, such as "3 hours 12 minutes". */
+const durationWords = (ms: number): string => {
+  const parts: string[] = [];
+  let left = Math.max(0, ms);
+  for (const [unit, size] of units) {
+    const count = Math.floor(left / size);
+    left -= count * size;
+    if (count > 0 && parts.length < 2) {
+      parts.push(`${count} ${unit}${count === 1 ? "" : "s"}`);
+    } else if (parts.length > 0) {
+      break;
+    }
+  }
+  return parts.length === 0 ? "under a minute" : parts.join(" ");
+};
+
+/** `count` of `noun`, its plural an `s` more. */
+const counted = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** A code as a stable code is written: lower case and underscores, never an error's class name or a sentence. */
+const codeShape = /^[a-z][a-z\d]*(?:_[a-z\d]+)*$/u;
+
+const stageField = (stage: string): AlertField => ({
+  name: "Stage",
+  value: stage,
+  code: false,
+});
+
+/** The code's field, for a code that is one. */
+const codeFields = (code: string | undefined): AlertField[] =>
+  code !== undefined && codeShape.test(code)
+    ? [{ name: "Code", value: code, code: true }]
+    : [];
+
+/** Why a deploy stopped, in a sentence: the Setup page's words for its code, or what it stopped with. */
+const deployWhy = (code: string): string =>
+  codeShape.test(code)
+    ? operationErrorWords(code)
+    : `It stopped with this error: ${code}`;
+
+/** What happens next, when nobody needs to act. */
+const nothingToDo = "Nobody needs to do anything.";
+
+/** One alert's parts, before alerts of a kind are put together. */
+interface Parts {
+  /** What happened, said of one, and of several. */
+  what: readonly [string, string];
+  about: string;
+  line: string;
+  next: string;
+  fields: AlertField[];
+}
+
+/** What `facts` says: what happened and why, what happens next, and its fields. */
+const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
+  const stageOnly = [stageField(stage)];
+  if (event.kind === "import_failed") {
+    const why =
+      event.code === undefined
+        ? `It failed with this error: ${event.message}`
+        : importRefusalWords[event.code];
+    return {
+      what: ["Release didn't import", "Releases didn't import"],
+      about: event.releaseId,
+      line: `${event.releaseId} didn't import at ${clock(at, at)}. ${why}`,
+      next: `It is tried again automatically, next at ${clock(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
+      fields: [...codeFields(event.code), ...stageOnly],
+    };
+  }
+  if (event.kind === "imported") {
+    const after =
+      event.failedAt === undefined
+        ? "after failing before"
+        : `after failing for ${durationWords(at.getTime() - event.failedAt)}`;
+    return {
+      what: ["Release imported", "Releases imported"],
+      about: event.releaseId,
+      line: `${event.releaseId} imported at ${clock(at, at)}, ${after}.`,
+      next: nothingToDo,
+      fields: stageOnly,
+    };
+  }
+  if (event.kind === "rollout_halted") {
+    const channel = channelWords[event.channel];
+    return {
+      what: ["Rollout halted", "Rollouts halted"],
+      about: `${channel} ${event.releaseId}`,
+      line: `The ${channel} rollout of ${event.releaseId} halted at ${clock(at, at)}: ${counted(event.failed, "organization")} failed on it since ${clock(new Date(event.since), at)}, and ${event.done} are done.`,
+      next: `Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
+      fields: stageOnly,
+    };
+  }
+  if (event.kind === "rollout_blocked") {
+    return {
+      what: ["Rollouts paused", "Rollouts paused"],
+      about: "Cloudflare's rate limit",
+      line: `Cloudflare refused the deployer token at ${clock(at, at)} for making too many requests, so no organization starts deploying until ${clock(new Date(event.until), at)}.`,
+      next: `Deploys under way wait it out and go on by themselves. ${nothingToDo}`,
+      fields: stageOnly,
+    };
+  }
+  const name = organization?.name ?? event.clientId;
+  const fields = (code?: string): AlertField[] => [
+    { name: "Organization ID", value: event.clientId, code: true },
+    ...codeFields(code),
+    stageField(stage),
+  ];
+  const when = clock(at, at);
+  if (event.kind === "deploy_set_aside") {
+    return {
+      what: ["Set aside from its rollout", "Set aside from their rollouts"],
+      about: name,
+      line: `${name} was set aside from the rollout of ${event.releaseId} at ${when}: its deploys kept failing for a reason in the platform, not in the release. ${deployWhy(event.code)}`,
+      next: "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
+      fields: fields(event.code),
+    };
+  }
+  if (event.kind === "restore_refused") {
+    return {
+      what: [
+        "Urgent: deploy failed, restore refused",
+        "Urgent: deploys failed, restores refused",
+      ],
+      about: name,
+      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the release before was refused: that release can't open what this one stored. ${deployWhy(event.code)}`,
+      next: "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+      fields: fields(event.code),
+    };
+  }
+  if (event.kind === "restore_failed") {
+    return {
+      what: [
+        "Urgent: deploy and restore failed",
+        "Urgent: deploys and restores failed",
+      ],
+      about: name,
+      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
+      next: "It may serve nothing. Someone needs to look at its Setup page now.",
+      fields: fields(event.code),
+    };
+  }
+  if (event.kind === "deploy_failed") {
+    return {
+      what: ["Deploy failed", "Deploys failed"],
+      about: name,
+      line: `The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code)}`,
+      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+      fields: fields(event.code),
+    };
+  }
+  const after =
+    event.failedAt === undefined
+      ? "after a failed deploy"
+      : `after failing for ${durationWords(at.getTime() - event.failedAt)}`;
+  return {
+    what: ["Deploy recovered", "Deploys recovered"],
+    about: name,
+    line: `${name} deployed ${event.releaseId} at ${when}, ${after}.`,
+    next: nothingToDo,
+    fields: fields(),
+  };
+};
+
+/**
+ * The card of `alerts`, one or more of a kind about the same page: a
+ * line each, what happens next once, and the fields they share.
+ */
+export const cardOf = (
+  alerts: readonly [AlertFacts, ...AlertFacts[]]
+): AlertCard => {
+  const [facts] = alerts;
+  const first = partsOf(facts);
+  const parts = alerts.map(partsOf);
+  const recovered =
+    facts.event.kind === "imported" || facts.event.kind === "deployed";
+  let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
+  if (facts.test) {
+    tone = "test";
+  }
+  return {
+    what: first.what[parts.length === 1 ? 0 : 1],
+    about: parts.map(({ about }) => about).join(", "),
+    lines: parts.map(({ line }) => line),
+    next: [...new Set(parts.map(({ next }) => next))],
+    fields: first.fields.filter((field) =>
+      parts.every(({ fields }) =>
+        fields.some(
+          ({ name, value }) => name === field.name && value === field.value
+        )
+      )
+    ),
+    link: facts.link,
+    tone,
+  };
+};
+
+/** What a test says first. */
+export const testLine =
+  "A test, sent by hand from the admin dashboard: no organization is affected and nothing failed.";
+
+/** `card` as mail's subject and text: its title, then its lines, what happens next, and its fields. */
+const mailOf = (
+  env: Env,
+  card: AlertCard
+): { subject: string; text: string } => {
+  const test = card.tone === "test";
+  return {
+    subject: subjectFor(
+      env,
+      `${test ? "Test: " : ""}${card.what}: ${card.about}`
+    ),
+    text: [
+      ...(test ? [testLine] : []),
+      card.lines.join("\n"),
+      card.next.join(" "),
+      card.fields.map(({ name, value }) => `${name}: ${value}`).join("\n"),
+    ].join("\n\n"),
+  };
+};
+
+/** The message of `alerts`, one or more of a kind about the same page, told together. */
+export const messageOf = (
+  env: Env,
+  alerts: readonly [AlertFacts, ...AlertFacts[]]
+): AlertMessage => {
+  const card = cardOf(alerts);
+  return { ...mailOf(env, card), link: card.link, cards: [card] };
+};
+
+/**
+ * A test alert sent at `now`: an organization's deploy that failed a
+ * while ago, and its recovery, as real alerts tell them, marked as tests
+ * and linked to the Maintenance page; mail tells the failure, Discord
+ * both, a card each. Nobody's: no organization of that id exists, and
+ * nothing records them as alerts.
+ */
+export const testMessageOf = (env: Env, now: Date): AlertMessage => {
   const clientId = "sample-organization";
-  const organization = {
-    name: "Sample organization",
-    channel: "stable",
-    pinnedReleaseId: null,
-  } as const;
+  const sample = {
+    organization: { name: "Sample organization" },
+    test: true,
+  };
   const failedAt = new Date(now.getTime() - 12 * minute);
-  const sample = { organization, test: true };
-  return [
+  const failure = cardOf([
     factsOf(env, {
       ...sample,
       event: {
@@ -190,6 +404,8 @@ const samplesOf = (env: Env, now: Date): [AlertFacts, AlertFacts] => {
       at: failedAt,
       path: "/platform/maintenance#alerts",
     }),
+  ]);
+  const recovery = cardOf([
     factsOf(env, {
       ...sample,
       event: {
@@ -202,14 +418,10 @@ const samplesOf = (env: Env, now: Date): [AlertFacts, AlertFacts] => {
       // Discord shows one card of those that share a link.
       path: "/platform/maintenance?sample=recovery#alerts",
     }),
-  ];
-};
-
-/**
- * A test alert sent at `now`: the sample failure's message, with its
- * recovery beside it where a channel lays alerts out (Discord).
- */
-export const testMessageOf = (env: Env, now: Date): AlertMessage => {
-  const samples = samplesOf(env, now);
-  return { ...messageOf(env, samples[0]), alerts: samples };
+  ]);
+  return {
+    ...mailOf(env, failure),
+    link: failure.link,
+    cards: [failure, recovery],
+  };
 };

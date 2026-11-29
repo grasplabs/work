@@ -1,22 +1,23 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AlertEvent } from "../src/alerts/alert.ts";
 import { discordPostOf, embedOf } from "../src/alerts/discord.ts";
 import type { DiscordEmbed } from "../src/alerts/discord.ts";
+import { cardOf, messageOf } from "../src/alerts/message.ts";
 import type { AlertFacts, AlertOrganization } from "../src/alerts/message.ts";
 
 const red = 0xed_42_45;
 const green = 0x57_f2_87;
 const grey = 0x99_aa_b5;
 
-const failedAt = new Date("2026-11-28T09:00:00.000Z");
-const recoveredAt = new Date("2026-11-28T12:12:00.000Z");
+const failedAt = new Date("2026-11-28T07:33:12.000Z");
+const recoveredAt = new Date("2026-11-28T09:23:40.000Z");
 const link = "https://admin.grasp.test/organizations/acme/setup";
-const acme: AlertOrganization = {
-  name: "Acme",
-  channel: "beta",
-  pinnedReleaseId: null,
-};
+const acme: AlertOrganization = { name: "Acme" };
+
+/** The env a message is built for: staging, on its own hostname. */
+const staging = { ...env, STAGE: "staging", ADMIN_HOST: "admin.grasp.test" };
 
 /** An alert of `event`, as a delivery lays it out: Acme's, on staging. */
 const factsOf = (
@@ -32,18 +33,15 @@ const factsOf = (
   ...given,
 });
 
+/** The card Discord shows of `facts`, alone. */
+const embed = (facts: AlertFacts): DiscordEmbed => embedOf(cardOf([facts]));
+
 const deployFailed: AlertEvent = {
   kind: "deploy_failed",
   clientId: "acme",
   releaseId: "26.11.7",
   code: "release_rolled_back",
 };
-
-/** A card's fields by name. */
-const fieldsOf = (embed: DiscordEmbed) =>
-  Object.fromEntries(
-    embed.fields.map(({ name, value, inline }) => [name, { value, inline }])
-  );
 
 /** `text` as Discord shows it: each escape its character. */
 const shown = (text: string) =>
@@ -53,6 +51,15 @@ const shown = (text: string) =>
 const unescaped = (text: string) =>
   /[*_~`|<>#+\-[\]()@:]/u.test(text.replaceAll(/\\./gu, ""));
 
+/** `embed` as a reader sees it: its title, description and fields unescaped. */
+const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
+  title: shown(title),
+  description: shown(description),
+  fields: fields.map(({ name, value }) => `${name}: ${shown(value)}`),
+  color,
+  url,
+});
+
 /** `post`'s cards; fails the test when it went as a plain message. */
 const embedsOf = (post: ReturnType<typeof discordPostOf>) => {
   if (post.embeds === undefined) {
@@ -60,14 +67,6 @@ const embedsOf = (post: ReturnType<typeof discordPostOf>) => {
   }
   return post.embeds;
 };
-
-/** What a plain message is built from, around `facts`. */
-const messageWith = (alerts: AlertFacts[]) => ({
-  subject: "Acme: deploy of 26.11.7 failed",
-  text: "The deploy of release 26.11.7 to Acme (acme) failed (release_rolled_back).",
-  link,
-  alerts,
-});
 
 /** `run`, with the plain post's warning kept out of the test output. */
 const quietly = <T>(run: () => T): T => {
@@ -82,142 +81,276 @@ const quietly = <T>(run: () => T): T => {
 };
 
 describe("the Discord alert card", () => {
-  it("lays a failed deploy out in red: what and to what, the organization, release, channel, code, since when, the stage and its Setup", () => {
-    const embed = embedOf(factsOf(deployFailed));
-
-    expect(embed).toStrictEqual({
-      title: "Deploy failed: Acme",
-      description: `Retry it on its Setup once what stopped it is fixed.\n\n[Open in admin](${link})`,
-      url: link,
-      color: red,
-      fields: [
-        { name: "Organization", value: "Acme\n`acme`", inline: true },
-        { name: "Release", value: "26.11.7", inline: true },
-        { name: "Channel", value: "Beta", inline: true },
-        {
-          name: "Failure code",
-          value: "`release_rolled_back`",
-          inline: false,
-        },
-        {
-          name: "Since",
-          value: `<t:${failedAt.getTime() / 1000}:R>`,
-          inline: true,
-        },
-        { name: "Stage", value: "staging", inline: true },
-      ],
-      footer: { text: "Grasp admin · staging" },
-      timestamp: "2026-11-28T09:00:00.000Z",
-    });
-  });
-
-  it("lays a recovery out in green, with how long it was failing and no code", () => {
-    const embed = embedOf(
+  it("says a release the import refused for its manifest's size in plain words, its code beside it, and when it's tried next", () => {
+    const card = embed(
       factsOf(
         {
-          kind: "deployed",
-          clientId: "acme",
-          releaseId: "26.11.8",
-          failedAt: failedAt.getTime(),
+          kind: "import_failed",
+          releaseId: "26.11.952",
+          code: "manifest_too_large",
+          message:
+            "releases/26.11.952/manifest.json is 1636315 bytes; expected at most 1900000",
+          // The run started at 07:33:00, and tries it again 50 s later.
+          retryAt: Date.UTC(2026, 10, 28, 7, 33, 50),
         },
-        {
-          at: recoveredAt,
-          organization: { ...acme, pinnedReleaseId: "26.11.8" },
-        }
+        { link: "https://admin.grasp.test/platform/releases" }
       )
     );
 
-    expect({
-      title: embed.title,
-      color: embed.color,
-      fields: fieldsOf(embed),
-      timestamp: embed.timestamp,
-    }).toStrictEqual({
-      title: "Deploy recovered: Acme",
-      color: green,
-      fields: {
-        Organization: { value: "Acme\n`acme`", inline: true },
-        Release: { value: "26.11.8", inline: true },
-        Channel: { value: "Beta (pinned)", inline: true },
-        "Failing for": { value: "3 hours 12 minutes", inline: true },
-        Stage: { value: "staging", inline: true },
-      },
-      timestamp: "2026-11-28T12:12:00.000Z",
+    expect(read(card)).toStrictEqual({
+      title: "Release didn't import: 26.11.952",
+      description: [
+        "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.",
+        "It is tried again automatically, next at 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "[Open in the admin dashboard](https://admin.grasp.test/platform/releases)",
+      ].join("\n\n"),
+      fields: ["Code: `manifest_too_large`", "Stage: staging"],
+      color: red,
+      url: "https://admin.grasp.test/platform/releases",
     });
+    // No footer and no timestamp: Discord shows when the message came.
+    expect(Object.keys(card)).toStrictEqual([
+      "title",
+      "description",
+      "url",
+      "color",
+      "fields",
+    ]);
   });
 
-  it("titles a release's failure and import by the release, and names the organization by its id when the admin doesn't hold it", () => {
-    const failed = embedOf(
+  it("says a failure the import didn't name by its message, with no code", () => {
+    const card = embed(
       factsOf({
         kind: "import_failed",
-        releaseId: "26.11.7",
-        code: "manifest_mismatch",
-        attempt: 3,
+        releaseId: "26.11.953",
+        message: "Unexpected end of input",
+        retryAt: failedAt.getTime() + 50_000,
       })
     );
-    const imported = embedOf(
+
+    expect(read(card).description.split("\n\n")[0]).toBe(
+      "26.11.953 didn't import at 07:33 UTC. It failed with this error: Unexpected end of input"
+    );
+    expect(read(card).fields).toStrictEqual(["Stage: staging"]);
+  });
+
+  it("says a release imported after failing in one sentence, with the stage alone beside it", () => {
+    const card = embed(
       factsOf(
         {
           kind: "imported",
-          releaseId: "26.11.7",
-          failedAt: failedAt.getTime() - 90_000,
+          releaseId: "26.11.952",
+          failedAt: failedAt.getTime(),
         },
-        { link: null }
+        { at: recoveredAt, link: null }
       )
     );
-    const unknown = embedOf(factsOf(deployFailed, { organization: null }));
 
-    expect({
-      failed: [failed.title, failed.color, Object.keys(fieldsOf(failed))],
-      imported: [
-        imported.title,
-        imported.color,
-        fieldsOf(imported)["Failing for"]?.value,
-        imported.url,
-        imported.description,
-      ],
-      unknown: [unknown.title, fieldsOf(unknown).Organization?.value],
-    }).toStrictEqual({
-      failed: [
-        "Release didn't import: 26.11.7",
-        red,
-        ["Release", "Attempt", "Failure code", "Since", "Stage"],
-      ],
-      imported: [
-        "Release imported: 26.11.7",
-        green,
-        "1 minute",
-        undefined,
-        "It imported after failing before.",
-      ],
-      unknown: ["Deploy failed: acme", "`acme`"],
+    expect(read(card)).toStrictEqual({
+      title: "Release imported: 26.11.952",
+      description:
+        "26.11.952 imported at 09:23 UTC, after failing for 1 hour 50 minutes.\n\nNobody needs to do anything.",
+      fields: ["Stage: staging"],
+      color: green,
+      url: undefined,
     });
   });
 
-  it("says a recovery failed for under a minute when its failure seems later, as a clock that drifted has it", () => {
-    const embed = embedOf(
-      factsOf({
-        kind: "imported",
-        releaseId: "26.11.7",
-        failedAt: failedAt.getTime() + 60_000,
-      })
+  it("puts releases of one kind on one card, a line each, with what they share", () => {
+    const recovered = (releaseId: string, minutes: number) =>
+      factsOf(
+        {
+          kind: "imported",
+          releaseId,
+          failedAt: recoveredAt.getTime() - minutes * 60_000,
+        },
+        { at: recoveredAt, link: null }
+      );
+    const card = embedOf(
+      cardOf([recovered("26.11.952", 110), recovered("26.11.953", 55)])
     );
 
-    expect(fieldsOf(embed)["Failing for"]?.value).toBe("under a minute");
+    expect(read(card)).toStrictEqual({
+      title: "Releases imported: 26.11.952, 26.11.953",
+      description: [
+        "26.11.952 imported at 09:23 UTC, after failing for 1 hour 50 minutes.\n26.11.953 imported at 09:23 UTC, after failing for 55 minutes.",
+        "Nobody needs to do anything.",
+      ].join("\n\n"),
+      fields: ["Stage: staging"],
+      color: green,
+      url: undefined,
+    });
+  });
+
+  it("says a failed deploy, why in the Setup page's words, and that someone retries it there", () => {
+    expect(read(embed(factsOf(deployFailed)))).toStrictEqual({
+      title: "Deploy failed: Acme",
+      description: [
+        "The deploy of 26.11.7 to Acme failed at 07:33 UTC. It failed its probe once live, so it was rolled back to the release before on its own: look at the release before releasing it again.",
+        "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+        `[Open in the admin dashboard](${link})`,
+      ].join("\n\n"),
+      fields: [
+        "Organization ID: `acme`",
+        "Code: `release_rolled_back`",
+        "Stage: staging",
+      ],
+      color: red,
+      url: link,
+    });
+  });
+
+  it("says each other kind plainly: what happened, when, why, and whether someone must act", () => {
+    const kinds: AlertFacts[] = [
+      factsOf({
+        kind: "deployed",
+        clientId: "acme",
+        releaseId: "26.11.8",
+        failedAt: failedAt.getTime() - 192 * 60_000,
+      }),
+      factsOf({
+        kind: "restore_refused",
+        clientId: "acme",
+        releaseId: "26.11.7",
+        code: "probe_release_mismatch",
+      }),
+      factsOf({
+        kind: "restore_failed",
+        clientId: "acme",
+        releaseId: "26.11.7",
+        code: "probe_unanswered",
+      }),
+      factsOf({
+        kind: "deploy_set_aside",
+        clientId: "acme",
+        releaseId: "26.11.7",
+        code: "cloudflare_500_10013",
+        since: failedAt.getTime() - 3_600_000,
+      }),
+      factsOf({
+        kind: "rollout_halted",
+        rolloutId: "r-1",
+        channel: "stable",
+        releaseId: "26.11.7",
+        done: 4,
+        failed: 3,
+        since: Date.UTC(2026, 10, 27, 22, 10),
+      }),
+      factsOf({
+        kind: "rollout_blocked",
+        until: failedAt.getTime() + 5 * 60_000,
+      }),
+    ];
+
+    expect(
+      kinds.map((facts) => {
+        const { title, description, fields, color } = read(embed(facts));
+        return {
+          title,
+          description: description.split("\n\n").slice(0, 2),
+          fields,
+          color,
+        };
+      })
+    ).toStrictEqual([
+      {
+        title: "Deploy recovered: Acme",
+        description: [
+          "Acme deployed 26.11.8 at 07:33 UTC, after failing for 3 hours 12 minutes.",
+          "Nobody needs to do anything.",
+        ],
+        fields: ["Organization ID: `acme`", "Stage: staging"],
+        color: green,
+      },
+      {
+        title: "Urgent: deploy failed, restore refused: Acme",
+        description: [
+          "The deploy of 26.11.7 to Acme failed at 07:33 UTC, and going back to the release before was refused: that release can't open what this one stored. Core answered the probe as another release than the one deployed, or as none.",
+          "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          "Code: `probe_release_mismatch`",
+          "Stage: staging",
+        ],
+        color: red,
+      },
+      {
+        title: "Urgent: deploy and restore failed: Acme",
+        description: [
+          "The deploy of 26.11.7 to Acme failed at 07:33 UTC, and putting the release before back failed too. Core didn't answer the admin's signed probe, as a core from a release before the probe doesn't.",
+          "It may serve nothing. Someone needs to look at its Setup page now.",
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          "Code: `probe_unanswered`",
+          "Stage: staging",
+        ],
+        color: red,
+      },
+      {
+        title: "Set aside from its rollout: Acme",
+        description: [
+          "Acme was set aside from the rollout of 26.11.7 at 07:33 UTC: its deploys kept failing for a reason in the platform, not in the release. Cloudflare refused a call: its status and error codes are in the code.",
+          "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          "Code: `cloudflare_500_10013`",
+          "Stage: staging",
+        ],
+        color: red,
+      },
+      {
+        title: "Rollout halted: Stable 26.11.7",
+        description: [
+          "The Stable rollout of 26.11.7 halted at 07:33 UTC: 3 organizations failed on it since 27 Nov 22:10 UTC, and 4 are done.",
+          "Nothing new starts on Stable until someone resumes the rollout or promotes another release on the Platform page.",
+        ],
+        fields: ["Stage: staging"],
+        color: red,
+      },
+      {
+        title: "Rollouts paused: Cloudflare's rate limit",
+        description: [
+          "Cloudflare refused the deployer token at 07:33 UTC for making too many requests, so no organization starts deploying until 07:38 UTC.",
+          "Deploys under way wait it out and go on by themselves. Nobody needs to do anything.",
+        ],
+        fields: ["Stage: staging"],
+        color: red,
+      },
+    ]);
+  });
+
+  it("shows a code only when it is one: never an error's class name or a sentence", () => {
+    const codes = [
+      "Error",
+      "TypeError",
+      "The manifest is broken",
+      "unexpected",
+    ];
+
+    expect(
+      codes.map((code) =>
+        read(embed(factsOf({ ...deployFailed, code }))).fields.find((field) =>
+          field.startsWith("Code:")
+        )
+      )
+    ).toStrictEqual([undefined, undefined, undefined, "Code: `unexpected`"]);
   });
 
   it("marks a test three ways: its title, grey, and its first line", () => {
-    const embed = embedOf(factsOf(deployFailed, { test: true }));
+    const card = embed(factsOf(deployFailed, { test: true }));
 
     expect({
-      title: embed.title,
-      color: embed.color,
-      first: embed.description.split("\n")[0],
+      title: card.title,
+      color: card.color,
+      first: card.description.split("\n")[0],
     }).toStrictEqual({
       title: "Test: Deploy failed: Acme",
       color: grey,
       first:
-        "**A test, sent by hand from the admin: no organization is affected and nothing failed.**",
+        "**A test, sent by hand from the admin dashboard: no organization is affected and nothing failed.**",
     });
   });
 
@@ -235,152 +368,95 @@ describe("the Discord alert card", () => {
       "- list",
       "back\\slash",
       "two\nlines\r\nand\ttabs",
-      "\u202Ereversed\u202C order",
+      "‮reversed‬ order",
     ];
     const cards = hostile.map((name) => {
-      const embed = embedOf(
-        factsOf(deployFailed, { organization: { ...acme, name } })
-      );
-      const [shownName] = (fieldsOf(embed).Organization?.value ?? "").split(
-        "\n"
-      );
+      const card = embed(factsOf(deployFailed, { organization: { name } }));
+      const [line = ""] = card.description.split("\n\n");
       return {
-        title: embed.title.slice("Deploy failed: ".length),
-        name: shownName ?? "",
+        title: card.title.slice("Deploy failed: ".length),
+        line,
       };
     });
 
     expect(
-      cards.map(({ title, name }) => ({
+      cards.map(({ title, line }) => ({
         title: [shown(title), unescaped(title)],
-        name: [shown(name), unescaped(name)],
+        line: unescaped(line),
       }))
     ).toStrictEqual(
       hostile.map((name) => {
-        const line = name.replaceAll(/[\s\u202A-\u202E]+/gu, " ").trim();
-        return { title: [line, false], name: [line, false] };
+        const one = name.replaceAll(/[\s‪-‮]+/gu, " ").trim();
+        return { title: [one, false], line: false };
       })
     );
-    expect(cards[0]?.name).toBe("\\@everyone");
-    expect(cards[3]?.name).toBe("\\[x\\]\\(http\\://evil.test\\)");
+    expect(cards[0]?.title).toBe("\\@everyone");
+    expect(cards[3]?.title).toBe("\\[x\\]\\(http\\://evil.test\\)");
   });
 
-  it("shows a code as inline code on one line, a backtick in it unable to end it", () => {
-    const embed = embedOf(
+  it("shows an id as inline code on one line, a backtick in it unable to end it, and escapes what isn't a code in the line", () => {
+    const card = embed(
       factsOf({
         ...deployFailed,
-        code: "`@everyone` <@1> **x**\nmore",
+        clientId: "`@everyone` <@1>\nmore",
+        code: "`x`_y",
       })
     );
 
-    expect(fieldsOf(embed)["Failure code"]?.value).toBe(
-      "`ˋ@everyoneˋ <@1> **x** more`"
-    );
+    expect({
+      id: card.fields[0]?.value,
+      line: unescaped(card.description.split("\n\n")[0] ?? ""),
+    }).toStrictEqual({ id: "`ˋ@everyoneˋ <@1> more`", line: false });
   });
 
-  it("cuts a title and a field at Discord's limits, never inside an escape", () => {
-    const long = embedOf(
+  it("cuts a title at Discord's limit, never inside an escape", () => {
+    const long = embed(
+      factsOf(deployFailed, { organization: { name: "a".repeat(2000) } })
+    );
+    const escaped = embed(
       factsOf(deployFailed, {
-        organization: { ...acme, name: "a".repeat(2000) },
+        organization: { name: "*".repeat(2000) },
+        test: true,
       })
     );
-    const escaped = embedOf(
-      factsOf(
-        { ...deployFailed, code: "c".repeat(2000) },
-        { organization: { ...acme, name: "*".repeat(2000) }, test: true }
-      )
-    );
-    const organization = fieldsOf(escaped).Organization?.value ?? "";
-    const [name] = organization.split("\n");
 
     expect({
       title: [long.title.length, long.title.endsWith("a…")],
-      field: [
-        (fieldsOf(long).Organization?.value ?? "").length,
-        fieldsOf(long).Organization?.value.endsWith("a…\n`acme`"),
-      ],
       escapedTitle: [
         escaped.title.length <= 256,
         escaped.title.startsWith("Test: Deploy failed: \\*"),
         escaped.title.endsWith("\\*…"),
       ],
-      escapedField: [
-        organization.length <= 1024,
-        name?.endsWith("\\*…"),
-        organization.endsWith("\n`acme`"),
-      ],
-      code: (fieldsOf(escaped)["Failure code"]?.value ?? "").length,
     }).toStrictEqual({
       title: [256, true],
-      field: [1024, true],
       escapedTitle: [true, true, true],
-      escapedField: [true, true, true],
-      code: 1024,
     });
   });
 
-  it("posts a message's alerts as cards, up to Discord's ten", () => {
-    const post = discordPostOf(
-      messageWith([
-        factsOf(deployFailed, { test: true }),
-        factsOf(
-          {
-            kind: "deployed",
-            clientId: "acme",
-            releaseId: "26.11.8",
-            failedAt: failedAt.getTime(),
-          },
-          { at: recoveredAt, test: true }
-        ),
-      ])
-    );
-
-    expect(embedsOf(post).map(({ title }) => title)).toStrictEqual([
-      "Test: Deploy failed: Acme",
-      "Test: Deploy recovered: Acme",
-    ]);
-  });
-
-  it("falls back to the plain message, its subject in bold and escaped, when the cards can't be built or break a limit", () => {
-    const broken = quietly(() =>
-      discordPostOf(
-        messageWith([factsOf(deployFailed, { at: new Date(Number.NaN) })])
-      )
-    );
+  it("falls back to the plain message, its subject in bold and escaped, when the cards break a limit", () => {
+    const message = messageOf(staging, [factsOf(deployFailed)]);
+    const card = cardOf([factsOf(deployFailed)]);
     const eleven = quietly(() =>
-      discordPostOf(
-        messageWith(Array.from({ length: 11 }, () => factsOf(deployFailed)))
-      )
-    );
-    // Five cards of a name at a field's limit: over 6000 characters in all.
-    const heavy = quietly(() =>
-      discordPostOf(
-        messageWith(
-          Array.from({ length: 5 }, () =>
-            factsOf(deployFailed, {
-              organization: { ...acme, name: "n".repeat(1100) },
-            })
-          )
-        )
-      )
+      discordPostOf({
+        ...message,
+        cards: Array.from({ length: 11 }, () => card),
+      })
     );
     const hostile = quietly(() =>
       discordPostOf({
-        ...messageWith([]),
+        ...message,
+        cards: [],
         subject: "@everyone [x](http://evil.test): deploy failed",
       })
     );
-    const plainContent = `**Acme\\: deploy of 26.11.7 failed**\nThe deploy of release 26.11.7 to Acme \\(acme\\) failed \\(release\\_rolled\\_back\\).\n${link}`;
 
     expect({
-      broken,
-      eleven,
-      heavy,
+      cards: embedsOf(discordPostOf(message)).length,
+      eleven: eleven.content?.split("\n")[0],
       hostile: hostile.content?.split("\n")[0],
     }).toStrictEqual({
-      broken: { content: plainContent },
-      eleven: { content: plainContent },
-      heavy: { content: plainContent },
+      cards: 1,
+      eleven: "**\\[staging\\] Deploy failed\\: Acme**",
       hostile:
         "**\\@everyone \\[x\\]\\(http\\://evil.test\\)\\: deploy failed**",
     });
