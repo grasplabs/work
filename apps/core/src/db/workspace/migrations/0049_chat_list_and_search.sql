@@ -5,19 +5,19 @@
 -- the release before, which reads them for up to 15 minutes after the
 -- deploy, and are dropped in a later release (expand, then contract).
 -- A deletion under way (`chat_deletes`) stays, and finishes by itself.
--- contract: delete rows chat_file_parts: release 26.11.960 removed the last use
--- contract: delete rows chat_files: release 26.11.960 removed the last use
--- contract: delete rows chat_search_text: release 26.11.960 removed the last use
--- contract: delete rows chat_messages: release 26.11.960 removed the last use
--- contract: delete rows chat_sources: release 26.11.960 removed the last use
--- contract: delete rows chat_documents: release 26.11.960 removed the last use
--- contract: delete rows chat_run_sources: release 26.11.960 removed the last use
--- contract: delete rows chat_code_runs: release 26.11.960 removed the last use
--- contract: delete rows chat_tool_events: release 26.11.960 removed the last use
--- contract: delete rows chat_build_jobs: release 26.11.960 removed the last use
--- contract: delete rows held_app_calls: release 26.11.960 removed the last use
--- contract: delete rows chat_request_keys: release 26.11.960 removed the last use
--- contract: delete rows brain_capture_intents: release 26.11.960 removed the last use
+-- contract: delete rows chat_file_parts: release 26.11.969 removed the last use
+-- contract: delete rows chat_files: release 26.11.969 removed the last use
+-- contract: delete rows chat_search_text: release 26.11.969 removed the last use
+-- contract: delete rows chat_messages: release 26.11.969 removed the last use
+-- contract: delete rows chat_sources: release 26.11.969 removed the last use
+-- contract: delete rows chat_documents: release 26.11.969 removed the last use
+-- contract: delete rows chat_run_sources: release 26.11.969 removed the last use
+-- contract: delete rows chat_code_runs: release 26.11.969 removed the last use
+-- contract: delete rows chat_tool_events: release 26.11.969 removed the last use
+-- contract: delete rows chat_build_jobs: release 26.11.969 removed the last use
+-- contract: delete rows held_app_calls: release 26.11.969 removed the last use
+-- contract: delete rows chat_request_keys: release 26.11.969 removed the last use
+-- contract: delete rows brain_capture_intents: release 26.11.969 removed the last use
 -- The tables of a chat's own drafts (empty since 0048, as nothing writes
 -- them) still name their chats: emptied again before those go.
 -- contract: delete rows chat_draft_files: release 26.11.414 removed the last use
@@ -25,7 +25,7 @@
 -- contract: delete rows chat_draft_contents: release 26.11.414 removed the last use
 -- contract: delete rows chat_draft_versions: release 26.11.414 removed the last use
 -- contract: delete rows chat_drafts: release 26.11.414 removed the last use
--- contract: delete rows chats: release 26.11.960 removed the last use
+-- contract: delete rows chats: release 26.11.969 removed the last use
 CREATE TABLE `chat_search_rows` (
 	`rowid` integer PRIMARY KEY NOT NULL,
 	`chat_id` text NOT NULL,
