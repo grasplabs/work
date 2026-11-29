@@ -697,7 +697,10 @@ const answer = async (
     // The whole conversation, as a turn's brief has it: before this
     // session too, on a resume. Quotes are checked in this session's alone.
     lines: [...asked.before, ...heard.lines.slice(0, lastAnswer + 1)],
+    // Written down after each answer here, not a part at a time.
+    since: 0,
     facts: asked.facts,
+    covered: asked.covered,
     // The part they answered in, as a turn's brief has it.
     phase: heard.answeredIn ?? asked.phase,
     minutes: asked.minutes,

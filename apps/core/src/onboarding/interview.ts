@@ -22,6 +22,7 @@ import {
   waitsForMore,
 } from "@grasp-os/shared/interview-turn";
 import type {
+  EarlyNext,
   InterviewEvent,
   InterviewTurnRequest,
   TurnEvent,
@@ -36,7 +37,7 @@ import type { ModelCall } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { interviewerText } from "./interviewer-text.ts";
+import { interviewerText, notesText } from "./interviewer-text.ts";
 import { stephenVersion } from "./lab-marks.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { stillOpen } from "./still-open.ts";
@@ -44,13 +45,18 @@ import { onboardingStore } from "./store.ts";
 import type { Took, TurnContext } from "./store.ts";
 
 // One turn of someone's interview, `POST /api/interview/turn`, on their own
-// link: Stephen's next line as soon as it is written, and what he writes
-// down from what was just said. Two models through the model gateway, side
-// by side: the deployment's quick one says his line, in plain named lines,
-// because whoever he talks to is waiting for it; its careful one writes
-// down what was said, as checked JSON, once his line is out, because
-// nobody waits for that and it is what the interview is for. Ported from
-// the prototype (grasplabs/prototype, packages/grasp: worker/interview.ts).
+// link: Stephen's next line as soon as it is written, and, now and then,
+// what was said written down. The deployment's quick model says his line,
+// in plain named lines, because whoever he talks to is waiting for it; with
+// it, he marks what of what is still open their answer gave (`COVERED`), so
+// what he asks next never waits for notes. Its careful one writes down what
+// was said, as checked JSON, a part at a time (`writePart`): once his line
+// goes to another part or to the read-back, or a few answers went
+// unwritten, from the person's lines not written down yet (`since`), after
+// his line is out, because nobody waits for that. In the read-back, and
+// when they are back to add something, it writes down each answer. Ported
+// from the prototype (grasplabs/prototype, packages/grasp:
+// worker/interview.ts).
 //
 // What it must not do, from the threat model (GRA-307), and what stops it:
 //
@@ -77,6 +83,20 @@ const purpose = "onboarding.interview";
 const lineTokens = 400;
 /** The most the notes' model writes: the facts of one answer. */
 const notesTokens = 4000;
+/** The most the notes of a part write: the facts of a few answers. */
+const partNotesTokens = 8000;
+/**
+ * How many answers may go unwritten within a part before they are
+ * written down anyway: the read-back waits for at most the last few.
+ */
+const notesEvery = 4;
+/** How often a turn whose notes are still being written says it is still there: well within the page's patience. */
+const aliveMs = 5000;
+/**
+ * How long the notes of a part may take, each try: two tries stay within
+ * what the page waits for them before the read-back (loop.ts `writtenWaitMs`).
+ */
+const partNotesMs = 25_000;
 
 /**
  * A turn as Stephen is asked for it: the page's request, without the link
@@ -118,7 +138,7 @@ const openOf = (turn: Situation, kind: TurnContext["kind"]): string[] => {
   if (turn.phase === "readback" || turn.adding) {
     return [];
   }
-  const open = stillOpen(kind, turn.facts, turn.phase);
+  const open = stillOpen(kind, turn.covered, turn.phase);
   // In the part about AI nothing is listed, and he is not sent on either:
   // the one follow-up his script allows there is his to ask.
   if (open.length === 0 && turn.phase === "you") {
@@ -126,31 +146,21 @@ const openOf = (turn: Situation, kind: TurnContext["kind"]): string[] => {
   }
   return [
     "",
-    "What is still open, most important first:",
+    "What is still open, most important first, as it stood before their last answer:",
     open.length === 0
       ? "Nothing: go to the read-back."
-      : open.map((each) => `- ${each}`).join("\n"),
+      : open.map(({ key, ask }) => `- [${key}] ${ask}`).join("\n"),
   ];
 };
 
 /** What of a turn tells where the interview stands, without its conversation. */
 export type Situation = Pick<
   TurnAsked,
-  "phase" | "minutes" | "adding" | "facts"
+  "phase" | "minutes" | "adding" | "facts" | "covered"
 >;
 
-/**
- * Where the interview stands, as Stephen is told it: who he talks to and
- * about what, what Grasp knows already, how long it has run, what he
- * wrote down and what is still open. Who they are comes from the store.
- * The first part of every turn's brief (`briefOf`), and what a live voice
- * session is told, and told again after each answer (voice.ts).
- */
-export const situationOf = (
-  turn: Situation,
-  context: TurnContext,
-  company: string
-): string[] => {
+/** Who they are and what the interview is about, as Stephen and the notes are told it. */
+const aboutOf = (context: TurnContext, company: string): string[] => {
   const { name, team, lead, work, kind, known } = context;
   const toLearn =
     work === ""
@@ -169,29 +179,50 @@ export const situationOf = (
       ? "The work to learn about: everything the team does, and who does which."
       : toLearn,
     ...(known === "" ? [] : ["", "What Grasp knows already:", known]),
-    `Minutes since they pressed start: ${turn.minutes.toFixed(1)}. The part you were in: ${turn.phase}.`,
-    ...(kind === "own" &&
-    turn.phase === "week" &&
-    turn.minutes > weekPartMinutes
-      ? [
-          "Part 2 has taken more than 4 minutes. Your next line starts part 3: name the piece you now look at up close, and ask about it.",
-        ]
-      : []),
-    ...(turn.adding
-      ? [
-          "They agreed to everything you wrote down before, and are back to add something: stay with that, then read back only what is new.",
-        ]
-      : []),
-    "",
-    "What you wrote down so far:",
-    turn.facts.length === 0
-      ? "(nothing yet)"
-      : turn.facts
-          .map((fact) => `- [${fact.id}] ${fact.tag}: ${fact.text}`)
-          .join("\n"),
-    ...openOf(turn, kind),
   ];
 };
+
+/** What was written down so far, by id, as it is told; none while nothing is. */
+const writtenOf = (facts: Situation["facts"]): string[] =>
+  facts.length === 0
+    ? []
+    : [
+        "",
+        "What was written down so far:",
+        facts
+          .map((fact) => `- [${fact.id}] ${fact.tag}: ${fact.text}`)
+          .join("\n"),
+      ];
+
+/**
+ * Where the interview stands, as Stephen is told it: who he talks to and
+ * about what, what Grasp knows already, how long it has run, what was
+ * written down and what is still open. Who they are comes from the store.
+ * The first part of every turn's brief (`briefOf`), and what a live voice
+ * session is told, and told again after each answer (voice.ts).
+ */
+export const situationOf = (
+  turn: Situation,
+  context: TurnContext,
+  company: string
+): string[] => [
+  ...aboutOf(context, company),
+  `Minutes since they pressed start: ${turn.minutes.toFixed(1)}. The part you were in: ${turn.phase}.`,
+  ...(context.kind === "own" &&
+  turn.phase === "week" &&
+  turn.minutes > weekPartMinutes
+    ? [
+        "Part 2 has taken more than 4 minutes. Your next line starts part 3: name the piece you now look at up close, and ask about it.",
+      ]
+    : []),
+  ...(turn.adding
+    ? [
+        "They agreed to everything you wrote down before, and are back to add something: stay with that, then read back only what is new.",
+      ]
+    : []),
+  ...writtenOf(turn.facts),
+  ...openOf(turn, context.kind),
+];
 
 /**
  * What Stephen is told for one turn: where the interview stands
@@ -222,6 +253,35 @@ export const briefOf = (
     `What just happened: ${happenedOf(turn, context.name)[turn.event]}`,
   ].join("\n");
 };
+
+/** Marks a line of theirs that is not written down yet, for the notes of a part. */
+const unwrittenMark = "»";
+
+/**
+ * What the notes of a part are told: who the interview is with, what was
+ * written down so far, and the whole conversation, with each line of
+ * theirs from `since` on marked as not written down yet.
+ */
+export const notesBriefOf = (
+  turn: TurnAsked,
+  context: TurnContext,
+  company: string
+): string => {
+  const self = interviewerNames.stephen;
+  return [
+    ...aboutOf(context, company),
+    ...writtenOf(turn.facts),
+    "",
+    `The conversation, with their answers not written down yet marked ${unwrittenMark}:`,
+    ...turn.lines.map(
+      (line, at) =>
+        `${line.from === "person" && at >= turn.since ? `${unwrittenMark} ` : ""}${line.from === "stephen" ? self : context.name}: ${answerOf(line.text.replaceAll(unwrittenMark, ""))}${line.file === undefined ? "" : ` [shared a file called "${fileCalled(line.file)}"]`}`
+    ),
+  ].join("\n");
+};
+
+/** What the notes of a part are told last. */
+const onlyPartNotes = `Answer only with what you write down from their answers marked ${unwrittenMark}: the facts, and the changes to facts from before. When they said nothing new about the work, both are empty.`;
 
 /** Why a turn went wrong, as the page is told it. */
 export class TurnFailedError extends Error {
@@ -291,6 +351,8 @@ interface Turn {
   requestId: string;
   system: string;
   brief: string;
+  /** What the notes of a part are told (`notesBriefOf`). */
+  notesBrief: string;
   quick: string;
   careful: string;
   signal: AbortSignal;
@@ -381,6 +443,49 @@ export const write = async (
   }
 };
 
+/**
+ * Asks the notes' model to write down a part of the interview: the
+ * person's lines from `since` on, with a short text of its own
+ * (`notesText`). Asked once more of the quick model when the careful one
+ * fails: notes that never come are written down with the next part.
+ */
+const writePart = async (held: Turn): Promise<unknown> => {
+  const { env, turn, notesBrief, signal, count, careful, quick } = held;
+  const { text: system } = await notesText(turn.locale);
+  const ask = async (model: string): Promise<unknown> => {
+    const { output, usage } = await models(env).call({
+      ...session(model),
+      system,
+      input: `${notesBrief}\n\n${onlyPartNotes}`,
+      schema: notesSchema,
+      maxTokens: partNotesTokens,
+      timeoutMs: partNotesMs,
+      signal,
+    } satisfies ModelCall<unknown>);
+    count({
+      purpose: "interviews",
+      model,
+      tokensIn: usage.inputTokens,
+      tokensCached: usage.cacheRead,
+      tokensOut: usage.outputTokens,
+    });
+    return output;
+  };
+  try {
+    try {
+      return await ask(careful);
+    } catch (error) {
+      if (signal.aborted || careful === quick) {
+        throw error;
+      }
+      return await ask(quick);
+    }
+  } catch (error) {
+    const code = modelErrors.codeOf(error);
+    throw code === undefined ? lostThread() : refusalOf(code);
+  }
+};
+
 /** A promise's outcome, kept to be looked at later: started early, it never goes unhandled. */
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
@@ -395,22 +500,92 @@ const settled = async (promise: Promise<unknown>): Promise<Settled> => {
 /** For a line nobody hears as it is written: the one asked again. */
 const unheard = (): void => undefined;
 
+/** One of the person's lines from `since` on, by where it stands in the turn's lines. */
+interface Unwritten {
+  text: string;
+  typed?: boolean;
+  at: number;
+}
+
+/** The person's lines from `since` on: what the notes of a part write down. */
+const unwrittenOf = ({ lines, since }: TurnAsked): Unwritten[] =>
+  lines.flatMap(({ from, text, typed }, at) =>
+    from === "person" && at >= since
+      ? [{ text, ...(typed === true ? { typed } : {}), at }]
+      : []
+  );
+
+/**
+ * Whether the notes of a part are written in this turn: his line goes to
+ * another part, to the read-back or to the end, or a few answers went
+ * unwritten (`notesEvery`).
+ */
+const partEnds = (
+  turn: TurnAsked,
+  unwritten: number,
+  next: EarlyNext | null
+): boolean =>
+  unwritten > 0 &&
+  (unwritten >= notesEvery ||
+    next?.wants === "readback" ||
+    next?.wants === "end" ||
+    (next !== null && next.phase !== null && next.phase !== turn.phase));
+
 /**
  * One turn: the line as soon as it is written (its first short sentence
  * even sooner, then where the interview goes), what was written down once
  * the line is out, then the whole turn checked. A line the model declines
  * is asked once more of the careful one; anything else that fails is the
- * page's to try again.
+ * page's to try again. In the read-back and when they are back to add
+ * something, each answer is written down, and notes that fail fail the
+ * turn, as the read-back is where they are put right; otherwise a part at
+ * a time (`partEnds`), and notes that fail leave the turn as it is: what
+ * they would have held is written down with the next part.
  */
 const holdTurn = async (held: Turn): Promise<void> => {
   const { turn, quick, careful, send, requestId } = held;
+  const perAnswer = turn.event === "readback" || turn.adding;
+  const unwritten = perAnswer ? [] : unwrittenOf(turn);
   let opened = false;
   let early = false;
   let steered = false;
-  let notes: Promise<Settled> | null = null;
-  const writeNotes = async (): Promise<Settled> => {
-    notes ??= settled(write(held, careful));
-    return await notes;
+  const noting: { notes: Promise<Settled> | null; readsBack: boolean } = {
+    notes: null,
+    readsBack: false,
+  };
+  const writeNotes = (): void => {
+    if (noting.notes !== null) {
+      return;
+    }
+    send({ noting: true });
+    // Nothing else comes while they are written: the page hears it is
+    // still there, by being told again.
+    const alive = setInterval(() => {
+      send({ noting: true });
+    }, aliveMs);
+    noting.notes = (async () => {
+      try {
+        return await settled(
+          perAnswer ? write(held, careful) : writePart(held)
+        );
+      } finally {
+        clearInterval(alive);
+      }
+    })();
+  };
+  /** Once his line is out and where it goes is known: the notes, when this turn writes them. */
+  const noteAfter = (written: string, next: EarlyNext | null): void => {
+    // He waits for the rest, or says nothing: nothing is written down yet.
+    if (
+      waitsForMore(written) ||
+      (!perAnswer && earlyPlainLine(written) === false)
+    ) {
+      return;
+    }
+    if (perAnswer || partEnds(turn, unwritten.length, next)) {
+      noting.readsBack = next?.wants === "readback" || next?.wants === "end";
+      writeNotes();
+    }
   };
   const onText = (written: string) => {
     if (!(opened || early)) {
@@ -426,10 +601,10 @@ const holdTurn = async (held: Turn): Promise<void> => {
       if (line !== null && line !== false) {
         send({ line });
       }
-      // His line is out: what was said is written down from now on,
-      // unless he waits for the rest of it.
-      if (early && !waitsForMore(written)) {
-        void writeNotes();
+      // His line is out: each answer of the read-back is written down
+      // from now on, unless he waits for the rest of it.
+      if (early && perAnswer) {
+        noteAfter(written, null);
       }
     }
     if (early && !steered) {
@@ -437,6 +612,7 @@ const holdTurn = async (held: Turn): Promise<void> => {
       steered = next !== null;
       if (next !== null) {
         send({ next });
+        noteAfter(written, next);
       }
     }
   };
@@ -452,25 +628,53 @@ const holdTurn = async (held: Turn): Promise<void> => {
     said = await speak(held, careful, unheard);
   }
   const line = plainLine(said);
-  const written = line.more === true ? null : await writeNotes();
-  if (written?.ok === false) {
-    throw written.error;
+  if (line.more !== true) {
+    noteAfter(said, earlyNext(said));
   }
-  const noted = written?.value ?? {};
-  const { turn: checked, dropped } = checkedTurn(
-    { ...line, ...(typeof noted === "object" ? noted : {}) },
-    {
-      answers: turn.lines.filter(({ from }) => from === "person"),
-      known: turn.facts.map(({ id }) => id),
-      phase: turn.phase,
+  const written = noting.notes === null ? null : await noting.notes;
+  if (written?.ok === false) {
+    // Going to the read-back, no later part writes them down: the page
+    // asks for the turn again.
+    if (perAnswer || noting.readsBack) {
+      throw written.error;
     }
+    log.warn("interview.notes_failed", { requestId });
+  }
+  const noted = written?.ok === true ? written.value : {};
+  const { turn: checked, dropped } = checkedTurn(
+    {
+      ...line,
+      ...(typeof noted === "object" ? noted : {}),
+      noted: written?.ok === true && line.more !== true,
+    },
+    perAnswer
+      ? {
+          answers: turn.lines.filter(({ from }) => from === "person"),
+          known: turn.facts.map(({ id }) => id),
+          phase: turn.phase,
+        }
+      : {
+          answers: unwritten,
+          known: turn.facts.map(({ id }) => id),
+          phase: turn.phase,
+          whole: true,
+        }
   );
   // What he wrote down and was left out used to go unseen: how many and
   // why, so a model that quotes badly shows. Never the words.
   if (dropped.unknownTag + dropped.noText + dropped.notSaid > 0) {
     log.info("interview.notes_dropped", { requestId, ...dropped });
   }
-  send({ turn: checked });
+  send({
+    turn: {
+      ...checked,
+      // Where each fact's words stand: among the turn's lines.
+      facts: checked.facts.map(({ at, ...fact }) => {
+        const line_ = at === undefined ? undefined : unwritten[at]?.at;
+        return line_ === undefined ? fact : { ...fact, at: line_ };
+      }),
+    },
+  });
 };
 
 const encoder = new TextEncoder();
@@ -576,6 +780,7 @@ export const turnStream = async ({
         requestId,
         system,
         brief: briefOf(turn, context, name),
+        notesBrief: notesBriefOf(turn, context, name),
         quick,
         careful,
         signal: cut.signal,

@@ -124,7 +124,14 @@ export const interviewLimits = {
   line: 4000,
   fact: 300,
   file: 200,
+  covered: 32,
 } as const;
+
+/**
+ * Something an interview still has to learn, by its stable key, as core's
+ * onboarding/still-open.ts names it and Stephen marks it covered.
+ */
+export const openKeySchema = z.string().regex(/^[a-z]{2,16}$/u);
 
 const factTagSchema = z.enum(factTags);
 type FactTag = (typeof factTags)[number];
@@ -195,6 +202,16 @@ export const interviewFactSchema = z.strictObject({
     .optional(),
   /** Read back and agreed to before. */
   agreed: z.literal(true).optional(),
+  /**
+   * The line of theirs it was written down from, by its place in the
+   * conversation: removing that line takes it out too. None when it was
+   * written from what was just said, in the read-back.
+   */
+  line: z
+    .int()
+    .min(0)
+    .max(interviewLimits.lines - 1)
+    .optional(),
   /**
    * Where the person chose this line goes (GRA-1987): `team`, shared in
    * their company as how their team works; missing, only counted
@@ -347,6 +364,18 @@ export const interviewProgressSchema = z.strictObject({
   readBack: z.int().min(1).optional(),
   adding: z.boolean(),
   addedAt: z.number().nonnegative(),
+  /**
+   * What Stephen marked their answers as having given so far, by key
+   * (`openKeySchema`): what is no longer open. None on an interview kept
+   * before he marked it.
+   */
+  covered: z.array(openKeySchema).max(interviewLimits.covered).optional(),
+  /**
+   * How many of the conversation's lines were written down: the notes of
+   * the next part start there. None on an interview kept before notes
+   * were written a part at a time.
+   */
+  notedTo: z.int().min(0).max(interviewLimits.lines).optional(),
   /** How they found it, from 1 to 5, when they said so. */
   rating: z.int().min(1).max(5).optional(),
   interviewer: interviewerSchema.optional(),

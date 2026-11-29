@@ -111,6 +111,17 @@ export const notesAfter = (
   return [...facts, ...added];
 };
 
+/** How far what was said is written down after a turn: to its lines when it wrote them down. */
+const notedAfter = (
+  progress: InterviewProgress,
+  turn: StephenTurn
+): Pick<InterviewProgress, "notedTo"> => {
+  if (turn.noted === true) {
+    return { notedTo: progress.lines.length };
+  }
+  return progress.notedTo === undefined ? {} : { notedTo: progress.notedTo };
+};
+
 /** What a turn brought, as the page keeps it; `pin` for what was said in a part of the read-back. */
 export const taken = (
   progress: InterviewProgress,
@@ -128,6 +139,11 @@ export const taken = (
     facts: notesAfter(progress.facts, turn, kind, pin),
     phase: pin === undefined ? turn.phase : "readback",
     wants: pin === undefined ? turn.wants : readBackWants,
+    // What their answers covered, and how far it is written down, as on the page.
+    covered: [
+      ...new Set([...(progress.covered ?? []), ...(turn.covered ?? [])]),
+    ],
+    ...notedAfter(progress, turn),
   };
 };
 
@@ -242,6 +258,9 @@ export const playInterview = async (
       minutes: minutes(),
       ...(reading === undefined ? {} : { reading }),
       adding: false,
+      // The lab removes no line: what is written down is a place in the lines as they are.
+      since: progress.notedTo ?? 0,
+      covered: progress.covered ?? [],
     });
   const says = (
     text: string,

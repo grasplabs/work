@@ -170,38 +170,42 @@ const sameWords = (text: string): string =>
 
 /** A fact without the fields it doesn't have, as the store keeps it. */
 const withoutEmpty = (fact: InterviewFact): InterviewFact => {
-  const { out, pin, agreed, share, ...rest } = fact;
+  const { out, pin, agreed, share, line, ...rest } = fact;
   return {
     ...rest,
     ...(out === true ? { out } : {}),
     ...(pin === undefined ? {} : { pin }),
+    ...(line === undefined ? {} : { line }),
     ...(agreed === true ? { agreed } : {}),
     ...(share === undefined ? {} : { share }),
   };
 };
 
-/**
- * What a turn of Stephen's brought: what he marked in what was just said,
- * what he wrote down, what he put right, and where the interview is now.
- * `answered` is the line his marks go on: the last thing the person said,
- * as it stands in the conversation. In the read-back, what is new is
- * pinned to the part on screen (`pin`).
- */
-export const afterTurn = (
-  progress: InterviewProgress,
-  turn: StephenTurn,
-  {
-    answered,
-    pin,
-    kind,
-  }: { answered: number; pin?: number; kind: InterviewKind }
-): InterviewProgress => {
-  const marks = turn.facts
-    .filter(({ quote }) => quote !== "")
-    .map(({ quote, tag }) => ({ quote, tag }));
-  const lines = progress.lines.map((line, at) =>
+/** What of a turn is kept where: the line marks go on, the part on screen, and how far it wrote down. */
+export interface TurnPlace {
+  /** The last thing the person said, as it stands in the conversation: marks of a fact without its own line go on it. */
+  answered: number;
+  /** In the read-back, the part on screen, which what is new is pinned to. */
+  pin?: number;
+  kind: InterviewKind;
+  /** When the turn wrote down what was said: how many of the conversation's lines that covers now. */
+  noted?: number;
+}
+
+/** `lines` with each fact's mark on its own line (`at`), or on `answered`. */
+const markedLines = (
+  lines: readonly InterviewLine[],
+  facts: StephenTurn["facts"],
+  answered: number
+): InterviewLine[] =>
+  lines.map((line, at) => {
+    const marks = facts
+      .filter(
+        ({ quote, at: from }) => quote !== "" && (from ?? answered) === at
+      )
+      .map(({ quote, tag }) => ({ quote, tag }));
     // A line they removed meanwhile takes no marks: it holds nothing.
-    at === answered && marks.length > 0 && line.removed !== true
+    return marks.length > 0 && line.removed !== true
       ? {
           ...line,
           marks: [...(line.marks ?? []), ...marks].slice(
@@ -209,8 +213,34 @@ export const afterTurn = (
             interviewLimits.marks
           ),
         }
-      : line
+      : line;
+  });
+
+/** What they covered so far, with what this turn marked, each once. */
+const coveredWith = (
+  covered: readonly string[] | undefined,
+  more: readonly string[] | undefined
+): string[] | undefined => {
+  const all = [...new Set([...(covered ?? []), ...(more ?? [])])].slice(
+    0,
+    interviewLimits.covered
   );
+  return all.length === 0 ? undefined : all;
+};
+
+/**
+ * What a turn of Stephen's brought: what he marked in what was said, what
+ * was written down, what he put right, what their answer covered, and
+ * where the interview is now. A fact written down from a line of theirs
+ * (`at`, by its place in the conversation) keeps it, so removing the line
+ * takes it out. In the read-back, what is new is pinned to the part on
+ * screen (`pin`).
+ */
+export const afterTurn = (
+  progress: InterviewProgress,
+  turn: StephenTurn,
+  { answered, pin, kind, noted }: TurnPlace
+): InterviewProgress => {
   const changed = progress.facts.map((fact): InterviewFact => {
     const change = turn.changes.find(({ id }) => id === fact.id);
     if (change === undefined) {
@@ -227,16 +257,18 @@ export const afterTurn = (
           out: undefined,
         };
   });
-  // The same thing is written down once.
+  // The same thing is written down once, and nothing from a line removed meanwhile.
   const have = new Set(
     changed.filter(({ out }) => out !== true).map(({ text }) => sameWords(text))
   );
   const added: InterviewFact[] = [];
   for (const fact of turn.facts) {
     const words = sameWords(fact.text);
+    const from = fact.at === undefined ? undefined : progress.lines[fact.at];
     if (
       words !== "" &&
       !have.has(words) &&
+      from?.removed !== true &&
       changed.length + added.length < interviewLimits.facts
     ) {
       have.add(words);
@@ -249,15 +281,21 @@ export const afterTurn = (
         record: fact.record,
         ...(pin === undefined ? {} : { pin }),
         ...(share === undefined ? {} : { share }),
+        ...(fact.at === undefined ? {} : { line: fact.at }),
       });
     }
   }
+  const covered = coveredWith(progress.covered, turn.covered);
+  const { covered: _was, notedTo, ...rest } = progress;
+  const to = Math.max(notedTo ?? 0, noted ?? 0);
   return {
-    ...progress,
-    lines,
+    ...rest,
+    lines: markedLines(progress.lines, turn.facts, answered),
     facts: [...changed, ...added].map(withoutEmpty),
     phase: turn.phase,
     wants: turn.wants,
+    ...(covered === undefined ? {} : { covered }),
+    ...(to === 0 ? {} : { notedTo: to }),
   };
 };
 
@@ -274,6 +312,14 @@ export const withoutLine = (
   lines: progress.lines.map((line, each) =>
     each === at ? removedLine(line) : line
   ),
+  // What was written down from it is taken out with it, while it is
+  // still theirs to agree to.
+  facts:
+    progress.person === "completed"
+      ? progress.facts
+      : progress.facts.map((fact) =>
+          fact.line === at && fact.out !== true ? { ...fact, out: true } : fact
+        ),
 });
 
 /** A line of the read-back, put right by them: their words, at once, also for the record until Stephen has heard of it. */
