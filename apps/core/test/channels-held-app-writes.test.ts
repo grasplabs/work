@@ -11,7 +11,7 @@ import { chatAgentId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { codeStep, model, says } from "./agent-chat.ts";
+import { chatObjectOf, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -213,6 +213,20 @@ const heldInTeams = async (
     throw new Error("Expected a card of held writes");
   }
   const ownWorkspace = workspace(env, personalWorkspaceId(person.userId));
+  const [direct] = await runInDurableObject(ownWorkspace, (_instance, state) =>
+    state.storage.sql
+      .exec<{
+        id: string;
+      }>(
+        "SELECT id FROM chats WHERE person_id = ? AND via = 'teams'",
+        person.userId
+      )
+      .toArray()
+  );
+  if (direct === undefined) {
+    throw new Error("Expected the direct message's chat");
+  }
+  const ownChat = chatObjectOf(ownWorkspace, direct.id);
   return {
     person,
     app,
@@ -225,11 +239,13 @@ const heldInTeams = async (
     askAgain: ask,
     /** The App's notes, as its builder reads them. */
     titles: async () => await noteTitles(builder.userId, app, release),
-    /** The person's own Workspace, which keeps the hold. */
+    /** The person's own Workspace, which keeps their chats. */
     ownWorkspace,
-    /** The holds still waiting in their Workspace, by id. */
+    /** The direct message's own object, which keeps the hold. */
+    ownChat,
+    /** The holds still waiting in the direct message, by id. */
     waiting: async () =>
-      await runInDurableObject(ownWorkspace, (_instance, state) =>
+      await runInDurableObject(ownChat, (_instance, state) =>
         state.storage.sql
           .exec<{
             id: string;
@@ -348,7 +364,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
     async () => {
       const held = await heldInTeams();
       // A day and a moment ago.
-      await runInDurableObject(held.ownWorkspace, (_instance, state) => {
+      await runInDurableObject(held.ownChat, (_instance, state) => {
         state.storage.sql.exec(
           "UPDATE held_app_calls SET held_at = held_at - ?",
           heldStartMs + 1
@@ -679,23 +695,21 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
     slow,
     async () => {
       const held = await heldInTeams();
-      await runInDurableObject(held.ownWorkspace, (_instance, state) => {
+      await runInDurableObject(held.ownChat, (_instance, state) => {
         state.storage.sql.exec(
           "UPDATE held_app_calls SET held_at = held_at - ?",
           heldStartMs + 1
         );
       });
-      // No press and no page: only the Workspace's own alarm.
-      await runDurableObjectAlarm(held.ownWorkspace);
-      const kept = await runInDurableObject(
-        held.ownWorkspace,
-        (_instance, state) =>
-          state.storage.sql
-            .exec<{
-              status: string;
-              request: string | null;
-            }>("SELECT status, request FROM held_app_calls")
-            .toArray()
+      // No press and no page: only the chat's own alarm.
+      await runDurableObjectAlarm(held.ownChat);
+      const kept = await runInDurableObject(held.ownChat, (_instance, state) =>
+        state.storage.sql
+          .exec<{
+            status: string;
+            request: string | null;
+          }>("SELECT status, request FROM held_app_calls")
+          .toArray()
       );
 
       expect({
@@ -720,9 +734,9 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       const [first, second] = await held.waiting();
       const now = Date.now();
       const hourMs = 60 * 60 * 1000;
-      /** Sets when hold `id` was held, in the person's Workspace. */
+      /** Sets when hold `id` was held, in the direct message's object. */
       const heldAt = async (id: string | undefined, at: number) => {
-        await runInDurableObject(held.ownWorkspace, (_instance, state) => {
+        await runInDurableObject(held.ownChat, (_instance, state) => {
           state.storage.sql.exec(
             "UPDATE held_app_calls SET held_at = ? WHERE id = ?",
             at,
@@ -734,9 +748,9 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       const secondAt = now - heldStartMs + 3 * hourMs;
       await heldAt(first, now - heldStartMs - 1);
       await heldAt(second, secondAt);
-      await runDurableObjectAlarm(held.ownWorkspace);
+      await runDurableObjectAlarm(held.ownChat);
       const afterFirst = await runInDurableObject(
-        held.ownWorkspace,
+        held.ownChat,
         async (_instance, state) => ({
           waiting: state.storage.sql
             .exec<{
@@ -750,7 +764,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       );
       // Its three hours later.
       await heldAt(second, now - heldStartMs - 1);
-      await runDurableObjectAlarm(held.ownWorkspace);
+      await runDurableObjectAlarm(held.ownChat);
 
       expect({
         afterFirst,

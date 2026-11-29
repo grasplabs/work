@@ -73,6 +73,7 @@ import {
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1396,10 +1397,9 @@ const chatThatRead = async (fx: Fixture) => {
   const stub = workspace(env, agent.workspaceId);
   const created = { id: agent.chatId };
   const read = appRead("query", fx.app);
-  await runInDurableObject(stub, (_object, state) => {
+  await runInDurableObject(chatObjectOf(stub, created.id), (_object, state) => {
     state.storage.sql.exec(
-      "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, 'run-1', ?, NULL)",
-      created.id,
+      "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",
       read
     );
   });
@@ -1655,11 +1655,10 @@ describe("what a start rechecks, and records", () => {
     const revoked = await ranFor();
     // A concurrent turn of the chat sees the revoke and withholds what it
     // read under the grant, after the agent's call already took it.
-    await runInDurableObject(stub, (_object, state) => {
+    await runInDurableObject(chatObjectOf(stub, chat.id), (_object, state) => {
       state.storage.sql.exec(
-        "UPDATE chat_run_sources SET withheld_at = ? WHERE chat_id = ?",
-        Date.now(),
-        chat.id
+        "UPDATE run_sources SET withheld_at = ?",
+        Date.now()
       );
     });
     const withheld = await ranFor();

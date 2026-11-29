@@ -19,6 +19,8 @@ import {
 import type {
   ChatAsked,
   ChatCode,
+  ChatPlan,
+  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatPlanned,
@@ -164,6 +166,13 @@ const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
   }
   return undefined;
 };
+
+/**
+ * What a plan names its chat after, as a first question names it after
+ * its words: the App it makes, else its first part; none for no parts.
+ */
+export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
+  (parts.find(({ kind }) => kind === "app") ?? parts[0])?.name;
 
 /**
  * The plan a response proposed (`proposePlan`), as the tool took it: its
@@ -379,4 +388,19 @@ export const chatMessageOf = (
     };
   }
   return undefined;
+};
+
+/**
+ * `shown` with the files its question carried, by its ID in `carried`;
+ * as it is for any other message, or a question that carried none.
+ */
+export const withFiles = (
+  shown: ChatMessage | undefined,
+  carried: ReadonlyMap<number, ChatFile[]> | undefined
+): ChatMessage | undefined => {
+  if (shown?.role !== "user") {
+    return shown;
+  }
+  const files = carried?.get(shown.id);
+  return files === undefined ? shown : { ...shown, files };
 };

@@ -27,7 +27,7 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
@@ -190,7 +190,7 @@ export const isRunRefusal = (error: unknown): boolean => {
  */
 export const recordSources = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   sources: readonly string[],
   /**
    * What the run's result rests on, if not `sources`: a connection call's
@@ -199,12 +199,10 @@ export const recordSources = async (
    */
   runReads?: readonly string[]
 ): Promise<void> => {
-  const recorded = await workspace(env, workspaceId).recordSources(
+  const recorded = await chatSession(env, {
+    workspaceId,
     chatId,
-    runId,
-    sources,
-    runReads
-  );
+  }).recordSources(personId, runId, sources, runReads);
   if (recorded !== "open") {
     throw runRefusal(recorded);
   }
@@ -220,14 +218,14 @@ export const recordSources = async (
  */
 export const noteOutsideText = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   told: readonly OutsideTextNote[]
 ): Promise<void> => {
   if (told.length === 0) {
     return;
   }
-  const noted = await workspace(env, workspaceId).noteOutsideText(
-    chatId,
+  const noted = await chatSession(env, { workspaceId, chatId }).noteOutsideText(
+    personId,
     runId,
     told
   );
@@ -246,7 +244,7 @@ export const noteOutsideText = async (
  */
 export const recordRunReads = async (
   env: Env,
-  { workspaceId, chatId, runId }: AgentScope,
+  { workspaceId, chatId, personId, runId }: AgentScope,
   reads: readonly string[]
 ): Promise<void> => {
   const unique = [...new Set(reads)];
@@ -257,8 +255,11 @@ export const recordRunReads = async (
     at += auditProvenanceMaxItems
   ) {
     // oxlint-disable-next-line no-await-in-loop -- in order, each admitted
-    const recorded = await workspace(env, workspaceId).recordRunReads(
+    const recorded = await chatSession(env, {
+      workspaceId,
       chatId,
+    }).recordRunReads(
+      personId,
       runId,
       unique.slice(at, at + auditProvenanceMaxItems)
     );
@@ -387,17 +388,13 @@ export const recordToolCall = async (
       .slice(0, toolSummaryEntriesMax)
   );
   try {
-    await workspace(env, scope.workspaceId).recordToolCall(
-      scope.chatId,
-      scope.runId,
-      {
-        method,
-        target: target ?? null,
-        summary,
-        outcome: ended?.outcome ?? "ok",
-        reason: ended?.reason?.slice(0, toolReasonMaxChars) ?? null,
-      }
-    );
+    await chatSession(env, scope).recordToolCall(scope.personId, scope.runId, {
+      method,
+      target: target ?? null,
+      summary,
+      outcome: ended?.outcome ?? "ok",
+      reason: ended?.reason?.slice(0, toolReasonMaxChars) ?? null,
+    });
   } catch (error) {
     log.warn("agent.tool_event_unkept", {
       workspaceId: scope.workspaceId,
@@ -480,8 +477,8 @@ const revocationOf = async (
   if (!(await revokedSince(env, scope, openedAt))) {
     return "open";
   }
-  const closed = await workspace(env, scope.workspaceId).revokeCodeRun(
-    scope.chatId,
+  const closed = await chatSession(env, scope).revokeCodeRun(
+    scope.personId,
     scope.runId
   );
   return closed ? "closed" : "closedBefore";
@@ -501,10 +498,9 @@ export const requireOpenRun = async (
   scope: AgentScope,
   method: string
 ): Promise<void> => {
-  const { workspaceId, chatId, runId } = scope;
-  const counted = await workspace(env, workspaceId).callFromCodeRun(
-    chatId,
-    runId
+  const counted = await chatSession(env, scope).callFromCodeRun(
+    scope.personId,
+    scope.runId
   );
   const revocation =
     counted.call === "open"
@@ -567,14 +563,14 @@ export const admitEffect = async (
     }
     throw refusal;
   }
-  const chats = workspace(env, scope.workspaceId);
-  const opened = await chats.admitFromCodeRun(scope.chatId, scope.runId);
+  const chat = chatSession(env, scope);
+  const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "ended" | "revoked" | undefined;
   let record = false;
   if (opened.call === "open") {
     const revocation = await revocationOf(env, scope, opened.openedAt);
     if (revocation === "open") {
-      const now = await chats.admitFromCodeRun(scope.chatId, scope.runId);
+      const now = await chat.admitFromCodeRun(scope.personId, scope.runId);
       refused = now.call === "open" ? undefined : now.call;
     } else {
       refused = "revoked";

@@ -277,6 +277,14 @@ describe("the agent builder", setUpTime, () => {
     await expect(
       outcome(member.api.chats.send(chat.id, { text: "Hi.", model }))
     ).resolves.toBe("ok");
+    // Answered before the test ends: nothing of its turn lands in the next.
+    await vi.waitFor(
+      async () => {
+        const listed = await member.api.chats.list();
+        expect(listed.find(({ id }) => id === chat.id)?.running).toBeFalsy();
+      },
+      { timeout: 10_000 }
+    );
   });
 
   it("writes and records nothing for a change that leaves the first agent as Grasp ships it", async () => {

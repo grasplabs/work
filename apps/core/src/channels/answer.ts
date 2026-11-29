@@ -675,7 +675,8 @@ const conversationOf = async (
  * the card of the writes it held since `since`, as its code step now
  * waits on the person's decision on them: for a step of a turn that went
  * on after an earlier one waited, which no `answerOne` waits on
- * (workspace.ts `turnParked`). Never throws: what couldn't be posted is
+ * (chat-session.ts `#post`). Whether the card went up, which the alarm
+ * posts again when it didn't. Never throws: what couldn't be posted is
  * logged and counted (`postIn`).
  */
 export const postParked = async (
@@ -698,7 +699,7 @@ export const postParked = async (
     requestId: string | null;
     check: TurnCheck | null;
   }
-): Promise<void> => {
+): Promise<boolean> => {
   let thread: Conversation | undefined;
   try {
     thread = await conversationOf(env, platform, threadId);
@@ -706,7 +707,7 @@ export const postParked = async (
     log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
   }
   if (thread === undefined) {
-    return;
+    return false;
   }
   const locale = localeOf(asked);
   try {
@@ -727,7 +728,9 @@ export const postParked = async (
     await postHeld(env, { ...held, platform, locale }, thread, since);
   } catch (error) {
     log.warn("channel.parked_unposted", { platform, ...errorFields(error) });
+    return false;
   }
+  return true;
 };
 
 /**

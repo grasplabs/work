@@ -1,12 +1,13 @@
 import { chatAskLimits } from "@grasp-os/shared/chat";
-import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { chatOf, model, says } from "./agent-chat.ts";
+import { chatObjectOf, chatOf, model, says } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
@@ -58,11 +59,10 @@ const messagesOf = async (
   chatId: string,
   personId: string
 ): Promise<ChatMessage[]> => {
-  const updates: ChatUpdate[] = [];
-  await stub.watch(chatId, personId, null, async (update: ChatUpdate) => {
-    updates.push(update);
-    await Promise.resolve();
-  });
+  const { frames: updates } = await followedChat(
+    chatObjectOf(stub, chatId),
+    personId
+  );
   await expect.poll(() => updates.length).toBeGreaterThan(0);
   return updates.flatMap(({ messages }) => messages);
 };

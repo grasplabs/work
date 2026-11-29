@@ -10,6 +10,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
@@ -87,7 +88,11 @@ describe("a chat's history", setUpTime, () => {
     const { stub, chat, ask, agent } = await chatOf(person.userId, says("Hi."));
 
     await expect(
-      stub.recordSources(chat.id, crypto.randomUUID(), ["connection-1"])
+      chatObjectOf(stub, chat.id).recordSources(
+        person.userId,
+        crypto.randomUUID(),
+        ["connection-1"]
+      )
     ).resolves.toBe("ended");
     await ask("Hi.");
 
@@ -120,26 +125,27 @@ describe("a chat's history", setUpTime, () => {
     );
     await ask("When does the route plan depart?");
     const sentBefore = JSON.stringify(provider.requests.at(-1)?.body);
-    await runInDurableObject(stub, (_instance, state) => {
-      const { run } = state.storage.sql
-        .exec<{ run: string }>(
-          // The code step's run, never the recall before the question.
-          "SELECT id AS run FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'",
-          chat.id
-        )
-        .one();
-      for (const source of [
-        "handbook",
-        `brain-document:${JSON.stringify(["handbook", "doc-1", 1, "Departs"])}`,
-      ]) {
-        state.storage.sql.exec(
-          "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) VALUES (?, ?, ?, NULL)",
-          chat.id,
-          run,
-          source
-        );
+    await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) => {
+        const { run } = state.storage.sql
+          .exec<{ run: string }>(
+            // The code step's run, never the recall before the question.
+            "SELECT id AS run FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'"
+          )
+          .one();
+        for (const source of [
+          "handbook",
+          `brain-document:${JSON.stringify(["handbook", "doc-1", 1, "Departs"])}`,
+        ]) {
+          state.storage.sql.exec(
+            "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+            run,
+            source
+          );
+        }
       }
-    });
+    );
     const afterPins = provider.requests.length;
 
     await ask("And now?");

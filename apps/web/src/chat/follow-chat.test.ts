@@ -77,6 +77,46 @@ describe("a chat as the page shows it", () => {
     });
   });
 
+  it("shows a message core sends again in place of the one it had, as an erasure replaced it", () => {
+    const first = applyUpdate(
+      emptyView,
+      update({ messages: [question(1, "One"), question(2, "Two")] })
+    );
+    const replaced = applyUpdate(
+      first,
+      update({ messages: [question(1, "Replaced"), question(3, "Three")] })
+    );
+
+    expect(replaced.messages.map(({ id, text }) => [id, text])).toStrictEqual([
+      [1, "Replaced"],
+      [2, "Two"],
+      [3, "Three"],
+    ]);
+  });
+
+  it("lets a message sent again move nothing: what it has stays in order, and what is new follows the newest", () => {
+    const first = applyUpdate(
+      emptyView,
+      update({ messages: [question(1, "One"), question(2, "Two")] })
+    );
+    // A catch-up's next frame, with a message it has sent again after it.
+    const next = applyUpdate(
+      first,
+      update({ messages: [question(3, "Three"), question(1, "Replaced")] })
+    );
+    const later = applyUpdate(
+      next,
+      update({ messages: [question(4, "Four")] })
+    );
+
+    expect(later.messages.map(({ id, text }) => [id, text])).toStrictEqual([
+      [1, "Replaced"],
+      [2, "Two"],
+      [3, "Three"],
+      [4, "Four"],
+    ]);
+  });
+
   it("shows a running step's output as it grows, starts afresh for another step, and drops it once none runs", () => {
     const first = applyUpdate(
       emptyView,

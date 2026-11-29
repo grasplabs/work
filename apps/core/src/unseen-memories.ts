@@ -17,9 +17,9 @@ export type UnseenCause =
   /** Its turn threw after the save (workspace.ts, `askThrough`). */
   | "turn_threw"
   /**
-   * Its turn's result reached the Workspace with nobody waiting to post
-   * it: the turn was cut short, or its result came after it ended
-   * (workspace.ts, `keepTurnMessages`).
+   * Its turn's result reached the chat's transcript with nobody waiting
+   * to post it: the turn was cut short, or its result came after it
+   * ended (chat-session.ts `#saved`).
    */
   | "no_asker";
 

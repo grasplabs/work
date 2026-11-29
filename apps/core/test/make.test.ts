@@ -12,15 +12,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  chatObjectOf,
   codeStep,
   model,
   personalChatsOf,
+  refusingCallsOf,
   says,
+  setObjectEnv,
   toolStep,
   returnedText,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { release } from "./apps.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import type { Answer, FakeProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
@@ -102,11 +106,10 @@ const watched = async (
   chatId: string,
   personId: string
 ): Promise<ChatUpdate[]> => {
-  const updates: ChatUpdate[] = [];
-  await stub.watch(chatId, personId, null, async (update: ChatUpdate) => {
-    updates.push(update);
-    await Promise.resolve();
-  });
+  const { frames: updates } = await followedChat(
+    chatObjectOf(stub, chatId),
+    personId
+  );
   await expect.poll(() => updates.length).toBeGreaterThan(0);
   return updates;
 };
@@ -222,6 +225,36 @@ describe("Make something", { timeout: 120_000 }, () => {
       title: "Month-end close",
       made: before,
     });
+  });
+
+  it("names the chat after a plan its person's list couldn't be told of until a later answer", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { stub, newChat } = await personalChatsOf(
+      builder.userId,
+      planStep(closePlan),
+      says("Anything else?"),
+      says("Ok.")
+    );
+    const { chat, ask } = await newChat();
+    // Its person's object out of reach of the chat's for two answers, as
+    // across a deploy: the list is told neither.
+    const restore = await setObjectEnv(chatObjectOf(stub, chat.id), {
+      WORKSPACES: refusingCallsOf(env.WORKSPACES, "chatChanged"),
+    });
+    try {
+      await ask("Make me an app for the month-end close.");
+      await ask("Thanks.");
+    } finally {
+      await restore();
+    }
+    const untold = await builder.api.chats.summary(chat.id);
+    await ask("Bye.");
+    const told = await builder.api.chats.summary(chat.id);
+
+    expect({
+      namedUntold: untold.title === "Month-end close",
+      title: told.title,
+    }).toStrictEqual({ namedUntold: false, title: "Month-end close" });
   });
 
   it("refuses a plan out of bounds back to the model, which goes on, and keeps none", async () => {
@@ -609,14 +642,23 @@ describe("Make something", { timeout: 120_000 }, () => {
       kind: "app",
       id: made.app?.id ?? "",
     });
+    const said = updates
+      .flatMap(({ messages }) => messages)
+      .findLast(({ role }) => role === "user");
+    // Kept as it was said: the chat is first in its person's list from then.
+    await vi.waitFor(
+      async () => {
+        const { lastAt } = await builder.api.chats.summary(chat.id);
+        expect(lastAt).toBe(said?.at);
+      },
+      { timeout: 10_000 }
+    );
 
     expect({
       made,
       apps: after.apps.filter((id) => !before.apps.includes(id)),
       workflows: after.workflows.filter((id) => !before.workflows.includes(id)),
-      said: updates
-        .flatMap(({ messages }) => messages)
-        .findLast(({ role }) => role === "user"),
+      said,
       stopped: updates.at(-1)?.stopped,
       appChat: appChat?.id,
       again,

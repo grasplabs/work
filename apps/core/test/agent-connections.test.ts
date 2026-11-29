@@ -12,11 +12,13 @@ import { newTeam } from "./admin-teams.ts";
 import {
   askDeclining,
   askHolding,
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
   model,
   readResult,
+  refusingCallsOf,
   returnedOf,
   says,
   setObjectEnv,
@@ -713,17 +715,10 @@ describe("a chat's connections", setUpTime, () => {
       step,
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
-    // Confirmed where the step isn't told (its chat's object out of
-    // reach), so it reads how connect ended it only after what follows.
+    // Confirmed where the step isn't told (its chat's object refuses to
+    // hear it), so it reads how connect ended it only after what follows.
     const restore = await setObjectEnv(chat.stub, {
-      CHAT_SESSIONS: new Proxy(
-        {},
-        {
-          get: () => () => {
-            throw new Error("The chat's object is away");
-          },
-        }
-      ),
+      CHAT_SESSIONS: refusingCallsOf(env.CHAT_SESSIONS, "heldDecided"),
     });
     try {
       await person.api.pendingActions.confirm(
@@ -1106,7 +1101,7 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       ),
       read: read?.text.includes(`${marker}-1`),
       searched: await mail.searched(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       listed: true,
       read: true,
@@ -1360,7 +1355,7 @@ describe(
         did,
         waiting: await person.api.pendingActions.list(),
         // No one person's: it marks nothing.
-        marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+        marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
         audited: {
           onBehalfOf:
             event.actor.type === "agent" ? event.actor.onBehalfOf : null,
@@ -1574,7 +1569,7 @@ describe(
       const [read] = await codeResults(chat.stub, chat.chat.id);
       expect({
         read: read?.text.includes("invoice-1"),
-        marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+        marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
       }).toStrictEqual({ read: true, marked: true });
     });
 
@@ -1861,7 +1856,7 @@ describe("a chat's reads", setUpTime, () => {
       before,
       send: readResult(send),
       did: await shared.did(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       ownRead: true,
       sharedRead: {
@@ -1958,7 +1953,7 @@ describe("a chat's reads", setUpTime, () => {
       woken: returnedBy(woken),
       waiting,
       ran: await web.ran(),
-      marked: await chat.stub.isChatPrivateRead(chat.chat.id),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
       before: {
         ran: [],

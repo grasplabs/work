@@ -27,7 +27,7 @@ import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
 import {
@@ -175,8 +175,11 @@ export class WorkflowBuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * from the run's own record: never what the run's code says.
    */
   async #writer(): Promise<ChatWriter> {
-    const { workspaceId, chatId, runId } = this.ctx.props;
-    const run = await workspace(this.env, workspaceId).codeRunOf(chatId, runId);
+    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const run = await chatSession(this.env, { workspaceId, chatId }).codeRunOf(
+      personId,
+      runId
+    );
     return { workspaceId, chatId, ...run };
   }
 

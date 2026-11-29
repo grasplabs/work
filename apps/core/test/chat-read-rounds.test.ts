@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { pausedReply, says, toolResults } from "./agent-chat.ts";
+import { chatObjectOf, pausedReply, says, toolResults } from "./agent-chat.ts";
 import { chatsWith, revokedRow, runRecords } from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";
 import type {
@@ -229,7 +229,7 @@ describe("a round of the chat's tool calls", () => {
       );
       // Answered once the stopped calls have returned: those at the brain
       // return once it answers again.
-      stopped = stub.cancel(chat.id, personId);
+      stopped = chatObjectOf(stub, chat.id).cancel(personId);
       // Each call ends as the turn stops, the brain still held: its run
       // closes, and pi keeps its result.
       await vi.waitFor(

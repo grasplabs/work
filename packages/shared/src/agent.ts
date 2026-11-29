@@ -72,13 +72,14 @@ export const agentErrors = defineErrorFamily({
     "Too many of your pages follow chats at once. Close some, then try again.",
   "agent.question_too_long":
     "This question, with what the agent reads before it, is too long for this model. Shorten it, or choose a model that reads more.",
-  "agent.chat_full":
-    "This chat is too long to go on. Start a new chat to ask more.",
+  "agent.chat_full": "This chat is full. Start a new chat to go on.",
   "agent.run_ended":
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":
     "Only PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files can be attached, with a name that ends in .pdf, .docx, .xlsx, .md, .txt, .csv or .json, and PNG, JPEG, WebP and GIF pictures.",
   "agent.file_too_large": `A file attached to a question is at most ${chatFileMaxBytes / 1024 / 1024} MB, and its text at most 1 MB. A picture is at most ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels a side.`,
+  "agent.search_unavailable":
+    "Searching your chats isn't available right now. Your chats are all still here.",
   "agent.too_many_files": `A question carries at most ${chatFilesPerQuestionMax} files, and a chat keeps at most ${chatFilesMax}. Start a new chat to attach more.`,
   "agent.file_busy":
     "The file's text couldn't be read just now. Attach it again in a moment.",

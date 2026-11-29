@@ -32,7 +32,7 @@ import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
 import { preparePreview } from "../drafts.ts";
-import { callObject, workspace } from "../durable-objects.ts";
+import { callObject, chatSession, workspace } from "../durable-objects.ts";
 import {
   latest,
   ofSubject,
@@ -151,14 +151,21 @@ const tellChats = async (
   await Promise.all(
     chats.map(async (via) => {
       try {
-        const workspaceId = workspaceIdSchema.parse(via.workspaceId);
+        const ref = {
+          workspaceId: workspaceIdSchema.parse(via.workspaceId),
+          chatId: chatIdSchema.parse(via.chatId),
+        };
         // Again on a stub of its own should the object reset under the
         // call: a second notice of the same decision tells nothing new.
         await callObject(async () => {
-          const chat = workspace(env, workspaceId);
-          await (decided === undefined
-            ? chat.heldChanged(chatIdSchema.parse(via.chatId))
-            : chat.packagesDecided(via.chatId, via.onBehalfOf, decided));
+          await chatSession(env, ref).heldChanged(via.onBehalfOf);
+          if (decided !== undefined) {
+            await workspace(env, ref.workspaceId).packagesDecided(
+              ref.chatId,
+              via.onBehalfOf,
+              decided
+            );
+          }
         });
       } catch (error) {
         log.warn("dependencies.chat_unreached", {

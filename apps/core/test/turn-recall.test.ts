@@ -42,6 +42,7 @@ import {
 } from "../src/turn-recall.ts";
 import type { ChatPlace } from "../src/workspace.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeStep,
   openTestRun,
@@ -2216,12 +2217,14 @@ describe("what the recall before a question may reach", setUpTime, () => {
     await chat.ask(`When does depot ${depot} open?`);
     // Its run pinned to the grant too, as a release before this one, which
     // checked an agent's grant to read the Brain, wrote it.
-    await runInDurableObject(chat.stub, (_object, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO chat_run_sources (chat_id, run_id, source_id, withheld_at) SELECT DISTINCT chat_id, run_id, 'brain-grant', NULL FROM chat_run_sources WHERE chat_id = ?",
-        chat.chat.id
-      );
-    });
+    await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (_object, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO run_sources (run_id, source_id, withheld_at) SELECT DISTINCT run_id, 'brain-grant', NULL FROM run_sources"
+        );
+      }
+    );
     const before = chat.provider.requests.length;
     const answered = await outcome(chat.ask("Thanks!"));
     const body = JSON.stringify(chat.provider.requests[before]?.body ?? "");
@@ -2355,10 +2358,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
     // Beside what the second recall read, a pin of its run as no release
     // writes one: of a kind of source no producer has.
     const pin = `brain-version:${JSON.stringify(["gone", crypto.randomUUID(), 1])}`;
-    await runInDurableObject(chat.stub, (_instance, state) => {
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    await runInDurableObject(object, (_instance, state) => {
       state.storage.sql.exec(
-        "INSERT INTO chat_run_sources (chat_id, run_id, source_id) VALUES (?, ?, ?)",
-        chat.chat.id,
+        "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
         run,
         pin
       );
@@ -2367,11 +2370,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const third = chat.provider.requests.length;
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[third]?.body);
-    const marked = await runInDurableObject(chat.stub, (_instance, state) =>
+    const marked = await runInDurableObject(object, (_instance, state) =>
       state.storage.sql
         .exec<{ withheld: number }>(
-          "SELECT withheld_at IS NOT NULL AS withheld FROM chat_run_sources WHERE chat_id = ? AND run_id = ? AND source_id = ?",
-          chat.chat.id,
+          "SELECT withheld_at IS NOT NULL AS withheld FROM run_sources WHERE run_id = ? AND source_id = ?",
           run,
           pin
         )
@@ -2852,7 +2854,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     );
     // Checked again, as the chat's object does before every request (a
     // turn a restart cut short set up again among them), then a turn.
-    await chat.stub.turnGuard(chat.chat.id);
+    await chatObjectOf(chat.stub, chat.chat.id).turnGuard(chat.personId);
     await chat.ask("And again?");
     const after = await eventsAfter(head);
     const withheld = withheldIn(after, chat.chat.id);
@@ -2944,21 +2946,22 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     await readersChanged(bays, elsewhere);
     // Four checks at once, as the chat's object makes one before every
     // request: each reads the rows before any marks them.
+    const object = chatObjectOf(chat.stub, chat.chat.id);
     const guards = await Promise.all(
       Array.from(
         { length: 4 },
-        async () => await chat.stub.turnGuard(chat.chat.id)
+        async () => await object.turnGuard(chat.personId)
       )
     );
     // One check finds the first readable again and the second narrowed,
     // in the same run, withheld right up to it.
     await readersChanged(bays, readers);
     await readersChanged(docks, elsewhere);
-    await chat.stub.turnGuard(chat.chat.id);
+    await object.turnGuard(chat.personId);
     const after = await eventsAfter(head);
     // Both readable again: the run reaches the model again.
     await readersChanged(docks, readers);
-    const restored = await chat.stub.turnGuard(chat.chat.id);
+    const restored = await object.turnGuard(chat.personId);
     const recallRun = recallRunIn(chat.provider.requests[0]?.body);
 
     expect({
@@ -3676,7 +3679,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     const eve = await signedInWithRole(idp, "user");
     const chats = await personalChatsOf(eve.userId);
     const { chat } = await chats.newChat();
-    const runId = await openTestRun(chats.stub, chat.id);
+    const runId = await openTestRun(chats.stub, chat.id, eve.userId);
     // Past one call's worth of reads (`auditProvenanceMaxItems`), so the
     // run's reads are kept a hundred at a time.
     const memories = Array.from({ length: auditProvenanceMaxItems + 50 }, () =>

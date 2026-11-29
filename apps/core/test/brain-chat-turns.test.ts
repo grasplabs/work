@@ -34,7 +34,7 @@ import {
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { codeStep, model, says } from "./agent-chat.ts";
+import { codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
@@ -599,20 +599,17 @@ describe("a person's chat turn", () => {
       },
     ];
 
-    const kept = await runInDurableObject(stub, (instance, state) => {
-      let last = 0;
-      for (const row of rows) {
-        ({ id: last } = state.storage.sql
-          .exec<{ id: number }>(
-            "INSERT INTO chat_messages (chat_id, message, created_at) VALUES (?, ?, ?) RETURNING id",
-            chatId,
-            JSON.stringify(row),
-            Date.now()
-          )
-          .one());
-      }
-      return instance.turnForBrain(chatId, person.userId, last);
-    });
+    const ids = await storedInChat(
+      stub,
+      chatId,
+      person.userId,
+      rows.map((message) => ({ message }))
+    );
+    const kept = await stub.turnForBrain(
+      chatId,
+      person.userId,
+      ids.at(-1) ?? 0
+    );
 
     expect(kept).toStrictEqual({ kind: "question", question: "Second?" });
   });
@@ -1372,7 +1369,12 @@ describe("a turn delivered again", () => {
       { timeout: 15_000, interval: 100 }
     );
     const answerId = Number(first?.target?.id.split("/").at(-1));
-    const capture = { outcome: "answered", answerId, attended: true } as const;
+    const capture = {
+      outcome: "answered",
+      answerId,
+      attended: true,
+      answeredAt: Date.parse(first?.at ?? ""),
+    } as const;
     // Delivered again after the drain took the first, twice at once, as a
     // call retried and a capture whose retire failed deliver it.
     await Promise.all([

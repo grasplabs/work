@@ -1,4 +1,3 @@
-import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatFileMaxBytes,
   chatFilePath,
@@ -8,6 +7,8 @@ import {
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
 import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,7 +16,7 @@ import { z } from "zod";
 
 import { picturesPerRequestMaxBytes } from "../src/chat-agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   codeResults,
   codeStep,
@@ -23,6 +24,7 @@ import {
   pausedReply,
   says,
   returnedOf,
+  transcript,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -94,12 +96,24 @@ const follow = async (person: Person, chatId: string) => {
   };
 };
 
-/** Waits until the agent has stopped working on `chatId`. */
-const settled = async (person: Person, chatId: string) => {
+/**
+ * Waits until the agent has stopped working on `chatId`, and, given the
+ * chat's follow (`follow`), until it was sent the turn's answer too: the
+ * list and the chat's page are sent by different objects, so the list
+ * may tell first.
+ */
+const settled = async (
+  person: Person,
+  chatId: string,
+  followed?: Awaited<ReturnType<typeof follow>>
+) => {
   await vi.waitFor(
     async () => {
       const chats = await person.api.chats.list();
       expect(chats.find(({ id }) => id === chatId)?.running).toBeFalsy();
+      if (followed !== undefined) {
+        expect(followed.messages().at(-1)?.role).toBe("assistant");
+      }
     },
     { timeout: 20_000 }
   );
@@ -218,38 +232,34 @@ const imagesIn = (body: unknown): [string, string][] => {
   );
 };
 
-/** How many picture parts `person`'s object keeps, of every chat. */
-const keptParts = async (person: Person): Promise<number> =>
-  await runInDurableObject(objectOf(person), (_instance, state) => {
-    const [row] = state.storage.sql
-      .exec<{ parts: number }>("SELECT count(*) AS parts FROM chat_file_parts")
-      .toArray();
-    return row?.parts ?? 0;
+/** What the bucket keeps of `person`'s files, of every chat (chat-file-store.ts). */
+const keptInBucket = async ({ userId }: Person) => {
+  const listed = await env.FILES.list({
+    prefix: `chat-files/${personalWorkspaceId(userId)}/`,
   });
+  return listed.objects;
+};
 
-/** How many files `person`'s object keeps, of every chat. */
-const keptFiles = async (person: Person): Promise<number> =>
-  await runInDurableObject(objectOf(person), (_instance, state) => {
-    const [row] = state.storage.sql
-      .exec<{ files: number }>("SELECT count(*) AS files FROM chat_files")
-      .toArray();
-    return row?.files ?? 0;
-  });
+/** How many bytes of pictures `person`'s chats keep, of every chat. */
+const keptPictureBytes = async (person: Person): Promise<number> => {
+  const kept = await keptInBucket(person);
+  return kept.reduce((total, { size }) => total + size, 0);
+};
+
+/** How many files `person`'s chats keep, of every chat. */
+const keptFiles = async (person: Person): Promise<number> => {
+  const kept = await keptInBucket(person);
+  return kept.length;
+};
 
 /** How many messages `person`'s chat `chatId` stores. */
 const storedMessages = async (
   person: Person,
   chatId: string
-): Promise<number> =>
-  await runInDurableObject(objectOf(person), (_instance, state) => {
-    const [row] = state.storage.sql
-      .exec<{ messages: number }>(
-        "SELECT count(*) AS messages FROM chat_messages WHERE chat_id = ?",
-        chatId
-      )
-      .toArray();
-    return row?.messages ?? 0;
-  });
+): Promise<number> => {
+  const kept = await transcript(objectOf(person), chatId);
+  return kept.length;
+};
 
 describe("files attached to a question", slow, () => {
   it("reach the agent as data in a code step's result, never in its instructions, the question or by name, and show with the question", async () => {
@@ -275,7 +285,7 @@ describe("files attached to a question", slow, () => {
       model,
       files: [notes.id, policy.id],
     });
-    await settled(ann, chat.id);
+    await settled(ann, chat.id, followed);
 
     const [asked, readThem] = provider.requests.map(({ body }) =>
       partsOf(body)
@@ -595,7 +605,7 @@ describe("files attached to a question", slow, () => {
       model,
       files: [file.id],
     });
-    await settled(ann, chat.id);
+    await settled(ann, chat.id, follower);
     const question = follower.messages().find(({ role }) => role === "user");
     const events = await allEvents();
 
@@ -616,12 +626,7 @@ describe("files attached to a question", slow, () => {
       attached: 1,
       carried: [file.id],
     });
-    // Another chat's key says nothing of a file there, and a malformed key
-    // is refused.
-    const other = await startedChat(ann, "Elsewhere");
-    await expect(
-      outcome(ann.api.chats.attachFile(other.id, plan, key))
-    ).resolves.toBe("agent.invalid_request");
+    // A malformed key is refused.
     await expect(
       outcome(ann.api.chats.attachFile(chat.id, plan, "again"))
     ).resolves.toBe("agent.invalid_request");
@@ -635,26 +640,29 @@ describe("files attached to a question", slow, () => {
       name: "plan.md",
       type: "md",
       bytes: 6,
-      text: "# Plan",
+      storedBytes: 6,
+      sha256: await sha256HexOfBytes(utf8("# Plan")),
     } as const;
 
     // As core hands both over once each found no file for the key and
-    // read its bytes (chats-rpc.ts): the object takes one, then the other.
-    const [first, second] = await runInDurableObject(
-      objectOf(ann),
-      (instance) => {
-        const by = actorOf({ userId: ann.userId, staff: false });
-        return [
-          instance.attachFile(chat.id, ann.userId, plan, by, key),
-          instance.attachFile(chat.id, ann.userId, plan, by, key),
-        ];
-      }
-    );
+    // read its bytes (chats-rpc.ts): the chat's object begins one.
+    const object = chatSession(env, {
+      workspaceId: personalWorkspaceId(ann.userId),
+      chatId: chatIdSchema.parse(chat.id),
+    });
+    const [first, second] = await Promise.all([
+      object.beginFile(ann.userId, plan, key),
+      object.beginFile(ann.userId, plan, key),
+    ]);
 
     expect({
-      same: first !== undefined && second?.id === first.id,
-      kept: await keptFiles(ann),
-    }).toStrictEqual({ same: true, kept: 1 });
+      same: second.id === first.id,
+      kept: await runInDurableObject(object, (_instance, state) =>
+        state.storage.sql
+          .exec<{ files: number }>("SELECT count(*) AS files FROM files")
+          .one()
+      ),
+    }).toStrictEqual({ same: true, kept: { files: 1 } });
   });
 
   it("are their chat's person's alone, carried by one question, and go with the chat", async () => {
@@ -696,6 +704,12 @@ describe("files attached to a question", slow, () => {
     const [readElsewhere] = await codeResults(objectOf(ann), second.id);
     const before = await keptFiles(ann);
     await ann.api.chats.remove(first.id);
+    await vi.waitFor(
+      async () => {
+        await expect(keptFiles(ann)).resolves.toBe(0);
+      },
+      { timeout: 10_000 }
+    );
     expect({
       ben: await outcome(
         ben.api.chats.attachFile(first.id, {
@@ -750,7 +764,7 @@ describe("pictures attached to a question", slow, () => {
       model,
       files: [shot.id, moving.id],
     });
-    await settled(ann, chat.id);
+    await settled(ann, chat.id, followed);
     const question = followed.messages().find(({ role }) => role === "user");
     const events = await allEvents();
     const path = chatFilePath(chat.id, shot.id);
@@ -855,7 +869,7 @@ describe("pictures attached to a question", slow, () => {
       cutShort: await attach("shot.png", realPng.subarray(0, 40)),
       // Nothing refused was kept.
       kept: await keptFiles(ann),
-      parts: await keptParts(ann),
+      bytes: await keptPictureBytes(ann),
       atTheLimit: await attach(
         "shot.png",
         png({
@@ -873,7 +887,7 @@ describe("pictures attached to a question", slow, () => {
       noPixels: "agent.file_unsupported",
       cutShort: "agent.file_unsupported",
       kept: 0,
-      parts: 0,
+      bytes: 0,
       atTheLimit: "ok",
     });
   });
@@ -896,27 +910,31 @@ describe("pictures attached to a question", slow, () => {
       files: [carried.id],
     });
     await settled(ann, chat.id);
-    const kept = await keptParts(ann);
+    const kept = await keptPictureBytes(ann);
     await ann.api.chats.removeFile(chat.id, unsent.id);
-    const afterRemoved = await keptParts(ann);
+    const afterRemoved = await keptPictureBytes(ann);
     const before = await served(chatFilePath(chat.id, carried.id), ann.session);
     await ann.api.chats.remove(chat.id);
+    // Its object erases the chat by itself, its files with it.
+    await vi.waitFor(
+      async () => {
+        await expect(keptFiles(ann)).resolves.toBe(0);
+      },
+      { timeout: 10_000 }
+    );
 
     expect({
       kept,
       afterRemoved,
       before: before.status,
       after: await served(chatFilePath(chat.id, carried.id), ann.session),
-      parts: await keptParts(ann),
-      files: await keptFiles(ann),
+      bytes: await keptPictureBytes(ann),
     }).toStrictEqual({
-      // Five parts of 1 MB for the large one, one for the small.
-      kept: 6,
-      afterRemoved: 5,
+      kept: chatPictureMaxBytes + realPng.byteLength,
+      afterRemoved: chatPictureMaxBytes,
       before: 200,
       after: guardedAnswer(404),
-      parts: 0,
-      files: 0,
+      bytes: 0,
     });
   });
 
@@ -971,7 +989,7 @@ describe("pictures attached to a question", slow, () => {
       model: textOnly,
       files: [shot.id],
     });
-    await settled(ann, chat.id);
+    await settled(ann, chat.id, followed);
     const sent = JSON.stringify(provider.requests[0]?.body);
     const answer = followed
       .messages()

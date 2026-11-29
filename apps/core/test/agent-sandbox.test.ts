@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
@@ -431,7 +432,7 @@ describe("chat agent sandbox", () => {
       },
       { timeout: 10_000 }
     );
-    await stub.cancel(chat.id, personId);
+    await chatObjectOf(stub, chat.id).cancel(personId);
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
 
     // The code goes on after its run was cancelled; its API refuses it,
@@ -445,9 +446,7 @@ describe("chat agent sandbox", () => {
       { timeout: 15_000, interval: 100 }
     );
     await expect(
-      runInDurableObject(stub, (instance) =>
-        instance.callFromCodeRun(chat.id, "not-a-run")
-      )
+      chatObjectOf(stub, chat.id).callFromCodeRun(personId, "not-a-run")
     ).resolves.toStrictEqual({ call: "ended", first: false });
     const { runId } = runEndedSchema.parse(
       warned.mock.calls
@@ -459,9 +458,7 @@ describe("chat agent sandbox", () => {
       Promise.all(
         [1, 2].map(
           async () =>
-            await runInDurableObject(stub, (instance) =>
-              instance.callFromCodeRun(chat.id, runId)
-            )
+            await chatObjectOf(stub, chat.id).callFromCodeRun(personId, runId)
         )
       )
     ).resolves.toStrictEqual([
@@ -578,13 +575,14 @@ describe("chat agent sandbox", () => {
       // What the model read is the run's own output, cut to what it reads.
       const [result] = await codeResults(stub, chat.id);
       expect(result?.text).toMatch(read);
-      const [row] = await runInDurableObject(stub, (_instance, state) =>
-        state.storage.sql
-          .exec<{ longest: number }>(
-            "SELECT max(length(message)) AS longest FROM chat_messages WHERE chat_id = ?",
-            chat.id
-          )
-          .toArray()
+      const [row] = await runInDurableObject(
+        chatObjectOf(stub, chat.id),
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ longest: number }>(
+              "SELECT max(length(message)) AS longest FROM messages"
+            )
+            .toArray()
       );
       expect(row?.longest).toBeLessThan(codeLimits.outputBytes + 2000);
     }

@@ -22,6 +22,7 @@ import { turnRecallBudget } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,
+  chatObjectOf,
   codeResults,
   codeStep,
   model,
@@ -276,9 +277,9 @@ describe("App writes held in one chat", () => {
     const chats = await personalChatsOf(userId);
     const { chat } = await chats.newChat();
     const now = Date.now();
+    const object = chatObjectOf(chats.stub, chat.id);
     const holdOf = async (title: string) =>
-      await chats.stub.holdAppCall(
-        chat.id,
+      await object.holdAppCall(
         userId,
         {
           agentId: chats.agent.agentId,
@@ -292,7 +293,7 @@ describe("App writes held in one chat", () => {
       );
     const first = await holdOf("first");
     const second = await holdOf("second");
-    const listed = await chats.stub.heldAppCalls(chat.id, userId, "web", now);
+    const listed = await object.heldAppCalls(userId, "web", now);
 
     expect({
       later: second.heldAt > first.heldAt,
@@ -572,7 +573,7 @@ describe("what a chat writes for others once it used something only its person m
         handed: JSON.stringify(
           chats.provider.requests.map(({ body }) => body)
         ).includes(long),
-        marked: await chats.stub.isChatPrivateRead(chat.id),
+        marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
         after: await titles(),
       }).toStrictEqual({
         answers: ["written"],
@@ -744,13 +745,13 @@ describe("what a chat writes for others once it used something only its person m
       const notes = await heldNote();
       const { person, chats, chat, held, titles } = notes;
       // Read a day and a moment later: the hold lapses on that read.
-      const later = await chats.stub.heldAppCalls(
-        chat.id,
+      const object = chatObjectOf(chats.stub, chat.id);
+      const later = await object.heldAppCalls(
         person.userId,
         "web",
         Date.now() + heldStartMs + 1
       );
-      const kept = await runInDurableObject(chats.stub, (_instance, state) =>
+      const kept = await runInDurableObject(object, (_instance, state) =>
         state.storage.sql
           .exec<{
             status: string;
@@ -817,14 +818,18 @@ describe("what a chat writes for others once it used something only its person m
     slow,
     async () => {
       const notes = await heldNote();
-      // Another of the company's agents answers in the chat now.
-      await runInDurableObject(notes.chats.stub, (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE chats SET agent_id = ? WHERE id = ?",
-          `agent-${unique()}`,
-          notes.chat.id
-        );
-      });
+      // Another of the company's agents answers in the chat now, as the
+      // chat's own object keeps it (chat-transcript.ts).
+      await runInDurableObject(
+        chatObjectOf(notes.chats.stub, notes.chat.id),
+        (_instance, state) => {
+          const facts: unknown = state.storage.kv.get("chat");
+          state.storage.kv.put("chat", {
+            ...(typeof facts === "object" ? facts : {}),
+            agentId: `agent-${unique()}`,
+          });
+        }
+      );
 
       expect({
         confirmed: await confirmedAsShown(notes),
@@ -993,8 +998,8 @@ describe("what a chat writes for others once it used something only its person m
         undefined,
         { kind: "direct" }
       );
-      const [held] = await chats.stub.heldAppCalls(
-        chatId,
+      const direct = chatObjectOf(chats.stub, chatId);
+      const [held] = await direct.heldAppCalls(
         person.userId,
         "teams",
         Date.now()
@@ -1013,8 +1018,7 @@ describe("what a chat writes for others once it used something only its person m
           person.api.chats.declineHeldCall(chatId, held?.id ?? "")
         ),
       };
-      const stillHeld = await chats.stub.heldAppCalls(
-        chatId,
+      const stillHeld = await direct.heldAppCalls(
         person.userId,
         "teams",
         Date.now()
@@ -1070,7 +1074,10 @@ describe("what a chat writes for others once it used something only its person m
         { id: chats.id, stub: chats.stub, chat },
         ask("Send ben@acme.test the invoice."),
         async ({ step, held: [sent] }) => {
-          markedWhileHeld = await chats.stub.isChatPrivateRead(chat.id);
+          markedWhileHeld = await chatObjectOf(
+            chats.stub,
+            chat.id
+          ).isPrivateRead();
           await person.api.chats.decide(chat.id, step.step, [
             {
               id: sent?.id ?? "",
@@ -1080,7 +1087,7 @@ describe("what a chat writes for others once it used something only its person m
           ]);
         }
       );
-      const marked = await chats.stub.isChatPrivateRead(chat.id);
+      const marked = await chatObjectOf(chats.stub, chat.id).isPrivateRead();
       await ask(`Note what became of the ${word()} invoice.`);
       const results = await codeResults(chats.stub, chat.id);
 
@@ -1228,8 +1235,7 @@ describe("what a chat writes for others once it used something only its person m
       );
       for (const [at, request] of requests.entries()) {
         // oxlint-disable-next-line no-await-in-loop -- held one after another
-        await chats.stub.holdAppCall(
-          chat.id,
+        await chatObjectOf(chats.stub, chat.id).holdAppCall(
           person.userId,
           {
             agentId: chats.agent.agentId,

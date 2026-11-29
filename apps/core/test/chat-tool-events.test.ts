@@ -5,7 +5,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { codeStep, model, says, returnedText } from "./agent-chat.ts";
+import {
+  chatObjectOf,
+  codeStep,
+  model,
+  says,
+  returnedText,
+} from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -235,13 +241,17 @@ describe("a chat's tool lines", () => {
     });
     // Deleted with it.
     await expect(
-      runInDurableObject(objectOf(ann), (_instance, state) =>
-        state.storage.sql
-          .exec(
-            "SELECT count(*) AS kept FROM chat_tool_events WHERE chat_id = ?",
-            chat.id
-          )
-          .one()
+      runInDurableObject(
+        chatObjectOf(objectOf(ann), chat.id),
+        (_instance, state) => {
+          const { sql } = state.storage;
+          const tables = sql
+            .exec("SELECT name FROM sqlite_master WHERE name = 'tool_events'")
+            .toArray();
+          return tables.length === 0
+            ? { kept: 0 }
+            : sql.exec("SELECT count(*) AS kept FROM tool_events").one();
+        }
       )
     ).resolves.toStrictEqual({ kept: 0 });
   });

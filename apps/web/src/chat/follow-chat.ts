@@ -119,12 +119,23 @@ const mergedTools = (
     .slice(-chatToolEventsKept);
 };
 
-/** `view` with `update` applied: new messages and calls added once, in order. */
+/**
+ * `view` with `update` applied: new messages and calls added once, in
+ * order, and a message it has that core sends again (one an erasure
+ * replaced since) in place of the one it had.
+ */
 export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
   const last = view.messages.at(-1)?.id ?? 0;
+  const again = new Map(
+    update.messages.flatMap((message) =>
+      message.id <= last ? [[message.id, message] as const] : []
+    )
+  );
   return {
     messages: [
-      ...view.messages,
+      ...(again.size === 0
+        ? view.messages
+        : view.messages.map((message) => again.get(message.id) ?? message)),
       ...update.messages.filter(({ id }) => id > last),
     ],
     partial: applyPartial(view.partial, update.partial),

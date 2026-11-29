@@ -1,8 +1,9 @@
 import { webAddressesIn } from "@grasp-os/runtime/connector";
+import { hostOf } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { AgentScope } from "./agent-scope.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 
 // The web addresses a chat's call may visit unasked (connect's call.ts
 // `visitsOf`): connect holds a read of a remote server whose input names
@@ -11,7 +12,7 @@ import { workspace } from "./durable-objects.ts";
 // call, which of the input's addresses (the runtime's `webAddressesIn`)
 // the chat's person typed in the chat: nothing the chat read can be in an
 // address they wrote before it read it. Only what they wrote counts
-// (Workspace `#said`), never what the model or a tool wrote. An address
+// (ChatTranscript `said`), never what the model or a tool wrote. An address
 // counts as typed when the whole value is the same but for an `http://`
 // or `https://` before it and one `/` after it, names a host, and stands
 // as a word of its own in what the person said, or with the punctuation
@@ -27,7 +28,7 @@ const webAddressStart = /(?:https?|wss?|ftp):|www\./iu;
 const schemeAndSlash = /^https?:\/\/|\/$/giu;
 
 /** An address as addresses are told apart here: without an `http(s)://` or a last `/`. */
-export const addressKey = (address: string): string =>
+const addressKey = (address: string): string =>
   address.replaceAll(schemeAndSlash, "");
 
 /**
@@ -35,7 +36,7 @@ export const addressKey = (address: string): string =>
  * by its key (`addressKey`): every word, bare and without the punctuation
  * around it, and from where an address starts in it; never an empty key.
  */
-export const typedKeysOf = (said: string): Set<string> => {
+const typedKeysOf = (said: string): Set<string> => {
   const keys = new Set<string>();
   for (const word of said.split(/\s+/u)) {
     const start = word.search(webAddressStart);
@@ -54,17 +55,31 @@ export const typedKeysOf = (said: string): Set<string> => {
 };
 
 /**
+ * Of `addresses`, those the person typed in `said`, their own words in a
+ * chat: each names a host and is one of `said`'s addresses by its key.
+ */
+export const typedOf = (
+  said: string,
+  addresses: readonly string[]
+): string[] => {
+  const typed = typedKeysOf(said);
+  return addresses.filter(
+    (address) => hostOf(address) !== "" && typed.has(addressKey(address))
+  );
+};
+
+/**
  * What core tells connect of a chat's call with `input`
  * (`ConnectCall.typedAddresses`): which of its web addresses the chat's
  * person typed. Undefined when the input names none.
  */
 export const typedAddressesOf = async (
   env: Env,
-  { workspaceId, chatId }: Pick<AgentScope, "workspaceId" | "chatId">,
+  scope: Pick<AgentScope, "workspaceId" | "chatId" | "personId">,
   input: Json
 ): Promise<string[] | undefined> => {
   const addresses = webAddressesIn(input);
   return addresses.length === 0
     ? undefined
-    : await workspace(env, workspaceId).typedAddresses(chatId, addresses);
+    : await chatSession(env, scope).typedAddresses(scope.personId, addresses);
 };

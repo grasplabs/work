@@ -1,0 +1,100 @@
+import type { ChatUpdate } from "@grasp-os/shared/chat";
+import { onTestFinished } from "vite-plus/test";
+import { z } from "zod";
+
+import type { chatSession } from "../src/durable-objects.ts";
+
+// A page's follow of a chat, as the tests open it: a socket on the chat's
+// own object (chat-session.ts `fetch`), sent the chat's updates as JSON
+// frames (chat-updates.ts), closed once the test is over.
+
+/** What a frame must carry, as far as the tests read it (`ChatUpdate`). */
+const frameSchema = z.looseObject({
+  messages: z.array(
+    z.looseObject({
+      id: z.int(),
+      role: z.string(),
+      callId: z.string().optional(),
+    })
+  ),
+  older: z.boolean().optional(),
+  seenUpTo: z.int().nullable().optional(),
+  answeredBuilds: z.array(z.unknown()).optional(),
+  output: z
+    .strictObject({ callId: z.string(), from: z.int(), text: z.string() })
+    .nullable()
+    .optional(),
+  running: z.boolean(),
+  held: z.int(),
+  worked: z.int(),
+  checking: z.boolean(),
+  stopped: z.string().nullable(),
+  provenance: z.object({ sources: z.array(z.string()) }).optional(),
+});
+
+/** A frame, an update as the page reads it, once it carries what it must. */
+const updateSchema = z.custom<ChatUpdate>(
+  (value) => frameSchema.safeParse(value).success
+);
+export type Frame = ChatUpdate;
+
+/**
+ * Follows the chat on `object` as `person`'s page, from `after` (none from
+ * the start, opening at `seen`): what each frame carried, and how the
+ * socket closed, once it did, each frame handed to `onFrame` too as it
+ * comes. Answers the object's refusal instead, when it refused.
+ */
+export const followChat = async (
+  object: ReturnType<typeof chatSession>,
+  person: string,
+  after: number | null = null,
+  seen: number | null = null,
+  onFrame: (frame: Frame) => void = () => {
+    // Read from `frames` instead.
+  }
+) => {
+  const query = new URLSearchParams({
+    person,
+    after: after === null ? "" : String(after),
+    seen: seen === null ? "" : String(seen),
+  });
+  const response = await object.fetch(
+    `https://chat/watch?${query.toString()}`,
+    { headers: { Upgrade: "websocket" } }
+  );
+  const socket = response.webSocket;
+  if (socket === null) {
+    return { refused: response.status } as const;
+  }
+  socket.accept();
+  const frames: Frame[] = [];
+  const closed: { code: number | undefined } = { code: undefined };
+  socket.addEventListener("message", ({ data }) => {
+    const frame = updateSchema.parse(JSON.parse(String(data)));
+    frames.push(frame);
+    onFrame(frame);
+  });
+  socket.addEventListener("close", ({ code }) => {
+    closed.code = code;
+  });
+  onTestFinished(() => {
+    try {
+      socket.close(1000, "Done");
+    } catch {
+      // Closed already.
+    }
+  });
+  /** Every message the frames carried, in order. */
+  const messages = (): Frame["messages"] =>
+    frames.flatMap((frame) => frame.messages);
+  return { frames, closed, messages } as const;
+};
+
+/** {@link followChat}, for a test the object must not refuse. */
+export const followedChat = async (...args: Parameters<typeof followChat>) => {
+  const follow = await followChat(...args);
+  if ("refused" in follow) {
+    throw new Error(`Refused: ${follow.refused}`);
+  }
+  return follow;
+};

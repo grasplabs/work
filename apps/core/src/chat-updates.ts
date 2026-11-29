@@ -12,12 +12,10 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
 
-import { Pushes } from "./pushes.ts";
+// What a follower of a chat is sent, by the chat's own object
+// (chat-sockets.ts).
 
-/** Where a watcher's updates go: the frontend's callback, through core. */
-export type ChatListener = Rpc.Stub<(update: ChatUpdate) => Promise<void>>;
-
-/** A chat as the Workspace object has it now, besides its messages. */
+/** A chat as its followers see it now, besides its messages. */
 export interface ChatState {
   /** The response being written, whole; `null` between responses. */
   partial: ChatPartial | null;
@@ -109,69 +107,90 @@ const outputChange = (
   return change === undefined ? {} : { output: change };
 };
 
-/**
- * One watcher of a chat (the Workspace object's `watch`). Each update
- * carries every stored message it hasn't had, in order, what the response
- * being written gained since (not all of it again), and the chat's
- * provenance only when it changed. So a response streaming in token by
- * token costs a slow connection a few small updates, and a message is
- * never lost or sent twice (`Pushes`).
- */
-export class ChatWatch {
-  readonly #pushes: Pushes<ChatUpdate>;
-  readonly #state: () => ChatState;
-  readonly #provenance: () => ChatProvenance;
-  /** Stored messages this watcher hasn't had yet, oldest first. */
-  readonly #unsent: ChatMessage[] = [];
-  /** Calls of the chat's code this watcher hasn't had yet, oldest first. */
-  readonly #unsentTools: ChatToolEvent[] = [];
-  /** The response being written, as this watcher has it. */
-  #shown: ChatPartial | null = null;
-  /** The running step's output, as this watcher has it; `undefined` before its first update. */
-  #shownOutput: ChatOutput | null | undefined = undefined;
-  /** The provenance version this watcher has; none at first. */
-  #provenanceSent: number | undefined;
-  /** Where the person had read to as they began to follow it: sent once, first. */
-  #seenUpTo: number | null | undefined;
-  /**
-   * Whether the chat has messages before the first this watcher sent, for
-   * a watcher from the start: sent once, first.
-   */
-  #older: boolean | undefined;
-  /** What the chat's answered Builds it made, for a watcher from the start: sent once, first. */
-  #answeredBuilds: ChatMade[] | undefined;
+/** What a follower is sent once, in its first update. */
+export interface FirstUpdate {
+  /** Where its person had read to as they began to follow it. */
+  seenUpTo?: number | null;
+  /** Whether the chat has messages before the first it is sent, from the start. */
+  older?: boolean;
+  /** What the chat's answered Builds it made, from the start. */
+  answeredBuilds?: ChatMade[];
+}
 
-  constructor(
-    listener: ChatListener,
-    state: () => ChatState,
-    provenance: () => ChatProvenance,
-    drop: () => void,
-    seenUpTo: number | null,
-    older: boolean | undefined,
-    answeredBuilds: ChatMade[] | undefined
-  ) {
-    this.#pushes = new Pushes(listener, () => this.#next(), drop);
-    this.#state = state;
-    this.#provenance = provenance;
-    this.#seenUpTo = seenUpTo;
-    this.#older = older;
-    this.#answeredBuilds = answeredBuilds;
+/**
+ * What one follower of a chat is sent next, as it has the chat so far.
+ * Each update carries every stored message it hasn't had, in order, what
+ * the response being written gained since (not all of it again), and the
+ * chat's provenance only when it changed. So a response streaming in
+ * token by token costs a slow connection a few small updates. A new one
+ * (a follower the object lost track of in memory, as it hibernated)
+ * sends the response, output and provenance whole.
+ */
+/**
+ * Most characters of JSON of the messages one update sends again
+ * (`sendAgain`): the rest go in the updates after, as a catch-up's frames
+ * do (chat-transcript.ts `frameBytes`).
+ */
+const againChars = 4 * 1024 * 1024;
+
+export class ChatUpdates {
+  /** Stored messages this follower hasn't had yet, oldest first. */
+  readonly #unsent: ChatMessage[] = [];
+  /** Messages it had that read otherwise now, to send again (`sendAgain`). */
+  readonly #again: ChatMessage[] = [];
+  /** Calls of the chat's code this follower hasn't had yet, oldest first. */
+  readonly #unsentTools: ChatToolEvent[] = [];
+  /** The response being written, as this follower has it. */
+  #shown: ChatPartial | null = null;
+  /** The running step's output, as this follower has it; `undefined` before its first update. */
+  #shownOutput: ChatOutput | null | undefined = undefined;
+  /** The provenance version this follower has; none at first. */
+  #provenanceSent: number | undefined;
+  /** Sent once, in the next update. */
+  #first: FirstUpdate;
+
+  constructor(first: FirstUpdate = {}) {
+    this.#first = first;
   }
 
-  /**
-   * Sends the watcher `messages` and the calls of its code `tools`, and the
-   * chat as it is when it goes out.
-   */
-  push(
+  /** Adds `messages` and the calls of its code `tools` to what goes next. */
+  add(
     messages: readonly ChatMessage[] = [],
     tools: readonly ChatToolEvent[] = []
   ): void {
     this.#unsent.push(...messages);
     this.#unsentTools.push(...tools);
-    this.#pushes.changed();
   }
 
-  #next(): ChatUpdate {
+  /**
+   * Adds `messages`, which this follower had and which read otherwise now,
+   * to send again, a frame's worth an update (`next`, `againLeft`).
+   */
+  sendAgain(messages: readonly ChatMessage[]): void {
+    this.#again.push(...messages);
+  }
+
+  /** Whether messages to send again are left for an update after the next. */
+  get againLeft(): boolean {
+    return this.#again.length > 0;
+  }
+
+  /** As many of the messages to send again as fit one update, the first always. */
+  #againNow(): ChatMessage[] {
+    let chars = 0;
+    let count = 0;
+    for (const message of this.#again) {
+      chars += JSON.stringify(message).length;
+      if (chars > againChars && count > 0) {
+        break;
+      }
+      count += 1;
+    }
+    return this.#again.splice(0, count);
+  }
+
+  /** The next update, with the chat as it is now (`state`), as it goes out. */
+  next(state: ChatState, provenance: () => ChatProvenance): ChatUpdate {
     const {
       partial,
       output,
@@ -183,16 +202,12 @@ export class ChatWatch {
       provenanceVersion,
       checking,
       waiting,
-    } = this.#state();
+    } = state;
     const tools = this.#unsentTools.splice(0);
-    const seenUpTo = this.#seenUpTo;
-    this.#seenUpTo = undefined;
-    const older = this.#older;
-    this.#older = undefined;
-    const answeredBuilds = this.#answeredBuilds;
-    this.#answeredBuilds = undefined;
+    const { seenUpTo, older, answeredBuilds } = this.#first;
+    this.#first = {};
     const update: ChatUpdate = {
-      messages: this.#unsent.splice(0),
+      messages: [...this.#unsent.splice(0), ...this.#againNow()],
       ...(seenUpTo === undefined ? {} : { seenUpTo }),
       ...(older === undefined ? {} : { older }),
       ...(answeredBuilds === undefined ? {} : { answeredBuilds }),
@@ -208,7 +223,7 @@ export class ChatWatch {
       waiting,
       ...(provenanceVersion === this.#provenanceSent
         ? {}
-        : { provenance: this.#provenance() }),
+        : { provenance: provenance() }),
     };
     this.#shown = partial;
     this.#shownOutput = output;
@@ -216,9 +231,10 @@ export class ChatWatch {
     return update;
   }
 
-  [Symbol.dispose](): void {
+  /** Forgets what it hadn't sent. */
+  clear(): void {
     this.#unsent.length = 0;
+    this.#again.length = 0;
     this.#unsentTools.length = 0;
-    this.#pushes[Symbol.dispose]();
   }
 }

@@ -41,7 +41,7 @@ import {
 } from "./connections.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
-import { callObject, workspace } from "./durable-objects.ts";
+import { callObject, chatSession } from "./durable-objects.ts";
 import {
   changeEntry,
   findRow,
@@ -254,7 +254,7 @@ export const waitingConnections = async (
 const waitingChanged = async (env: Env, scope: AgentScope): Promise<void> => {
   try {
     await callObject(async () => {
-      await workspace(env, scope.workspaceId).heldChanged(scope.chatId);
+      await chatSession(env, scope).heldChanged(scope.personId);
     });
   } catch (error) {
     log.warn("chat.held_push_failed", {

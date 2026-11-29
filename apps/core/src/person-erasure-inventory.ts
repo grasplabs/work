@@ -512,10 +512,23 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "a trigger's held events, by their keys",
   },
   // Their workspace: the object is theirs alone, emptied whole. So is each
-  // chat's `ChatSession` object (chat-session.ts), the chat's transcript as
-  // pi-durable keeps it in tables of its own (`pi_`, no schema of ours):
-  // the workspace area erases every one of its chats' (`erasePerson`).
+  // chat's `ChatSession` object (chat-session.ts): the chat's transcript as
+  // pi-durable keeps it in tables of its own (`pi_`, no schema of ours),
+  // and the chat's own tables (`chat.`, db/chat/schema.ts), whose files'
+  // bytes are under the chat's prefix in `FILES`. The workspace area
+  // erases every one of its chats' (`erasePerson`).
+  "chat.files": { erased: "workspace" },
+  "chat.messages": { erased: "workspace" },
+  "chat.held_app_calls": { erased: "workspace" },
+  "chat.sources": { erased: "workspace" },
+  "chat.run_sources": { erased: "workspace" },
+  "chat.code_runs": { erased: "workspace" },
+  "chat.tool_events": { erased: "workspace" },
+  // Its audit events until delivered: the chat's erasure delivers them first.
+  "chat.audit_outbox": { erased: "workspace" },
   "workspace.chats": { erased: "workspace" },
+  // The names of their search index's rows: chat and message IDs only.
+  "workspace.chat_search_rows": { erased: "workspace" },
   // The IDs of their deleted chats, kept so none is taken again: in their
   // own object alone, erased with it.
   "workspace.deleted_chats": { erased: "workspace" },
@@ -1045,5 +1058,6 @@ export const reviewedPersonColumns: Readonly<
   "workspace.custom_widgets": ["person_id"],
   "workspace.dashboard_widgets": ["person_id"],
   "workspace.dashboards": ["person_id"],
+  "chat.held_app_calls": ["person_id"],
   "workspace.held_app_calls": ["person_id"],
 };

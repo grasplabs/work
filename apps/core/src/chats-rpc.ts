@@ -43,6 +43,7 @@ import type {
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -76,11 +77,13 @@ import { createFromBlueprint } from "./app-blueprints.ts";
 import { appKind, createApp, editableApp } from "./apps.ts";
 import { chatAgentOf, chatAgentsFor } from "./chat-agents.ts";
 import { chatRequests, decideInChat } from "./chat-connections.ts";
+import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
+import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { chatWork, chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession, workspace } from "./durable-objects.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
@@ -108,11 +111,11 @@ import { watchEnds } from "./socket-watchers.ts";
 import { requireCompanyAdmin, requireKnownTeams } from "./stephen-reach.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
+import type { UpstreamWatch } from "./upstream.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
-import { questionSchema, stopReason } from "./workspace.ts";
 
 /** The page's key for a request it may repeat (`ChatQuestion.key`). */
 const requestKeySchema = z.uuid();
@@ -167,6 +170,12 @@ const settingsIn = ({
   turnOn.length > 0 ||
   schedule !== undefined;
 
+/** Chat `chatId` of `userId`'s: the reference its own object goes by. */
+const refOf = (userId: string, chatId: ChatId): ChatRef => ({
+  workspaceId: personalWorkspaceId(userId),
+  chatId,
+});
+
 /**
  * After a card's press made something: the chat goes on in the person's
  * words, its agent told what was made (`built`), as after Build it. A
@@ -175,6 +184,7 @@ const settingsIn = ({
  * twice.
  */
 const carryOn = async (
+  env: Env,
   chats: ReturnType<typeof workspace>,
   chatId: ChatId,
   personId: string,
@@ -184,7 +194,7 @@ const carryOn = async (
   try {
     await chats.send(chatId, personId, { ...asked, built });
   } catch (error) {
-    await chats.keepBuilt(chatId, personId, {
+    await chatSession(env, refOf(personId, chatId)).keepBuilt(personId, {
       text: asked.text,
       built,
       stopped: stopReason(chatId, error),
@@ -252,13 +262,6 @@ export { firstAgentId as chatAgentId } from "./agents.ts";
  */
 const maxWatches = 10;
 
-/**
- * The pauses before taking up again a watch the person's object let go
- * of (`#follow`): at once, then longer while it can't be (the object
- * still resetting), at most a few seconds apart.
- */
-const rewatchMs = [0, 500, 1000, 2000, 5000] as const;
-
 /** The last message an update carried, if it carried any. */
 const lastMessageOf = (update: unknown): number | undefined => {
   const parsed = z
@@ -293,6 +296,29 @@ const listUpdateSchema = z.object({
  * list, so a page that keeps not answering holds at most this.
  */
 const maxQueuedList = 512 * 1024;
+
+/**
+ * What a chat's own object sends a page that follows it (`ChatUpdate`,
+ * chat-sockets.ts): checked before anything reaches the page.
+ */
+const chatUpdateSchema = z.looseObject({
+  messages: z.array(z.looseObject({ id: z.int().positive() })),
+  partial: z.looseObject({}).nullable(),
+  running: z.boolean(),
+  held: z.int().nonnegative(),
+  worked: z.int().nonnegative(),
+});
+
+/**
+ * The most a slow page's follow of a chat holds for it, as JSON: its first
+ * page, whose rows are at most 8 MB each and few, with room for what came
+ * after. Past it the follow catches up from what the page took, so a page
+ * that keeps not answering holds at most this.
+ */
+const maxQueuedChat = 8 * 1024 * 1024;
+
+/** Where a page follows a chat from: after a message, or its first page. */
+const watchAfterSchema = z.int().nonnegative().nullable();
 
 /** How a push to a chat page is refused. */
 const refusals = {
@@ -643,8 +669,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      await this.#chatsOf(person.userId).rateAnswer(
-        id,
+      await chatSession(this.#env, refOf(person.userId, id)).rate(
         person.userId,
         parsed.data.messageId,
         parsed.data.rating,
@@ -671,11 +696,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Reads the file's text (chat-files.ts), outside the person's Workspace
-   * object, or takes it whole when its bytes are a picture, then attaches
-   * it to their chat there, audited. With `key`, a repeat answers the file
-   * the first call attached. With `start`, for the question that starts
-   * the chat, the chat is made first (`#start`), as `send` makes it.
+   * Reads the file's text (chat-files.ts), outside the chat's object, or
+   * takes it whole when its bytes are a picture, then attaches it to the
+   * person's chat in its own object: a record begun there, the bytes
+   * stored in the bucket under it, then checked there and ready, audited.
+   * With `key`, a repeat answers the file the first call attached. With
+   * `start`, for the question that starts the chat, the chat is made
+   * first (`#start`), as `send` makes it.
    */
   async attachFile(
     chatId: string,
@@ -697,25 +724,53 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         if (starts.data !== undefined) {
           await this.#start(person, id, starts.data);
         }
-        const chats = this.#chatsOf(person.userId);
+        const ref = refOf(person.userId, id);
+        const chat = chatSession(this.#env, ref);
         // A repeat is answered before its bytes are read again: a page
         // sends one when the connection broke before it heard the first.
         const repeated =
           keyed.data === undefined
             ? undefined
-            : await chats.fileAttachedWith(id, person.userId, keyed.data);
+            : await chat.attachedWith(person.userId, keyed.data);
         if (repeated !== undefined) {
           return repeated;
         }
         const read =
           readChatPicture(file) ?? (await readChatFile(this.#env, file));
-        return await chats.attachFile(
-          id,
+        const bytes =
+          "picture" in read
+            ? read.picture
+            : new TextEncoder().encode(read.text);
+        const sha256 = await sha256HexOfBytes(bytes);
+        const begun = await chat.beginFile(
           person.userId,
-          read,
-          actorOf(person),
+          {
+            name: read.name,
+            type: read.type,
+            bytes: read.bytes,
+            storedBytes: bytes.byteLength,
+            sha256,
+          },
           keyed.data
         );
+        if (begun.ready !== undefined) {
+          return begun.ready;
+        }
+        await putChatFile(this.#env, ref, begun.id, bytes, sha256);
+        try {
+          return await chat.fileStored(
+            person.userId,
+            begun.id,
+            actorOf(person)
+          );
+        } catch (error) {
+          // The chat went meanwhile, its bytes erased maybe before these
+          // landed: this put is the last, so they go after it.
+          if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+            await deleteChatFile(this.#env, ref, begun.id);
+          }
+          throw error;
+        }
       })
     );
   }
@@ -725,12 +780,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (typeof fileId !== "string") {
         throw agentErrors.create("agent.file_not_found");
       }
-      await this.#chatsOf(person.userId).removeFile(
-        await this.#idOf(chatId),
-        person.userId,
-        fileId,
-        actorOf(person)
-      );
+      await chatSession(
+        this.#env,
+        refOf(person.userId, await this.#idOf(chatId))
+      ).removeFile(person.userId, fileId, actorOf(person));
     });
   }
 
@@ -812,7 +865,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * project, or the turn not starting) leaves what was made, as any App
    * or workflow stays until a person removes it, and the plan taken: the
    * chat keeps Build it with what was made all the same, and why it
-   * stopped (`Workspace.keepBuilt`), and what was made is answered.
+   * stopped (`ChatSession.keepBuilt`), and what was made is answered.
    */
   async build(chatId: string, build: ChatBuild): Promise<ChatBuilt> {
     return await withPerson(this.#check, async (person) => {
@@ -828,7 +881,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       const { plan: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
-      const { plan, make } = await chats.takePlan(id, person.userId, callId);
+      const session = chatSession(this.#env, chat);
+      // What it was started to make, which stays with its row in the list.
+      const { agentId, make } = await chats.chatSummary(id, person.userId);
+      const plan = await session.takePlan(person.userId, callId);
       const project = make?.project;
       const appPart = plan.parts.find(({ kind }) => kind === "app");
       const workflowPart = plan.parts.find(({ kind }) => kind === "workflow");
@@ -837,7 +893,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       try {
         // No App or workflow made for a chat whose paused agent couldn't
         // build them.
-        const { agentId } = await chats.chatSummary(id, person.userId);
         await turnAgent(this.#env, agentId);
         await this.#requireNeeds(person, plan);
         if (appPart !== undefined) {
@@ -921,7 +976,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         }
       } catch (error) {
         if (made.app === undefined && made.workflow === undefined) {
-          await chats.releasePlan(id, callId);
+          await session.releaseCall(person.userId, "proposePlan", callId);
           throw error;
         }
         failure = error;
@@ -946,11 +1001,14 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       // What was made stays made and the plan taken, so no retry makes it
       // twice: the chat keeps Build it with what it made, and why it
       // stopped, to go on from there.
-      await chats.keepBuilt(id, person.userId, {
-        text: asked.text,
-        built,
-        stopped: stopReason(id, failure),
-      });
+      await chatSession(this.#env, refOf(person.userId, id)).keepBuilt(
+        person.userId,
+        {
+          text: asked.text,
+          built,
+          stopped: stopReason(id, failure),
+        }
+      );
       return made;
     });
   }
@@ -979,8 +1037,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       const { draft: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
-      const { draft, made } = await chats.takeAgentDraft(
-        id,
+      const session = chatSession(this.#env, refOf(person.userId, id));
+      const { draft, made } = await session.takeAgentDraft(
         person.userId,
         callId
       );
@@ -995,7 +1053,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           const madeNow = await this.#makeDrafted(person, draft);
           agentId = madeNow.id;
         } catch (error) {
-          await chats.releaseAgentDraft(id, callId);
+          await session.releaseCall(person.userId, "draftAgent", callId);
           throw error;
         }
       }
@@ -1012,7 +1070,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           after: 0,
         });
       } catch (error) {
-        await chats.keepAgentDraftMade(id, callId, agentId);
+        await session.keepAgentDraftMade(person.userId, callId, agentId);
         throw error;
       }
       const agent = { id: agentId, name: draft.name };
@@ -1029,7 +1087,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         await this.#pauseQuietly(person, agent.id);
         unfinished = true;
       }
-      await carryOn(chats, id, person.userId, asked, {
+      await carryOn(this.#env, chats, id, person.userId, asked, {
         plan: callId,
         agent,
         agentAction: "made",
@@ -1100,8 +1158,8 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       const { draft: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
-      const { change, at } = await chats.takeAgentChange(
-        id,
+      const session = chatSession(this.#env, refOf(person.userId, id));
+      const { change, at } = await session.takeAgentChange(
         person.userId,
         callId
       );
@@ -1121,7 +1179,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             : { schedule: change.schedule }),
         });
       } catch (error) {
-        await chats.releaseAgentChange(id, callId);
+        await session.releaseCall(person.userId, "draftAgentChange", callId);
         throw error;
       }
       let unfinished = false;
@@ -1135,7 +1193,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         unfinished = true;
       }
       const changed = { id: agent.id, name: agent.name };
-      await carryOn(chats, id, person.userId, asked, {
+      await carryOn(this.#env, chats, id, person.userId, asked, {
         plan: callId,
         agent: changed,
         agentAction: "changed",
@@ -1481,7 +1539,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async sendNow(chatId: string): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
-      await this.#chatsOf(userId).sendNow(await this.#idOf(chatId), userId);
+      await chatSession(
+        this.#env,
+        refOf(userId, await this.#idOf(chatId))
+      ).sendNow(userId);
     });
   }
 
@@ -1489,7 +1550,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#chatsOf(userId).heldStep(await this.#idOf(chatId), userId)
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).heldStep(userId)
     );
   }
 
@@ -1501,12 +1565,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#chatsOf(userId).decideHeld(
-          await this.#idOf(chatId),
-          userId,
-          step,
-          decisions
-        )
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).decide(userId, step, decisions)
     );
   }
 
@@ -1514,10 +1576,20 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#chatsOf(userId).cancel(await this.#idOf(chatId), userId)
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).cancel(userId)
     );
   }
 
+  /**
+   * Follows the person's own chat for the page: its first page (or what
+   * came after `after`, the last message the page has) and the chat as it
+   * is now, then what changes, over a socket to the chat's own object
+   * that hibernates with it (chat-sockets.ts, upstream.ts), followed again
+   * from where the page got to. One of the connection's few watches.
+   */
   async watch(
     chatId: string,
     after: number | null,
@@ -1525,39 +1597,54 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   ): Promise<Subscription> {
     return await withPerson(this.#check, async ({ userId }) => {
       const id = await this.#idOf(chatId);
-      // Where the page got to: watched again from there.
-      let from = after;
-      return await this.#follow(
-        onUpdate,
-        {
-          start: async (listener) =>
-            await this.#chatsOf(userId).watch(id, userId, from, listener),
-          stop: async (watchId) => {
-            await this.#chatsOf(userId).unwatch(id, watchId);
-          },
-          pushed: (update) => {
-            from = lastMessageOf(update) ?? from;
-          },
+      const since = watchAfterSchema.safeParse(after);
+      if (!since.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      // Where the page got to: followed again from there.
+      let from = since.data;
+      return await this.#followSocket(onUpdate, {
+        open: async () => {
+          const query = new URLSearchParams({
+            person: userId,
+            after: from === null ? "" : String(from),
+          });
+          // From the start, it opens where the person stopped reading,
+          // which their own object keeps.
+          if (from === null) {
+            const seen = await this.#chatsOf(userId).readUpTo(id, userId);
+            query.set("seen", seen === null ? "" : String(seen));
+          }
+          // Only the signed-in person's own chat: its object is named
+          // after them, and checks the chat is theirs.
+          return await chatSession(this.#env, refOf(userId, id)).fetch(
+            `https://chat/watch?${query.toString()}`,
+            { headers: { Upgrade: "websocket" } }
+          );
         },
-        { chatId: id }
-      );
+        parse: (frame) => chatUpdateSchema.parse(frame),
+        taken: (update) => {
+          from = lastMessageOf(update) ?? from;
+        },
+        maxQueued: maxQueuedChat,
+        logged: { purpose: "chat", chatId: id },
+      });
     });
   }
 
   /**
    * A page of the person's own chat before message `before`
-   * (`Workspace.history`), as its watch shows them: only theirs, in their
-   * own object, as every read of a chat.
+   * (`ChatSession.history`), as its watch shows them: only theirs, in the
+   * chat's own object, as every read of a chat.
    */
   async history(chatId: string, before: number): Promise<ChatHistoryPage> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#chatsOf(userId).history(
-          await this.#idOf(chatId),
-          userId,
-          before
-        )
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).history(userId, before)
     );
   }
 
@@ -1571,83 +1658,38 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   async watchList(
     onUpdate: (update: ChatListUpdate) => void
   ): Promise<Subscription> {
-    return await withPerson(this.#check, async ({ userId }) => {
-      if (!isStub(onUpdate)) {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      if (this.#watches.size >= maxWatches) {
-        throw agentErrors.create("agent.too_many_watches");
-      }
-      let following: Disposable | undefined;
-      const page = callbackFor(onUpdate, this.#stillOpen, refusals, () => {
-        this.#watches.delete(page);
-        following?.[Symbol.dispose]();
-      });
-      this.#watches.add(page);
-      /** Why core let go of it by itself, once it did. */
-      const ended: { by: "displaced" | null } = { by: null };
-      try {
-        // Only the signed-in person's own object, and only their list in it.
-        following = await followObject({
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await this.#followSocket(onUpdate, {
+          // Only the signed-in person's own object, and only their list in it.
           open: async () =>
             await this.#chatsOf(userId).fetch("https://person/list", {
               headers: { Upgrade: "websocket" },
             }),
           parse: (frame) => listUpdateSchema.parse(frame),
-          deliver: page,
           maxQueued: maxQueuedList,
-          ended: (code) => {
-            // The page's callback ends with it, which the page hears, and
-            // follows again (follow-chat.ts `follow`): only on its next
-            // look when it was displaced.
-            ended.by = code === watchEnds.displaced ? "displaced" : null;
-            page[Symbol.dispose]();
-          },
           logged: { purpose: "chat list" },
-        });
-      } catch (error) {
-        page[Symbol.dispose]();
-        throw error;
-      }
-      // Let go of while it opened: its socket goes with it.
-      if (!this.#watches.has(page)) {
-        following[Symbol.dispose]();
-      }
-      return new Subscription(
-        async () => {
-          page[Symbol.dispose]();
-          await Promise.resolve();
-        },
-        () => ended.by
-      );
-    });
+        })
+    );
   }
 
   /**
-   * Has the person's object push to the page's `onUpdate` what `start`
-   * follows, until the page releases it: one of this connection's few
-   * watches (`maxWatches`), each push checked against the session first.
-   * A watch the object lets go of without the page asking (the object
-   * reset, as each deploy resets it, or dropped it after a push failed)
-   * is taken up again at once, from where the page got to (`pushed`):
-   * the runtime tells the listener so (its `Symbol.dispose`) once the
-   * object holds it no more. The page never stops hearing for it.
+   * Follows what `watch` opens a socket to for the page's `onUpdate`
+   * (upstream.ts), one of this connection's few watches (`maxWatches`):
+   * each frame checked by `watch.parse`, then against the session, before
+   * it reaches the page; `taken` told of each the page took. One core lets
+   * go of by itself ends the page's callback, which the page hears, and
+   * follows again (follow-chat.ts `follow`): only on its next look when it
+   * was displaced. One whose object has no such watch fails, and the page
+   * follows again; one whose object can't be reached as it first opens is
+   * made all the same, and opened once it can (upstream.ts).
    */
-  async #follow(
+  async #followSocket<T>(
     onUpdate: unknown,
-    {
-      start,
-      stop,
-      pushed,
-    }: {
-      start: (
-        listener: Disposable & ((value: unknown) => Promise<void>)
-      ) => Promise<string>;
-      stop: (watchId: string) => Promise<void>;
-      /** Told of each update the page took. */
-      pushed?: (value: unknown) => void;
-    },
-    logged: Record<string, string>
+    watch: Pick<UpstreamWatch<T>, "open" | "parse" | "maxQueued" | "logged"> & {
+      taken?: (value: T) => void;
+    }
   ): Promise<Subscription> {
     if (!isStub(onUpdate)) {
       throw agentErrors.create("agent.invalid_request");
@@ -1655,98 +1697,40 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (this.#watches.size >= maxWatches) {
       throw agentErrors.create("agent.too_many_watches");
     }
+    let following: Disposable | undefined;
     const page = callbackFor(onUpdate, this.#stillOpen, refusals, () => {
       this.#watches.delete(page);
+      following?.[Symbol.dispose]();
     });
     this.#watches.add(page);
-    let released = false;
-    let watchId = "";
-    let rewatching = false;
-    /** Whether the page still follows it: not released, and still heard. */
-    const following = (): boolean => !released && this.#watches.has(page);
-    // Takes the watch up again: set below, once the listener it hands
-    // the object is there.
-    const lost = {
-      rewatch: async (): Promise<void> => {
-        // Nothing to take up before the first watch is made.
-      },
-    };
-    const listener = Object.assign(
-      async (value: unknown): Promise<void> => {
-        await page(value);
-        pushed?.(value);
-      },
-      {
-        // The object holds it no more: let go of by the page, or else
-        // reset or dropped, and then taken up again.
-        [Symbol.dispose]: () => {
-          if (following()) {
-            void lost.rewatch();
-          }
-        },
-      }
-    );
-    lost.rewatch = async (): Promise<void> => {
-      if (rewatching) {
-        return;
-      }
-      rewatching = true;
-      try {
-        for (let attempt = 0; following(); attempt += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- one try at a time, waiting longer each
-          await scheduler.wait(
-            rewatchMs[Math.min(attempt, rewatchMs.length - 1)] ?? 0
-          );
-          if (!following()) {
-            return;
-          }
-          try {
-            // Signed out since: let go of, never taken up again. A
-            // session that couldn't be read is read again next time.
-            // oxlint-disable-next-line no-await-in-loop -- see above
-            if (!(await this.#stillOpen())) {
-              page[Symbol.dispose]();
-              return;
-            }
-            // oxlint-disable-next-line no-await-in-loop -- see above
-            watchId = await start(listener);
-            return;
-          } catch (error) {
-            // Deleted (or never theirs): nothing more to follow. Let go of,
-            // quietly: the page hears its callback let go of, and the chat
-            // is gone from its list.
-            if (agentErrors.codeOf(error) === "agent.chat_not_found") {
-              page[Symbol.dispose]();
-              return;
-            }
-            log.warn("chat.rewatch_failed", {
-              ...logged,
-              ...errorFields(error),
-            });
-          }
-        }
-      } finally {
-        rewatching = false;
-      }
-    };
+    /** Why core let go of it by itself, once it did. */
+    const ended: { by: "displaced" | null } = { by: null };
     try {
-      watchId = await start(listener);
+      following = await followObject({
+        ...watch,
+        deliver: async (value) => {
+          await page(value);
+          watch.taken?.(value);
+        },
+        ended: (code) => {
+          ended.by = code === watchEnds.displaced ? "displaced" : null;
+          page[Symbol.dispose]();
+        },
+      });
     } catch (error) {
-      released = true;
       page[Symbol.dispose]();
       throw error;
     }
-    return new Subscription(async () => {
-      released = true;
-      // The slot is free at once, and the listener forwards nothing
-      // more; the object drops it now, or at its next update if it
-      // can't be reached.
-      page[Symbol.dispose]();
-      try {
-        await stop(watchId);
-      } catch (error) {
-        log.warn("chat.unwatch_failed", { ...logged, ...errorFields(error) });
-      }
-    });
+    // Let go of while it opened: its socket goes with it.
+    if (!this.#watches.has(page)) {
+      following[Symbol.dispose]();
+    }
+    return new Subscription(
+      async () => {
+        page[Symbol.dispose]();
+        await Promise.resolve();
+      },
+      () => ended.by
+    );
   }
 }

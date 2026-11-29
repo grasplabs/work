@@ -357,7 +357,15 @@ describe("an open connection, as an admin changes who its person is", () => {
     await runInDurableObject(
       workspace(env, personalWorkspaceId(builder.userId)),
       (instance) => {
-        instance.turnRunning(chatIdSchema.parse(chat.id), true);
+        instance.chatChanged(
+          {
+            workspaceId: personalWorkspaceId(builder.userId),
+            chatId: chatIdSchema.parse(chat.id),
+          },
+          null,
+          [],
+          { running: true }
+        );
       }
     );
     await scheduler.wait(500);

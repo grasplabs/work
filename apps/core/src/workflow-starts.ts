@@ -47,7 +47,7 @@ import {
   runStateWriters,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { viaProjectSql } from "./project-sql.ts";
 import { approvalServing, requireTargetServes } from "./workflow-bindings.ts";
@@ -998,9 +998,7 @@ const chatPinsOf = async (
   if (agent === undefined || !("authority" in invoker)) {
     return undefined;
   }
-  const sources = await workspace(env, agent.workspaceId).heldSourcesOf(
-    agent.chatId
-  );
+  const sources = await chatSession(env, agent).heldSourcesOf();
   if (sources === null) {
     await refuse();
     throw denied();

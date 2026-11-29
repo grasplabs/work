@@ -1,0 +1,226 @@
+import { chatHistoryPage } from "@grasp-os/shared/chat";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { chatSession } from "../src/durable-objects.ts";
+import {
+  chatOf,
+  refusingCallsOf,
+  says,
+  setObjectEnv,
+  storedInChat,
+} from "./agent-chat.ts";
+import { mockIdp } from "./idp.ts";
+import { outcome, signedInWithRole } from "./sign-in.ts";
+
+// A chat's transcript as its person reads it, kept in the chat's own
+// object (chat-transcript.ts): copied from pi's entries as they are
+// committed, and read a page at a time; and what the chat is, which that
+// object asks its person's object once (`Workspace.chatFacts`).
+
+const idp = mockIdp();
+
+type Chat = Awaited<ReturnType<typeof chatOf>>;
+
+/** The chat's own object. */
+const objectOf = ({ id, chat }: Chat): ReturnType<typeof chatSession> =>
+  chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chat.id) });
+
+/** The IDs and roles of the messages the chat's object keeps, oldest first. */
+const rowsOf = async (chat: Chat) =>
+  await runInDurableObject(objectOf(chat), (_instance, state) =>
+    state.storage.sql
+      .exec<{ id: number; role: string }>(
+        "SELECT id, role FROM messages ORDER BY id"
+      )
+      .toArray()
+      // As the page shows a step's result.
+      .map((row) => ({
+        id: row.id,
+        role: row.role === "toolResult" ? "result" : row.role,
+      }))
+  );
+
+describe("a chat's transcript in its own object", () => {
+  it("holds every message its turns finished, once and in order", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("One."), says("Two."));
+    await chat.ask("First?");
+    await chat.ask("Second?");
+
+    const { messages, older } = await objectOf(chat).firstPage(userId, null);
+    const rows = await rowsOf(chat);
+    expect({
+      roles: messages.map(({ role }) => role),
+      texts: messages.flatMap((message) =>
+        message.role !== "result" && "text" in message && message.text !== ""
+          ? [message.text]
+          : []
+      ),
+      older,
+    }).toStrictEqual({
+      roles: rows.map(({ role }) => role),
+      texts: ["First?", "One.", "Second?", "Two."],
+      older: false,
+    });
+  });
+
+  it("is read a page at a time from the newest, each page from a question on", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId);
+    // Long: questions and answers.
+    const turns = chatHistoryPage;
+    await storedInChat(
+      chat.stub,
+      chat.chat.id,
+      userId,
+      Array.from({ length: turns }, (_, turn) => [
+        {
+          message: {
+            role: "user",
+            content: `Question ${turn}?`,
+            timestamp: 0,
+          },
+        },
+        {
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: `Answer ${turn}.` }],
+            api: "anthropic-messages",
+            provider: "grasp",
+            model: "test",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                total: 0,
+              },
+            },
+            stopReason: "stop",
+            timestamp: 0,
+          },
+        },
+      ]).flat()
+    );
+
+    const newest = await objectOf(chat).firstPage(userId, null);
+    const [first] = newest.messages;
+    const before = await objectOf(chat).history(userId, first?.id);
+    const all = [...before.messages, ...newest.messages];
+    expect({
+      newest: newest.messages.length,
+      startsWithQuestion: first?.role,
+      older: newest.older,
+      earlier: before.messages.length,
+      earlierOlder: before.older,
+      every: all.length,
+    }).toStrictEqual({
+      newest: chatHistoryPage,
+      startsWithQuestion: "user",
+      older: true,
+      earlier: chatHistoryPage,
+      earlierOlder: false,
+      every: turns * 2,
+    });
+  });
+});
+
+describe("what a chat is, in its own object", () => {
+  it("learns its agent from its person's object, and keeps a private read for good once set", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId);
+    const object = objectOf(chat);
+    const entry = {
+      actor: { type: "system" as const },
+      action: "chat.private_read" as const,
+      target: { type: "chat" as const, id: chat.chat.id },
+      detail: {},
+    };
+    const before = await object.isPrivateRead();
+    const first = await object.markPrivateRead(entry);
+    const again = await object.markPrivateRead(entry);
+    expect({
+      state: await object.chatState(),
+      before,
+      first,
+      again,
+      privateRead: await object.isPrivateRead(),
+    }).toStrictEqual({
+      state: { agentId: chat.agent.agentId },
+      before: false,
+      first: true,
+      again: false,
+      privateRead: true,
+    });
+  });
+
+  // For up to 15 minutes after a deploy, a chat's object of this release
+  // may ask its person's object of the release before, which has no
+  // `chatFacts`: every call is refused with why, nothing is kept, and the
+  // chat answers once that object is of this release too.
+  it("refuses every call while its person's object can't say what the chat is, keeping nothing, and answers once it can", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Here."));
+    const object = objectOf(chat);
+    const restore = await setObjectEnv(object, {
+      WORKSPACES: refusingCallsOf(env.WORKSPACES, "chatFacts"),
+    });
+    let away: string[];
+    try {
+      away = [
+        await outcome(object.chatState()),
+        await outcome(chat.ask("Are you there?")),
+        await outcome(object.files(userId)),
+      ];
+    } finally {
+      await restore();
+    }
+    const kept = await runInDurableObject(object, (_instance, state) => ({
+      facts: state.storage.kv.get("chat") ?? null,
+      messages: state.storage.sql
+        .exec<{ count: number }>("SELECT count(*) AS count FROM messages")
+        .one().count,
+    }));
+    const back = await chat.ask("Are you there now?");
+    expect({
+      away: away.map((refused) => refused !== "ok"),
+      kept,
+      back: back.answer,
+      state: await object.chatState(),
+    }).toStrictEqual({
+      away: [true, true, true],
+      kept: { facts: null, messages: 0 },
+      back: "Here.",
+      state: { agentId: chat.agent.agentId },
+    });
+  });
+
+  // A chat its person's object no longer holds (one the release before
+  // made in the minutes of a deploy, which this release's migration ends
+  // with every older one): its own object refuses it as no such chat.
+  it("is no chat at all to its own object once its person's object no longer holds it", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Here."));
+    await runInDurableObject(chat.stub, (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM chats WHERE id = ?", chat.chat.id);
+    });
+    expect({
+      state: await objectOf(chat).chatState(),
+      asked: await outcome(chat.ask("Are you there?")),
+      files: await outcome(objectOf(chat).files(userId)),
+    }).toStrictEqual({
+      state: undefined,
+      asked: "agent.chat_not_found",
+      files: "agent.chat_not_found",
+    });
+  });
+});
