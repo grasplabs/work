@@ -151,13 +151,6 @@ export default defineConfig(({ command }) => ({
     devServerPolicy,
   ],
   css: { lightningcss: keepLightDark },
-  define: {
-    // The build a page runs, in the error reports it sends: the commit CI
-    // built it from, or `local`.
-    "import.meta.env.VITE_GRASP_BUILD": JSON.stringify(
-      process.env.GITHUB_SHA ?? "local"
-    ),
-  },
   build: {
     // Fonts are always files of their own: Vite would inline one under
     // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is

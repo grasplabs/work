@@ -7,18 +7,15 @@
  * page load, by message and stack, while a report of it is on its way or
  * once one was taken. Reporting never changes what the page does.
  */
-import { errorReportLimits } from "@grasp-os/shared/error-reports";
+import { entryBuild, errorReportLimits } from "@grasp-os/shared/error-reports";
 import type { ErrorReport } from "@grasp-os/shared/error-reports";
 import { messageOf } from "@grasp-os/shared/errors";
 import { createIsomorphicFn } from "@tanstack/react-start";
 
 import { reportPageErrorFn } from "./page-error-functions.ts";
 
-/** The build the page runs, set when it was built. */
-const build = import.meta.env.VITE_GRASP_BUILD.slice(
-  0,
-  errorReportLimits.build
-);
+/** The build the page runs (`entryBuild`), once `reportUncaughtErrors` is told it. */
+let build = "unknown";
 
 /**
  * What became of a report: logged, refused as past the staff member's
@@ -90,11 +87,14 @@ export const reportPageError = async (
 /**
  * In the browser alone, reports what the page throws and never catches,
  * and promises nobody handles; `route` says which route's pattern the page
- * is on when one comes. Nothing on the server, which renders no page.
+ * is on when one comes, and `entry`, the URL of the module bundled into the
+ * client's entry, names the build. Nothing on the server, which renders no
+ * page.
  */
 export const reportUncaughtErrors = createIsomorphicFn().client(
-  (route: () => string | undefined): void => {
+  (route: () => string | undefined, entry: string): void => {
     routeNow = () => route() ?? "unknown";
+    build = entryBuild(entry);
     window.addEventListener("error", (event) => {
       // A resource that failed to load has no error: not a fault of code.
       if (event.error !== undefined && event.error !== null) {
