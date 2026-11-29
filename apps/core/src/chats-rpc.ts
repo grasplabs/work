@@ -315,7 +315,7 @@ const chatUpdateSchema = z.looseObject({
  * after. Past it the follow catches up from what the page took, so a page
  * that keeps not answering holds at most this.
  */
-const maxQueuedChat = 8 * 1024 * 1024;
+export const maxQueuedChat = 8 * 1024 * 1024;
 
 /** Where a page follows a chat from: after a message, or its first page. */
 const watchAfterSchema = z.int().nonnegative().nullable();

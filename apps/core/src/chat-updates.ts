@@ -128,8 +128,11 @@ export interface FirstUpdate {
  */
 /**
  * Most characters of JSON of the messages one update sends again
- * (`sendAgain`): the rest go in the updates after, as a catch-up's frames
- * do (chat-transcript.ts `frameBytes`).
+ * (`sendAgain`), as a catch-up's frame carries (chat-transcript.ts
+ * `frameBytes`): sent only in an update that carries no new frame, so one
+ * update holds one frame's worth, with room for the rest of what it
+ * carries within what a page's follow holds (chats-rpc.ts `maxQueuedChat`).
+ * What doesn't fit goes in the updates after.
  */
 const againChars = 4 * 1024 * 1024;
 
@@ -164,7 +167,8 @@ export class ChatUpdates {
 
   /**
    * Adds `messages`, which this follower had and which read otherwise now,
-   * to send again, a frame's worth an update (`next`, `againLeft`).
+   * to send again, a frame's worth in an update that sends nothing new
+   * (`next`, `againLeft`).
    */
   sendAgain(messages: readonly ChatMessage[]): void {
     this.#again.push(...messages);
@@ -206,8 +210,9 @@ export class ChatUpdates {
     const tools = this.#unsentTools.splice(0);
     const { seenUpTo, older, answeredBuilds } = this.#first;
     this.#first = {};
+    const fresh = this.#unsent.splice(0);
     const update: ChatUpdate = {
-      messages: [...this.#unsent.splice(0), ...this.#againNow()],
+      messages: fresh.length === 0 ? this.#againNow() : fresh,
       ...(seenUpTo === undefined ? {} : { seenUpTo }),
       ...(older === undefined ? {} : { older }),
       ...(answeredBuilds === undefined ? {} : { answeredBuilds }),
