@@ -59,13 +59,6 @@ export interface AgentScope extends ChatRef {
    */
   via?: ChatChannel;
   /**
-   * Nobody asked for this turn there and then: the agent was woken by a
-   * schedule or an event. Its code only reads. A change through a
-   * connection is held for its person (connect), and every other write or
-   * side effect is refused (`admitEffect`).
-   */
-  unattended?: boolean;
-  /**
    * A turn whose answer reaches its person alone (workspace.ts
    * `answersAlone`: their own chat in Grasp or their direct message on a
    * chat app, asked there and then; never a thread others share, nor a
@@ -544,34 +537,12 @@ export const requireOpenRun = async (
  * records): the one that found a revocation, or one from a run that had
  * ended; without, its caller records it (`auditedCall`). So a revoked
  * run's refusals are recorded per refused call, not once per run.
- *
- * In an unattended turn (`AgentScope.unattended`) every effect is refused
- * with `agent.unattended`, but one its caller admits there
- * (`unattended`): a read that passes here to check the run is still open,
- * or a change connect holds for the person.
  */
 export const admitEffect = async (
   env: Env,
   scope: AgentScope,
-  method?: string,
-  { unattended = false }: { unattended?: boolean } = {}
+  method?: string
 ): Promise<void> => {
-  // A turn nobody was there for changes nothing itself: only what its
-  // caller says such a turn may have (`unattended`) goes on, a read, or a
-  // change connect holds for its person. Refused before anything else, and
-  // recorded when nothing else records the call.
-  if (scope.unattended === true && !unattended) {
-    const refusal = agentErrors.create("agent.unattended");
-    if (method !== undefined) {
-      await auditToolCall(
-        env,
-        scope,
-        { method },
-        { outcome: "refused", reason: refusal.code }
-      );
-    }
-    throw refusal;
-  }
   const chat = chatSession(env, scope);
   const opened = await chat.admitFromCodeRun(scope.personId, scope.runId);
   let refused: "ended" | "revoked" | undefined;

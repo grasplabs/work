@@ -1372,7 +1372,7 @@ describe("the agent remembering in a person's own chat", () => {
   });
 
   it(
-    "keeps nothing where nobody sees a notice: a shared thread, a turn nobody started",
+    "keeps nothing where nobody sees a notice: a shared thread",
     slow,
     async () => {
       const [member, colleague] = await Promise.all([
@@ -1381,12 +1381,7 @@ describe("the agent remembering in a person's own chat", () => {
       ]);
       const said = "I always want answers in Dutch.";
       const stub = workspace(env, personalWorkspaceId(member.userId));
-      const provider = await fakeProvider(
-        savesPreference(),
-        says("Shared."),
-        savesPreference(),
-        says("Woken.")
-      );
+      const provider = await fakeProvider(savesPreference(), says("Shared."));
       const shared = await stub.askThrough(
         member.userId,
         "slack",
@@ -1401,30 +1396,15 @@ describe("the agent remembering in a person's own chat", () => {
           },
         }
       );
-      const own = await stub.createChat("Questions", member.userId);
-      await stub.askUnattended(own.id, { text: said, model });
-      await vi.waitFor(
-        async () => {
-          await expect(toolResults(stub, own.id)).resolves.toHaveLength(1);
-        },
-        { timeout: 10_000 }
-      );
-      const outcomes = await Promise.all(
-        [shared.chatId, own.id].map(async (chatId) => {
-          const results = await toolResults(stub, chatId);
-          return results.map(({ tool, isError }) => ({ tool, isError }));
-        })
-      );
+      const results = await toolResults(stub, shared.chatId);
+      const outcomes = results.map(({ tool, isError }) => ({ tool, isError }));
 
       expect({
         outcomes,
         kept: await keptFor(member.userId),
         checks: checksSent(provider).length,
       }).toStrictEqual({
-        outcomes: [
-          [{ tool: "remember", isError: true }],
-          [{ tool: "remember", isError: true }],
-        ],
+        outcomes: [{ tool: "remember", isError: true }],
         kept: [],
         // Never offered, so never checked either.
         checks: 0,

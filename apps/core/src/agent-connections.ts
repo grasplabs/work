@@ -454,13 +454,7 @@ const reachableTools = async (
     ]),
   ]);
   const owners = new Map(found.map((owner) => [owner.id, owner] as const));
-  const on = await toolsClassedOn(
-    env,
-    chatAuthority(scope),
-    owners,
-    all,
-    scope.unattended === true
-  );
+  const on = await toolsClassedOn(env, chatAuthority(scope), owners, all);
   const tools = all.flatMap((tool): ReachableTool[] => {
     const owner = owners.get(tool.connectionId);
     const toolClass =
@@ -588,14 +582,6 @@ const searchable = async (
   );
 };
 
-/**
- * Whether the chat's agent may ask for a connection in this turn: never in
- * one nobody was there for (`request` is refused there), so such a turn is
- * shown no tool it could only ask for.
- */
-const mayAsk = (scope: Pick<AgentScope, "unattended">): boolean =>
-  scope.unattended !== true;
-
 /** What a call names a connection by: the binding it was granted under, or its ID. */
 const connectionNameSchema = z.union([bindingNameSchema, connectionIdSchema]);
 
@@ -617,17 +603,13 @@ const describeRequestSchema = z.tuple([
  * chat platform, such as Teams, at midnight of the company's day, for its
  * card scrolls away and its days and values may have moved on, so a press
  * tomorrow never runs yesterday's values (connect declines it as
- * expired). In Grasp's own app, where the person sees it again, never,
- * but for one a turn nobody was there for asked for, which ends with the
- * day wherever it was asked.
+ * expired). In Grasp's own app, where the person sees it again, never.
  */
 export const heldWritesEnd = async (
   env: Env,
-  { via, unattended }: Pick<AgentScope, "via" | "unattended">
+  { via }: Pick<AgentScope, "via">
 ): Promise<number | undefined> =>
-  (via === undefined || via === "web") && unattended !== true
-    ? undefined
-    : await endOfCompanyDay(env);
+  via === undefined || via === "web" ? undefined : await endOfCompanyDay(env);
 
 /** Whether the chat came through a chat platform, not Grasp's own app. */
 const fromChatApp = (scope: AgentScope): boolean =>
@@ -863,7 +845,6 @@ export const heldReadOf = async (
           {
             ...grant,
             authority: chatAuthority(scope),
-            ...(scope.unattended === true ? { unattended: true } : {}),
           },
           heldCall
         );
@@ -1099,7 +1080,7 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
           const { owners, tools } = await reachableTools(
             this.env,
             scope,
-            mayAsk(scope),
+            true,
             connection
           );
           const chosen = tools.filter(
@@ -1161,7 +1142,7 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
           const { owners, tools } = await reachableTools(
             this.env,
             scope,
-            mayAsk(scope),
+            true,
             name
           );
           const found = tools.filter((tool) => named.includes(tool.action));
@@ -1303,7 +1284,6 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
           return {
             authority,
             ...(heldUntil === undefined ? {} : { heldUntil }),
-            ...(scope.unattended === true ? { unattended: true } : {}),
             // Decided on its card there, never listed in Grasp (GRA-1919).
             ...(fromChatApp(scope) ? { chatApp: true } : {}),
           };
@@ -1362,10 +1342,7 @@ export class ConnectionsApi extends WorkerEntrypoint<Env, AgentScope> {
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
-      // In a turn nobody was there for, connect holds what this changes.
-      await admitEffect(this.env, scope, "connections.call", {
-        unattended: true,
-      });
+      await admitEffect(this.env, scope, "connections.call");
     } catch (error) {
       throw forSandbox(error);
     }

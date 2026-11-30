@@ -664,15 +664,13 @@ describe("a person's chat turn", () => {
     await expect(recalled(person.userId, marker)).resolves.toStrictEqual([]);
   });
 
-  it("is handed over from their direct message on a chat app as from their chat in Grasp, and never from a thread others share, or a turn nothing but a wake asked for", async () => {
+  it("is handed over from their direct message on a chat app as from their chat in Grasp, and never from a thread others share", async () => {
     const marker = word();
     const { person, stub, chatId, ask } = await chatter(
-      says(`Woken ${marker}.`),
       says(`Direct ${marker}.`),
       says(`Shared ${marker}.`),
       says(`Asked ${marker}.`)
     );
-    await stub.askUnattended(chatId, { text: `Wake ${marker}`, model });
     // Their direct message is their own chat (GRA-1821); a thread others
     // share is not, though its roster holds them alone.
     const direct = await stub.askThrough(

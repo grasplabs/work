@@ -436,18 +436,13 @@ export interface TurnRecall {
  * later. In a chat others share, not even that while anyone Grasp can't
  * name as a member is in it (a guest, another company's people, a
  * meeting's anonymous attendees, an unread roster), nor without who is in
- * it kept for the turn, nor in a turn nobody started there, for which no
- * roster was read: then nothing is recalled.
+ * it kept for the turn: then nothing is recalled.
  */
-const readsAs = ({
-  conversation,
-  personal,
-  turn,
-}: Recalling): Reads | undefined => {
+const readsAs = ({ conversation, personal }: Recalling): Reads | undefined => {
   if (conversation === "own") {
     return ownReadsAs(personal);
   }
-  if (conversation.outsiders !== false || turn.scope.unattended === true) {
+  if (conversation.outsiders !== false) {
     return undefined;
   }
   return { personal: false, company: true };

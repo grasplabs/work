@@ -1130,7 +1130,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
 });
 
 describe("what the recall before a question may reach", setUpTime, () => {
-  it("recalls with no grant: what the person said about themselves in their own chat, and only what everyone may read in a chat others share or a woken turn, and nothing with an outsider in it", async () => {
+  it("recalls with no grant: what the person said about themselves in their own chat, and only what everyone may read in a chat others share, and nothing with an outsider in it", async () => {
     const [person, other] = await Promise.all([
       signedInWithRole(idp, "user"),
       signedInWithRole(idp, "user"),
@@ -1187,19 +1187,14 @@ describe("what the recall before a question may reach", setUpTime, () => {
       grasps: await own(),
       shared: await shared(false),
       withOutsider: await shared(true),
-      woken: await sentFor(async () => {
-        const chat = await stub.createChat("Questions", person.userId);
-        await stub.askUnattended(chat.id, { text: question, model });
-      }),
     }).toStrictEqual({
       grasps: { own: true, company: true },
       shared: { own: false, company: true },
       withOutsider: { own: false, company: false },
-      woken: { own: false, company: true },
     });
   });
 
-  it("reads as the person only in their own chat, in Grasp or their direct message, in a turn they started, and as the company alone everywhere else", async () => {
+  it("reads as the person only in their own chat, in Grasp or their direct message, and as the company alone everywhere else", async () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();
     const ownMarker = word();
@@ -1262,11 +1257,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const web = JSON.stringify(
       ownChat.provider.requests.map(({ body }) => body)
     );
-    const woken = await chatOf(person.userId, says("Noted."));
-    await woken.stub.askUnattended(woken.chat.id, { text: question, model });
-    const unattended = JSON.stringify(
-      woken.provider.requests.map(({ body }) => body)
-    );
     const slack = await sent(through("slack"));
     const teamsChat = await sent(through("teams"));
     const thread = await sent(through("slack", true));
@@ -1274,15 +1264,12 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const companyOnly = { own: false, team: false, company: true };
     expect({
       web: of(web),
-      unattended: of(unattended),
       slack,
       teams: teamsChat,
       thread,
     }).toStrictEqual({
       // Theirs alone to read: their own, their team's and the company's.
       web: { own: true, team: true, company: true },
-      // Not started by them: what the whole company may read alone.
-      unattended: companyOnly,
       // Their direct message is their own chat (GRA-1821), though the
       // chat app keeps the answer too: as in Grasp.
       slack: { own: true, team: true, company: true },
@@ -1382,18 +1369,13 @@ describe("what the recall before a question may reach", setUpTime, () => {
         lookElsewhere: lookElsewhereIn(recall),
       };
     };
-    const ownChat = await chatOf(person.userId, says("Noted."), says("Noted."));
+    const ownChat = await chatOf(person.userId, says("Noted."));
     await granted(ownChat.agent.agentId);
     // Connect answers before the recall hands over: its list goes with it.
     await connectOwnersAnswering(ownChat.stub, "first", async () => {
       await ownChat.ask(question);
     });
     const web = named(ownChat.provider.requests);
-    await ownChat.stub.askUnattended(ownChat.chat.id, {
-      text: question,
-      model,
-    });
-    const unattended = named(ownChat.provider.requests);
     // The platform's assistant, granted already: every chat's agent.
     const through = async (platform: string, inThread?: boolean) => {
       const provider = await fakeProvider(says("Noted."));
@@ -1432,7 +1414,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       Object.keys(names).map((kind) => [kind, false])
     );
     const theirs = { ...none, shared: true, own: true };
-    expect({ web, unattended, direct, thread }).toStrictEqual({
+    expect({ web, direct, thread }).toStrictEqual({
       // Their own chat: the shared connection and their own, connected
       // and granted a read, by the names the code calls them; never
       // another person's, one disconnected, one granted only a write, or
@@ -1442,18 +1424,17 @@ describe("what the recall before a question may reach", setUpTime, () => {
         markers: theirs,
         lookElsewhere: [names.own, names.shared].toSorted(),
       },
-      // Not started by them, or read by others: none named.
-      unattended: { found: false, markers: none, lookElsewhere: undefined },
       direct: {
         found: true,
         markers: theirs,
         lookElsewhere: [names.own, names.shared].toSorted(),
       },
+      // Read by others: none named.
       thread: { found: false, markers: none, lookElsewhere: undefined },
     });
   });
 
-  it("names the person's own connection, which they read with no grant, as where else to look in their own chat, and none in a turn nobody started", async () => {
+  it("names the person's own connection, which they read with no grant, as where else to look in their own chat", async () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();
     await added(`Depot ${depot} opens at seven`, owner(person.userId));
@@ -1470,13 +1451,9 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     const question = `When does depot ${depot} open?`;
 
-    expect({
-      own: await named(async (chat) => await chat.ask(question)),
-      woken: await named(
-        async (chat) =>
-          await chat.stub.askUnattended(chat.chat.id, { text: question, model })
-      ),
-    }).toStrictEqual({ own: JSON.stringify(mail.id), woken: undefined });
+    await expect(named(async (chat) => await chat.ask(question))).resolves.toBe(
+      JSON.stringify(mail.id)
+    );
   });
 
   it("never holds the turn for where else to look: hands over without it while connect hasn't answered, or when it failed, and says why", async () => {
@@ -1630,13 +1607,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
       };
       return { steps: [step, says("Noted.")], found };
     };
-    /** Asked in the person's own web chat, by them or by an event. */
-    const inWeb = async (way: "code" | "tool", unattended: boolean) => {
+    /** Asked in the person's own web chat. */
+    const inWeb = async (way: "code" | "tool") => {
       const { steps, found } = await probeOf(way);
       const chat = await chatOf(person.userId, ...steps);
-      await (unattended
-        ? chat.stub.askUnattended(chat.chat.id, { text: question, model })
-        : chat.ask(question));
+      await chat.ask(question);
       return found(chat.provider.requests.map(({ body }) => body));
     };
     /** Asked through a chat app, in a direct message or a shared thread. */
@@ -1663,19 +1638,16 @@ describe("what the recall before a question may reach", setUpTime, () => {
       return found(provider.requests.map(({ body }) => body));
     };
     const each = async (way: "code" | "tool") => ({
-      web: await inWeb(way, false),
-      unattended: await inWeb(way, true),
+      web: await inWeb(way),
       slack: await inApp(way, "slack", false),
       teams: await inApp(way, "teams", false),
       thread: await inApp(way, "slack", true),
     });
 
-    const companyOnly = { own: false, team: false, company: true };
     const expected = {
       // Their own chat, asked there and then: their teams' and the
       // company's, never their own store (code never reads it).
       web: { own: false, team: true, company: true },
-      unattended: companyOnly,
       // Their direct message is their own chat too (GRA-1821): the same.
       slack: { own: false, team: true, company: true },
       teams: { own: false, team: true, company: true },
@@ -1696,7 +1668,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     }).toStrictEqual({ code: expected, tool: searched });
   });
 
-  it("recalls in a chat others share only what the company may read, nothing with anyone unnamed in it, nor in a turn nobody started there", async () => {
+  it("recalls in a chat others share only what the company may read, nothing with anyone unnamed in it", async () => {
     const depot = word();
     const teamMarker = word();
     const companyMarker = word();
@@ -1726,11 +1698,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       teamId,
     });
     await forEveryone(`${depot} ${companyMarker}`);
-    const provider = await fakeProvider(
-      says("Noted."),
-      says("Noted."),
-      says("Noted.")
-    );
+    const provider = await fakeProvider(says("Noted."), says("Noted."));
     const stub = workspace(env, personalWorkspaceId(ann.userId));
     const question = `What about depot ${depot}?`;
     /**
@@ -1761,10 +1729,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const named = await sentFor(async () => {
       ({ chatId } = await inGroup(false));
     });
-    // The same chat, woken by a schedule or an event: no roster read for it.
-    const unattended = await sentFor(
-      async () => await stub.askUnattended(chatId, { text: question, model })
-    );
     // Someone Grasp can't name as a member is in it: a guest, say.
     const withOutsider = await sentFor(async () => await inGroup(true));
     // What the shared chat's recall was recorded as reading: never who.
@@ -1775,7 +1739,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
 
     expect({
       named,
-      unattended,
       withOutsider,
       recorded: {
         reads: recorded?.detail.reads,
@@ -1783,8 +1746,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       },
     }).toStrictEqual({
       named: { recalls: 1, team: false, company: true },
-      // Only the first question's recall, as the chat's history holds it.
-      unattended: { recalls: 1, team: false, company: true },
       withOutsider: { recalls: 0, team: false, company: false },
       recorded: { reads: "company", names: false },
     });
@@ -3581,8 +3542,6 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       );
     const direct = await firstRequestOf(through(false));
     const channel = await firstRequestOf(through(true));
-    const woken = await chatOf(ada.userId, says("Noted."));
-    await woken.stub.askUnattended(woken.chat.id, { text: topic, model });
 
     expect({
       handed: handedIn(chats.provider.requests[0]?.body)
@@ -3592,7 +3551,6 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       ...placed,
       direct: handedOrder(direct, [used, unused]),
       channel: handedOrder(channel, [unused, used]),
-      woken: handedOrder(woken.provider.requests[0]?.body, [unused, used]),
       beaBefore,
     }).toStrictEqual({
       handed: [used, ownUsed].toSorted(),
@@ -3601,7 +3559,6 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       adaBeforeTurn: { first: true, both: true },
       direct: { first: true, both: true },
       channel: { first: true, both: true },
-      woken: { first: true, both: true },
       beaBefore: { first: true, both: true },
       beaAfter: { first: true, both: true },
       adaAsked: { first: true, both: true },

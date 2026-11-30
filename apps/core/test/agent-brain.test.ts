@@ -14,7 +14,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  model,
   personalChatsOf,
   readResult,
   returnedOf,
@@ -489,35 +488,6 @@ describe("the model's search of the brain", setUpTime, () => {
       beforeTheSearch,
       afterIt: await chatObjectOf(stub, chat.id).isPrivateRead(),
     }).toStrictEqual({ beforeTheSearch: false, afterIt: true });
-  });
-
-  it("finds only what everyone may read in a turn nobody started", async () => {
-    const person = await signedInWithRole(idp, "user");
-    const depot = word();
-    const held = await searchedBrainOf(person.userId, depot);
-    const { stub, chat } = await chatOf(
-      person.userId,
-      toolStep("searchBrain", { question: `depot ${depot}` }),
-      says("Seven.")
-    );
-    await stub.askUnattended(chat.id, {
-      text: "When can the pallets go?",
-      model,
-    });
-
-    const [searched] = await toolResults(stub, chat.id);
-    const found = searched?.text ?? "";
-    expect({
-      memory: found.includes(held.memory),
-      own: found.includes(held.own),
-      everyone: found.includes(held.everyone),
-      marked: await chatObjectOf(stub, chat.id).isPrivateRead(),
-    }).toStrictEqual({
-      memory: false,
-      own: false,
-      everyone: true,
-      marked: false,
-    });
   });
 
   it("withholds what it found from every later request once a memory of it is forgotten", async () => {

@@ -833,39 +833,6 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "leaves a turn nobody started as it was: it recalls nothing of the person's own, so the chat stays unmarked",
-    slow,
-    async () => {
-      const depot = word();
-      const later = `later-${unique()}`;
-      const notes = await notesChat((app, release) => [
-        writesNote(app, release, `woken-${unique()}`),
-        says("Nothing to do."),
-        writesNote(app, release, later),
-        says("Written."),
-      ]);
-      const { builder, chats, chat, ask, titles } = notes;
-      await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
-      await chats.stub.askUnattended(chat.id, {
-        text: `When does depot ${depot} open?`,
-        model,
-      });
-      await ask(`Add a note about the ${word()} keys.`);
-
-      expect({
-        answers: await answers(chats.stub, chat.id),
-        held: await builder.api.chats.heldCalls(chat.id),
-        after: await titles(),
-      }).toStrictEqual({
-        // A write in a turn nobody started is refused, as before.
-        answers: ["agent.unattended", "written"],
-        held: [],
-        after: [later],
-      });
-    }
-  );
-
-  it(
     "is marked by an App's answer when the App may read through the person's own mailbox or a shared one only a team may use, and not when everyone may use its connections",
     slow,
     async () => {
