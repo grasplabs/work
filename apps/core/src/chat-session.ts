@@ -1598,10 +1598,21 @@ export class ChatSession extends DurableObject<Env> {
   /** The check of the chat's own turn for its person (`turnGuard`). */
   async #guardOf(personId: string): Promise<TurnGuard> {
     const active = await memberRole(this.env.DB, personId);
+    // A person no longer a member reads nothing: every run that read
+    // anything goes unsent, unchecked, and the turn stops for them
+    // (`person_inactive`), which withholds nothing for good.
+    if (active === undefined) {
+      return {
+        withheld: [
+          ...new Set(this.#runs.runSourceRows().map(({ runId }) => runId)),
+        ],
+        sources: this.#runs.sources(),
+        stop: "person_inactive",
+      };
+    }
     return {
       withheld: [...(await this.#withheldRuns())],
       sources: this.#runs.sources(),
-      ...(active === undefined ? { stop: "person_inactive" as const } : {}),
     };
   }
 
@@ -1648,9 +1659,10 @@ export class ChatSession extends DurableObject<Env> {
    * chat's audience cut what a recall as the company handed over, if it
    * did (`withheldDetail`). One this check read as withheld and readable
    * again is unmarked, so a later revocation is audited again. A check
-   * that fails withholds every run that read anything, unmarked: rather
-   * withheld than sent unchecked, and the turn goes on. Nothing is read
-   * from core for a chat whose runs read nothing.
+   * that fails refuses (`agent.history_unchecked`): nothing is sent, and
+   * nothing is withheld for good for an outage, so the person asks again
+   * once it is over. Nothing is read from core for a chat whose runs read
+   * nothing.
    */
   async #withheldRuns(): Promise<Set<string>> {
     const rows = this.#runs.runSourceRows();
@@ -1667,7 +1679,7 @@ export class ChatSession extends DurableObject<Env> {
         chatSession: this.ctx.id.name,
         ...errorFields(error),
       });
-      return new Set(rows.map(({ runId }) => runId));
+      throw agentErrors.create("agent.history_unchecked");
     }
     const { readable, audience } = found;
     const unreadable = checked.filter((source) => !readable.has(source));
@@ -1722,7 +1734,7 @@ export class ChatSession extends DurableObject<Env> {
    * (`#maskedRuns`) and sent again once a later check clears them. Asked
    * again each time: an erasure is never undone, so a repeat replaces
    * nothing more. pi's own entries keep the originals at rest, which the
-   * model's context no longer holds (chat-agent.ts `rebase`).
+   * model's context no longer holds (chat-agent.ts `withhold`).
    */
   async #replaceErased(
     sources?: readonly string[]

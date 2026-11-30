@@ -97,6 +97,8 @@ export const agentErrors = defineErrorFamily({
     "A permission of this chat's agent was revoked while this code run was under way, so its APIs don't answer any more.",
   "agent.history_revoked":
     "This turn read something its chat can no longer read, so it stopped. Ask again to go on without it.",
+  "agent.history_unchecked":
+    "What this chat read couldn't be checked just now, so nothing more was sent. Ask again in a moment.",
   "agent.erasure_unchecked":
     "What this chat read can't be checked against what was erased right now. Try again in a moment.",
   "agent.turn_overdue":

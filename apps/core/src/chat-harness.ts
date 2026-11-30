@@ -13,11 +13,9 @@ import {
   CompactionEntry,
   ConversationBusy,
   createRegistry,
-  DEFAULT_COMPACTION_POLICY,
   defineDoc,
   defineDocFamily,
   Harness,
-  ResetEntry,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import type {
@@ -77,14 +75,14 @@ import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain-rpc.ts";
 import {
   chatAgent,
-  needsRebase,
+  mustWithhold,
   noteKind,
   noticeKind,
   questionContent,
   questionKind,
   questionText,
-  rebase,
   recallTextOf,
+  withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
 import {
@@ -134,8 +132,8 @@ import type { ChatTurn } from "./turn-records.ts";
 // (`ChatHost.transcript`), shows the answer streaming in, and delivers
 // the capture; whether a turn runs its list hears from the chat's object
 // (`ChatHost.show`). Once
-// the chat holds a result it may no longer read, its context is rebased
-// (`rebase` in chat-agent.ts) before its next turn, and after a turn the
+// the chat holds a result it may no longer read, its context withholds it
+// (`withhold` in chat-agent.ts) before its next turn, and after a turn the
 // guard stopped for it.
 
 /**
@@ -295,6 +293,7 @@ export type TurnCapture = {
 /** Why a turn stopped before it answered, when no model said so. */
 export type TurnStop =
   | "history_revoked"
+  | "history_unchecked"
   | "person_inactive"
   | "unreadable"
   | "overdue"
@@ -1059,11 +1058,26 @@ const brainOf = async (env: Env, personId: string) => {
   return await readThinkingBrain(env, person);
 };
 
-/** Why `error` stopped a turn, as the hook said it. */
-const stopOf = (error: Error): TurnStop =>
-  isExpectedError(error) && error.code === "agent.history_revoked"
-    ? "history_revoked"
-    : "unreadable";
+/** Why `error` stopped a turn, as the hook or the turn's setup said it. */
+const stopOf = (error: unknown): TurnStop => {
+  if (!isExpectedError(error)) {
+    return "unreadable";
+  }
+  switch (error.code) {
+    case "agent.history_revoked": {
+      return "history_revoked";
+    }
+    case "agent.history_unchecked": {
+      return "history_unchecked";
+    }
+    case "permission.person_inactive": {
+      return "person_inactive";
+    }
+    default: {
+      return "unreadable";
+    }
+  }
+};
 
 /**
  * Whether `entry` is a response a restart cut short that pi then asked
@@ -1176,10 +1190,14 @@ export class ChatHarness {
   readonly #models: MutableModels;
   /** What the chat has read from, as of the last request's guard. */
   #sources: string[] = [];
-  /** What a rebased context may hold, as the turn's model was set up. */
-  #room: number = DEFAULT_COMPACTION_POLICY.keepRecentTokens;
   /** Why the turn under way was stopped, if it was. */
   #stopped: TurnStop | undefined;
+  /**
+   * The runs the turn's guard last found withheld (`#guard`): what a turn
+   * it stopped for them withholds once it ended. A check that failed
+   * leaves it as it was, so nothing is withheld for good for an outage.
+   */
+  #withheldSeen: readonly string[] = [];
   /** Whether this Harness has asked the model anything (`retryPolicy`). */
   readonly #asked: Asked;
   /**
@@ -1192,11 +1210,10 @@ export class ChatHarness {
    * claimed in memory at once by `run`: the chat takes no other meanwhile.
    */
   #active: string | undefined;
-  /** The rebase under way (`rebase`): a note waits for it. */
-  #rebasing: Promise<void> | undefined;
   /**
-   * The agent's last words before the turn's question, from the context
-   * as rebased for it (`#submit`): what its `remember` checks a short
+   * The agent's last words before the turn's question, from its context
+   * once that withholds what it must (`#submit`): what its `remember`
+   * checks a short
    * answer against (agent-remember.ts), never what the chat may no longer
    * read. None for a turn a restart set up again.
    */
@@ -1650,7 +1667,17 @@ export class ChatHarness {
     this.#close(request.turnId);
     const end = await this.#endOf(settled);
     if (end.stopped === "history_revoked") {
-      await this.#rebaseIfNeeded(request);
+      try {
+        await this.#withholdNow(this.#withheldSeen);
+      } catch (error) {
+        // The turn settles all the same: the guard holds every request
+        // meanwhile, and the next turn withholds again (`#submit`).
+        log.warn("chat.withhold_failed", {
+          chatSession: this.#name,
+          turnId: request.turnId,
+          ...errorFields(error),
+        });
+      }
     }
     // A turn stopped before the model said anything ends in the chat as
     // cancelled all the same: pi keeps no response of it, so the object
@@ -1933,11 +1960,7 @@ export class ChatHarness {
       compacted: false,
       queued: 0,
     };
-    // A rebase after the turn (`history_revoked`) starts a context of its
-    // own: nothing from it on is the turn's.
-    const reset = entries.findIndex((entry) => ResetEntry.is(entry));
-    const own = reset === -1 ? entries : entries.slice(0, reset);
-    for (const [index, entry] of own.entries()) {
+    for (const [index, entry] of entries.entries()) {
       const [message] = entry.model ?? [];
       if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
         const tool = tools.get(message.toolName) ?? { calls: 0, ms: 0 };
@@ -1951,13 +1974,13 @@ export class ChatHarness {
         // response stopped (`cancelledMessage`).
         facts.stopReason = "aborted";
       } else if (AssistantEntry.is(entry) && message?.role === "assistant") {
-        if (cutAttempt(entry, own.slice(index + 1), false) === true) {
+        if (cutAttempt(entry, entries.slice(index + 1), false) === true) {
           facts.retries += 1;
         }
         facts.stopReason = message.stopReason;
       }
     }
-    facts.queued = own.filter(
+    facts.queued = entries.filter(
       ({ kind, data }) =>
         kind === questionKind && questionDataOf(data).queued === true
     ).length;
@@ -2072,8 +2095,8 @@ export class ChatHarness {
    * brain recalled at once, as neither reads the other: the recall is most
    * of what the first request waits for, and it waits no longer for the
    * admission. The Workspace admitted the same model by the same rules
-   * just before (workspace.ts `#turn`). A context that must be rebased is,
-   * once the model is admitted (its room) and before the recall reads it.
+   * just before (workspace.ts `#turn`). A context that must withhold more
+   * does so first (`withhold`), before the recall reads it.
    */
   async #submit(request: TurnRequest): Promise<Submission> {
     if (this.#running) {
@@ -2092,21 +2115,13 @@ export class ChatHarness {
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
     this.#answering = undefined;
-    // One guard for the turn's setup and its rebase: every request asks
-    // it again (`withheld`).
+    // One guard for the turn's setup and what it withholds: every request
+    // asks it again (`withheld`).
     const { withheld } = await this.#setUpGuard(request.scope);
-    const runs = new Set(withheld);
-    const rebasing = await needsRebase(this.#conversation, runs, context);
+    await this.#withholdNow(withheld);
     const turn = this.#codeTurn(request);
-    let { messages } = await this.#conversation.context(context);
+    const { messages } = await this.#conversation.context(context);
     const settingUp = this.#setUp(request, turn, messages);
-    if (rebasing) {
-      // Into the room of the turn's model, as it is admitted.
-      await settingUp;
-      await this.#rebase(runs);
-      // The context as rebased, as the turn's model is given it.
-      ({ messages } = await this.#conversation.context(context));
-    }
     this.#answering = lastWordsOf(messages);
     // At least once: should the object reset before the submit below, the
     // turn asked again sets up and recalls again, a second recall run
@@ -2135,8 +2150,8 @@ export class ChatHarness {
 
   /**
    * The recall before `question` (turn-recall.ts), its analysis reading
-   * `history`, the context as the model reads it, once rebased: nothing
-   * withheld.
+   * `history`, the context as the model reads it, which withholds what it
+   * must: nothing withheld.
    */
   async #recall(
     turn: CodeTurn,
@@ -2159,27 +2174,13 @@ export class ChatHarness {
   }
 
   /**
-   * Rebases the chat's context (`rebase`) when it holds a result the chat
-   * may no longer read, or a rebase was cut short: only while idle.
+   * Withholds `withheld`'s results from the chat's context (`withhold`)
+   * when it doesn't yet: only while idle.
    */
-  async #rebaseIfNeeded(request: TurnRequest): Promise<void> {
-    const { withheld } = await this.#guard(request.scope);
+  async #withholdNow(withheld: readonly string[]): Promise<void> {
     const runs = new Set(withheld);
-    if (await needsRebase(this.#conversation, runs, context)) {
-      await this.#rebase(runs);
-    }
-  }
-
-  /**
-   * Rebases the chat's context without `runs`' results: a note that comes
-   * meanwhile waits for it (`note`).
-   */
-  async #rebase(runs: ReadonlySet<string>): Promise<void> {
-    this.#rebasing = rebase(this.#conversation, runs, this.#room, context);
-    try {
-      await this.#rebasing;
-    } finally {
-      this.#rebasing = undefined;
+    if (await mustWithhold(this.#conversation, runs, context)) {
+      await withhold(this.#harness, this.#conversation, runs, context);
     }
   }
 
@@ -2189,10 +2190,9 @@ export class ChatHarness {
    * The object does this as it opens the Harness, before any call reaches
    * it, and resumes after, so it only admits and aborts here: a turn
    * whose context holds what the chat may no longer read, or one that
-   * can't be set up, is aborted, and ends with why (`#endOf`); the next
-   * question rebases (`#submit`), the guard holding every request
-   * meanwhile. A rebase can take longer than an object may block. A turn
-   * restarts cut off too often pi ends itself (`#endOf`).
+   * can't be set up, is aborted, and ends with why (`#endOf`), then
+   * withholds what it must (`#take`), the guard holding every request
+   * meanwhile. A turn restarts cut off too often pi ends itself (`#endOf`).
    * With `lost`, the host gave the turn up while pi couldn't open, and its
    * Workspace showed it failed: it is stopped and settled here, so the
    * next question is taken.
@@ -2229,15 +2229,12 @@ export class ChatHarness {
       const { withheld } = await this.#setUpGuard(request.scope);
       const { messages } = await this.#conversation.context(context);
       await this.#setUp(request, this.#codeTurn(request), messages);
-      if (await needsRebase(this.#conversation, new Set(withheld), context)) {
+      if (await mustWithhold(this.#conversation, new Set(withheld), context)) {
         this.#stopped = "history_revoked";
         await this.#halt();
       }
     } catch (error) {
-      this.#stopped =
-        isExpectedError(error) && error.code === "permission.person_inactive"
-          ? "person_inactive"
-          : "unreadable";
+      this.#stopped = stopOf(error);
       await this.#halt();
     }
   }
@@ -2562,20 +2559,11 @@ export class ChatHarness {
   /**
    * Tells the chat's agent `text`, never shown as the person's and starting
    * no turn: pi's write, which the turn under way reads before its next
-   * request, and otherwise the next turn does. After a rebase under way,
-   * which would otherwise leave it out or put it before older history.
-   * Taken once by `requestId`, however often it is sent, as a call that
-   * broke on its way back is sent again (`callObject`).
+   * request, and otherwise the next turn does. Taken once by `requestId`,
+   * however often it is sent, as a call that broke on its way back is sent
+   * again (`callObject`).
    */
   async note(text: string, requestId: string): Promise<void> {
-    while (this.#rebasing !== undefined) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- until no rebase runs
-        await this.#rebasing;
-      } catch {
-        // A rebase that failed is done again before the next turn.
-      }
-    }
     await this.#conversation.submit(
       {
         type: "write",
@@ -2807,6 +2795,7 @@ export class ChatHarness {
       throw permissionErrors.create("permission.person_inactive");
     }
     this.#sources = guard.sources;
+    this.#withheldSeen = guard.withheld;
     return guard;
   }
 
@@ -2998,6 +2987,7 @@ export class ChatHarness {
       withheld: async () => {
         const checked = await this.#guard(scope);
         this.#sources = checked.sources;
+        this.#withheldSeen = checked.withheld;
         if (checked.stop !== undefined) {
           this.#stop(checked.stop);
         }
@@ -3014,12 +3004,6 @@ export class ChatHarness {
         extensions: [extension],
       },
       context
-    );
-    // What a rebased context may hold before pi compacts it: the model's
-    // window less pi's reserve for the answer.
-    this.#room = Math.max(
-      admitted.model.contextWindow - DEFAULT_COMPACTION_POLICY.reserveTokens,
-      DEFAULT_COMPACTION_POLICY.keepRecentTokens
     );
   }
 
