@@ -179,13 +179,15 @@ jobs:
       # drizzle-kit exits 0 when it can't load a schema, saying why on
       # stderr alone; it writes nothing there when it works. So a
       # generator that says anything there fails the job, or the snapshot
-      # check after it would pass on a schema nobody read.
+      # check after it would pass on a schema nobody read. Its stderr goes
+      # to the log as it comes, whether it then exits 0 or not.
       - run: |
           vp run -r typegen
-          vp run -r db:generate 2> "$RUNNER_TEMP/db-generate.err"
+          vp run -r db:generate 2> >(tee "$RUNNER_TEMP/db-generate.err" >&2)
+          # The tee may still be writing: the check reads it whole.
+          wait $!
           if [ -s "$RUNNER_TEMP/db-generate.err" ]; then
-            cat "$RUNNER_TEMP/db-generate.err" >&2
-            echo "::error::A database's drizzle-kit generate failed (above)."
+            echo "::error::A generator wrote to stderr (above)."
             exit 1
           fi
           vp run -r i18n:extract

@@ -33,10 +33,12 @@ export const serverOnlyMarker = "@tanstack/react-start/server-only";
 /**
  * The files Start's import protection refuses in the browser's build
  * outright (vite.config.ts): its own default (`*.server.*`), the
- * database's modules, and the tests' helpers. A module here needs no
- * marker: the browser's build fails on any import of it already. So the
- * database's schema stays loadable by drizzle-kit, whose loader can't
- * resolve the marker (it is exported for `import` alone).
+ * database's modules, and the tests' helpers, matched against a path
+ * relative to the admin's root, as Start matches them. A module here
+ * needs no marker: the browser's build fails once any of its code ends up
+ * in the browser's bundle, as it does for a marked one. So the database's
+ * schema stays loadable by drizzle-kit, whose loader can't resolve the
+ * marker (it is exported for `import` alone).
  */
 export const browserDeniedFiles = [
   "**/*.server.*",
@@ -44,9 +46,13 @@ export const browserDeniedFiles = [
   "test/**",
 ] as const;
 
-/** Whether the import protection refuses `file` in the browser already. */
-const isBrowserDenied = (file: string): boolean =>
-  browserDeniedFiles.some((pattern) => path.matchesGlob(file, pattern));
+/** Whether the import protection refuses `file`, under the admin's `root`, in the browser already. */
+export const isBrowserDenied = (root: string, file: string): boolean => {
+  const relative = path.relative(root, file);
+  return browserDeniedFiles.some((pattern) =>
+    path.matchesGlob(relative, pattern)
+  );
+};
 
 /** The app's modules, in any language the build reads. */
 const sourceFile = /\.[cm]?[jt]sx?$/u;
@@ -73,7 +79,8 @@ const isMarked = (file: string): boolean =>
 
 /**
  * The modules the browser's build left out (`kept` holds what it kept code
- * of) that aren't marked server-only, relative to `src`.
+ * of) that aren't marked server-only, nor refused in the browser already,
+ * relative to `src`, the admin's root's `src`.
  */
 export const unmarkedServerModules = (
   src: string,
@@ -81,7 +88,10 @@ export const unmarkedServerModules = (
 ): string[] =>
   modulesUnder(src)
     .filter(
-      (file) => !kept.has(file) && !isBrowserDenied(file) && !isMarked(file)
+      (file) =>
+        !kept.has(file) &&
+        !isBrowserDenied(path.dirname(src), file) &&
+        !isMarked(file)
     )
     .map((file) => path.relative(src, file))
     .toSorted();

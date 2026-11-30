@@ -10,7 +10,6 @@
  * developers.cloudflare.com/workers/platform/limits/), and as short as
  * that allows, so work cut off mid-way holds the next run back little.
  */
-import "@tanstack/react-start/server-only";
 import { and, eq, lte } from "drizzle-orm";
 
 import type { AdminDatabase } from "./act.ts";

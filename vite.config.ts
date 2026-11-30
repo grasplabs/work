@@ -671,6 +671,7 @@ export default defineConfig({
             "apps/connect/build.test.ts",
             "apps/core/host-json.bundle.test.ts",
             "apps/admin/vite.config.test.ts",
+            "apps/admin/server-only-check.test.ts",
           ],
           environment: "node",
         },

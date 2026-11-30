@@ -18,9 +18,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { AlertChannel } from "../alerts/alert-channels.ts";
 import type { AlertChannelState, TestOutcome } from "../alerts/channels.ts";
 import { sendTestAlertFn, switchAlertChannelFn } from "../alerts/functions.ts";
+import type { AlertChannel } from "../db/schema.ts";
 import { PagePart } from "./page-part.tsx";
 import { addSecretStep } from "./words.ts";
 

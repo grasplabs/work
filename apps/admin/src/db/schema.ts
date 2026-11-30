@@ -25,10 +25,6 @@ import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
-/** Where the admin alerts staff (src/alerts/alert-channels.ts says how). */
-export const alertChannelIds = ["mail", "discord"] as const;
-export type AlertChannel = (typeof alertChannelIds)[number];
-
 /** A release CI built and published, imported once its blobs checked out. */
 export const releases = sqliteTable("releases", {
   /** `YY.MM.N` (@grasp-os/shared/release-id); the commit is `commitSha`. */
@@ -748,6 +744,15 @@ export const clientWatch = sqliteTable("client_watch", {
   /** `WatchedSignals` (src/clients/watch.ts), as JSON. */
   signals: text().notNull(),
 });
+
+/**
+ * Where the admin alerts staff (src/alerts/alert.ts): mail through
+ * Cloudflare's Email Sending, and a Discord channel through its webhook.
+ * Defined here, beside the table that stores them, for the alerts'
+ * modules alike; pages take only the type.
+ */
+export const alertChannelIds = ["mail", "discord"] as const;
+export type AlertChannel = (typeof alertChannelIds)[number];
 
 /**
  * Whether each alert channel is on (src/alerts/alert.ts), as staff set it
