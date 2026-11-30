@@ -77,7 +77,7 @@ const restart = async (app: Fixture["app"]): Promise<void> => {
 
 /**
  * App `app`'s draft as its preview shows it, sealed nowhere: the seal its
- * last change started (drafts.ts `draftRevised`) waited for, then taken
+ * last change started (`AppPreview`'s `#revised`) waited for, then taken
  * out of R2, and the preview object restarted, as when a seal was never
  * made or was swept. This isolate never sealed it as a caller.
  */

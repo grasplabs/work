@@ -1542,8 +1542,8 @@ const rebound = ({
  * that makes it live, and one that was live before is refused
  * (`draft.invalid`): a version goes live once. Its first live
  * version opens the App to everyone it is shared with. `alsoWhenLive`
- * adds to that batch what goes only with it: the draft emptied over the
- * version (drafts.ts, `emptyDraftStatements`), audited as
+ * adds to that batch what goes only with it: who made it live, and
+ * from which revision of the draft (`Drafted.madeLive`), audited as
  * `version.published`. What
  * an admin granted the App stays granted, whichever version runs: only
  * new access waits for an admin, asked for as the version declares it.

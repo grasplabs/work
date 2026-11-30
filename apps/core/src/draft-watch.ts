@@ -48,7 +48,7 @@ import { workflowKind } from "./workflow-resources.ts";
 // after, and is sent to it live).
 //
 // A write never waits on its followers: the writer tells this object
-// without awaiting it (drafts.ts, `draftRevised`), and sending to a socket
+// without awaiting it (the draft's object, as a change lands), and sending to a socket
 // never waits.
 //
 // Nobody fills it for the others: past `watchersPerPerson` of one person's
