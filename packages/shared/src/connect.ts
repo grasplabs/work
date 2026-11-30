@@ -1899,7 +1899,10 @@ export type InputPath<Top extends string = string> = readonly [
  * look, and where its input holds each of its values (`InputPath`): an
  * email it sends, an event it puts in a calendar, a task it adds. Its card
  * shows it as that thing, read from those values alone, whatever the
- * vendor names them.
+ * vendor names them. What each value means (which is the subject, who is
+ * copied) is trusted to the declaration; the card guarantees only that
+ * every text of a property it shows is on it. Only the values a kind
+ * has several of (`to`, `cc`, `bcc`, `attendees`) are read through lists.
  */
 export type ActionShows<Path extends readonly string[] = readonly string[]> =
   | {
@@ -1918,19 +1921,20 @@ export type ActionShows<Path extends readonly string[] = readonly string[]> =
        * When it starts and ends: a wall-clock time (`2026-12-04T14:30`,
        * seconds and their fraction allowed) in the zone its `…TimeZone`
        * names, a time with its offset (RFC 3339), or, all day, a day
-       * (`2026-12-04`). Both ends are times or both days, each shown as
-       * written: an end day is the input's own, which some vendors count
-       * as the first day after the event.
+       * (`2026-12-04`). Both ends are times or both days, in one zone
+       * with one offset. An end day is the input's own, which some
+       * vendors count as the first day after the event.
        */
       start: Path;
       end: Path;
       /**
        * Where a vendor that keeps an all-day event's day apart from a time
-       * holds it: each end of a call holds its time or its day, never both.
+       * holds it, a day only: each end of a call holds its time or its
+       * day, never both.
        */
       startDay?: Path;
       endDay?: Path;
-      /** The time zone of `start` (an IANA name), shown beside any offset its time carries. */
+      /** The time zone the input names for `start` (an IANA name), shown apart from any offset its time carries. */
       startTimeZone?: Path;
       endTimeZone?: Path;
       /** The addresses it invites, as an email's `to`. */

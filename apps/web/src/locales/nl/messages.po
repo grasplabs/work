@@ -18744,6 +18744,10 @@ msgstr "Tijdvreters"
 msgid "Time zone"
 msgstr "Tijdzone"
 
+#: src/chat/draft-card.tsx
+msgid "Time zone: {zone}"
+msgstr "Tijdzone: {zone}"
+
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Timeline"

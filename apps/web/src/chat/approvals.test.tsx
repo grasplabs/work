@@ -697,7 +697,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show a draft whose day isn't on the calendar, or whose time names its zone twice, as its row, every value in Details, and an event whose time is as itself, its year and place named", async () => {
+  it("show a draft whose day isn't on the calendar, or whose ends carry different offsets, as its row, every value in Details, and an event whose time is as itself, its seconds as written, its year, zone and place named", async () => {
     const event = (id: string, start: string) =>
       action({
         id,
@@ -736,7 +736,9 @@ describe("a step's held calls", () => {
       utc: values.has("2027-01-08T14:00:00Z"),
       // The input's own day, with its year, and wall-clock times, never
       // moved to the reader's zone.
-      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(pageText()),
+      time: /Fri, Jan 8, 2027 · 14:00:30 → 3:00\sPM Time zone: Europe\/Amsterdam/u.test(
+        pageText()
+      ),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
     }).toStrictEqual({
@@ -823,6 +825,30 @@ describe("a step's held calls", () => {
           due: ["task", "due"],
         }),
       }),
+      action({
+        id: "pending-24",
+        inputHash: "5".repeat(64),
+        action: "events.insert",
+        input: JSON.stringify({
+          summary: "Call",
+          start: {
+            dateTime: "2027-01-09T10:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+          end: {
+            dateTime: "2027-01-09T11:00:00+01:00",
+            timeZone: "America/New_York",
+          },
+        }),
+        description: declared({
+          kind: "event",
+          title: ["summary"],
+          start: ["start", "dateTime"],
+          end: ["end", "dateTime"],
+          startTimeZone: ["start", "timeZone"],
+          endTimeZone: ["end", "timeZone"],
+        }),
+      }),
     ]);
 
     const text = pageText();
@@ -837,7 +863,15 @@ describe("a step's held calls", () => {
       ].map((each) => each.textContent),
       subject: text.includes("Invoice INV-7"),
       body: text.includes("The invoice is attached."),
-      time: /Fri, Jan 8, 2027 · 2:00\sPM → 3:00\sPM/u.test(text),
+      // Times that name seconds and their fraction, as written, and the
+      // zone the input names, as that.
+      time: text.includes(
+        "Fri, Jan 8, 2027 · 14:00:00.0000000 → 15:00:00.0000000 Time zone: UTC"
+      ),
+      // Each time beside the offset it carries, the zone named apart.
+      offset: text.includes(
+        "Sat, Jan 9, 2027 · 10:00:00 +01:00 → 11:00:00 +01:00 Time zone: America/New_York"
+      ),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
       invited: [
@@ -850,11 +884,18 @@ describe("a step's held calls", () => {
       // Its time as written, beside its day.
       due: text.includes("Due Jan 11, 2027 00:00:00.000Z"),
     }).toStrictEqual({
-      drafts: ["Send", "Create event", "Create event", "Add task"],
+      drafts: [
+        "Send",
+        "Create event",
+        "Create event",
+        "Add task",
+        "Create event",
+      ],
       recipients: ["ben@acme.test", "cleo@acme.test"],
       subject: true,
       body: true,
       time: true,
+      offset: true,
       place: "Room 4",
       invited: ["dana@acme.test"],
       allDay: true,

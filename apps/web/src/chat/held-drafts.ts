@@ -9,13 +9,16 @@ import { isRecord } from "@grasp-os/shared/json";
 // its input holds it, whatever the vendor names it, never by a name of
 // our own: from the exact input approving runs, value for value, never
 // reworded, every character nobody sees as an escape (`shownVisibly`).
-// `shown` names the input's properties the draft shows all of, so the card
-// lists the others beside it. An input that doesn't read as its kind's has
-// no draft and keeps its row: a value of another type, or missing where
-// the draft can't be without it or from a list's item, an email to nobody,
-// a day or a time that isn't one on the calendar (`2026-02-30`, `T25:00`),
-// an event whose start and end aren't both days or both times, or are in
-// zones that differ, or an input nested deeper than a draft reads. So a
+// What each value means (which is the subject, who is copied) is the
+// tool's to say; what the draft guarantees is that it shows every text of
+// a property it lists as `shown`, so the card lists the others beside it.
+// An input that doesn't read as its kind's has no draft and keeps its
+// rows: a value of another type, a list where one text belongs, a value
+// missing where the draft can't be without it or from a list's item, an
+// email to nobody, a day or a time that isn't one on the calendar
+// (`2026-02-30`, `T25:00`, an offset of `+24:00`), an event whose start
+// and end aren't both days or both times, or aren't in the same zone with
+// the same offset, or an input nested deeper than a draft reads. So a
 // draft never shows a value other than the one the input holds, nor
 // leaves out one of those it shows.
 
@@ -37,14 +40,17 @@ type Path = readonly string[];
 const maxDepth = 64;
 
 /**
- * The values `path` reaches in `value`, each list on the way read item by
- * item: none where the input holds nothing. A list's item that holds
- * nothing there, a value on the way that isn't an object, or one deeper
- * than `maxDepth`, is unreadable: a draft would leave it out unseen.
+ * The values `path` reaches in `value`: none where the input holds
+ * nothing. Where the draft reads `several` (recipients), each list on the
+ * way is read item by item; where it reads one value, a list is
+ * unreadable. A list's item that holds nothing there (an empty list too),
+ * a value on the way that isn't an object, or one deeper than `maxDepth`,
+ * is unreadable: a draft would leave it out unseen.
  */
 const reached = (
   value: unknown,
   path: Path,
+  several: boolean,
   inList = false,
   depth = 0
 ): unknown[] => {
@@ -52,7 +58,12 @@ const reached = (
     throw new UnreadableError();
   }
   if (Array.isArray(value)) {
-    return value.flatMap((item) => reached(item, path, true, depth + 1));
+    if (!several || (inList && value.length === 0)) {
+      throw new UnreadableError();
+    }
+    return value.flatMap((item) =>
+      reached(item, path, several, true, depth + 1)
+    );
   }
   const [name, ...rest] = path;
   if (name === undefined) {
@@ -63,7 +74,7 @@ const reached = (
   }
   const next = Object.hasOwn(value, name) ? value[name] : undefined;
   if (next !== undefined && next !== null) {
-    return reached(next, rest, inList, depth + 1);
+    return reached(next, rest, several, inList, depth + 1);
   }
   if (inList) {
     throw new UnreadableError();
@@ -71,23 +82,25 @@ const reached = (
   return [];
 };
 
-/** The texts `path` reaches in `input`: none where it says nothing or the input holds none. */
-const textsAt = (input: object, path: Path | undefined): string[] =>
-  (path === undefined ? [] : reached(input, path)).map((value) => {
+/** Each of `values` as a text: unreadable if one isn't. */
+const textsOf = (values: readonly unknown[]): string[] =>
+  values.map((value) => {
     if (typeof value !== "string") {
       throw new UnreadableError();
     }
     return value;
   });
 
-/** The one text `path` reaches in `input`, if it says where and the input holds it. */
-const textAt = (input: object, path: Path | undefined): string | undefined => {
-  const [text, ...more] = textsAt(input, path);
-  if (more.length > 0) {
-    throw new UnreadableError();
-  }
-  return text;
-};
+/**
+ * The texts `path` reaches in `input`, through lists: none where it says
+ * nothing or the input holds none.
+ */
+const textsAt = (input: object, path: Path | undefined): string[] =>
+  path === undefined ? [] : textsOf(reached(input, path, true));
+
+/** The one text `path` reaches in `input`, through no list, if it says where and the input holds it. */
+const textAt = (input: object, path: Path | undefined): string | undefined =>
+  path === undefined ? undefined : textsOf(reached(input, path, false))[0];
 
 /** A value the draft can't be without. */
 const required = (value: string | undefined): string => {
@@ -105,18 +118,20 @@ const dayPattern = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
 
 /**
  * A time as a calendar takes it: a day and a wall-clock time (`clock`),
- * its seconds and their fraction if it has them, and its offset if it
- * carries one (RFC 3339's `Z` or `±hh:mm`).
+ * its seconds and their fraction if it has them, and, after seconds as
+ * RFC 3339 has them, its offset if it carries one (`Z` or `±hh:mm`, at
+ * most 23:59).
  */
 const timePattern =
-  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<clock>(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.\d+)?)?(?<offset>[Zz]|[+-]\d{2}:\d{2})?)$/u;
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})T(?<clock>(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.\d+)?)?)(?<offset>[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
 
 /**
  * The day and time the digits name (year, month, day, hour, minute,
  * second), as that instant on a UTC clock, so formatting it in UTC writes
  * the input's own day and time. Unreadable for one not on the calendar:
  * setting 30 February moves it on to 2 March, and 24:00 on to the next
- * day, so a time is one only if it reads back the same.
+ * day, so a time is one only if it reads back the same. And for the year
+ * 0, which a date formatter writes as another.
  */
 const onClock = (digits: readonly (string | undefined)[]): Date => {
   const parts = digits.map(Number);
@@ -133,70 +148,115 @@ const onClock = (digits: readonly (string | undefined)[]): Date => {
     at.getUTCMinutes(),
     at.getUTCSeconds(),
   ];
-  if (!parts.every((value, index) => value === back[index])) {
+  if (year < 1 || !parts.every((value, index) => value === back[index])) {
     throw new UnreadableError();
   }
   return at;
 };
 
+/** The day `text` names (`2026-12-07`), as `onClock` makes it; unreadable if it names none. */
+const dayOf = (text: string): Date => {
+  const day = dayPattern.exec(text)?.groups;
+  if (day === undefined) {
+    throw new UnreadableError();
+  }
+  return onClock([day.year, day.month, day.day]);
+};
+
 /**
- * A day (`2026-12-07`) or a time on one, as written: `at`, as `onClock`
- * makes it; for a time, `clock`, its time of day exactly as written, and
- * the offset it carries, `UTC` for `Z`.
+ * A time, as written: `at`, as `onClock` makes it; `clock`, its time of
+ * day exactly as written; `seconds`, whether it names them; `offset`, the
+ * offset it carries, exactly as written.
  */
-interface When {
+interface Time {
   at: Date;
-  clock: string | undefined;
+  clock: string;
+  seconds: boolean;
   offset: string | undefined;
 }
 
-/** The day or time `text` names (`When`), unreadable if it names neither. */
-const dayOrTimeOf = (text: string): When => {
-  const day = dayPattern.exec(text)?.groups;
-  if (day !== undefined) {
-    return {
-      at: onClock([day.year, day.month, day.day]),
-      clock: undefined,
-      offset: undefined,
-    };
-  }
+/** The time `text` names (`Time`), unreadable if it names none. */
+const timeOf = (text: string): Time => {
   const time = timePattern.exec(text)?.groups;
-  if (time === undefined) {
+  if (
+    time === undefined ||
+    (time.offset !== undefined && time.second === undefined)
+  ) {
     throw new UnreadableError();
   }
-  const { year, month, day: date, hour, minute, second = "0" } = time;
+  const { year, month, day, hour, minute, second } = time;
   return {
-    at: onClock([year, month, date, hour, minute, second]),
-    clock: time.clock,
-    offset: time.offset?.toUpperCase() === "Z" ? "UTC" : time.offset,
+    at: onClock([year, month, day, hour, minute, second ?? "0"]),
+    clock: time.clock ?? "",
+    seconds: second !== undefined,
+    offset: time.offset,
   };
 };
 
 /**
- * One end of an event: the time or the day at one of its two places,
- * never both, and the zone it is in: the zone the input names for it and
- * the offset its time carries, each as written, both when it has both.
+ * One end of an event, as its draft shows it: its day, or its time on a
+ * UTC clock (`at`); its time of day as written when it names seconds,
+ * which the card then shows as it is (`written`); and the offset it
+ * carries as written, `UTC` for `Z`.
+ */
+export interface EventTime {
+  at: Date;
+  written: string | undefined;
+  offset: string | undefined;
+}
+
+/**
+ * One end of an event: the time or the day at `time`, or the day at
+ * `day`, one of them and never both; whether it is a day; and the time
+ * zone the input names for it, as written.
  */
 const eventEnd = (
   input: object,
   time: Path,
   day: Path | undefined,
   zone: Path | undefined
-): { at: Date; allDay: boolean; zone: string | undefined } => {
-  const texts = [textAt(input, time), textAt(input, day)].filter(
-    (text) => text !== undefined
-  );
-  const [text, ...more] = texts;
-  if (text === undefined || more.length > 0) {
+): { when: EventTime; allDay: boolean; zone: string | undefined } => {
+  const atTime = textAt(input, time);
+  const atDay = textAt(input, day);
+  if ((atTime === undefined) === (atDay === undefined)) {
     throw new UnreadableError();
   }
-  const { at, clock, offset } = dayOrTimeOf(text);
   const named = shownText(textAt(input, zone));
-  const zones = [named, offset].filter((each) => each !== undefined);
+  if (atTime === undefined || dayPattern.test(atTime)) {
+    return {
+      when: {
+        at: dayOf(atTime ?? atDay ?? ""),
+        written: undefined,
+        offset: undefined,
+      },
+      allDay: true,
+      zone: named,
+    };
+  }
+  const { at, clock, seconds, offset } = timeOf(atTime);
   return {
-    at,
-    allDay: clock === undefined,
-    zone: zones.length === 0 ? undefined : zones.join(", "),
+    when: {
+      at,
+      written: seconds ? clock : undefined,
+      offset: offset?.toUpperCase() === "Z" ? "UTC" : offset,
+    },
+    allDay: false,
+    zone: named,
+  };
+};
+
+/**
+ * The day a task is due (ISO 8601), and the time on it it names, exactly
+ * as written, its offset too.
+ */
+const dueOf = (text: string): { day: string; time: string | undefined } => {
+  if (dayPattern.test(text)) {
+    return { day: dayOf(text).toISOString().slice(0, 10), time: undefined };
+  }
+  const { at, clock, offset } = timeOf(text);
+  return {
+    day: at.toISOString().slice(0, 10),
+    time: `${clock}${offset ?? ""}`,
   };
 };
 
@@ -253,14 +313,17 @@ export type HeldDraft = (
       kind: "event";
       title: string;
       /**
-       * Its days or wall-clock times, as those instants on a UTC clock:
-       * formatted in UTC, the input's own days and times. `allDay`: days,
-       * as written, the end too.
+       * Its days or wall-clock times (`EventTime`): formatted in UTC, the
+       * input's own days and times. `allDay`: days, the end too.
        */
-      start: Date;
-      end: Date;
+      start: EventTime;
+      end: EventTime;
       allDay: boolean;
-      /** The zone it is in and the offset its times carry, as written. */
+      /**
+       * The time zone the input names for its times, as written. An offset
+       * is not one: it stays beside its time (`EventTime.offset`), `Z` as
+       * `UTC`.
+       */
       timeZone: string | undefined;
       attendees: string[];
       location: string | undefined;
@@ -271,7 +334,7 @@ export type HeldDraft = (
       title: string;
       /**
        * When it is due, if it is: the day (ISO 8601), and the time on it
-       * as written, if it names one.
+       * exactly as written, its offset too, if it names one.
        */
       due: { day: string; time: string | undefined } | undefined;
       notes: string | undefined;
@@ -333,14 +396,19 @@ export const draftOf = (
         shows.startTimeZone
       );
       const end = eventEnd(input, shows.end, shows.endDay, shows.endTimeZone);
-      if (start.allDay !== end.allDay || start.zone !== end.zone) {
+      // Each compared on its own: the zone named, and the offset carried.
+      if (
+        start.allDay !== end.allDay ||
+        start.zone !== end.zone ||
+        start.when.offset !== end.when.offset
+      ) {
         throw new UnreadableError();
       }
       return {
         kind: "event",
         title: shownVisibly(required(text(shows.title))),
-        start: start.at,
-        end: end.at,
+        start: start.when,
+        end: end.when,
         allDay: start.allDay,
         timeZone: start.zone,
         attendees: people(shows.attendees),
@@ -350,14 +418,10 @@ export const draftOf = (
       };
     }
     const due = text(shows.due);
-    const when = due === undefined ? undefined : dayOrTimeOf(due);
     return {
       kind: "task",
       title: shownVisibly(required(text(shows.title))),
-      due:
-        when === undefined
-          ? undefined
-          : { day: when.at.toISOString().slice(0, 10), time: when.clock },
+      due: due === undefined ? undefined : dueOf(due),
       notes: shownText(text(shows.notes)),
       shown,
     };

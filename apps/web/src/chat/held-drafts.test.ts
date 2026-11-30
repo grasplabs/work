@@ -2,7 +2,7 @@ import type { ActionDescription, ActionShows } from "@grasp-os/shared/connect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf } from "./held-drafts.ts";
-import type { HeldDraft } from "./held-drafts.ts";
+import type { EventTime, HeldDraft } from "./held-drafts.ts";
 
 /** A held call whose tool declares `shows`, with `input`. */
 const held = (
@@ -64,6 +64,12 @@ const flatTask = {
   notes: ["note"],
 } as const satisfies ActionShows;
 
+/** A time as an event holds it, in Los Angeles's zone. */
+const pacific = (dateTime: string) => ({
+  dateTime,
+  timeZone: "America/Los_Angeles",
+});
+
 /** `inner` in `levels` lists, as JSON. */
 const deep = (levels: number, inner: string) =>
   `${"[".repeat(levels)}${inner}${"]".repeat(levels)}`;
@@ -71,6 +77,13 @@ const deep = (levels: number, inner: string) =>
 /** A text in `levels` objects, as JSON. */
 const deepObject = (levels: number) =>
   `${'{"a":'.repeat(levels)}"x"${"}".repeat(levels)}`;
+
+/** One end of an event as its draft shows it: at `utc`, its time `written` and `offset`. */
+const eventTime = (
+  utc: string,
+  written?: string,
+  offset?: string
+): EventTime => ({ at: new Date(utc), written, offset });
 
 /** The draft, if it is an event's. */
 const eventOf = (draft: HeldDraft | undefined) =>
@@ -153,7 +166,7 @@ describe(draftOf, () => {
     expect(draft?.shown).toStrictEqual(["message"]);
   });
 
-  it("shows an event by its own wall-clock times and zone, with seconds, a fraction or an offset, and a task by its due day", () => {
+  it("shows an event by its own wall-clock times, a time with seconds as written, each with its offset, and the zone it names apart, and a task by its due day and time", () => {
     const event = (start: unknown, end: unknown) =>
       draftOf(
         held(zonedEvent, {
@@ -186,7 +199,8 @@ describe(draftOf, () => {
         { dateTime: "2026-12-04T13:00:00Z" },
         { dateTime: "2026-12-04T14:00:00z" }
       ),
-      // An offset and the zone it is in, as Google documents: both shown.
+      // An offset and the zone the input names, as Google documents: each
+      // shown as itself.
       event(
         amsterdam("2026-12-04T14:00:00+01:00"),
         amsterdam("2026-12-04T15:00:00+01:00")
@@ -211,40 +225,40 @@ describe(draftOf, () => {
       draftOf(
         held(flatTask, {
           title: "Chase Kestrel",
-          due: "2026-12-07T14:30+01:00",
+          due: "2026-12-07T14:30:00+01:00",
         })
       ),
     ]).toStrictEqual([
       {
         ...timed,
         // As those instants on a UTC clock: in UTC, the input's own digits.
-        start: new Date(Date.UTC(2026, 11, 4, 14, 0)),
-        end: new Date(Date.UTC(2026, 11, 4, 14, 30, 15)),
+        start: eventTime("2026-12-04T14:00:00Z"),
+        end: eventTime("2026-12-04T14:30:15Z", "14:30:15"),
         timeZone: "Europe/Amsterdam",
       },
       {
         ...timed,
-        start: new Date(Date.UTC(2026, 11, 4, 14, 0)),
-        end: new Date(Date.UTC(2026, 11, 4, 15, 0)),
+        start: eventTime("2026-12-04T14:00:00Z", "14:00:00.0000000"),
+        end: eventTime("2026-12-04T15:00:00Z", "15:00:00.0000000"),
         timeZone: "Europe/Amsterdam",
       },
       {
         ...timed,
-        start: new Date(Date.UTC(2026, 11, 4, 14, 0)),
-        end: new Date(Date.UTC(2026, 11, 4, 15, 0)),
-        timeZone: "+01:00",
+        start: eventTime("2026-12-04T14:00:00Z", "14:00:00", "+01:00"),
+        end: eventTime("2026-12-04T15:00:00Z", "15:00:00", "+01:00"),
+        timeZone: undefined,
       },
       {
         ...timed,
-        start: new Date(Date.UTC(2026, 11, 4, 13, 0)),
-        end: new Date(Date.UTC(2026, 11, 4, 14, 0)),
-        timeZone: "UTC",
+        start: eventTime("2026-12-04T13:00:00Z", "13:00:00", "UTC"),
+        end: eventTime("2026-12-04T14:00:00Z", "14:00:00", "UTC"),
+        timeZone: undefined,
       },
       {
         ...timed,
-        start: new Date(Date.UTC(2026, 11, 4, 14, 0)),
-        end: new Date(Date.UTC(2026, 11, 4, 15, 0)),
-        timeZone: "Europe/Amsterdam, +01:00",
+        start: eventTime("2026-12-04T14:00:00Z", "14:00:00", "+01:00"),
+        end: eventTime("2026-12-04T15:00:00Z", "15:00:00", "+01:00"),
+        timeZone: "Europe/Amsterdam",
       },
       {
         kind: "task",
@@ -265,14 +279,14 @@ describe(draftOf, () => {
         kind: "task",
         title: "Chase Kestrel",
         // The time it names, as written: never left out.
-        due: { day: "2026-12-07", time: "14:30+01:00" },
+        due: { day: "2026-12-07", time: "14:30:00+01:00" },
         notes: undefined,
         shown: ["title", "due"],
       },
     ]);
   });
 
-  it("shows an all-day event by its days as written, its end day too, wherever its tool keeps them", () => {
+  it("shows an all-day event by its days, its end day the input's own, wherever its tool keeps them", () => {
     const allDay: ActionShows = {
       kind: "event",
       title: ["summary"],
@@ -285,21 +299,16 @@ describe(draftOf, () => {
     };
     const event = (start: unknown, end: unknown) =>
       draftOf(held(allDay, { summary: "Offsite", start, end }));
+    const times = eventOf(
+      event(
+        pacific("2027-01-08T09:00:00-08:00"),
+        pacific("2027-01-08T17:00:00-08:00")
+      )
+    );
     expect({
       // Google's end day is the first day after it: shown as the input says.
       days: event({ date: "2027-01-08" }, { date: "2027-01-09" }),
-      times: eventOf(
-        event(
-          {
-            dateTime: "2027-01-08T09:00:00-08:00",
-            timeZone: "America/Los_Angeles",
-          },
-          {
-            dateTime: "2027-01-08T17:00:00-08:00",
-            timeZone: "America/Los_Angeles",
-          }
-        )
-      )?.timeZone,
+      times: [times?.timeZone, times?.start.offset],
       // On the flat path too.
       flat: eventOf(
         draftOf(
@@ -319,22 +328,33 @@ describe(draftOf, () => {
         { date: "2027-01-09" }
       ),
       neither: event({}, { date: "2027-01-09" }),
+      // A day's place holds a day, never a time.
+      timeAsDay: event(
+        { date: "2027-01-08T09:00:00Z" },
+        { date: "2027-01-08T17:00:00Z" }
+      ),
       // An offset at one end only: its ends aren't in one zone.
       oneOffset: event(
         { dateTime: "2027-01-08T09:00:00-08:00" },
         { dateTime: "2027-01-08T17:00:00" }
       ),
-      // Its two offsets differ: shown, each would be in another zone.
+      // Its two offsets differ.
       twoOffsets: event(
         { dateTime: "2027-03-14T01:00:00-08:00" },
         { dateTime: "2027-03-14T04:00:00-07:00" }
       ),
+      // A zone whose name reads as another's zone and offset is still
+      // another zone: the two are compared each on its own.
+      zoneLikeOffset: event(pacific("2027-01-08T09:00:00-08:00"), {
+        dateTime: "2027-01-08T17:00:00",
+        timeZone: "America/Los_Angeles, -08:00",
+      }),
     }).toStrictEqual({
       days: {
         kind: "event",
         title: "Offsite",
-        start: new Date(Date.UTC(2027, 0, 8)),
-        end: new Date(Date.UTC(2027, 0, 9)),
+        start: eventTime("2027-01-08T00:00:00Z"),
+        end: eventTime("2027-01-09T00:00:00Z"),
         allDay: true,
         timeZone: undefined,
         attendees: [],
@@ -342,13 +362,15 @@ describe(draftOf, () => {
         notes: undefined,
         shown: ["summary", "start", "end"],
       },
-      times: "America/Los_Angeles, -08:00",
+      times: ["America/Los_Angeles", "-08:00"],
       flat: true,
       dayAndTime: undefined,
       both: undefined,
       neither: undefined,
+      timeAsDay: undefined,
       oneOffset: undefined,
       twoOffsets: undefined,
+      zoneLikeOffset: undefined,
     });
   });
 
@@ -531,16 +553,62 @@ describe(draftOf, () => {
           toRecipients: [{ emailAddress: { address: null } }],
         },
       }),
+      // A recipient whose address is an empty list: none to show.
+      recipientEmpty: email({
+        message: {
+          subject: "S",
+          body: { content: "B" },
+          toRecipients: [{ emailAddress: { address: [] } }],
+        },
+      }),
       notAnObject: email({ message: "S" }),
+      // One text where a list stands: which of its items is it?
+      subjectList: draftOf(
+        held(flatEmail, { to: ["ben@acme.test"], subject: ["Hi"], body: "B" })
+      ),
+      subjectInList: email({
+        message: [
+          {
+            subject: "S",
+            body: { content: "B" },
+            toRecipients: recipients("ben@acme.test"),
+          },
+        ],
+      }),
+      titleList: draftOf(held(flatTask, { title: ["T"] })),
       words: event("tomorrow", "later"),
       hour: event("2026-12-04T25:00"),
       day: event("2026-02-30T10:00"),
       dayAndTime: event("2026-12-04"),
       // An offset at one end only: its ends aren't in one zone.
       oneOffset: event("2026-12-04T14:00:00+01:00"),
+      offsetPastDay: event(
+        "2026-12-04T14:00:00+24:00",
+        "2026-12-04T15:00:00+24:00"
+      ),
+      offsetOffClock: event(
+        "2026-12-04T14:00:00+99:99",
+        "2026-12-04T15:00:00+99:99"
+      ),
+      // RFC 3339 has seconds before an offset.
+      offsetNoSeconds: event(
+        "2026-12-04T14:00+01:00",
+        "2026-12-04T15:00+01:00"
+      ),
+      yearZero: event("0000-12-04T14:00", "0000-12-04T15:00"),
       dueMonth: task("2026-13-01"),
       dueDay: task("2026-02-30"),
+      dueYearZero: task("0000-12-07"),
     }).toStrictEqual({
+      recipientEmpty: undefined,
+      subjectList: undefined,
+      subjectInList: undefined,
+      titleList: undefined,
+      offsetPastDay: undefined,
+      offsetOffClock: undefined,
+      offsetNoSeconds: undefined,
+      yearZero: undefined,
+      dueYearZero: undefined,
       undeclared: undefined,
       otherShape: undefined,
       longPath: undefined,

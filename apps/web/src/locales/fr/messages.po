@@ -18744,6 +18744,10 @@ msgstr "Pertes de temps"
 msgid "Time zone"
 msgstr "Fuseau horaire"
 
+#: src/chat/draft-card.tsx
+msgid "Time zone: {zone}"
+msgstr "Fuseau horaire : {zone}"
+
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Timeline"

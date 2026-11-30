@@ -18744,6 +18744,10 @@ msgstr "Time wasters"
 msgid "Time zone"
 msgstr "Time zone"
 
+#: src/chat/draft-card.tsx
+msgid "Time zone: {zone}"
+msgstr "Time zone: {zone}"
+
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Timeline"

@@ -29,7 +29,7 @@ import {
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import type { HeldDraft } from "./held-drafts.ts";
+import type { EventTime, HeldDraft } from "./held-drafts.ts";
 
 // A held call shown as the thing it makes, the look of Ruben's drafts
 // (Grasp UI's EmailDraft, EventDraft and TaskDraft): one shell for the
@@ -156,10 +156,12 @@ const styles = stylex.create({
 /**
  * An event's time, as the page's language writes it: its day, its year
  * too (the value most easily wrong), then from and to, each in UTC, the
- * frame its wall-clock times are in (held-drafts.ts). All day, its days
- * alone, its end day as the input writes it.
+ * frame its wall-clock times are in (held-drafts.ts). A time that names
+ * seconds is written as the input writes it, so none of it is left out,
+ * and each time is followed by the offset it carries. All day, its days
+ * alone, its end day the input's own.
  */
-const whenOf = (from: Date, to: Date, allDay: boolean): string => {
+const whenOf = (from: EventTime, to: EventTime, allDay: boolean): string => {
   const day = new Intl.DateTimeFormat(i18n.locale, {
     weekday: "short",
     day: "numeric",
@@ -167,20 +169,24 @@ const whenOf = (from: Date, to: Date, allDay: boolean): string => {
     year: "numeric",
     timeZone: "UTC",
   });
-  const time = new Intl.DateTimeFormat(i18n.locale, {
+  const clock = new Intl.DateTimeFormat(i18n.locale, {
     timeStyle: "short",
     timeZone: "UTC",
   });
+  const time = ({ at, written, offset }: EventTime): string =>
+    [written ?? clock.format(at), offset]
+      .filter((part) => part !== undefined)
+      .join(" ");
   const sameDay =
-    from.toISOString().slice(0, 10) === to.toISOString().slice(0, 10);
+    from.at.toISOString().slice(0, 10) === to.at.toISOString().slice(0, 10);
   if (allDay) {
     return sameDay
-      ? day.format(from)
-      : `${day.format(from)} → ${day.format(to)}`;
+      ? day.format(from.at)
+      : `${day.format(from.at)} → ${day.format(to.at)}`;
   }
   return sameDay
-    ? `${day.format(from)} · ${time.format(from)} → ${time.format(to)}`
-    : `${day.format(from)} ${time.format(from)} → ${day.format(to)} ${time.format(to)}`;
+    ? `${day.format(from.at)} · ${time(from)} → ${time(to)}`
+    : `${day.format(from.at)} ${time(from)} → ${day.format(to.at)} ${time(to)}`;
 };
 
 /**
@@ -257,14 +263,15 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
     );
   }
   if (draft.kind === "event") {
+    const zone = draft.timeZone;
     return (
       <ul {...stylex.props(styles.lines)}>
         <Line icon={ClockIcon}>
           {whenOf(draft.start, draft.end, draft.allDay)}
-          {draft.timeZone === undefined ? null : (
+          {zone === undefined ? null : (
             <Text as="span" color="muted" size="sm">
               {" "}
-              ({draft.timeZone})
+              <Trans>Time zone: {zone}</Trans>
             </Text>
           )}
         </Line>
