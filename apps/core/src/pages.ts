@@ -1095,7 +1095,7 @@ export const compiledPreview = async (
   built: PageBuild | FailedBuild;
   check: () => Promise<PageBuild | FailedBuild>;
 }> => {
-  const select = await withPackages(env, app, "browser", buildFiles);
+  const select = await withPackages(env, app, "browser", buildFiles, appFiles);
   const files = select(appFiles);
   const tooMuch = limitsOf("page")(files);
   if (tooMuch.length > 0) {

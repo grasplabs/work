@@ -1555,9 +1555,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let said: unknown;
     try {
       const request = await approvedFor(builder, app, [chart]);
-      // Its server code's packages built already: the first package build
-      // of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker");
+      // Its server code's packages built already, which take nothing of
+      // it: the first package build of the draft's build is its pages'.
+      await appPackageModules(env, app, "worker", {});
       await withSandbox({ hold: "package build" }, async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the package its pages import, approved as it read it. The write
