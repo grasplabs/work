@@ -1016,23 +1016,6 @@ describe("a workflow's draft in its own object", () => {
     ).resolves.toBe("draft.unavailable");
   });
 
-  it("leaves its revision where it is when a Worker of the release before tells it of one", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const { revision } = await saved(
-      ada,
-      workflow.id,
-      greetingOf(undefined, "Mine")
-    );
-    await draftWatch(env, { kind: "workflow", id: workflow.id }).revised(40);
-    const draft = await workflowDraft(env, ada, workflow.id);
-
-    expect({ revision: draft.revision, source: draft.source }).toStrictEqual({
-      revision,
-      source: greetingOf(undefined, "Mine"),
-    });
-  });
-
   it("answers a publish whose batch landed but whose answer was lost as made, the draft emptied over it once", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));

@@ -17,6 +17,7 @@ import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
 import { emptyThrowawayStore } from "./data-stores.ts";
+import { DraftFollowers } from "./draft-followers.ts";
 import { isPageModules } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
 import { DraftSeals, sealedBy } from "./draft-seals.ts";
@@ -33,7 +34,7 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import { draftWatch, inJurisdiction } from "./durable-objects.ts";
+import { inJurisdiction } from "./durable-objects.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { deletePreviewModules, frameStaged } from "./page-frame.ts";
 import { buildFailed, draftPreview, stageClock } from "./preview-build.ts";
@@ -43,6 +44,7 @@ import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
+import { watcherHandlers } from "./socket-watchers.ts";
 
 // One App's preview of its draft (GRA-1665), named by the App's ID: one
 // object per App, shared by everyone who builds it. The draft runs on the
@@ -67,11 +69,11 @@ import type { PreviewResult } from "./preview-results.ts";
 //   for every isolate that asks and kept in R2, so a seal is made once
 //   and outlives whoever asked for it.
 //
-// The draft itself is the App's, in core's database (drafts.ts): read
-// afresh for each step, and followed by the pages open on it through its
-// own object (draft-watch.ts). What this object keeps is the preview's
-// alone, never the draft: a restart loses its reports, which a page's
-// next call makes again.
+// - the App's draft itself (draft-store.ts), which core calls having
+//   checked the caller (app-drafted.ts), and the pages that follow it
+//   (draft-followers.ts), told of each change it lands.
+//
+// A restart loses its reports, which a page's next call makes again.
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
@@ -126,6 +128,8 @@ export class AppPreview extends DurableObject<Env> {
   readonly #results = new PreviewResults(this.ctx.storage.kv);
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
+  /** The pages that follow the draft (draft-followers.ts). */
+  readonly #followers = new DraftFollowers(this.ctx);
   /** The stages of the write landing now, for its line (`#revised`). */
   #written: WrittenStages | undefined;
   /** The App this object previews: the name it was made by. */
@@ -140,8 +144,8 @@ export class AppPreview extends DurableObject<Env> {
 
   /**
    * The App's draft, kept here (draft-store.ts): each change it lands is
-   * told to the pages that follow it (draft-watch.ts) and built for the
-   * preview.
+   * told to the pages that follow it (draft-followers.ts) and built for
+   * the preview.
    */
   #store(): DraftStore {
     if (this.#draft === undefined) {
@@ -169,8 +173,8 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * Tells the draft's followers it is at `revision` (draft-watch.ts), and
-   * builds it (`prepare`), side by side, then logs the change's one line
+   * Tells the draft's followers it is at `revision` (draft-followers.ts),
+   * at once, and builds it (`prepare`), then logs the change's one line
    * (`build.gate`), unsampled, with the App's ID and revision and nothing
    * else of it: the write's own stages (its tidy, `tidyMs`, and `writeMs`,
    * from its start in core to the moment it landed), when its write noted
@@ -184,22 +188,9 @@ export class AppPreview extends DurableObject<Env> {
     const write = this.#written;
     this.#written = undefined;
     const landed = Date.now();
-    const [pushMs, built] = await Promise.all([
-      (async () => {
-        try {
-          await draftWatch(this.env, { kind: "app", id: this.#app }).revised(
-            revision
-          );
-        } catch (error) {
-          log.warn("draft.watch_untold", {
-            appId: this.#app,
-            ...errorFields(error),
-          });
-        }
-        return Date.now() - landed;
-      })(),
-      this.prepare(),
-    ]);
+    this.#followers.tell(revision);
+    const pushMs = Date.now() - landed;
+    const built = await this.prepare();
     const {
       appId: _app,
       revision: builtRevision,
@@ -311,6 +302,30 @@ export class AppPreview extends DurableObject<Env> {
   /** Hands what the draft audited to the log, while any is left. */
   override async alarm(): Promise<void> {
     await this.#store().drainAudit(loneNotesPerDrain);
+  }
+
+  /**
+   * A page of the person the request names follows the App's draft
+   * (draft-followers.ts): core's Worker's socket, once core checked they
+   * build the App (drafts-rpc.ts).
+   */
+  override fetch(request: Request): Response {
+    return this.#followers.follow(request);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
   }
 
   /**
@@ -450,6 +465,7 @@ export class AppPreview extends DurableObject<Env> {
     // call under way writes nothing after (draft-store.ts `erase`); the
     // rest of what the preview kept goes with it.
     await this.#store().erase();
+    this.#followers.end("The App is gone.");
     for (const [key] of this.ctx.storage.kv.list()) {
       if (!isDraftErasure(key)) {
         this.ctx.storage.kv.delete(key);

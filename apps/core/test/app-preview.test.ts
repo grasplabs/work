@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -404,7 +404,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
 
     // Hibernated: its memory gone, the page's socket kept.
-    await evictDurableObject(draftWatch(env, subject));
+    await evictDurableObject(appPreview(env, app));
     const second = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Second"),
     });
@@ -438,7 +438,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
 
     // Reset: memory and sockets gone; the write lands at once, whether
     // before the page's socket opens again or after.
-    await evictDurableObject(draftWatch(env, subject), {
+    await evictDurableObject(appPreview(env, app), {
       webSockets: "close",
     });
     const second = await writeDraft(builder, app, {
@@ -540,7 +540,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
     const sockets = async (): Promise<number> =>
       await runInDurableObject(
-        draftWatch(env, subject),
+        appPreview(env, app),
         (_instance, state) => state.getWebSockets().length
       );
     await vi.waitFor(async () => {
@@ -570,7 +570,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     // Nothing was told of the draft yet, so the page heard nothing as it
     // followed: whatever it hears is the version going live.
     const toldBefore = await runInDurableObject(
-      draftWatch(env, { kind: "app", id: app }),
+      appPreview(env, app),
       (_instance, state) => state.storage.kv.get("told")
     );
     const before = await builder.api.drafts.get({ kind: "app", id: app });

@@ -10,14 +10,15 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftToldSchema } from "../src/draft-watch.ts";
+import { DraftFollowers, draftToldSchema } from "../src/draft-followers.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import { isolateRpcHeld } from "../src/rpc-target.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { followObject, reopenJitter } from "../src/upstream.ts";
 
 // A page's watch of an object, as the Worker holds it (upstream.ts), on a
-// real object that hibernates with its watchers (draft-watch.ts). Starts
+// real object that hibernates with its watchers (draft-followers.ts, in
+// a workflow's draft object). Starts
 // from the ways it can fail: a frame the page couldn't take for a moment,
 // the object asleep or reset under it, a person's pages filling the
 // object, and a watch let go of.
@@ -31,7 +32,20 @@ const quiet = async (): Promise<void> => {
 };
 
 /** A draft of its own for each test, so no test hears another's. */
-const newSubject = () => ({ kind: "app" as const, id: crypto.randomUUID() });
+const newSubject = () => ({
+  kind: "workflow" as const,
+  id: crypto.randomUUID(),
+});
+
+/** Tells `subject`'s followers its draft is at `revision`, as a change landing does. */
+const tell = async (
+  subject: ReturnType<typeof newSubject>,
+  revision: number
+): Promise<void> => {
+  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+    new DraftFollowers(state).tell(revision);
+  });
+};
 
 /** Follows `subject`'s draft for `person`, handing each telling to `deliver`. */
 const follow = async (
@@ -47,7 +61,7 @@ const follow = async (
   return await followObject({
     open: async () =>
       await draftWatch(env, subject).fetch(
-        `https://draft-watch/?${new URLSearchParams({ person, after: String(after) }).toString()}`,
+        `https://draft-followers/?${new URLSearchParams({ person, after: String(after) }).toString()}`,
         { headers: { Upgrade: "websocket" } }
       ),
     parse: (frame) => draftToldSchema.parse(frame),
@@ -119,11 +133,11 @@ describe("a page's watch of an object", () => {
     });
     void watch;
 
-    await draftWatch(env, subject).revised(4);
+    await tell(subject, 4);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([4]);
     }, carried);
-    await draftWatch(env, subject).revised(5);
+    await tell(subject, 5);
 
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([4, 5]);
@@ -139,22 +153,22 @@ describe("a page's watch of an object", () => {
     });
     void watch;
     const object = draftWatch(env, subject);
-    await object.revised(1);
+    await tell(subject, 1);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
     }, carried);
 
     await evictDurableObject(object);
-    await object.revised(2);
+    await tell(subject, 2);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1, 2]);
     }, carried);
     await evictDurableObject(object, { webSockets: "close" });
-    await object.revised(3);
+    await tell(subject, 3);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1, 2, 3]);
     }, carried);
-    await object.revised(4);
+    await tell(subject, 4);
 
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1, 2, 3, 4]);
@@ -199,13 +213,13 @@ describe("a page's watch of an object", () => {
       taken.push(revision);
       await Promise.resolve();
     });
-    await draftWatch(env, subject).revised(1);
+    await tell(subject, 1);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
     }, carried);
 
     watch[Symbol.dispose]();
-    await draftWatch(env, subject).revised(2);
+    await tell(subject, 2);
     await scheduler.wait(100);
 
     expect(taken).toStrictEqual([1]);
@@ -267,12 +281,11 @@ describe("a page's watch of an object", () => {
       256
     );
     void watch;
-    const object = draftWatch(env, subject);
-    await object.revised(1);
+    await tell(subject, 1);
     // Many more than the bound holds while the page takes the first.
     for (let revision = 2; revision <= 40; revision += 1) {
       // oxlint-disable-next-line no-await-in-loop -- in order
-      await object.revised(revision);
+      await tell(subject, revision);
     }
     slow.resolve(true);
 
@@ -302,7 +315,7 @@ describe("a page's watch of an object", () => {
     void watch;
 
     await closeAll(subject, 1011);
-    await draftWatch(env, subject).revised(1);
+    await tell(subject, 1);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
     }, carried);
@@ -328,7 +341,7 @@ describe("a page's watch of an object", () => {
       }
     });
 
-    await draftWatch(env, subject).revised(1);
+    await tell(subject, 1);
 
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
@@ -346,7 +359,7 @@ describe("a page's watch of an object", () => {
         const answer = opens === 1 ? undefined : (answers.shift() ?? 404);
         return answer === undefined
           ? await draftWatch(env, subject).fetch(
-              `https://draft-watch/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+              `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
               { headers: { Upgrade: "websocket" } }
             )
           : new Response(null, { status: answer });
@@ -382,7 +395,7 @@ describe("a page's watch of an object", () => {
           throw new Error("The object is out of reach.");
         }
         return await draftWatch(env, subject).fetch(
-          `https://draft-watch/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+          `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         );
       },
@@ -402,7 +415,7 @@ describe("a page's watch of an object", () => {
       await expect(socketsOf(subject)).resolves.toBe(1);
     }, carried);
 
-    await draftWatch(env, subject).revised(7);
+    await tell(subject, 7);
 
     await vi.waitFor(() => {
       expect({ taken, opens }).toStrictEqual({ taken: [7], opens: 3 });
@@ -427,7 +440,7 @@ describe("a page's watch of an object", () => {
       isolateRpcHeld.held = held;
     });
 
-    await draftWatch(env, subject).revised(1);
+    await tell(subject, 1);
     await scheduler.wait(200);
     const whileFull = [...taken];
     isolateRpcHeld.held = held;
