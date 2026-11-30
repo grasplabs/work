@@ -479,7 +479,8 @@ const beta: ChannelProgress = {
       running: null,
       windowOpensAt: null,
       place: null,
-      arrival: null,
+      late: null,
+      held: false,
       step: null,
       since: null,
       reason: null,
@@ -494,7 +495,8 @@ const beta: ChannelProgress = {
       running: null,
       windowOpensAt: null,
       place: null,
-      arrival: null,
+      late: null,
+      held: false,
       step: null,
       since: null,
       reason: null,
@@ -509,7 +511,8 @@ const beta: ChannelProgress = {
       running: "39.01.09",
       windowOpensAt: null,
       place: null,
-      arrival: null,
+      late: null,
+      held: false,
       step: null,
       since: null,
       reason: null,
@@ -666,7 +669,8 @@ describe("a company waiting for its maintenance window", () => {
           state: "up_to_date",
           windowOpensAt: null,
           place: null,
-          arrival: null,
+          late: null,
+          held: false,
           step: null,
           since: null,
           reason: null,
@@ -681,7 +685,8 @@ describe("a company waiting for its maintenance window", () => {
           state: "window",
           windowOpensAt: new Date(Date.UTC(2039, 0, 10, 21, 0)),
           place: null,
-          arrival: null,
+          late: null,
+          held: false,
           step: null,
           since: null,
           reason: null,
@@ -734,7 +739,8 @@ describe("Platform's figure of who is up to date", () => {
           running: "39.01.09",
           windowOpensAt: null,
           place: null,
-          arrival: null,
+          late: null,
+          held: false,
           step: null,
           since: null,
           reason: null,
@@ -749,7 +755,8 @@ describe("Platform's figure of who is up to date", () => {
           running: "39.01.08",
           windowOpensAt: null,
           place: null,
-          arrival: null,
+          late: null,
+          held: false,
           step: null,
           since: null,
           reason: null,
@@ -885,8 +892,11 @@ describe("a change to Stable", () => {
 /** The clock the status screens' tests read their times at: 30 November 2026, 12:00 UTC (`readAt`). */
 const fixedNow = new Date(Date.UTC(2026, 10, 30, 12, 0));
 
-describe("how long a move of Stable takes", () => {
-  it("says how long a move of Stable likely takes if made now, and who waits for a window; unknown until deploys were timed", async () => {
+/** How long deploys usually take in these tests: 3 to 5 minutes, late past 6. */
+const usual = { low: 3 * 60_000, high: 5 * 60_000, lateAfter: 6 * 60_000 };
+
+describe("what a move of Stable says", () => {
+  it("says how long a deploy usually takes, who waits for a window and whom it leaves out until someone retries them; no time while too few were measured", async () => {
     /** The dialog's words for a move of Stable with `estimate`. */
     const wordsWith = async (estimate: ChangePreview["estimate"]) => {
       const page = await openAdmin("/platform", {
@@ -908,30 +918,27 @@ describe("how long a move of Stable takes", () => {
       await until(() => (dialog()?.textContent ?? "").includes("What it does"));
       return dialog()?.textContent ?? "";
     };
-    const now = fixedNow.getTime();
-    const timed = await wordsWith({
-      all: {
-        kind: "range",
-        from: new Date(now + 9 * 60_000 + 20_000),
-        to: new Date(now + 15 * 60_000 + 20_000),
-      },
+    const measured = await wordsWith({
       windows: 2,
-      readAt: fixedNow,
+      setAside: 1,
+      failed: 0,
+      usual,
     });
-    const untimed = await wordsWith({
-      all: { kind: "unknown", why: "unmeasured" },
+    const unmeasured = await wordsWith({
       windows: 0,
-      readAt: fixedNow,
+      setAside: 0,
+      failed: 0,
+      usual: null,
     });
 
     expect({
-      timed: timed.includes(
-        "one first, then more as each one succeeds. Made now, those not waiting for a window likely have it in about 9 to 15 minutes. 2 wait for their maintenance window and get it once it opens. Organizations pinned to a release stay where they are."
+      measured: measured.includes(
+        "one first, then more as each one succeeds. Each deploy usually takes about 3 to 5 minutes. 2 wait for their maintenance window and get it once it opens. 1 was set aside after platform faults: it doesn't get it until someone retries it. Organizations pinned to a release stay where they are."
       ),
-      untimed: untimed.includes(
-        "as each one succeeds. How long that takes is unknown until a few deploys have been timed. Organizations pinned"
+      unmeasured: unmeasured.includes(
+        "as each one succeeds. Organizations pinned"
       ),
-    }).toStrictEqual({ timed: true, untimed: true });
+    }).toStrictEqual({ measured: true, unmeasured: true });
   });
 });
 
@@ -945,7 +952,8 @@ const progressRow = (
   state: "waiting",
   windowOpensAt: null,
   place: null,
-  arrival: null,
+  late: null,
+  held: false,
   step: null,
   since: null,
   reason: null,
@@ -972,7 +980,7 @@ const rollingOut = (
   rollout: {
     status: "running",
     releaseId: "39.01.10",
-    startedAt: new Date(Date.UTC(2039, 0, 9, 10, 12)),
+    startedAt: new Date(Date.UTC(2026, 10, 30, 10, 12)),
     startedBy: "ann@grasp.test",
     done: 0,
     following: clients.length,
@@ -983,9 +991,7 @@ const rollingOut = (
     windows: 0,
     nextWindowAt: null,
     setAside: 0,
-    inLine: 0,
-    allDone: null,
-    late: null,
+    usual,
     ...rollout,
   },
 });
@@ -1008,25 +1014,19 @@ const stableWords = async (stable: ChannelProgress): Promise<string> => {
   return panel.textContent ?? "";
 };
 
-/** A range `fromMinutes` to `toMinutes` after `fixedNow`, give or take the seconds a render takes. */
-const range = (fromMinutes: number, toMinutes: number) => ({
-  kind: "range" as const,
-  from: new Date(fixedNow.getTime() + fromMinutes * 60_000 + 20_000),
-  to: new Date(fixedNow.getTime() + toMinutes * 60_000 + 20_000),
-});
-
 describe("a channel's rollout as it goes", () => {
-  it("says when those in line have it and who is left out, then each organization in its order: deploying with its step, waiting with its place and range, failed or set aside with why", async () => {
+  it("says how many have it, who started it, how long a deploy usually takes and who it leaves out, then each organization in its order: deploying with its step, waiting with its place, waiting for its window with its day, failed or set aside with why", async () => {
+    const tomorrow = new Date(Date.UTC(2026, 11, 1, 16, 0));
     const words = await stableWords(
       rollingOut(
         [
           progressRow("Acme", {
             state: "deploying",
             step: "probe",
-            since: new Date(Date.UTC(2039, 0, 9, 10, 31)),
-            arrival: range(2, 4),
+            since: new Date(Date.UTC(2026, 10, 30, 11, 58)),
           }),
-          progressRow("Cork", { place: 1, arrival: range(3, 5) }),
+          progressRow("Cork", { place: 1 }),
+          progressRow("Fin", { state: "window", windowOpensAt: tomorrow }),
           progressRow("Bolt", {
             state: "failed",
             error: "probe_failed",
@@ -1040,26 +1040,27 @@ describe("a channel's rollout as it goes", () => {
         {
           deploying: 1,
           waiting: 1,
+          windows: 1,
+          nextWindowAt: tomorrow,
           failed: 1,
           setAside: 1,
-          inLine: 2,
-          allDone: range(3, 5),
         }
       )
     );
 
     expect({
       badge: words.includes("Rolling out"),
-      // Whom the time covers first; then how many have it; then who started it.
+      // How many have it, who started it, how long a deploy usually takes,
+      // then who it leaves out for now: no promise of when.
       rollout: words.includes(
-        // Who it leaves out on a line of its own.
-        "The 2 in line have it in about 3 to 5 minutes.1 failed and needs a retry, 1 was set aside after platform faults.0 of 4 have it · 1 deploying · 1 waiting · 1 failed · 1 set asideStarted 10:12 UTC by ann@grasp.test."
+        "0 of 5 have it · 1 deploying · 1 waiting · 1 failed · 1 set aside · 1 waiting for its windowStarted 10:12 UTC by ann@grasp.test.Each deploy usually takes about 3 to 5 minutes.1 waits for its window (opens 1 Dec 2026, 16:00 UTC), 1 failed and needs a retry, 1 was set aside after platform faults."
       ),
       deploying: words.includes(
-        "AcmeDeploying: checking it works, since 10:31 UTC · in about 2 to 4 minutes"
+        "AcmeDeploying: checking it works, since 11:58 UTCCork"
       ),
-      waiting: words.includes(
-        "CorkWaiting · 1st in line · in about 3 to 5 minutes"
+      waiting: words.includes("CorkWaiting · 1st in lineFin"),
+      window: words.includes(
+        "FinWaiting for its window: opens 1 Dec 2026, 16:00 UTC"
       ),
       failed: words.includes(
         "BoltFailed: The new release didn't answer its health check."
@@ -1067,18 +1068,20 @@ describe("a channel's rollout as it goes", () => {
       setAside: words.includes(
         "EelSet aside after platform faults: Cloudflare refused too many requests."
       ),
+      promised: words.includes("All done") || words.includes(" in about "),
     }).toStrictEqual({
       badge: true,
       rollout: true,
       deploying: true,
       waiting: true,
+      window: true,
       failed: true,
       setAside: true,
+      promised: false,
     });
   });
 
-  it("says a deploy running past its usual length is late, with no time for the rest and no claim the others wait while another is out; one putting the release before back promises none, and one the pass retries waits in line", async () => {
-    const usual = { low: 3 * 60_000, high: 5 * 60_000 };
+  it("says a deploy running past its usual length takes longer than usual; one putting the release before back never is and is named among those left out, and one the pass retries waits in line", async () => {
     const since = new Date(fixedNow.getTime() - 25 * 60_000);
     const words = await stableWords(
       rollingOut(
@@ -1087,93 +1090,36 @@ describe("a channel's rollout as it goes", () => {
             state: "deploying",
             step: "install",
             since,
-            arrival: { kind: "late", since, usual },
+            late: usual,
           }),
           progressRow("Bolt", {
             state: "deploying",
             step: "restore",
             since,
           }),
-          progressRow("Cork", {
-            place: 1,
-            retrying: "platform_fault",
-            arrival: { kind: "unknown", why: "late" },
-          }),
+          progressRow("Cork", { place: 1, retrying: "platform_fault" }),
         ],
-        {
-          done: 1,
-          deploying: 2,
-          waiting: 1,
-          inLine: 3,
-          allDone: { kind: "late", since, usual },
-          late: { name: "Acme", since },
-        }
+        { done: 1, deploying: 2, restoring: 1, waiting: 1 }
       )
     );
-    const at = since.toISOString().slice(11, 16);
 
     expect({
-      // Bolt is out too: nobody waits on Acme alone.
-      headline: words.includes(
-        `A deploy is running late: Acme's, since ${at} UTC, taking longer than usual.1 of 3 have it`
-      ),
       late: words.includes(
-        `AcmeDeploying: installing it, since ${at} UTC · taking longer than usual (usually 3 to 5 minutes)`
+        "AcmeDeploying: installing it, since 11:35 UTC · taking longer than usual (usually 3 to 5 minutes)Bolt"
       ),
       restore: words.includes(
-        `BoltDeploying: putting the release before back, since ${at} UTC`
+        "BoltDeploying: putting the release before back, since 11:35 UTCCork"
       ),
       retrying: words.includes(
-        "CorkWaiting · 1st in line · after the deploy running late · trying again after a platform fault"
+        "CorkWaiting · 1st in line · trying again after a platform fault"
       ),
-      anyMinute: words.includes("any minute now"),
+      leftOut: words.includes("1 is putting the release before back."),
     }).toStrictEqual({
-      headline: true,
       late: true,
       restore: true,
       retrying: true,
-      anyMinute: false,
+      leftOut: true,
     });
-  });
-});
-
-describe("a late deploy with the rest behind it", () => {
-  it("says the others wait for it when nothing else is out and some are in line, who is left out on a line of its own", async () => {
-    const usual = { low: 3 * 60_000, high: 5 * 60_000 };
-    const since = new Date(fixedNow.getTime() - 25 * 60_000);
-    const words = await stableWords(
-      rollingOut(
-        [
-          progressRow("Acme", {
-            state: "deploying",
-            step: "install",
-            since,
-            arrival: { kind: "late", since, usual },
-          }),
-          progressRow("Cork", {
-            place: 1,
-            arrival: { kind: "unknown", why: "late" },
-          }),
-          progressRow("Bolt", {
-            state: "failed",
-            reason: "The new release didn't answer its health check.",
-          }),
-        ],
-        {
-          deploying: 1,
-          waiting: 1,
-          failed: 1,
-          inLine: 2,
-          allDone: { kind: "late", since, usual },
-          late: { name: "Acme", since },
-        }
-      )
-    );
-    const at = since.toISOString().slice(11, 16);
-
-    expect(words).toContain(
-      `A deploy is running late: Acme's, since ${at} UTC, taking longer than usual. The others wait for it.1 failed and needs a retry.0 of 3 have it`
-    );
   });
 });
 

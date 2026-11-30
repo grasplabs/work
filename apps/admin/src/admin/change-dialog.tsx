@@ -29,14 +29,13 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import type { Arrival } from "../rollout/arrival.ts";
 import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
 import { changeSchema } from "../rollout/change.ts";
 import type { Change } from "../rollout/change.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
-import { arrivalWords } from "./rollout-words.ts";
+import { usualSentence } from "./rollout-words.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -94,25 +93,19 @@ export const changeWords = (
   };
 };
 
-/** How long a move of a channel likely takes if made now, in a sentence; empty when nobody waits in line. */
-const howLongWords = (
-  all: Arrival | null,
-  windows: number,
-  now: Date
-): string => {
-  if (all === null) {
-    return "";
-  }
-  if (all.kind === "late" || (all.kind === "unknown" && all.why === "late")) {
-    return "How long that takes is unknown while a deploy runs late.";
-  }
-  if (all.kind === "unknown") {
-    return all.why === "unmeasured"
-      ? "How long that takes is unknown until a few deploys have been timed."
-      : "How long that takes is unknown.";
-  }
-  const who = windows === 0 ? "all of them" : "those not waiting for a window";
-  return `Made now, ${who} likely have it ${arrivalWords(all, now)}.`;
+/** Those a move of a channel leaves out until someone retries them, in a sentence; empty for none. */
+const passedOverWords = (setAside: number, failed: number): string => {
+  const parts = [
+    setAside === 0
+      ? ""
+      : `${setAside} ${plural(setAside, "was", "were")} set aside after platform faults`,
+    failed === 0
+      ? ""
+      : `${failed} failed and ${plural(failed, "needs", "need")} a retry`,
+  ].filter((part) => part !== "");
+  return parts.length === 0
+    ? ""
+    : `${parts.join(" and ")}: ${setAside + failed === 1 ? "it doesn't" : "they don't"} get it until someone retries ${setAside + failed === 1 ? "it" : "them"}.`;
 };
 
 /** What `preview` does to whom, in a sentence or two. */
@@ -128,12 +121,11 @@ export const doesWords = (preview: ChangePreview): string => {
     const windows = estimate?.windows ?? 0;
     return [
       `${reach} ${plural(reach, "organization", "organizations")} on ${channel} ${reach === 1 ? "gets" : "get"} ${change.releaseId}, a few at a time: one first, then more as each one succeeds.`,
-      estimate === null
-        ? ""
-        : howLongWords(estimate.all, windows, estimate.readAt),
+      usualSentence(estimate?.usual ?? null),
       windows === 0
         ? ""
         : `${windows} ${plural(windows, "waits for its", "wait for their")} maintenance window and ${plural(windows, "gets", "get")} it once it opens.`,
+      passedOverWords(estimate?.setAside ?? 0, estimate?.failed ?? 0),
       "Organizations pinned to a release stay where they are.",
     ]
       .filter((sentence) => sentence !== "")

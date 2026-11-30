@@ -416,14 +416,15 @@ const dueRelease = (
 
 /**
  * Where an organization stands for the pass at a moment: the one
- * classification the pass's plan, the status rows, their counts, the
- * rollout's headline and the estimate all read.
+ * classification the status rows and their counts read, built from the
+ * pass's own predicates, so a row never says what the pass won't do.
  * - `deploying`: a run of it is out.
  * - `waiting`: the pass starts it once a slot lets it.
  * - `window`: the pass would, but its maintenance window is closed.
  * - `held`: it waits, but no pass starts it now: its channel's rollout is
- *   halted (or it has none yet).
- * - `failed`: its deploy of its target failed, and staff retry it.
+ *   halted (or it has none yet). A platform fault's retry waits here too.
+ * - `failed`: its deploy of its target failed for the release, and the
+ *   pass leaves it to staff.
  * - `set_aside`: after platform faults, until staff resume or retry it.
  * - `up_to_date`, `no_release`: nothing to do.
  */
@@ -459,7 +460,12 @@ export const standingOf = (
   if (isSetAside(organization)) {
     return "set_aside";
   }
-  return state === "failed" ? "failed" : "held";
+  // A platform fault is never the release's: it waits for the pass, held
+  // with the rest of its halted rollout, not for staff.
+  return state === "failed" &&
+    !isPlatformFault(organization.deploy?.error ?? null)
+    ? "failed"
+    : "held";
 };
 
 /**

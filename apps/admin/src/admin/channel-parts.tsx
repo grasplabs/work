@@ -422,9 +422,9 @@ const ReleaseLine = ({ channel }: { channel: ChannelProgress }) => {
 };
 
 /**
- * A rollout under way, in a few lines: when those in line will have it
- * first, as that is what people look for; who that leaves out, on a line
- * of its own; then how many have it; then who started it.
+ * A rollout under way, in a few lines: halted when it is; how many have
+ * it and how the rest stand; who started it; how long a deploy usually
+ * takes; and who it leaves out for now, on a line of its own.
  */
 const RolloutLines = ({
   rollout,
@@ -433,7 +433,10 @@ const RolloutLines = ({
   rollout: RolloutProgress;
   readAt: Date;
 }) => {
-  const { headline, leftOut, counts, started } = rolloutWords(rollout, readAt);
+  const { headline, counts, started, usual, leftOut } = rolloutWords(
+    rollout,
+    readAt
+  );
   return (
     <div {...stylex.props(styles.rollout)}>
       {headline === "" ? null : (
@@ -441,11 +444,16 @@ const RolloutLines = ({
           {headline}
         </Text>
       )}
-      {leftOut === "" ? null : <Text size="sm">{leftOut}</Text>}
       <Text size="sm">{counts}</Text>
       <Text color="muted" size="sm">
         {started}
       </Text>
+      {usual === "" ? null : (
+        <Text color="muted" size="sm">
+          {usual}
+        </Text>
+      )}
+      {leftOut === "" ? null : <Text size="sm">{leftOut}</Text>}
     </div>
   );
 };

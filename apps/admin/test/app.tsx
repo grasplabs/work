@@ -68,7 +68,7 @@ export const gridRow = (overrides: Partial<GridRow> = {}): GridRow => ({
   pinnedReleaseId: null,
   lastDeploy: null,
   setup: null,
-  rollout: { failed: null, behind: 0, channelStopped: null },
+  rollout: { failed: null, retried: null, behind: 0, channelStopped: null },
   ...overrides,
 });
 

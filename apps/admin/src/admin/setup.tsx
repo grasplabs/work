@@ -574,17 +574,17 @@ const working: ReadonlySet<ProvisioningView["phase"]> = new Set([
 ]);
 
 /**
- * Whether the rollout pass is deploying it, or will at its next run
- * (src/rollout/scheduler.ts): a deploy is out, or one of its Workers
- * runs another release than it should and that release didn't fail on it
- * (a failed deploy waits for staff).
+ * Whether the rollout pass is deploying it, or will once a slot lets it
+ * (src/rollout/scheduler.ts), as its row says (`standingOf`): a deploy is
+ * out, or it waits in line. One waiting for its window, failed or set
+ * aside moves only later, or once staff act; one the pass doesn't read
+ * (no row) only while a deploy of it is out.
  */
-const deployMoves = ({ provisioning, deploy, target, workers }: ClientSetup) =>
+const deployMoves = ({ provisioning, standing, deploy }: ClientSetup) =>
   provisioning.client?.status === "active" &&
-  (deploy?.status === "deploying" ||
-    (target !== null &&
-      workers.some(({ releaseId }) => releaseId !== target) &&
-      !(deploy?.status === "failed" && deploy.releaseId === target)));
+  (standing === null
+    ? deploy?.status === "deploying"
+    : standing.state === "deploying" || standing.state === "waiting");
 
 /**
  * How often the Setup reads itself again, in milliseconds; null when

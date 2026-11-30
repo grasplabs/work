@@ -668,12 +668,13 @@ describe("Home", () => {
     const failed = row("failed", {
       rollout: {
         failed: { releaseId: "2026.11.20-1", error: null },
+        retried: null,
         behind: 0,
         channelStopped: null,
       },
     });
     const behind = row("behind", {
-      rollout: { failed: null, behind: 2, channelStopped: null },
+      rollout: { failed: null, retried: null, behind: 2, channelStopped: null },
     });
     const rows = [
       row("unread"),
@@ -730,6 +731,7 @@ describe("Home", () => {
       name: "Failing",
       rollout: {
         failed: { releaseId: "2026.11.20-1", error: null },
+        retried: null,
         behind: 0,
         channelStopped: null,
       },

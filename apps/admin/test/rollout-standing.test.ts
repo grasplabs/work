@@ -1,31 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
-import { durationsOf } from "../src/rollout/arrival.ts";
-import type { Fleet, FleetOrganization } from "../src/rollout/arrival.ts";
-import { planPass } from "../src/rollout/plan.ts";
+import { deployLengthOf } from "../src/rollout/deploy-length.ts";
+import { currentOf, planPass } from "../src/rollout/plan.ts";
 import type { Rollout } from "../src/rollout/plan.ts";
-import { channelView, fleetReadOf } from "../src/rollout/progress.ts";
+import { channelView } from "../src/rollout/progress.ts";
 import type {
   DeployStep,
-  FleetRead,
   RolloutProgress,
+  StatusOrganization,
+  StatusRead,
 } from "../src/rollout/progress.ts";
 import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 
-// Where an organization stands, said four ways: its row's words, the
-// rollout's counts, the rollout's headline, and the pass's own plan run
-// forward (the estimate). All four come from one classification
+// Where an organization stands, said three ways: its row's words, the
+// rollout's counts and the line of who it leaves out, and what the pass
+// really does (`planPass`). All come from one classification
 // (`standingOf`, src/rollout/plan.ts). How it can go wrong: a row saying
-// "waiting" for one the pass can't start (its window closed), "failed"
-// for one the pass retries by itself, an estimate counting a deploy that
-// puts the release before back as a success, or "all done" said while
-// one of those it covers has no time.
+// "waiting" for one the pass can't start (its window closed, its rollout
+// halted), "failed" for one the pass retries by itself, or one counted
+// in another bucket than its row says.
 
 const minute = 60_000;
 /** Monday 30 November 2026, 10:00 UTC. */
 const now = new Date("2026-11-30T10:00:00Z");
-const measured = durationsOf(
+/** Ten done deploys of 2 to 6 minutes: usually 3 to 5, late past 6. */
+const length = deployLengthOf(
   [2, 2, 3, 3, 3, 4, 4, 5, 6, 6].map((each) => each * minute)
 );
 const everyDay: MaintenanceWindow["days"] = [
@@ -51,25 +51,26 @@ const deploying = {
     rolloutId: "r-stable",
   },
   run: { startedAt: new Date(now.getTime() - minute) },
-} as const satisfies Partial<FleetOrganization>;
+} as const satisfies Partial<StatusOrganization>;
 
 /** Its last deploy, of Stable's 26.11.40, failed with `error` for `rolloutId`. */
-const failed = (error: string, rolloutId = "r-stable") =>
+const failed = (error: string, rolloutId: string | null = "r-stable") =>
   ({
     deploy: { releaseId: "26.11.40", status: "failed", error, rolloutId },
-  }) as const satisfies Partial<FleetOrganization>;
+  }) as const satisfies Partial<StatusOrganization>;
 
 /** Every state an organization can be in, on Stable at 26.11.40 unless said. */
 const kinds = {
   waiting: {},
   deploying,
-  restoring: { ...deploying, restoring: true },
+  restoring: deploying,
   done: {
     running: "26.11.40",
     deploy: { ...deploying.deploy, status: "done" },
   },
   failedNeedingStaff: failed("probe_unanswered"),
   failedForAnEarlierRollout: failed("probe_unanswered", "r-earlier"),
+  failedOutsideARollout: failed("probe_unanswered", null),
   retryingAfterAPlatformFault: failed("cloudflare_429_971"),
   setAside: { ...failed("cloudflare_429_971"), platformFaults: 2 },
   pinned: { pinnedReleaseId: "26.11.39" },
@@ -77,13 +78,13 @@ const kinds = {
   secretsBehind: { running: "26.11.40", secretsBehind: true },
   outsideWindowLeave: { outsideWindowReleaseId: "26.11.40" },
   noRelease: { channel: "edge" },
-} as const satisfies Record<string, Partial<FleetOrganization>>;
+} as const satisfies Record<string, Partial<StatusOrganization>>;
 
 /** An organization running 26.11.39, nothing out. */
 const organization = (
   id: string,
-  overrides: Partial<FleetOrganization>
-): FleetOrganization => ({
+  overrides: Partial<StatusOrganization>
+): StatusOrganization => ({
   id,
   channel: "stable",
   pinnedReleaseId: null,
@@ -96,64 +97,38 @@ const organization = (
   window: null,
   outsideWindowReleaseId: null,
   run: null,
-  restoring: false,
   ...overrides,
 });
 
-/** Sixteen deploys outside a rollout out on Beta: every slot of the fleet taken. */
-const busy = Array.from({ length: 16 }, (_, index) =>
-  organization(`busy-${String(index).padStart(2, "0")}`, {
-    channel: "beta",
-    pinnedReleaseId: "26.11.38",
-    deploy: {
-      releaseId: "26.11.38",
-      status: "deploying",
-      error: null,
-      rolloutId: null,
-    },
-    run: { startedAt: now },
-  })
-);
+/** `count` deploys outside a rollout out on Beta, each taking a slot of the fleet. */
+const busy = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    organization(`busy-${String(index).padStart(2, "0")}`, {
+      channel: "beta",
+      pinnedReleaseId: "26.11.38",
+      deploy: {
+        releaseId: "26.11.38",
+        status: "deploying",
+        error: null,
+        rolloutId: null,
+      },
+      run: { startedAt: now },
+    })
+  );
 
-/** One class for every source to say: whom the time covers, whom it leaves out and why. */
-type Class =
-  | "in_line"
-  | "window"
-  | "deploying"
-  | "restoring"
-  | "done"
-  | "pinned"
-  | "staff"
-  | "set_aside"
-  | "held"
-  | "nothing";
+/**
+ * The fleet's slots: `free`; `full`, all 16 out; or `shared`, the last
+ * one free while Beta's rollout, with none out, has one in line too: it
+ * goes first, as the rollout with fewest out.
+ */
+type Slots = "free" | "full" | "shared";
 
-/** The class a row's words say. */
-const fromWords = (words: string): Class => {
-  const starts: readonly [string, Class][] = [
-    ["Waiting for its window", "window"],
-    ["Deploying: putting the release before back", "restoring"],
-    ["Deploying", "deploying"],
-    ["Up to date", "done"],
-    ["Pinned to", "pinned"],
-    ["Failed", "staff"],
-    ["Set aside", "set_aside"],
-    ["No release yet", "nothing"],
-  ];
-  const started = starts.find(([start]) => words.startsWith(start))?.[1];
-  if (started !== undefined) {
-    return started;
-  }
-  // No time: nothing starts it while its rollout is halted.
-  return words === "Waiting" ? "held" : "in_line";
-};
-
-/** A cell of the grid: the subject's kind, its window, its rollout's status, and whether the fleet's slots are full. */
+/** A cell of the grid: the subject's kind, its window, its rollout's status, and the fleet's slots. */
 interface Cell {
   kind: keyof typeof kinds;
   window: keyof typeof windows;
   status: Rollout["status"];
-  full: boolean;
+  slots: Slots;
 }
 
 /** Whether `key` names one of the kinds. */
@@ -166,45 +141,129 @@ const windowNames = Object.keys(windows).filter((key) => isWindow(key));
 const cells: Cell[] = kindNames.flatMap((kind) =>
   windowNames.flatMap((window) =>
     (["running", "halted"] as const).flatMap((status) =>
-      [false, true].map((full) => ({ kind, window, status, full }))
+      (["free", "full", "shared"] as const).map((slots) => ({
+        kind,
+        window,
+        status,
+        slots,
+      }))
     )
   )
 );
 
-/** The fleet of `cell`: its subject, and the busy ones when its slots are full. */
-const fleetOf = (cell: Cell, full = cell.full): Fleet => ({
-  rollouts: [
+const releases = { edge: null, beta: "26.11.40", stable: "26.11.40" };
+
+/** The rollouts and organizations of `cell` with its slots `slots`. */
+const fleetOf = (cell: Cell, slots: Slots = cell.slots) => {
+  const shared = slots === "shared";
+  const rollouts: Rollout[] = [
     {
       id: "r-stable",
       channel: "stable",
       releaseId: "26.11.40",
       status: cell.status,
     },
-  ],
-  organizations: [
-    organization("subject", {
-      ...kinds[cell.kind],
-      window: windows[cell.window],
-    }),
-    ...(full ? busy : []),
-  ],
-  releases: { edge: null, beta: "26.11.40", stable: "26.11.40" },
-  blockedUntil: null,
-  now,
-});
+    ...(shared
+      ? [
+          {
+            id: "r-beta",
+            channel: "beta",
+            releaseId: "26.11.40",
+            status: "running",
+          } as const,
+        ]
+      : []),
+  ];
+  const subject = organization("subject", {
+    ...kinds[cell.kind],
+    window: windows[cell.window],
+  });
+  // Shared: one slot free, the subject's own run out counted.
+  const out = subject.deploy?.status === "deploying" ? 1 : 0;
+  const organizations = [
+    subject,
+    ...(slots === "free" ? [] : busy(shared ? 15 - out : 16)),
+    ...(shared ? [organization("beta-waiting", { channel: "beta" })] : []),
+  ];
+  return { rollouts, organizations };
+};
 
-/** Whether the pass starts the subject of `fleet` now. */
-const admitted = (fleet: Fleet): boolean =>
+/** Whom the pass starts now in `fleet`. */
+const admittedOf = (fleet: ReturnType<typeof fleetOf>): string[] =>
   planPass({
     rollouts: fleet.rollouts,
     organizations: fleet.organizations,
-    releases: fleet.releases,
+    releases,
     inFlight: fleet.organizations.filter(
       ({ deploy }) => deploy?.status === "deploying"
     ).length,
     budget: { remaining: null, blockedUntil: null },
     now,
-  }).admit.some(({ clientId }) => clientId === "subject");
+  }).admit.map(({ clientId }) => clientId);
+
+/** One class for every source to say. */
+type Class =
+  | "in_line"
+  | "held"
+  | "window"
+  | "deploying"
+  | "restoring"
+  | "done"
+  | "pinned"
+  | "staff"
+  | "set_aside"
+  | "nothing";
+
+/** The class a row's words say. */
+const fromWords = (words: string): Class => {
+  const starts: readonly [string, Class][] = [
+    ["Waiting for the rollout to resume", "held"],
+    ["Waiting for its window", "window"],
+    ["Waiting", "in_line"],
+    ["Deploying: putting the release before back", "restoring"],
+    ["Deploying", "deploying"],
+    ["Up to date", "done"],
+    ["Pinned to", "pinned"],
+    ["Failed", "staff"],
+    ["Set aside", "set_aside"],
+  ];
+  return starts.find(([start]) => words.startsWith(start))?.[1] ?? "nothing";
+};
+
+/** The subject of `cell` as its status screen shows it: its row and its channel's rollout. */
+const viewOf = (cell: Cell) => {
+  const { rollouts, organizations } = fleetOf(cell);
+  const [subject] = organizations;
+  const channel = subject?.channel ?? "stable";
+  const steps = new Map<string, DeployStep>(
+    subject?.deploy?.status === "deploying"
+      ? [["subject", cell.kind === "restoring" ? "restore" : "probe"]]
+      : []
+  );
+  const read: StatusRead = {
+    releases,
+    current: currentOf(rollouts),
+    steps,
+    length,
+    now,
+  };
+  const view = channelView(
+    read,
+    channel,
+    organizations.filter((each) => each.channel === channel),
+    {
+      names: new Map(),
+      started: {
+        startedAt: new Date(now.getTime() - 10 * minute),
+        startedBy: "system",
+      },
+    }
+  );
+  return {
+    rollout: view.rollout,
+    row: view.rows.find(({ id }) => id === "subject"),
+  };
+};
 
 /** One source's disagreement with the row: empty when they agree. */
 const disagreement = (
@@ -216,7 +275,7 @@ const disagreement = (
     ? []
     : [`${source} says ${String(says)}, the row ${String(expected)}`];
 
-/** Where the rollout's counts disagree with a row of class `said`: it is in exactly its row's bucket. */
+/** Where the counts disagree with a row of class `said`: it is in exactly its row's bucket. */
 const countsDisagree = (rollout: RolloutProgress, said: Class): string[] => {
   const buckets: [Class | "waiting", number][] = [
     ["done", rollout.done],
@@ -229,11 +288,11 @@ const countsDisagree = (rollout: RolloutProgress, said: Class): string[] => {
   ];
   const counted = buckets.filter(([, count]) => count > 0).map(([b]) => b);
   const waits = said === "in_line" || said === "held";
-  const covered = waits || said === "deploying";
-  return [
-    ...disagreement("the counts", counted.join(","), waits ? "waiting" : said),
-    ...disagreement("the in-line count", rollout.inLine, covered ? 1 : 0),
-  ];
+  return disagreement(
+    "the counts",
+    counted.join(","),
+    waits ? "waiting" : said
+  );
 };
 
 /** What the left-out line names, by the class of whom it leaves out. */
@@ -244,98 +303,52 @@ const named: Partial<Record<Class, string>> = {
   restoring: "putting the release before back",
 };
 
-/** Where a running rollout's headline disagrees with a row of class `said`: "All done" only for one its time covers, one left out named. */
-const headlineDisagrees = (rollout: RolloutProgress, said: Class): string[] => {
-  const { headline, leftOut } = rolloutWords(rollout, now);
+/** Where a rollout's lines disagree with a row of class `said`: halted says so, a running one names whom it leaves out, and none promises a time. */
+const linesDisagree = (rollout: RolloutProgress, said: Class): string[] => {
+  const words = rolloutWords(rollout, now);
   const expected = named[said];
   const names =
-    expected === undefined ? leftOut === "" : leftOut.includes(expected);
+    rollout.status !== "running" || expected === undefined
+      ? words.leftOut === ""
+      : words.leftOut.includes(expected);
   return [
     ...disagreement(
-      "the headline's all done",
-      headline.startsWith("All done in"),
-      said === "in_line" || said === "deploying"
-    ),
-    ...disagreement(
-      `the left-out line ("${leftOut}") naming whom it should`,
+      `the left-out line ("${words.leftOut}") naming whom it should`,
       names,
       true
+    ),
+    ...disagreement(
+      "the halted headline",
+      words.headline.startsWith("Halted"),
+      rollout.status === "halted"
     ),
   ];
 };
 
-/** Who the estimate takes: whom the pass starts with a slot free, times, or doesn't take. */
-const taken: ReadonlySet<Class> = new Set<Class>([
-  "in_line",
-  "window",
-  "deploying",
-  "restoring",
-]);
-
 /**
- * Where the estimate disagrees with a row of class `said`: the pass's
- * plan, with a slot free, starts whom the row has in line, and it times
- * whom it covers, later when its window opens.
+ * Where the pass disagrees with a row of class `said`: with a slot free,
+ * it starts exactly those the row has in line; with the slots full it
+ * starts none, and with the last one shared, Beta's goes first.
  */
-const estimateDisagrees = (
-  cell: Cell,
-  read: FleetRead,
-  said: Class
-): string[] => {
-  const fleet = fleetOf(cell);
-  const timed = read.arrivals.get("subject")?.kind === "range";
-  const out = fleet.organizations.some(
-    ({ id, deploy }) => id === "subject" && deploy?.status === "deploying"
-  );
-  let simulated: Class | "not_taken" = timed ? "window" : "not_taken";
-  if (out) {
-    simulated = timed ? "deploying" : "restoring";
-  } else if (admitted(fleetOf(cell, false))) {
-    simulated = "in_line";
-  }
+const passDisagrees = (cell: Cell, said: Class): string[] => {
+  const withASlot = admittedOf(fleetOf(cell, "free")).includes("subject");
+  const started = admittedOf(fleetOf(cell));
   return [
+    ...disagreement("the pass with a slot free", withASlot, said === "in_line"),
     ...disagreement(
-      "the estimate",
-      simulated,
-      taken.has(said) ? said : "not_taken"
+      `the pass with the slots ${cell.slots}`,
+      started.includes("subject"),
+      said === "in_line" && cell.slots === "free"
     ),
-    ...(said === "in_line"
-      ? [
-          ...disagreement("the estimate's time", timed, true),
-          ...disagreement(
-            "the pass with the slots full",
-            admitted(fleet),
-            !cell.full
-          ),
-        ]
+    ...(cell.slots === "shared"
+      ? disagreement("Beta's turn", started.includes("beta-waiting"), true)
       : []),
   ];
 };
 
-/** The subject of `cell` read as the status screens read it: its row, its channel's rollout and the fleet's read. */
-const viewOf = (cell: Cell) => {
-  const fleet = fleetOf(cell);
-  const [subject] = fleet.organizations;
-  const steps = new Map<string, DeployStep>(
-    subject?.deploy?.status === "deploying"
-      ? [["subject", subject.restoring ? "restore" : "probe"]]
-      : []
-  );
-  const read = fleetReadOf(fleet, measured, steps);
-  const view = channelView(read, subject?.channel ?? "stable", new Map(), {
-    startedAt: new Date(now.getTime() - 10 * minute),
-    startedBy: "system",
-  });
-  return {
-    read,
-    rollout: view.rollout,
-    row: view.rows.find(({ id }) => id === "subject"),
-  };
-};
-
-/** Where the four sources disagree on `cell`'s subject: its row's words, the counts, the headline and the estimate. */
+/** Where the sources disagree on `cell`'s subject: its row's words, the counts and lines, and the pass. */
 const disagreementsOf = (cell: Cell): string[] => {
-  const { read, rollout, row } = viewOf(cell);
+  const { rollout, row } = viewOf(cell);
   if (row === undefined) {
     return ["no row"];
   }
@@ -343,56 +356,182 @@ const disagreementsOf = (cell: Cell): string[] => {
   const counted = rollout !== null && row.pinnedReleaseId === null;
   return [
     ...(counted ? countsDisagree(rollout, said) : []),
-    ...(counted && rollout.status === "running"
-      ? headlineDisagrees(rollout, said)
-      : []),
-    ...estimateDisagrees(cell, read, said),
+    ...(counted ? linesDisagree(rollout, said) : []),
+    ...passDisagrees(cell, said),
   ];
 };
 
 describe("where an organization stands", () => {
-  it("is said alike by its row, the counts, the headline and the estimate, in every state, window, rollout status and slot count", () => {
+  it("is said alike by its row, the counts, the rollout's lines and the pass, in every state, window, rollout status and share of the slots", () => {
     const disagreements = cells.flatMap((cell) =>
       disagreementsOf(cell).map(
         (problem) =>
-          `${cell.kind}, window ${cell.window}, ${cell.status}${cell.full ? ", slots full" : ""}: ${problem}`
+          `${cell.kind}, window ${cell.window}, ${cell.status}, slots ${cell.slots}: ${problem}`
       )
     );
 
     expect({ cells: cells.length, disagreements }).toStrictEqual({
-      cells: 156,
+      cells: 252,
       disagreements: [],
     });
   });
 
-  it("classifies each state as the pass will treat it, with its window closed and the rollout running", () => {
-    const said = kindNames.map((kind) => {
-      const read = fleetReadOf(
-        fleetOf({ kind, window: "closed", status: "running", full: false }),
-        measured,
-        new Map([["subject", kind === "restoring" ? "restore" : "probe"]])
+  it("words each state as the pass will treat it, with its window closed, the rollout running and then halted", () => {
+    const wordsOf = (status: Rollout["status"]) =>
+      Object.fromEntries(
+        kindNames.map((kind) => {
+          const { row } = viewOf({
+            kind,
+            window: "closed",
+            status,
+            slots: "free",
+          });
+          return [kind, row && clientWords(row, now)];
+        })
       );
-      const channel = kind === "noRelease" ? "edge" : "stable";
-      const [row] = channelView(read, channel, new Map(), null).rows;
-      return [kind, row && fromWords(clientWords(row, now))] as const;
-    });
 
-    expect(Object.fromEntries(said)).toStrictEqual({
-      waiting: "window",
-      deploying: "deploying",
-      restoring: "restoring",
-      done: "done",
-      failedNeedingStaff: "staff",
-      // The pass tries it again for this rollout: it waits for its window.
-      failedForAnEarlierRollout: "window",
-      retryingAfterAPlatformFault: "window",
-      setAside: "set_aside",
-      pinned: "pinned",
-      pinnedBehind: "window",
-      secretsBehind: "window",
-      // Staff let 26.11.40 deploy outside its window: in line now.
-      outsideWindowLeave: "in_line",
-      noRelease: "nothing",
+    expect({
+      running: wordsOf("running"),
+      halted: wordsOf("halted"),
+    }).toStrictEqual({
+      running: {
+        waiting: "Waiting for its window: opens 16:00 UTC",
+        deploying: "Deploying: checking it works, since 09:59 UTC",
+        restoring:
+          "Deploying: putting the release before back, since 09:59 UTC",
+        done: "Up to date",
+        failedNeedingStaff:
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+        // The pass tries these again for this rollout.
+        failedForAnEarlierRollout:
+          "Waiting for its window: opens 16:00 UTC · trying again: its last deploy failed outside this rollout",
+        failedOutsideARollout:
+          "Waiting for its window: opens 16:00 UTC · trying again: its last deploy failed outside this rollout",
+        retryingAfterAPlatformFault:
+          "Waiting for its window: opens 16:00 UTC · trying again after a platform fault",
+        setAside:
+          "Set aside after platform faults: Cloudflare refused a request the deploy needed: the code names its status and error.",
+        pinned: "Pinned to 26.11.39",
+        pinnedBehind: "Waiting for its window: opens 16:00 UTC",
+        secretsBehind: "Waiting for its window: opens 16:00 UTC",
+        // Staff let 26.11.40 deploy outside its window: in line now.
+        outsideWindowLeave: "Waiting · 1st in line",
+        noRelease: "No release yet",
+      },
+      halted: {
+        waiting: "Waiting for the rollout to resume",
+        deploying: "Deploying: checking it works, since 09:59 UTC",
+        restoring:
+          "Deploying: putting the release before back, since 09:59 UTC",
+        done: "Up to date",
+        failedNeedingStaff:
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+        failedForAnEarlierRollout:
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+        failedOutsideARollout:
+          "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+        // Never the release's: it waits for the resume with the rest, not
+        // for staff, and Resume's count of failed ones leaves it out.
+        retryingAfterAPlatformFault:
+          "Waiting for the rollout to resume · trying again after a platform fault",
+        setAside:
+          "Set aside after platform faults: Cloudflare refused a request the deploy needed: the code names its status and error.",
+        pinned: "Pinned to 26.11.39",
+        // Outside any rollout: a halt holds neither up.
+        pinnedBehind: "Waiting for its window: opens 16:00 UTC",
+        secretsBehind: "Waiting for its window: opens 16:00 UTC",
+        outsideWindowLeave: "Waiting for the rollout to resume",
+        noRelease: "No release yet",
+      },
     });
+  });
+});
+
+describe("a deploy taking longer than usual", () => {
+  /** The words of a run of Stable at `step` started `minutesAgo`, deploys measured `measured` times. */
+  const wordsOf = (step: DeployStep, minutesAgo: number, measured: number) => {
+    const read: StatusRead = {
+      releases,
+      current: currentOf([
+        {
+          id: "r-stable",
+          channel: "stable",
+          releaseId: "26.11.40",
+          status: "running",
+        },
+      ]),
+      steps: new Map([["subject", step]]),
+      length: deployLengthOf(
+        Array.from(
+          { length: measured },
+          (_, index) => (2 + (index % 5)) * minute
+        )
+      ),
+      now,
+    };
+    const { rows } = channelView(
+      read,
+      "stable",
+      [
+        organization("subject", {
+          ...deploying,
+          run: { startedAt: new Date(now.getTime() - minutesAgo * minute) },
+        }),
+      ],
+      { names: new Map(), started: null }
+    );
+    return rows[0] === undefined ? "" : clientWords(rows[0], now);
+  };
+
+  it("is said past the 90th percentile of ten or more measured deploys, never with fewer, and never of one putting the release before back", () => {
+    expect({
+      // 2 to 6 minutes: usually 3 to 5, late past 6.
+      withinTheNinetieth: wordsOf("install", 5, 10),
+      pastIt: wordsOf("install", 25, 10),
+      fewMeasured: wordsOf("install", 25, 9),
+      restoring: wordsOf("restore", 25, 10),
+    }).toStrictEqual({
+      withinTheNinetieth: "Deploying: installing it, since 09:55 UTC",
+      pastIt:
+        "Deploying: installing it, since 09:35 UTC · taking longer than usual (usually 3 to 5 minutes)",
+      fewMeasured: "Deploying: installing it, since 09:35 UTC",
+      restoring: "Deploying: putting the release before back, since 09:35 UTC",
+    });
+  });
+});
+
+describe("the order a channel's organizations show in", () => {
+  it("puts those waiting with a place in line first, in its order, and one waiting with none after them", () => {
+    const read: StatusRead = {
+      releases,
+      current: currentOf([
+        {
+          id: "r-stable",
+          channel: "stable",
+          releaseId: "26.11.40",
+          status: "running",
+        },
+      ]),
+      steps: new Map(),
+      length,
+      now,
+    };
+    const { rows } = channelView(
+      read,
+      "stable",
+      [
+        // Pinned behind: it waits outside the rollout, with no place.
+        organization("aaa-pinned", { pinnedReleaseId: "26.11.38" }),
+        organization("mmm-second", { size: 20 }),
+        organization("zzz-first", { size: 1 }),
+      ],
+      { names: new Map(), started: null }
+    );
+
+    expect(rows.map(({ id, place }) => [id, place])).toStrictEqual([
+      ["zzz-first", 1],
+      ["mmm-second", 2],
+      ["aaa-pinned", null],
+    ]);
   });
 });

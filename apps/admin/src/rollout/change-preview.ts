@@ -58,8 +58,9 @@ export interface ChangePreview {
   changes: ReleaseChanges | null;
   cautions: Caution[];
   /**
-   * For a move of a channel: how long it likely takes and how many wait
-   * for their window (src/rollout/progress.ts, `moveEstimate`); null otherwise.
+   * For a move of a channel: whom it leaves out for now (waiting for
+   * their window, set aside, failed) and how long a deploy usually takes
+   * (src/rollout/progress.ts, `moveEstimate`); null otherwise.
    */
   estimate: MoveEstimate | null;
 }

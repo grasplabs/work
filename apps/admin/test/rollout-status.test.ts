@@ -31,15 +31,12 @@ import {
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // What the status screens say of a rollout and each organization
-// (src/rollout/progress.ts, src/rollout/arrival.ts), as Platform reads it.
-// How it can go wrong:
+// (src/rollout/progress.ts), as Platform reads it. How it can go wrong:
 // - organizations listed by name, not in the order the rollout takes them,
 //   or with no place in line;
-// - a fixed promise instead of a range from measured deploys, or a range
-//   while the rollout is halted or nothing was measured;
-// - an organization waiting for its window counted as waiting in line;
-// - "all done" said of a rollout some of whose organizations wait for a
-//   window, a retry or staff;
+// - a time promised, or how long a deploy takes said from too few;
+// - an organization waiting for its window counted as waiting in line,
+//   or left out of the line of those a rollout leaves out;
 // - an organization the pass retries by itself shown failed and counted
 //   twice;
 // - a release that didn't import shown nowhere, or one shown while its
@@ -76,7 +73,7 @@ const waiting = async (sizes: readonly number[]): Promise<string[]> => {
   return ids;
 };
 
-/** Recent deploys of `release` taking `minutes` each, done, as the arrivals are measured on. */
+/** Recent deploys of `release` taking `minutes` each, done, as how long a deploy takes is measured on. */
 const measured = async (
   release: string,
   minutes: readonly number[]
@@ -157,7 +154,7 @@ describe("the rollout status screens", () => {
     await db.delete(alerts);
   });
 
-  it("lists a running rollout's organizations in the order it takes them, each with its place and an expected range, and when it'll all be done", async () => {
+  it("lists a running rollout's organizations in the order it takes them, each with its place, and how long a deploy usually takes", async () => {
     const release = await placedRelease("feat(core): on its way");
     await releaseToEdge(env, [release]);
     await promote(env, staff, { channel: "beta", releaseId: release });
@@ -169,11 +166,11 @@ describe("the rollout status screens", () => {
 
     expect({
       order: read?.clients.map(({ id, state, place }) => [id, state, place]),
-      ranges: read?.clients.map(({ arrival }) => arrival?.kind),
       rollout: read?.rollout && {
         status: read.rollout.status,
         waiting: read.rollout.waiting,
-        allDone: read.rollout.allDone?.kind,
+        usual: read.rollout.usual,
+        words: rolloutWords(read.rollout, now).usual,
       },
     }).toStrictEqual({
       order: [
@@ -181,12 +178,17 @@ describe("the rollout status screens", () => {
         [middle, "waiting", 2],
         [large, "waiting", 3],
       ],
-      ranges: ["range", "range", "range"],
-      rollout: { status: "running", waiting: 3, allDone: "range" },
+      rollout: {
+        status: "running",
+        waiting: 3,
+        // The 25th, 75th and 90th percentile of the ten measured.
+        usual: { low: 3 * 60_000, high: 5 * 60_000, lateAfter: 6 * 60_000 },
+        words: "Each deploy usually takes about 3 to 5 minutes.",
+      },
     });
   });
 
-  it("says arrivals are unknown while nothing was measured, and while the rollout is halted", async () => {
+  it("says nothing of how long a deploy takes until five were measured, and a halted rollout's organizations wait for it to resume", async () => {
     const release = await placedRelease("feat(core): unmeasured");
     await releaseToEdge(env, [release]);
     await promote(env, staff, { channel: "beta", releaseId: release });
@@ -203,23 +205,23 @@ describe("the rollout status screens", () => {
     const halted = await stable();
 
     expect({
-      unmeasured: unmeasured?.clients.map(({ arrival }) => arrival),
-      halted: halted?.clients.map(({ arrival }) => arrival),
-      allDone: halted?.rollout?.allDone,
+      unmeasured: unmeasured?.rollout && {
+        usual: unmeasured.rollout.usual,
+        words: rolloutWords(unmeasured.rollout, now).usual,
+      },
+      halted: halted?.clients.map((client) => clientWords(client, now)),
+      headline: halted?.rollout && rolloutWords(halted.rollout, now).headline,
     }).toStrictEqual({
-      unmeasured: [
-        { kind: "unknown", why: "unmeasured" },
-        { kind: "unknown", why: "unmeasured" },
-      ],
+      unmeasured: { usual: null, words: "" },
       halted: [
-        { kind: "unknown", why: "halted" },
-        { kind: "unknown", why: "halted" },
+        "Waiting for the rollout to resume",
+        "Waiting for the rollout to resume",
       ],
-      allDone: { kind: "unknown", why: "halted" },
+      headline: "Halted: nothing new starts until someone resumes it.",
     });
   });
 
-  it("counts an organization waiting for its window apart from the line, expected once the window opens", async () => {
+  it("counts an organization waiting for its window apart from the line, with when it opens", async () => {
     const release = await placedRelease("feat(core): windowed");
     await releaseToEdge(env, [release]);
     await promote(env, staff, { channel: "beta", releaseId: release });
@@ -241,8 +243,6 @@ describe("the rollout status screens", () => {
         state: windowedRow?.state,
         place: windowedRow?.place,
         opensAt: windowedRow?.windowOpensAt?.toISOString(),
-        // When its window opens says when; no time is promised for it.
-        arrival: windowedRow?.arrival,
       },
       other: row(other)?.place,
       rollout: read?.rollout && {
@@ -254,14 +254,13 @@ describe("the rollout status screens", () => {
         state: "window",
         place: null,
         opensAt: "2026-11-30T16:00:00.000Z",
-        arrival: null,
       },
       other: 1,
       rollout: { waiting: 1, windows: 1 },
     });
   });
 
-  it("says when those in line have it, and who is left out of that time: one waiting for its window, one failed; never all done", async () => {
+  it("says who a running rollout leaves out for now: one waiting for its window, one failed; and no time beyond how long a deploy usually takes", async () => {
     const release = await placedRelease("feat(core): with some left out");
     await releaseToEdge(env, [release]);
     await promote(env, staff, { channel: "beta", releaseId: release });
@@ -287,68 +286,34 @@ describe("the rollout status screens", () => {
     expect({
       line: line.length,
       counts: rollout && {
-        inLine: rollout.inLine,
+        waiting: rollout.waiting,
         windows: rollout.windows,
         failed: rollout.failed,
         nextWindowAt: rollout.nextWindowAt?.toISOString(),
       },
+      // Its start is the real clock's, as `promote` records it: not checked.
       words: rollout && {
         headline: rolloutWords(rollout, now).headline,
+        counts: rolloutWords(rollout, now).counts,
+        usual: rolloutWords(rollout, now).usual,
         leftOut: rolloutWords(rollout, now).leftOut,
       },
     }).toStrictEqual({
       line: 4,
       counts: {
-        inLine: 4,
+        waiting: 4,
         windows: 1,
         failed: 1,
         nextWindowAt: "2026-11-30T16:00:00.000Z",
       },
       words: {
-        headline: "The 4 in line have it in about 9 to 15 minutes.",
+        headline: "",
+        counts:
+          "0 of 6 have it · 4 waiting · 1 failed · 1 waiting for its window",
+        usual: "Each deploy usually takes about 3 to 5 minutes.",
         leftOut:
           "1 waits for its window (opens 16:00 UTC), 1 failed and needs a retry.",
       },
-    });
-  });
-
-  it("never says all done before the last in line has it: one whose window closes before its turn is timed from its next opening", async () => {
-    const release = await placedRelease("feat(core): a window that closes");
-    await releaseToEdge(env, [release]);
-    await promote(env, staff, { channel: "beta", releaseId: release });
-    await measured(release, [3, 3, 3, 3, 3]);
-    const ids = await waiting([1, 2]);
-    // Open every day from 11:00 to 12:02: open at noon, closed before the
-    // first deploy ends, so the second waits for tomorrow's.
-    for (const clientId of ids) {
-      // oxlint-disable-next-line no-await-in-loop -- one client at a time
-      await setMaintenanceWindow(env, staff, {
-        clientId,
-        window: {
-          ...laterToday,
-          days: [...laterToday.days],
-          from: "11:00",
-          to: "12:02",
-        },
-      });
-    }
-    await promote(env, staff, { channel: "stable", releaseId: release });
-
-    const read = await stable();
-    const rollout = read?.rollout;
-
-    expect({
-      inLine: rollout?.inLine,
-      allDone: rollout?.allDone,
-      headline: rollout && rolloutWords(rollout, now).headline,
-    }).toStrictEqual({
-      inLine: 2,
-      allDone: {
-        kind: "range",
-        from: new Date("2026-12-01T11:03:00.000Z"),
-        to: new Date("2026-12-01T11:03:00.000Z"),
-      },
-      headline: "All done in about 23 hours.",
     });
   });
 
@@ -386,7 +351,6 @@ describe("the rollout status screens", () => {
       counts: rollout && {
         waiting: rollout.waiting,
         windows: rollout.windows,
-        inLine: rollout.inLine,
       },
     }).toStrictEqual({
       faulted: {
@@ -395,10 +359,10 @@ describe("the rollout status screens", () => {
         opensAt: "2026-11-30T16:00:00.000Z",
         retrying: "platform_fault",
         words:
-          "Waiting for its window: opens 30 Nov 2026, 16:00 UTC · trying again after a platform fault",
+          "Waiting for its window: opens 16:00 UTC · trying again after a platform fault",
       },
       other: 1,
-      counts: { waiting: 1, windows: 1, inLine: 1 },
+      counts: { waiting: 1, windows: 1 },
     });
   });
 

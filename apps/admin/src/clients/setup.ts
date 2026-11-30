@@ -119,8 +119,8 @@ export interface ClientSetup {
   /** The release it should run (src/rollout/desired.ts); null while its channel has none. */
   target: string | null;
   /**
-   * Where it stands in its channel's rollout, as Platform shows it (its
-   * place in line and when it can expect its release); null for one not
+   * Where it stands in its channel's rollout, its row as Platform shows
+   * it (no place in line: that takes its whole channel); null for one not
    * live.
    */
   standing: ClientProgress | null;
@@ -129,7 +129,7 @@ export interface ClientSetup {
    * that one is checked; null when none is under way, or none is known.
    */
   movingFrom: string | null;
-  /** When it was read: what its expected times count from. */
+  /** When it was read: what its times are said against (today's or another day's). */
   readAt: Date;
   /**
    * When it takes deploys (src/rollout/windows.ts): its maintenance
@@ -199,7 +199,7 @@ const standingOf = async (
   return {
     standing:
       client.status === "active"
-        ? await clientProgressOf(env, client.channel, clientId, now)
+        ? await clientProgressOf(env, clientId, now)
         : null,
     movingFrom:
       deploy?.status === "deploying"
