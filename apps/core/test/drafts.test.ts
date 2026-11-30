@@ -6,9 +6,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { appKind } from "../src/apps.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -120,14 +119,12 @@ const agentWrites = async (
   marker: string,
   revision?: number
 ): Promise<void> => {
-  const now = await readDraft(env, { kind: "app", id: app });
+  const now = await draftOf(env, app);
   await saveDraft(
     env,
-    appKind,
-
     app,
-    { ...now, base: 1, revision: revision ?? now.revision },
-    { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
+    { ...now, base: 1, revision: revision ?? now.revision }.revision,
+    { changes: { "src/routes/index.tsx": desk(marker) } },
     await chatWriting(person, chatId, { kind: "app", id: app }, turnId)
   );
   // The build of its preview the write starts (drafts.ts `preparePreview`),
@@ -137,7 +134,7 @@ const agentWrites = async (
 
 /** The revision `app`'s draft is at. */
 const revisionOf = async (app: AppId): Promise<number> => {
-  const { revision } = await readDraft(env, { kind: "app", id: app });
+  const { revision } = await draftOf(env, app);
   return revision;
 };
 
@@ -178,13 +175,13 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const theirs = { app, chatId: await chatOf(other) };
 
     await agentWrites(owner, mine, "turn-a1", "Mine");
-    const read = await readDraft(env, { kind: "app", id: app });
+    const read = await draftOf(env, app);
     await agentWrites(owner, mine, "turn-a2", "Mine again");
     // Their agent writes from what it read before: refused, nothing lost.
     const stale = await failure(async () => {
       await agentWrites(other, theirs, "turn-b1", "Theirs", read.revision);
     });
-    const afterStale = await readDraft(env, { kind: "app", id: app });
+    const afterStale = await draftOf(env, app);
     // It reads again, and writes over the draft as it is now.
     await agentWrites(other, theirs, "turn-b1", "Theirs");
     // Two writes from one read, at once: one lands, the other is refused.
@@ -232,11 +229,9 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     ): Promise<void> => {
       await saveDraft(
         env,
-        appKind,
-
         app,
-        await readDraft(env, { kind: "app", id: app }),
-        { changes, unchanged: [] },
+        await revisionOf(app),
+        { changes },
         await agentWriting(builder, chatId, { turnId })
       );
     };
@@ -293,13 +288,10 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- one turn after the other
       await saveDraft(
         env,
-        appKind,
-
         app,
         // oxlint-disable-next-line no-await-in-loop -- read as each turn writes
-        await readDraft(env, { kind: "app", id: app }),
-        { changes, unchanged: [] },
-        // oxlint-disable-next-line no-await-in-loop -- as each turn writes
+        await revisionOf(app),
+        { changes }, // oxlint-disable-next-line no-await-in-loop -- as each turn writes
         await agentWriting(builder, chatId, { turnId: `turn-${turn}` })
       );
     }
@@ -601,11 +593,9 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       await failure(async () => {
         await saveDraft(
           env,
-          appKind,
-
           app,
-          await readDraft(env, { kind: "app", id: app }),
-          { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
+          await revisionOf(app),
+          { changes: { "src/routes/index.tsx": desk(marker) } },
           await agentWriting(builder, chatId),
           admit
         );
@@ -621,7 +611,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         role: "user",
       });
     });
-    const draft = await readDraft(env, { kind: "app", id: app });
+    const draft = await draftOf(env, app);
     const events = await allEvents();
 
     expect({

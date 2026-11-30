@@ -9,7 +9,6 @@ import { keepAudience } from "../src/chat-audiences.ts";
 import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
-import type { chatsWorkedOn } from "../src/drafts.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
@@ -284,7 +283,6 @@ describe("a chat outside its Workspace object", () => {
       chatId: ChatId;
       personId: string;
     }>().not.toExtend<Parameters<typeof revokedSince>[1]>();
-    expectTypeOf<string>().not.toExtend<Parameters<typeof chatsWorkedOn>[2]>();
   });
 
   it("keeps each person's chat's work, a turn's subjects and the revocations that end its runs apart under one ID", async () => {

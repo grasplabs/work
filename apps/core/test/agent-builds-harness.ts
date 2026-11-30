@@ -4,7 +4,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { readDraft } from "../src/drafts.ts";
+import { draftOf } from "../src/app-drafted.ts";
 import { chatOf, setObjectEnv, toolStep, returnedOf } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
@@ -132,7 +132,7 @@ export const setUp = async (
 export const draftDefinitionOf = async (
   app: string
 ): Promise<AppDefinition> => {
-  const draft = await readDraft(env, { kind: "app", id: app });
+  const draft = await draftOf(env, app);
   return readDefinition(JSON.parse(draft.definition ?? "null"));
 };
 

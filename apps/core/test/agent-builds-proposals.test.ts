@@ -3,8 +3,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import {
   createdApp,
   fixed,
@@ -267,7 +266,6 @@ export const titles = action({
       // Refused as a whole, naming only the workflow's file: the page
       // beside it didn't land either.
       alongside: noWorkflows(["workflows/intake.json"]),
-      unchanged: [],
     });
   });
 
@@ -275,19 +273,16 @@ export const titles = action({
     // The same attack through a draft saved before this release refused
     // the write: publishing commits the saved draft, not a write.
     const { builder, existing } = await setUp([]);
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     await saveDraft(
       env,
-      appKind,
-
       existing,
-      { ...draft, base: 1 },
+      { ...draft, base: 1 }.revision,
       {
         changes: {
           "workflows/intake.ts": "export default 1;\n",
           "notes.md": "the agent's",
         },
-        unchanged: [],
       },
       {
         by: {

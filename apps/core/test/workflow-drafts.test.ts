@@ -593,9 +593,12 @@ describe("a workflow's draft in its own object", () => {
       changes: { "workflow.json": greetingOf(undefined, "First") },
       chat,
     });
-    await runInDurableObject(drafted.object(), (_object, state) => {
-      state.abort("Restarted by the test");
-    }).catch(() => {
+    await runInDurableObject(
+      draftWatch(env, drafted.subject),
+      (_object, state) => {
+        state.abort("Restarted by the test");
+      }
+    ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
     await writeToObject(drafted, ada, {

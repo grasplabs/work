@@ -8,8 +8,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { draftOf } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
-import { draftOf } from "../src/drafts.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appCallKey } from "../src/workflows/app-calls.ts";
@@ -359,7 +359,7 @@ export const create = mutation({
     // live version's other function holds it, which only a version of its
     // own may undo. The ID still calls the function it always was.
     const by = await admin.api.whoami();
-    const { revision } = await draftOf(env, appKind, app);
+    const { revision } = await draftOf(env, app);
     const restored = await restoreVersion(env, appKind, by, app, 1, revision);
     const back = await publish(env, appKind, by, app, restored.revision).then(
       ({ version }) => version,
