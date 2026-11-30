@@ -18,13 +18,7 @@ import {
 } from "../src/db/schema.ts";
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
-import {
-  pinClient,
-  resumeRollout,
-  retryClient,
-  setClientChannel,
-  toEdge,
-} from "../src/rollout/channels.ts";
+import { resumeRollout, retryClient, toEdge } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
@@ -32,7 +26,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promote, releaseToEdge } from "./edge.ts";
+import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import {
   livePlacedClient,
@@ -462,7 +456,7 @@ describe("release channels", () => {
     const second = await live("stable", before);
     const pinned = await live("stable", before);
     const beta = await live("beta", before);
-    await pinClient(env, staff, {
+    await pin(env, staff, {
       clientId: pinned.clientId,
       releaseId: before,
     });
@@ -817,11 +811,11 @@ describe("release channels", () => {
     await releaseToEdge(env, [before]);
     const pinned = await live("edge", before);
     const other = await live("edge", before);
-    const pin = await placedRelease("feat(core): pinned to");
+    const pinnedTo = await placedRelease("feat(core): pinned to");
     await using runs = followRuns();
     // The pinned client's core upload is refused once.
     cloudflare.failNext(await coreUpload(pinned.clientId), 400);
-    await pinClient(env, staff, { clientId: pinned.clientId, releaseId: pin });
+    await pin(env, staff, { clientId: pinned.clientId, releaseId: pinnedTo });
     await runs.converge();
     const failed = await deployOf(pinned.clientId);
     // A pinned client's failure never stops its channel: Edge's next
@@ -852,8 +846,8 @@ describe("release channels", () => {
       failed: "failed",
       stillFailed: "failed",
       otherWhileFailed: on(next),
-      pinned: on(pin),
-      deploy: { releaseId: pin, status: "done", error: null },
+      pinned: on(pinnedTo),
+      deploy: { releaseId: pinnedTo, status: "done", error: null },
       retried: 1,
     });
   });
@@ -908,7 +902,7 @@ describe("release channels", () => {
     await runs.converge();
     const onStable = await releasesOf(moved.clientId);
 
-    await setClientChannel(env, staff, {
+    await moveTo(env, staff, {
       clientId: moved.clientId,
       channel: "beta",
     });

@@ -3,14 +3,10 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { auditEvents, channels, clients, releases } from "../src/db/schema.ts";
-import {
-  pinClient,
-  promotionHistory,
-  setClientChannel,
-} from "../src/rollout/channels.ts";
+import { promotionHistory } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
-import { promote, releaseToEdge } from "./edge.ts";
+import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
 import { client, db, staff } from "./hosting.ts";
 import { placedRelease } from "./placed.ts";
 
@@ -139,10 +135,10 @@ describe("changing the desired state", () => {
     const release = await placedRelease("feat(core): pinned to");
     const clientId = await client();
 
-    await pinClient(env, staff, { clientId, releaseId: release });
-    await pinClient(env, staff, { clientId, releaseId: release });
-    await setClientChannel(env, staff, { clientId, channel: "beta" });
-    await pinClient(env, staff, { clientId, releaseId: null });
+    await pin(env, staff, { clientId, releaseId: release });
+    await pin(env, staff, { clientId, releaseId: release });
+    await moveTo(env, staff, { clientId, channel: "beta" });
+    await pin(env, staff, { clientId, releaseId: null });
     const row = await db
       .select({ channel: clients.channel, pinned: clients.pinnedReleaseId })
       .from(clients)
@@ -184,7 +180,7 @@ describe("changing the desired state", () => {
     const clientId = await client();
 
     const toEdge = await promoting("edge", gone);
-    const pinning = await pinClient(env, staff, {
+    const pinning = await pin(env, staff, {
       clientId,
       releaseId: gone,
     }).then(

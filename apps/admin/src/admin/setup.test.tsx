@@ -267,7 +267,15 @@ describe("a change to an organization on Stable", () => {
       does: true,
       takes: true,
       stop: true,
-      pinned: [{ clientId: "acme", releaseId: "26.11.38" }],
+      // From the channel and pin the dialog showed.
+      pinned: [
+        {
+          clientId: "acme",
+          releaseId: "26.11.38",
+          fromChannel: "stable",
+          fromPinnedReleaseId: null,
+        },
+      ],
     });
   });
 
@@ -316,7 +324,14 @@ describe("a change to an organization on Stable", () => {
     }).toStrictEqual({
       title: true,
       does: true,
-      moved: [{ clientId: "acme", channel: "beta" }],
+      moved: [
+        {
+          clientId: "acme",
+          channel: "beta",
+          fromChannel: "stable",
+          fromPinnedReleaseId: null,
+        },
+      ],
     });
   });
 });

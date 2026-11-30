@@ -145,6 +145,18 @@ const deployEnded = async (
   await recordEnd(db, { clientId, runId, releaseId }, error);
 };
 
+/** Change `n` to Stable: Stable moved to 26.11.(n + 1) by ann@grasp.test. */
+const change = (n: number) => ({
+  kind: "stable_change" as const,
+  changeId: `change-${String(n)}`,
+  change: {
+    action: "channel.promote" as const,
+    fromReleaseId: "26.11.1",
+    releaseId: `26.11.${String(n + 1)}`,
+  },
+  by: "ann@grasp.test",
+});
+
 /** Runs an import at `now`, with the failures it logs kept out of the test output. */
 const runImport = async (now: Date) => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {
@@ -377,7 +389,7 @@ CREATE TABLE t (id TEXT);`,
     ]);
   });
 
-  it("never tells a channel switched on after the change, nor one switched off since", async () => {
+  it("never tells a channel switched on after the change, nor one switched off since: only that it was switched off", async () => {
     const mail = mailbox();
     await withWebhook();
     await switchChannel("discord", true);
@@ -393,10 +405,13 @@ CREATE TABLE t (id TEXT);`,
     await switchChannel("discord", true);
     await deliver(mail.env);
 
-    expect({ mail: mail.sent, discord: discord.posts }).toStrictEqual({
-      mail: [],
-      discord: [],
-    });
+    expect({ mail: mail.sent, discord: titlesOf(discord.posts) }).toStrictEqual(
+      {
+        mail: [],
+        // Switched off, Discord is told so, and nothing else.
+        discord: [["Alerts switched off: Discord"]],
+      }
+    );
   });
 
   it("keeps a change for a channel that's on but can't send yet, and sends it once it can", async () => {
@@ -1183,5 +1198,127 @@ CREATE TABLE t (id TEXT);`,
     );
     expect(part).toContain("Send a test to Mail");
     expect(part).toContain("Send a test to Discord");
+  });
+
+  it("tells a channel switched off so first, saying who did it, however the switch stands, and only then nothing more", async () => {
+    const mail = mailbox();
+    await switchChannel("mail", true);
+    await switchChannel("mail", false);
+    await deliver(mail.env);
+    await alert(db, {
+      kind: "deploy_failed",
+      clientId: "after-off",
+      releaseId: "26.11.1",
+      code: "probe_failed",
+    });
+    await deliver(mail.env);
+    const [row] = await db.select().from(alerts);
+
+    expect({
+      mail: mail.sent.map(({ subject }) => subject),
+      text: (mail.sent[0]?.text ?? "").split("\n\n").slice(1, 2),
+      // Told on every channel it was for: the notice is gone.
+      notice: row?.key.startsWith("off:") ?? false,
+    }).toStrictEqual({
+      mail: ["Alerts switched off: Mail"],
+      text: [
+        "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, switch it on again on the Maintenance page and check who can sign in to the admin.",
+      ],
+      notice: false,
+    });
+  });
+
+  it("keeps a change to Stable for every channel set up, switched on or not, tries it for a day backing off while Discord refuses, sends several waiting as one message, and drops it once told everywhere", async () => {
+    const mail = mailbox();
+    await withWebhook();
+    // Both off: a change to Stable still goes to both.
+    const at = new Date(Date.UTC(2026, 10, 30, 9, 0));
+    await db.insert(alerts).values(
+      [1, 2, 3].map((n) => ({
+        key: `stable:change-${String(n)}`,
+        failing: true,
+        event: JSON.stringify(change(n)),
+        changedAt: at,
+        pending: JSON.stringify(["mail", "discord"]),
+        attempts: 0,
+        told: "[]",
+      }))
+    );
+    discord.answer = () => new Response("down", { status: 503 });
+    const minutes = (n: number) => new Date(at.getTime() + n * 60_000);
+    // Discord is down for well over the five runs other alerts get.
+    for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      await deliverAlerts(mail.env, minutes(n));
+    }
+    const triedWhileDown = discord.posts.length;
+    const stillKept = await db.select({ key: alerts.key }).from(alerts);
+    discord.answer = () => new Response(null, { status: 204 });
+    await deliverAlerts(mail.env, minutes(90));
+    const after = await db.select({ key: alerts.key }).from(alerts);
+
+    expect({
+      mail: mail.sent.map(({ subject, text }) => ({
+        subject,
+        lines: (text ?? "")
+          .split("\n")
+          .filter((line) => line.startsWith("ann@")).length,
+      })),
+      // At 0, 1, 3 and 7 minutes: backing off, never every minute.
+      triedWhileDown,
+      stillKept: stillKept.length,
+      told: titlesOf(discord.posts.slice(-1)),
+      after,
+    }).toStrictEqual({
+      mail: [
+        {
+          subject: "Stable changed: 26.11.2, 26.11.3, 26.11.4",
+          lines: 3,
+        },
+      ],
+      triedWhileDown: 4,
+      stillKept: 3,
+      told: [["Stable changed: 26.11.2, 26.11.3, 26.11.4"]],
+      after: [],
+    });
+  });
+
+  it("gives a change to Stable up a day after it was recorded, while a channel still refuses it", async () => {
+    await withWebhook();
+    const at = new Date(Date.UTC(2026, 10, 30, 9, 0));
+    await db.insert(alerts).values({
+      key: "stable:given-up",
+      failing: true,
+      event: JSON.stringify({
+        kind: "stable_change",
+        changeId: "given-up",
+        change: {
+          action: "channel.promote",
+          fromReleaseId: null,
+          releaseId: "26.11.9",
+        },
+        by: "ann@grasp.test",
+      }),
+      changedAt: at,
+      pending: JSON.stringify(["discord"]),
+      attempts: 30,
+      told: "[]",
+    });
+    discord.answer = () => new Response("down", { status: 503 });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {
+      // Giving up is logged.
+    });
+    await deliverAlerts(env, new Date(at.getTime() + 23 * 3_600_000));
+    const beforeADay = await db
+      .select({ pending: alerts.pending })
+      .from(alerts);
+    await deliverAlerts(env, new Date(at.getTime() + 25 * 3_600_000));
+    const afterADay = await db.select({ pending: alerts.pending }).from(alerts);
+    errors.mockRestore();
+
+    expect({ beforeADay, afterADay }).toStrictEqual({
+      beforeADay: [{ pending: '["discord"]' }],
+      afterADay: [],
+    });
   });
 });

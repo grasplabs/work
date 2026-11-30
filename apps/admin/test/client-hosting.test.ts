@@ -29,12 +29,12 @@ import {
 } from "../src/hosting/inventory.ts";
 import type { OffboardedClient } from "../src/hosting/offboarding.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
-import { pinClient } from "../src/rollout/channels.ts";
 import { pinClientFn } from "../src/rollout/functions.ts";
 import { claimRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { pin } from "./edge.ts";
 import { client, db, destination, release, staff } from "./hosting.ts";
 import { ownId } from "./own-destination.ts";
 import { callServerFn } from "./pages.ts";
@@ -98,7 +98,7 @@ const place = async (
   releaseId: string,
   email: string | null = caller
 ) => {
-  await pinClient(env, staff, { clientId, releaseId });
+  await pin(env, staff, { clientId, releaseId });
   return await callServerFn(placeAndProvisionFn, { clientId }, { email });
 };
 
@@ -248,7 +248,7 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     await place(clientId, own);
     await latestStopped(attempts);
     const fixed = await importedRelease();
-    await pinClient(env, staff, { clientId, releaseId: fixed });
+    await pin(env, staff, { clientId, releaseId: fixed });
 
     // Retry, as its Setup's button asks: no release named.
     const retried = await retry(clientId);
@@ -565,7 +565,12 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     const html = (await setupPage(clientId, "releases", caller)) ?? "";
     const refused = await callServerFn(
       pinClientFn,
-      { clientId, releaseId: later },
+      {
+        clientId,
+        releaseId: later,
+        fromChannel: "stable",
+        fromPinnedReleaseId: null,
+      },
       { email: null }
     ).then(() => "answered", String);
     const pinned = await db

@@ -8,6 +8,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { commitsSince } from "@grasp-os/shared/release";
+import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
@@ -259,7 +260,10 @@ export const previewChange = async (
     ...reached,
     changes,
     cautions: [
-      ...(changes?.direction === "removes"
+      // By the release ids, never by the commit lists they describe.
+      ...(releaseId !== null &&
+      fromReleaseId !== null &&
+      compareReleaseIds(releaseId, fromReleaseId) < 0
         ? [{ kind: "goes_back" as const }]
         : []),
       ...(toStable && releaseId !== null

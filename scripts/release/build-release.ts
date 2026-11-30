@@ -26,7 +26,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
-import { MAX_RELEASE_COMMITS } from "@grasp-os/shared/release";
+import { MAX_RELEASE_COMMITS, shortSubject } from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { parseJsonc } from "../wrangler-config-rules.ts";
@@ -94,22 +94,6 @@ if (args.out === undefined) {
 const out = path.resolve(args.out);
 
 const commit = process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]);
-
-/** The most characters of a commit's subject a release keeps: a pull request's title, seldom near it. */
-const MAX_SUBJECT_CHARS = 200;
-
-const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** `subject` cut to `MAX_SUBJECT_CHARS` characters as people see them, an ellipsis where it was cut. */
-const shortSubject = (subject: string): string => {
-  const characters = Array.from(
-    graphemes.segment(subject),
-    ({ segment }) => segment
-  );
-  return characters.length <= MAX_SUBJECT_CHARS
-    ? subject
-    : `${characters.slice(0, MAX_SUBJECT_CHARS - 1).join("")}…`;
-};
 
 /**
  * The commits on main up to `head`, newest first, each with its subject:

@@ -7,7 +7,6 @@ import {
   fetchClientGrid,
 } from "../src/clients/functions.ts";
 import { clientDeploys, clients } from "../src/db/schema.ts";
-import { pinClient } from "../src/rollout/channels.ts";
 import { mockAccess } from "./access.ts";
 import {
   cloudflare,
@@ -18,6 +17,7 @@ import {
   liveClient,
 } from "./admin-frame.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { pin } from "./edge.ts";
 import { callServerFn } from "./pages.ts";
 import { placedRelease } from "./placed.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -101,7 +101,7 @@ describe("what the admin's frame reads", () => {
     // Three releases on, pinned to the last: three behind.
     await placedRelease("feat(core): one on");
     const last = await placedRelease("feat(core): three on");
-    await pinClient(env, staff, {
+    await pin(env, staff, {
       clientId: failing.clientId,
       releaseId: last,
     });

@@ -155,6 +155,7 @@ const WhereReleases = ({
         <ChannelChange
           channel={client.channel}
           clientId={clientId}
+          pinned={pinned}
           refresh={refresh}
         />
       )}

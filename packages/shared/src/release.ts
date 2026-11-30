@@ -36,8 +36,10 @@
  * release can hold several merges, as a merge whose publish found main
  * moved on gets no release of its own (scripts/release/upload-release.ts):
  * the admin names those since any earlier release by where that one's
- * commit is in the list (`commitsSince`), and shows them to whoever
- * approves a promotion.
+ * commit is in the list (`commitsSince`), and shows them before a change
+ * to Stable and on a release's page. A description only: the release's
+ * digest leaves it out (scripts/release/release-digest.ts), and nothing is
+ * decided from it.
  *
  * Nothing but Web APIs, so CI (Node) and the admin (workerd) verify a
  * release with the same code.
@@ -53,6 +55,34 @@ import { releaseIdSchema } from "./release-id.ts";
  * kilobytes of its manifest.
  */
 export const MAX_RELEASE_COMMITS = 50;
+
+/**
+ * Most UTF-16 code units a named commit's subject has: a build cuts a
+ * longer one (`shortSubject`).
+ */
+export const MAX_COMMIT_SUBJECT_LENGTH = 200;
+
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/**
+ * `subject` as a release names it: whole when it fits
+ * `MAX_COMMIT_SUBJECT_LENGTH`, else cut between characters as people see
+ * them, never inside one, an ellipsis where it was cut, the whole within
+ * the limit.
+ */
+export const shortSubject = (subject: string): string => {
+  if (subject.length <= MAX_COMMIT_SUBJECT_LENGTH) {
+    return subject;
+  }
+  let kept = "";
+  for (const { segment } of graphemes.segment(subject)) {
+    if (kept.length + segment.length > MAX_COMMIT_SUBJECT_LENGTH - 1) {
+      break;
+    }
+    kept += segment;
+  }
+  return `${kept}…`;
+};
 
 /** The manifest shape the admin must understand (see the header comment). */
 export const MANIFEST_VERSION = 1;
@@ -242,7 +272,13 @@ export const releaseManifestSchema = z.object({
    * A release built before they were named names none.
    */
   commits: z
-    .array(z.object({ commit: commitSchema, subject: z.string() }))
+    .array(
+      z.object({
+        commit: commitSchema,
+        subject: z.string().max(MAX_COMMIT_SUBJECT_LENGTH),
+      })
+    )
+    .max(MAX_RELEASE_COMMITS)
     .default([]),
   wranglerVersion: z.string(),
   /** One compatibility date for the whole platform. */

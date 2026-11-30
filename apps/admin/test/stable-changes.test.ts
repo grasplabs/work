@@ -24,7 +24,7 @@ import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promote, releaseToEdge } from "./edge.ts";
+import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
 import { client, db, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { placedRelease } from "./placed.ts";
@@ -236,6 +236,7 @@ describe("changes to Stable, by one staff member", () => {
   });
 
   it("warns before pinning an organization on Stable to a release that never reached Beta, or back to an older one, and says a pinned one moved onto Stable stays on its pin", async () => {
+    const apart = await onBeta("feat(chat): built apart, listed by nothing");
     const older = await onBeta("feat(chat): older");
     const runs = await onBeta("feat(chat): what Stable runs", older);
     await moveStable(runs);
@@ -243,7 +244,7 @@ describe("changes to Stable, by one staff member", () => {
     await releaseToEdge(env, [edgeOnly]);
     const onStable = await organizationOn("stable");
     const pinnedOnBeta = await organizationOn("beta");
-    await pinClient(env, staff, { clientId: pinnedOnBeta, releaseId: older });
+    await pin(env, staff, { clientId: pinnedOnBeta, releaseId: older });
 
     const [toEdgeOnly, onto] = await Promise.all([
       previewChange(db, {
@@ -262,6 +263,12 @@ describe("changes to Stable, by one staff member", () => {
       channel: "stable",
       releaseId: older,
     });
+    // Older by its id, though the two lists don't link.
+    const unlinked = await previewChange(db, {
+      action: "channel.promote",
+      channel: "stable",
+      releaseId: apart,
+    });
 
     expect({
       edgeOnly: toEdgeOnly.cautions.map(({ kind }) => kind),
@@ -270,11 +277,19 @@ describe("changes to Stable, by one staff member", () => {
         direction: back.changes?.direction,
         cautions: back.cautions.map(({ kind }) => kind),
       },
+      unlinked: {
+        direction: unlinked.changes?.direction,
+        cautions: unlinked.cautions.map(({ kind }) => kind),
+      },
     }).toStrictEqual({
       edgeOnly: ["not_on_beta"],
       onto: { releaseId: older, pinned: older },
       // `older` is new to Stable: it reached Beta only just, too.
       back: { direction: "removes", cautions: ["goes_back", "fresh_on_beta"] },
+      unlinked: {
+        direction: "unknown",
+        cautions: ["goes_back", "fresh_on_beta"],
+      },
     });
   });
 
@@ -335,19 +350,19 @@ describe("changes to Stable, by one staff member", () => {
     const onStable = await organizationOn("stable");
     const onBetaOrg = await organizationOn("beta");
 
-    await pinClient(env, staff, { clientId: onStable, releaseId: pinTo });
-    await pinClient(env, staff, { clientId: onStable, releaseId: null });
-    await setClientChannel(env, staff, {
+    await pin(env, staff, { clientId: onStable, releaseId: pinTo });
+    await pin(env, staff, { clientId: onStable, releaseId: null });
+    await moveTo(env, staff, {
       clientId: onBetaOrg,
       channel: "stable",
     });
-    await setClientChannel(env, staff, {
+    await moveTo(env, staff, {
       clientId: onStable,
       channel: "beta",
     });
     // Beta's and Edge's changes are audited, never alerted.
-    await pinClient(env, staff, { clientId: onStable, releaseId: pinTo });
-    await setClientChannel(env, staff, {
+    await pin(env, staff, { clientId: onStable, releaseId: pinTo });
+    await moveTo(env, staff, {
       clientId: onStable,
       channel: "edge",
     });
@@ -377,7 +392,7 @@ describe("changes to Stable, by one staff member", () => {
           fromReleaseId: null,
           releaseId: first,
           by: staff.email,
-          pending: '["mail"]',
+          pending: '["mail","discord"]',
         },
         {
           action: "client.pin",
@@ -385,7 +400,7 @@ describe("changes to Stable, by one staff member", () => {
           fromReleaseId: null,
           releaseId: pinTo,
           by: staff.email,
-          pending: '["mail"]',
+          pending: '["mail","discord"]',
         },
         {
           action: "client.pin",
@@ -393,7 +408,7 @@ describe("changes to Stable, by one staff member", () => {
           fromReleaseId: pinTo,
           releaseId: null,
           by: staff.email,
-          pending: '["mail"]',
+          pending: '["mail","discord"]',
         },
         {
           action: "client.channel",
@@ -401,7 +416,7 @@ describe("changes to Stable, by one staff member", () => {
           channel: "beta",
           toChannel: "stable",
           by: staff.email,
-          pending: '["mail"]',
+          pending: '["mail","discord"]',
         },
         {
           action: "client.channel",
@@ -409,7 +424,7 @@ describe("changes to Stable, by one staff member", () => {
           channel: "stable",
           toChannel: "beta",
           by: staff.email,
-          pending: '["mail"]',
+          pending: '["mail","discord"]',
         },
       ],
       audited: [
@@ -477,35 +492,90 @@ describe("changes to Stable, by one staff member", () => {
       mail.sent.map(({ subject, text }) => ({ subject, text }))
     ).toStrictEqual([
       {
-        subject: `Stable moved: ${next}`,
+        subject: `Stable changed: ${next}`,
         text: `${staff.email} moved Stable from ${first} to ${next} at ${time}. Its organizations take it a few at a time.\n\nNobody needs to do anything if this was planned. If nobody at Grasp meant to, set Stable back on the Platform page and check who can sign in to the admin.\n\nStage: production`,
       },
     ]);
   });
 
-  it("lands no pin or channel write that read the organization on Beta after it moved onto Stable: it reads it again, and the change is alerted as Stable's", async () => {
+  it("lands no pin or channel write made from a page that showed the organization on Beta once it moved onto Stable, refusing it to be looked at again", async () => {
     const release = await onBeta("feat(chat): pinned to");
     const pinned = await organizationOn("beta");
     const moved = await organizationOn("beta");
-    await pinClient({ ...env, DB: ontoStable(pinned) }, staff, {
-      clientId: pinned,
-      releaseId: release,
-    });
-    await setClientChannel({ ...env, DB: ontoStable(moved) }, staff, {
-      clientId: moved,
-      channel: "edge",
-    });
+    const shown = { fromChannel: "beta" as const, fromPinnedReleaseId: null };
 
+    const refusals = [
+      await refusalOf(
+        pinClient({ ...env, DB: ontoStable(pinned) }, staff, {
+          clientId: pinned,
+          releaseId: release,
+          ...shown,
+        })
+      ),
+      await refusalOf(
+        setClientChannel({ ...env, DB: ontoStable(moved) }, staff, {
+          clientId: moved,
+          channel: "edge",
+          ...shown,
+        })
+      ),
+    ];
     const alerted = await stableAlerts();
 
     expect({
+      refusals,
       pinned: await organization(pinned),
       moved: await organization(moved),
-      alerted: alerted.map(({ change }) => change.action),
+      alerted,
     }).toStrictEqual({
-      pinned: { channel: "stable", pinned: release },
-      moved: { channel: "edge", pinned: null },
-      alerted: ["client.pin", "client.channel"],
+      refusals: ["client_changed", "client_changed"],
+      pinned: { channel: "stable", pinned: null },
+      moved: { channel: "stable", pinned: null },
+      alerted: [],
+    });
+  });
+
+  it("makes a confirmed pin or move only to the organization the dialog showed: refused once it was unpinned, or pinned to another release, in between", async () => {
+    const first = await onBeta("feat(chat): first");
+    const second = await onBeta("feat(chat): second", first);
+    await moveStable(first);
+    const unpinned = await organizationOn("stable");
+    const repinned = await organizationOn("stable");
+    await pin(env, staff, { clientId: unpinned, releaseId: first });
+    await pin(env, staff, { clientId: repinned, releaseId: first });
+    // Each dialog showed it pinned to `first`; then someone changed it.
+    await pin(env, staff, { clientId: unpinned, releaseId: null });
+    await pin(env, staff, { clientId: repinned, releaseId: second });
+    const shown = {
+      fromChannel: "stable" as const,
+      fromPinnedReleaseId: first,
+    };
+
+    const refusals = [
+      await refusalOf(
+        pinClient(env, staff, {
+          clientId: unpinned,
+          releaseId: second,
+          ...shown,
+        })
+      ),
+      await refusalOf(
+        setClientChannel(env, staff, {
+          clientId: repinned,
+          channel: "beta",
+          ...shown,
+        })
+      ),
+    ];
+
+    expect({
+      refusals,
+      unpinned: await organization(unpinned),
+      repinned: await organization(repinned),
+    }).toStrictEqual({
+      refusals: ["client_changed", "client_changed"],
+      unpinned: { channel: "stable", pinned: null },
+      repinned: { channel: "stable", pinned: second },
     });
   });
 });

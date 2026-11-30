@@ -13,7 +13,7 @@ import {
 import { act, adminDatabase } from "../src/db/act.ts";
 import { auditEvents, clients } from "../src/db/schema.ts";
 import { staffWindowOf } from "../src/deploy/core-config.ts";
-import { setClientChannel } from "../src/rollout/channels.ts";
+import { moveTo } from "./edge.ts";
 import { racingDb } from "./racing-db.ts";
 import { emptyStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
@@ -109,8 +109,8 @@ describe("a client's settings", () => {
   it("move a client to another channel, audited once per change, and leave its config as it was", async () => {
     const clientId = await recordClient();
 
-    await setClientChannel(env, staff, { clientId, channel: "beta" });
-    await setClientChannel(env, staff, { clientId, channel: "beta" });
+    await moveTo(env, staff, { clientId, channel: "beta" });
+    await moveTo(env, staff, { clientId, channel: "beta" });
 
     expect({
       record: await recordOf(clientId),
@@ -378,9 +378,9 @@ describe("a client's settings", () => {
   it("list a client's admin actions newest first, and no other client's", async () => {
     const clientId = await recordClient();
     const otherClient = await recordClient();
-    await setClientChannel(env, staff, { clientId, channel: "beta" });
-    await setClientChannel(env, staff, { clientId, channel: "edge" });
-    await setClientChannel(env, staff, {
+    await moveTo(env, staff, { clientId, channel: "beta" });
+    await moveTo(env, staff, { clientId, channel: "edge" });
+    await moveTo(env, staff, {
       clientId: otherClient,
       channel: "beta",
     });

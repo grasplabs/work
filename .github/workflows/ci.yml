@@ -588,6 +588,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # As deep as the release job's, so the release it builds names the
+          # same commits (MAX_RELEASE_COMMITS). The digest leaves them out
+          # either way (scripts/release/release-digest.ts, `ownFields`).
+          fetch-depth: 50
       - uses: ./.github/actions/setup
         with:
           cache: ${{ github.event_name != 'merge_group' }}

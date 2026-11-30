@@ -12,9 +12,9 @@ import { clientDeploys, clients } from "../src/db/schema.ts";
 import { rotateClientSecrets } from "../src/deploy/rotation.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
 import { importReleases } from "../src/releases/import.ts";
-import { setClientChannel } from "../src/rollout/channels.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { moveTo } from "./edge.ts";
 import { onChannel } from "./hosting.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
 import { publishRelease } from "./releases.ts";
@@ -160,7 +160,7 @@ describe("an organization's Setup", () => {
     await importReleases(env.RELEASES, db);
     await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
-    await setClientChannel(env, staff, {
+    await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
     });
@@ -235,7 +235,7 @@ describe("an organization's Setup", () => {
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
     await importReleases(env.RELEASES, db);
     await onChannel(beta.id, "beta");
-    await setClientChannel(env, staff, {
+    await moveTo(env, staff, {
       clientId: acme.clientId,
       channel: "beta",
     });

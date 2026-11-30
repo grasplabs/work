@@ -120,11 +120,16 @@ export const PinRelease = ({
   const { busy, failure, run } = useRolloutAction();
   // The pin being confirmed, for an organization on Stable.
   const [confirming, setConfirming] = useState<Change | null>(null);
-  const pinNow = (releaseId: string | null) => {
+  // Made only from the channel and pin shown: one changed since is refused.
+  const pinNow = (
+    releaseId: string | null,
+    shown: { fromChannel: Channel; fromPinnedReleaseId: string | null }
+  ) => {
     void run(
       async () =>
         await thenRefresh(
-          async () => await pinClientFn({ data: { clientId, releaseId } }),
+          async () =>
+            await pinClientFn({ data: { clientId, releaseId, ...shown } }),
           refresh
         )
     );
@@ -134,7 +139,7 @@ export const PinRelease = ({
       setConfirming({ action: "client.pin", clientId, releaseId });
       return;
     }
-    pinNow(releaseId);
+    pinNow(releaseId, { fromChannel: channel, fromPinnedReleaseId: pinned });
   };
   return (
     <FormStack
@@ -151,7 +156,10 @@ export const PinRelease = ({
         onConfirm={(preview) => {
           setConfirming(null);
           if (preview.change.action === "client.pin") {
-            pinNow(preview.change.releaseId);
+            pinNow(preview.change.releaseId, {
+              fromChannel: preview.channel,
+              fromPinnedReleaseId: preview.pinnedReleaseId,
+            });
           }
         }}
       />
@@ -206,20 +214,30 @@ export const PinRelease = ({
 export const ChannelChange = ({
   clientId,
   channel,
+  pinned,
   refresh,
 }: {
   clientId: string;
   channel: Channel;
+  /** The release it's pinned to; null for none. */
+  pinned: string | null;
   refresh: Refresh;
 }) => {
   const { busy, failure, run } = useRolloutAction();
   // The move being confirmed, onto or off Stable.
   const [confirming, setConfirming] = useState<Change | null>(null);
-  const move = (next: Channel) => {
+  // Made only from the channel and pin shown: one changed since is refused.
+  const move = (
+    next: Channel,
+    shown: { fromChannel: Channel; fromPinnedReleaseId: string | null }
+  ) => {
     void run(
       async () =>
         await thenRefresh(
-          async () => await setChannelFn({ data: { clientId, channel: next } }),
+          async () =>
+            await setChannelFn({
+              data: { clientId, channel: next, ...shown },
+            }),
           refresh
         )
     );
@@ -239,7 +257,7 @@ export const ChannelChange = ({
           setConfirming({ action: "client.channel", clientId, channel: next });
           return;
         }
-        move(next);
+        move(next, { fromChannel: channel, fromPinnedReleaseId: pinned });
       }}
     >
       <ChangeDialog
@@ -250,7 +268,10 @@ export const ChannelChange = ({
         onConfirm={(preview) => {
           setConfirming(null);
           if (preview.change.action === "client.channel") {
-            move(preview.change.channel);
+            move(preview.change.channel, {
+              fromChannel: preview.channel,
+              fromPinnedReleaseId: preview.pinnedReleaseId,
+            });
           }
         }}
       />

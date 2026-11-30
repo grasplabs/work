@@ -110,6 +110,9 @@ const pathOf = (event: AlertEvent): string => {
   if ("clientId" in event) {
     return `/organizations/${encodeURIComponent(event.clientId)}/setup`;
   }
+  if (event.kind === "alerts_off") {
+    return "/platform/maintenance";
+  }
   if (event.kind === "stable_change") {
     return event.change.action === "channel.promote"
       ? "/platform"
@@ -284,14 +287,18 @@ const stableChangeParts = (
   at: Date,
   stage: string
 ): Parts => {
-  const { change, by } = event;
+  const { change } = event;
+  const by = event.by === "system" ? "Grasp, by itself," : event.by;
   const when = moment(at);
   const { stable } = channelWords;
+  // One title for every change to Stable: changes waiting together go as
+  // one message, a line each.
+  const what = ["Stable changed", "Stable changed"] as const;
   if (change.action === "channel.promote") {
     const from =
       change.fromReleaseId === null ? "" : ` from ${change.fromReleaseId}`;
     return {
-      what: ["Stable moved", "Stable moved"],
+      what,
       about: change.releaseId,
       line: say`${by} moved ${stable}${from} to ${change.releaseId} at ${when}. Its organizations take it a few at a time.`,
       next: [
@@ -311,29 +318,32 @@ const stableChangeParts = (
       change.releaseId === null
         ? say`${by} unpinned ${name}, on ${stable}, at ${when}: it takes ${stable}'s release again.`
         : say`${by} pinned ${name}, on ${stable}, to ${change.releaseId} at ${when}: new releases skip it until someone unpins it.`;
-    return {
-      what:
-        change.releaseId === null
-          ? [
-              "Organization on Stable unpinned",
-              "Organizations on Stable unpinned",
-            ]
-          : ["Organization on Stable pinned", "Organizations on Stable pinned"],
-      about: name,
-      line,
-      next: [undo],
-      fields,
-    };
+    return { what, about: name, line, next: [undo], fields };
   }
   return {
-    what: [
-      "Organization moved onto or off Stable",
-      "Organizations moved onto or off Stable",
-    ],
+    what,
     about: name,
     line: say`${by} moved ${name} from ${channelWords[change.channel]} to ${channelWords[change.toChannel]} at ${when}.`,
     next: [undo],
     fields,
+  };
+};
+
+/** What the alert of an alert channel switched off says: who did it, and what to do if nobody meant it. */
+const channelOffParts = (
+  event: Extract<AlertEvent, { kind: "alerts_off" }>,
+  at: Date,
+  stage: string
+): Parts => {
+  const name = event.channel === "mail" ? "Mail" : "Discord";
+  return {
+    what: ["Alerts switched off", "Alerts switched off"],
+    about: name,
+    line: say`${event.by} switched off Grasp's alerts to ${name} at ${moment(at)}. This is the last alert ${name} gets until someone switches it on again.`,
+    next: [
+      "Nobody needs to do anything if this was planned. If nobody at Grasp meant to, switch it on again on the Maintenance page and check who can sign in to the admin.",
+    ],
+    fields: [stageField(stage)],
   };
 };
 
@@ -384,6 +394,9 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   }
   if (event.kind === "stable_change") {
     return stableChangeParts(event, organization, at, stage);
+  }
+  if (event.kind === "alerts_off") {
+    return channelOffParts(event, at, stage);
   }
   if (event.kind === "rollout_blocked") {
     return {
@@ -493,7 +506,10 @@ export const cardOf = (
   const recovered =
     facts.event.kind === "imported" || facts.event.kind === "deployed";
   let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
-  if (facts.event.kind === "stable_change") {
+  if (
+    facts.event.kind === "stable_change" ||
+    facts.event.kind === "alerts_off"
+  ) {
     tone = "change";
   }
   if (facts.test) {

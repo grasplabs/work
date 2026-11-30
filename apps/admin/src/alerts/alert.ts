@@ -1,9 +1,9 @@
 /**
  * Telling staff when a release or a rollout needs a person: a release
  * that didn't import, an organization whose deploy failed, and each one's
- * recovery; and every change to what Stable's organizations run, so no
- * account changes Stable quietly (`stableChangeAlert`, beside the change
- * in src/rollout/channels.ts). Whatever writes the audit event of such a failure, or of its
+ * recovery; and notices of what staff did, so no account acts quietly
+ * (src/alerts/notice.ts): every change to what Stable's organizations
+ * run, and an alert channel switched off. Whatever writes the audit event of such a failure, or of its
  * end, calls `alert` beside it: the import (src/releases/import.ts), a
  * deploy's end (src/rollout/deploy.ts), the rollout pass for a halt
  * (src/rollout/scheduler.ts), and an organization's rollout for a 429
@@ -39,9 +39,17 @@ import { importRefusals } from "../releases/import-refusals.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 import { alertChannelIds } from "./alert-channels.ts";
 import type { AlertChannel } from "./alert-channels.ts";
-import { onChannels, switchedOn } from "./channels.ts";
+import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
+import {
+  channelOffSchema,
+  noticeDueAt,
+  noticeKey,
+  noticeKinds,
+  noticeLifetimeMs,
+  stableChangeSchema,
+} from "./notice.ts";
 import type { AlertSender } from "./senders.ts";
 
 /**
@@ -60,9 +68,8 @@ const failedAtSchema = z.number().int().optional();
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
- * row (`since` its last deploy started: each time its own); a change to
- * what Stable's organizations run (`change`, `by` the staff member who
- * made it, each its own). Identifiers,
+ * row (`since` its last deploy started: each time its own); and a notice
+ * (src/alerts/notice.ts). Identifiers,
  * codes, counts and times, as the audit event has them, and an import's
  * error message, which is about the release CI built and never anything
  * written in Grasp: each code and message redacted and cut short
@@ -115,30 +122,8 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     since: z.number().int(),
   }),
   z.object({ kind: z.literal("rollout_blocked"), until: z.number().int() }),
-  z.object({
-    kind: z.literal("stable_change"),
-    changeId: z.string(),
-    change: z.discriminatedUnion("action", [
-      z.object({
-        action: z.literal("channel.promote"),
-        fromReleaseId: z.string().nullable(),
-        releaseId: z.string(),
-      }),
-      z.object({
-        action: z.literal("client.pin"),
-        clientId: z.string(),
-        fromReleaseId: z.string().nullable(),
-        releaseId: z.string().nullable(),
-      }),
-      z.object({
-        action: z.literal("client.channel"),
-        clientId: z.string(),
-        channel: z.enum(channelIds),
-        toChannel: z.enum(channelIds),
-      }),
-    ]),
-    by: z.string(),
-  }),
+  stableChangeSchema,
+  channelOffSchema,
   z.object({
     kind: z.literal("deploy_set_aside"),
     clientId: z.string(),
@@ -210,8 +195,8 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
   if (event.kind === "deploy_set_aside") {
     return { key: `aside:${event.clientId}:${event.since}`, failing: true };
   }
-  if (event.kind === "stable_change") {
-    return { key: `stable:${event.changeId}`, failing: true };
+  if (event.kind === "stable_change" || event.kind === "alerts_off") {
+    return { key: noticeKey(event), failing: true };
   }
   return "clientId" in event
     ? {
@@ -296,27 +281,6 @@ export const alert = async (
   }
 };
 
-/**
- * The alert of a change to Stable, `event`, at `now`, as a statement for
- * the batch that makes the change, right after its audit event: recorded
- * only when that audit event was (`changes()`), so a change is never
- * made without its alert, nor alerted without being made. `pending` are
- * the channels switched on (`switchedOn`), read before the batch.
- */
-export const stableChangeAlert = (
-  db: AdminDatabase,
-  event: Extract<AlertEvent, { kind: "stable_change" }>,
-  pending: ReadonlySet<AlertChannel>,
-  now: Date
-) => {
-  const { key } = subjectOf(event);
-  return db
-    .insert(alerts)
-    .select(
-      sql`SELECT ${key}, 1, ${JSON.stringify(event)}, ${now.getTime()}, ${JSON.stringify([...pending])}, 0, '[]' WHERE changes() > 0`
-    );
-};
-
 const pendingSchema = z.array(z.enum(alertChannelIds));
 
 /**
@@ -397,6 +361,8 @@ interface Delivery {
   left: AlertChannel[];
   /** Changed since this run read it: left whole to the next run. */
   changed: boolean;
+  /** A notice not due yet (`noticeDueAt`): left whole to its time. */
+  waiting: boolean;
 }
 
 /** Row `row` as this run tells it. */
@@ -423,12 +389,13 @@ const deliveryOf = async (
     told: new Set(stored?.told),
     left: [],
     changed: false,
+    waiting: false,
   };
 };
 
 /**
  * `deliveries` in the groups told in one message each: of one kind, and
- * an organization's, and each change to Stable, on their own.
+ * an organization's on their own.
  */
 const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
   const groups = new Map<string, Delivery[]>();
@@ -437,10 +404,11 @@ const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
     if (event === undefined) {
       continue;
     }
-    // A change to Stable is told on its own: each says who did what.
+    // Changes to Stable waiting together go as one message, a line each,
+    // so a burst never presses the webhook's rate limit.
     const key =
       event.kind === "stable_change"
-        ? `stable ${event.changeId}`
+        ? event.kind
         : `${event.kind} ${"clientId" in event ? event.clientId : ""}`;
     groups.set(key, [...(groups.get(key) ?? []), delivery]);
   }
@@ -505,17 +473,24 @@ const tellGroup = async (
 
 /**
  * What's left of `delivery` once each channel had its turn: the channels
- * that refused it, for the next run, until `MAX_ATTEMPTS` runs tried. A
+ * that refused it, for the next run, until `MAX_ATTEMPTS` runs tried (a
+ * notice: for a day, `noticeLifetimeMs`), then given up on. A
  * change that recovered is gone once told, and so is one that can't be
  * read and told no channel. Saved only while the row still holds this
  * change.
  */
 const settle = async (
   db: AdminDatabase,
-  { row, left, facts }: Delivery
+  { row, left, facts }: Delivery,
+  now: Date
 ): Promise<void> => {
   const attempts = row.attempts + 1;
-  const givenUp = left.length > 0 && attempts >= MAX_ATTEMPTS;
+  const notice = facts !== null && noticeKinds.has(facts.event.kind);
+  const givenUp =
+    left.length > 0 &&
+    (notice
+      ? now.getTime() - row.changedAt.getTime() >= noticeLifetimeMs
+      : attempts >= MAX_ATTEMPTS);
   if (givenUp) {
     log.error("alerts.given_up", { key: row.key, channels: left.join(",") });
   }
@@ -527,13 +502,25 @@ const settle = async (
   // A row it can't read (a format before this one) that told no channel
   // yet is dropped, so the next failure is recorded, and told, again.
   const untoldUnreadable = facts === null && row.told === "[]";
-  await ((pending.length === 0 && !row.failing) || untoldUnreadable
+  // A notice is gone once every channel it was for took it.
+  await ((pending.length === 0 && (!row.failing || notice)) || untoldUnreadable
     ? db.delete(alerts).where(still)
     : db
         .update(alerts)
         .set({ pending: JSON.stringify(pending), attempts })
         .where(still));
 };
+
+/**
+ * Whether `delivery` is a notice not due again yet at `now`
+ * (`noticeDueAt`). One past its day is tried once more, then given up on
+ * (`settle`).
+ */
+const isWaiting = ({ facts, row }: Delivery, now: Date): boolean =>
+  facts !== null &&
+  noticeKinds.has(facts.event.kind) &&
+  now.getTime() < noticeDueAt(row.changedAt, row.attempts) &&
+  now.getTime() - row.changedAt.getTime() < noticeLifetimeMs;
 
 /**
  * Tells the channels that are on and set up of each recorded change they
@@ -543,9 +530,14 @@ const settle = async (
  * that isn't set up, or can't be read just now, keeps the change for the
  * next run. Changes of one kind go in one message (`groupsOf`), and each
  * message on its own: one that fails is logged and the rest go on, its
- * changes left to the next run. Never throws.
+ * changes left to the next run. A notice (src/alerts/notice.ts) goes to
+ * every channel set up, switched on or not, and is tried for a day,
+ * backing off. Never throws.
  */
-export const deliverAlerts = async (env: Env): Promise<void> => {
+export const deliverAlerts = async (
+  env: Env,
+  now = new Date()
+): Promise<void> => {
   const db = adminDatabase(env.DB);
   try {
     await withLease(db, "alerts", invocationLeaseMs, async () => {
@@ -557,6 +549,8 @@ export const deliverAlerts = async (env: Env): Promise<void> => {
         return;
       }
       const senders = await onChannels(env);
+      // A notice goes to every channel set up, whatever its switch.
+      const noticeSenders = await setUpChannels(env);
       const deliveries: Delivery[] = [];
       for (const row of rows) {
         try {
@@ -569,11 +563,32 @@ export const deliverAlerts = async (env: Env): Promise<void> => {
           });
         }
       }
-      for (const [channel, send] of senders) {
+      for (const delivery of deliveries) {
+        delivery.waiting = isWaiting(delivery, now);
+      }
+      const passes: {
+        channel: AlertChannel;
+        send: AlertSender | null;
+        notices: boolean;
+      }[] = [
+        ...[...senders].map(([channel, send]) => ({
+          channel,
+          send,
+          notices: false,
+        })),
+        ...[...noticeSenders].map(([channel, send]) => ({
+          channel,
+          send,
+          notices: true,
+        })),
+      ];
+      for (const { channel, send, notices } of passes) {
         const due = deliveries.filter(
           (delivery) =>
             !delivery.changed &&
+            !delivery.waiting &&
             delivery.facts !== null &&
+            noticeKinds.has(delivery.facts.event.kind) === notices &&
             delivery.pending.includes(channel)
         );
         if (send === null) {
@@ -603,12 +618,12 @@ export const deliverAlerts = async (env: Env): Promise<void> => {
         }
       }
       for (const delivery of deliveries) {
-        if (delivery.changed) {
+        if (delivery.changed || delivery.waiting) {
           continue;
         }
         try {
           // oxlint-disable-next-line no-await-in-loop -- a handful a run
-          await settle(db, delivery);
+          await settle(db, delivery, now);
         } catch (error) {
           log.error("alerts.delivery_failed", {
             key: delivery.row.key,

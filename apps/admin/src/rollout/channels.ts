@@ -32,9 +32,8 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import type { Staff } from "../access.ts";
-import { stableChangeAlert } from "../alerts/alert.ts";
-import type { AlertEvent } from "../alerts/alert.ts";
-import { switchedOn } from "../alerts/channels.ts";
+import { noticeAlert } from "../alerts/notice.ts";
+import type { NoticeEvent } from "../alerts/notice.ts";
 import { actIfChanged, adminDatabase, auditIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase, AdminEvent } from "../db/act.ts";
 import {
@@ -247,10 +246,11 @@ const pointChannel = async (
           .update(channels)
           .set({ releaseId, updatedAt: now, stoppedBy: null })
           .where(and(eq(channels.id, channel), when));
+  // Whoever moves Stable, staff or the admin itself, is told.
   const alerted =
-    channel === "stable" && typeof actor !== "string"
+    channel === "stable"
       ? [
-          stableChangeAlert(
+          noticeAlert(
             db,
             {
               kind: "stable_change",
@@ -260,9 +260,8 @@ const pointChannel = async (
                 fromReleaseId: from,
                 releaseId,
               },
-              by: actor.email,
+              by: typeof actor === "string" ? actor : actor.email,
             },
-            await switchedOn(db),
             now
           ),
         ]
@@ -342,7 +341,7 @@ export type PromoteInput = z.infer<typeof promoteSchema>;
  * (`previous_channel_halted`), and when the channel isn't on the release
  * the page showed, or changed as it was set (`channel_changed`): two staff
  * moving it at once move it once. Starts the channel's rollout of the
- * release. A move of Stable is alerted too (`stableChangeAlert`).
+ * release. A move of Stable is alerted too (`noticeAlert`).
  */
 export const promoteRelease = async (
   env: Env,
@@ -571,23 +570,6 @@ const assertClient = async (
 };
 
 /**
- * Runs `write` again once when it lost a race (`raced`): the client
- * changed between its read and its write, so it reads again and decides
- * afresh. Lost twice: `client_changed`.
- */
-const onceMore = async (
-  write: () => Promise<"done" | "raced">
-): Promise<void> => {
-  if ((await write()) === "done" || (await write()) === "done") {
-    return;
-  }
-  throw new RolloutError(
-    "client_changed",
-    "The organization changed while it was being changed"
-  );
-};
-
-/**
  * Statement `change` to a client, as `staff`, audited with `event`, and,
  * when it touches Stable, alerted with `stable`, in one batch, each only
  * when the change landed: whether it did.
@@ -597,14 +579,14 @@ const changeClient = async (
   staff: Staff,
   change: BatchItem<"sqlite">,
   event: AdminEvent,
-  stable: Extract<AlertEvent, { kind: "stable_change" }>["change"] | null
+  stable: Extract<NoticeEvent, { kind: "stable_change" }>["change"] | null
 ): Promise<boolean> => {
   const now = new Date();
   const alerted =
     stable === null
       ? []
       : [
-          stableChangeAlert(
+          noticeAlert(
             db,
             {
               kind: "stable_change",
@@ -612,66 +594,67 @@ const changeClient = async (
               change: stable,
               by: staff.email,
             },
-            await switchedOn(db),
             now
           ),
         ];
   return await actIfChanged(db, staff, change, event, alerted);
 };
 
-/** Moving a client to a channel. */
+/**
+ * What the page showed of a client when staff chose a change to it: its
+ * channel and pin. The change is made only while they're still so; one
+ * that changed in between is refused (`client_changed`), to look again.
+ */
+const shownSchema = {
+  fromChannel: z.enum(channelIds),
+  fromPinnedReleaseId: releaseIdSchema.nullable(),
+};
+
+/** Moving a client to a channel, from the channel and pin the page showed. */
 export const channelSchema = z.object({
   clientId: z.string().min(1),
   channel: z.enum(channelIds),
+  ...shownSchema,
 });
 export type ChannelInput = z.infer<typeof channelSchema>;
 
-/**
- * One try of `setClientChannel`: the write holds only while the client is
- * still on the channel it was read on, so one that lost a race changes
- * nothing (`raced`).
- */
-const changeChannel = async (
-  db: AdminDatabase,
-  staff: Staff,
-  { clientId, channel }: ChannelInput
-): Promise<"done" | "raced"> => {
-  const current = await assertClient(db, clientId);
-  if (current.channel === channel) {
-    return "done";
-  }
-  const stable = current.channel === "stable" || channel === "stable";
-  const changed = await changeClient(
-    db,
-    staff,
-    db
-      .update(clients)
-      .set({ channel, updatedAt: new Date() })
-      .where(
-        and(eq(clients.id, clientId), eq(clients.channel, current.channel))
-      ),
-    {
-      action: "client.channel",
-      clientId,
-      detail: { channel, from: current.channel },
-    },
-    stable
-      ? {
-          action: "client.channel",
-          clientId,
-          channel: current.channel,
-          toChannel: channel,
-        }
-      : null
+/** Whether client `clientId` is still as the page showed it: `shown`'s channel and pin. */
+const asShown = (
+  clientId: string,
+  shown: Pick<ChannelInput, "fromChannel" | "fromPinnedReleaseId">
+): SQL | undefined =>
+  and(
+    eq(clients.id, clientId),
+    eq(clients.channel, shown.fromChannel),
+    sql`${clients.pinnedReleaseId} IS ${shown.fromPinnedReleaseId}`
   );
-  return changed ? "done" : "raced";
+
+/**
+ * After a change that landed nothing: nothing to do when the client is
+ * already as asked (`isAsked`), else it changed since the page showed it.
+ */
+const assertAsked = async (
+  db: AdminDatabase,
+  clientId: string,
+  isAsked: (client: {
+    channel: Channel;
+    pinnedReleaseId: string | null;
+  }) => boolean
+): Promise<void> => {
+  if (!isAsked(await assertClient(db, clientId))) {
+    throw new RolloutError(
+      "client_changed",
+      `${clientId} changed since the page showed it`
+    );
+  }
 };
 
 /**
  * Moves client `input.clientId` to `input.channel`, as `staff`, audited
- * with the channel it left: the rollout pass then takes it to the
- * channel's release, unless it's pinned. Nothing when it follows that
- * channel already. A move onto or off Stable is alerted too.
+ * with the channel it left, only while it's still on the channel and pin
+ * the page showed (`client_changed` otherwise): the rollout pass then
+ * takes it to the channel's release, unless it's pinned. Nothing when it
+ * follows that channel already. A move onto or off Stable is alerted too.
  */
 export const setClientChannel = async (
   env: Env,
@@ -679,65 +662,51 @@ export const setClientChannel = async (
   input: ChannelInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const parsed = channelSchema.parse(input);
-  await onceMore(async () => await changeChannel(db, staff, parsed));
+  const { clientId, channel, fromChannel, fromPinnedReleaseId } =
+    channelSchema.parse(input);
+  const changed =
+    fromChannel !== channel &&
+    (await changeClient(
+      db,
+      staff,
+      db
+        .update(clients)
+        .set({ channel, updatedAt: new Date() })
+        .where(asShown(clientId, { fromChannel, fromPinnedReleaseId })),
+      {
+        action: "client.channel",
+        clientId,
+        detail: { channel, from: fromChannel },
+      },
+      fromChannel === "stable" || channel === "stable"
+        ? {
+            action: "client.channel",
+            clientId,
+            channel: fromChannel,
+            toChannel: channel,
+          }
+        : null
+    ));
+  if (!changed) {
+    await assertAsked(db, clientId, (client) => client.channel === channel);
+  }
 };
 
-/** Pinning a client: to a release, or to none (unpinned). */
+/** Pinning a client: to a release, or to none (unpinned), from the channel and pin the page showed. */
 export const pinSchema = z.object({
   clientId: z.string().min(1),
   releaseId: releaseIdSchema.nullable(),
+  ...shownSchema,
 });
 export type PinInput = z.infer<typeof pinSchema>;
 
 /**
- * One try of `pinClient`: the write holds only while the client is still
- * on the channel and the pin it was read with, so one that lost a race
- * changes nothing (`raced`).
- */
-const changePin = async (
-  db: AdminDatabase,
-  staff: Staff,
-  { clientId, releaseId }: PinInput
-): Promise<"done" | "raced"> => {
-  const current = await assertClient(db, clientId);
-  if (current.pinnedReleaseId === releaseId) {
-    return "done";
-  }
-  const from = current.pinnedReleaseId;
-  const changed = await changeClient(
-    db,
-    staff,
-    db
-      .update(clients)
-      .set({ pinnedReleaseId: releaseId, updatedAt: new Date() })
-      .where(
-        and(
-          eq(clients.id, clientId),
-          eq(clients.channel, current.channel),
-          sql`${clients.pinnedReleaseId} IS ${from}`
-        )
-      ),
-    {
-      ...(releaseId === null
-        ? { action: "client.unpin" }
-        : { action: "client.pin", target: releaseId }),
-      clientId,
-      ...(from === null ? {} : { detail: { from } }),
-    },
-    current.channel === "stable"
-      ? { action: "client.pin", clientId, fromReleaseId: from, releaseId }
-      : null
-  );
-  return changed ? "done" : "raced";
-};
-
-/**
  * Pins client `input.clientId` to release `input.releaseId`, as `staff`,
- * or unpins it (`null`), audited with the pin it had: the rollout pass
- * then takes it to the pinned release, or once unpinned to its channel's.
- * Nothing when it changes nothing. A pin or unpin of an organization on
- * Stable is alerted too.
+ * or unpins it (`null`), audited with the pin it had, only while it's
+ * still on the channel and pin the page showed (`client_changed`
+ * otherwise): the rollout pass then takes it to the pinned release, or
+ * once unpinned to its channel's. Nothing when it changes nothing. A pin
+ * or unpin of an organization on Stable is alerted too.
  */
 export const pinClient = async (
   env: Env,
@@ -745,9 +714,37 @@ export const pinClient = async (
   input: PinInput
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
-  const parsed = pinSchema.parse(input);
-  if (parsed.releaseId !== null) {
-    await assertDeployable(db, parsed.releaseId);
+  const { clientId, releaseId, fromChannel, fromPinnedReleaseId } =
+    pinSchema.parse(input);
+  if (releaseId !== null) {
+    await assertDeployable(db, releaseId);
   }
-  await onceMore(async () => await changePin(db, staff, parsed));
+  const from = fromPinnedReleaseId;
+  const changed =
+    from !== releaseId &&
+    (await changeClient(
+      db,
+      staff,
+      db
+        .update(clients)
+        .set({ pinnedReleaseId: releaseId, updatedAt: new Date() })
+        .where(asShown(clientId, { fromChannel, fromPinnedReleaseId })),
+      {
+        ...(releaseId === null
+          ? { action: "client.unpin" }
+          : { action: "client.pin", target: releaseId }),
+        clientId,
+        ...(from === null ? {} : { detail: { from } }),
+      },
+      fromChannel === "stable"
+        ? { action: "client.pin", clientId, fromReleaseId: from, releaseId }
+        : null
+    ));
+  if (!changed) {
+    await assertAsked(
+      db,
+      clientId,
+      (client) => client.pinnedReleaseId === releaseId
+    );
+  }
 };
