@@ -1,4 +1,8 @@
-import { isGeneratedPath, startAppCompiler, typeCheckerName } from "@grasp-os/compiler";
+import {
+  isGeneratedPath,
+  startAppCompiler,
+  typeCheckerName,
+} from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";

@@ -68,6 +68,7 @@ import {
   moduleRecordOf,
   noIncrements,
   pageSources,
+  recordText,
 } from "./increments.ts";
 import type {
   BuildMetrics,
@@ -435,9 +436,12 @@ const transformSource = (
       app: [...result.imported.app],
       kit: [...result.imported.kit],
       icons: [...result.imported.icons],
-      // The references' and the route tree's classes are the host's.
+      // The references', the release's functions' and the route tree's
+      // classes are the host's.
       candidates:
-        path === pageReferences.path || path === routeTreePath
+        path === pageReferences.path ||
+        path === pageFunctions.path ||
+        path === routeTreePath
           ? []
           : extractCandidates(source),
       calls: result.calls,
@@ -507,19 +511,26 @@ const pageClosure = (
 };
 
 /**
- * What the classes `records` write break, by the design system's checks
- * (classes.ts), every file looked through in one build.
+ * Adds to `errors` what the classes `records` write break, by the design
+ * system's checks (classes.ts), every file looked through in one build:
+ * each on its own, never spread into one call, as an App can hold more
+ * findings than a call takes arguments.
  */
-const classErrors = async (
-  records: readonly ModuleRecord[]
-): Promise<Diagnostic[]> => {
+const addClassErrors = async (
+  records: readonly ModuleRecord[],
+  errors: Diagnostic[]
+): Promise<void> => {
   const looked = new Set<string>();
-  const found: Diagnostic[] = [];
   for (const record of records) {
     // oxlint-disable-next-line no-await-in-loop -- the design system loads once, then each is quick
-    found.push(...(await classProblems(record.path, record.classes, looked)));
+    for (const found of await classProblems(
+      record.path,
+      record.classes,
+      looked
+    )) {
+      errors.push(found);
+    }
   }
-  return found;
 };
 
 /**
@@ -586,11 +597,6 @@ const recordOf = (handed: unknown): unknown => {
   }
 };
 
-/**
- * The type check of the App's pages against the kit's types, which core
- * runs in the checker's isolate (checked-build.ts): `buildPages`' last
- * gate, beside its compile and import checks.
- */
 /**
  * Adds each approved package's module (`packages`) to a pages build's
  * `modules` and `imports`, pointed at the kit's React: what a page
@@ -675,6 +681,11 @@ const withFunctions = (
         source: `${tree.source}\nexport { functions } from "../${pageFunctions.path}";\n`,
       };
 
+/**
+ * The type check of the App's pages against the kit's types, which core
+ * runs in the checker's isolate (checked-build.ts): `buildPages`' last
+ * gate, beside its compile and import checks.
+ */
 const pagesCheck = (
   app: Record<string, string>,
   {
@@ -828,7 +839,7 @@ export const buildPagesIncrementally = async (
       take(result.record);
       fresh.modules[key] = {
         path: result.record.path,
-        text: JSON.stringify(result.record),
+        text: recordText(result.record),
       };
       metrics.compiled += 1;
     } else {
@@ -860,7 +871,7 @@ export const buildPagesIncrementally = async (
   // The design system's checks of every class the pages write, beside
   // the type check, which a frame alone skips too (`frame`).
   if (!frame) {
-    errors.push(...(await classErrors(records)));
+    await addClassErrors(records, errors);
   }
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's

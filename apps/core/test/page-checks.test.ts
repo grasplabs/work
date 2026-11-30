@@ -156,6 +156,10 @@ const designLint = async (
   };
 };
 
+/** A component `name` of 99,000 classes Tailwind doesn't know, in under 200,000 characters. */
+const unknownClassesFile = (name: string): string =>
+  `export const ${name} = () => <p className="${"q ".repeat(99_000)}">x</p>;\n`;
+
 /** What a checked build of `files`' pages says of their classes (the compiler's classes.ts). */
 const classChecks = async (
   files: Record<string, string>
@@ -554,7 +558,7 @@ export const Tone = ({ on }: { on: boolean }) => (
     ]);
   });
 
-  it("reports a thousand unknown classes within a build's time, suggesting for the first few", async () => {
+  it("reports a thousand unknown classes within a build's time, the first hundred each where it is, suggesting for the first few", async () => {
     const classes = Array.from(
       { length: 1000 },
       (_, index) => `zz-unknown-${index}`
@@ -577,10 +581,17 @@ export const Tone = ({ on }: { on: boolean }) => (
       lookedFor:
         checked.diagnostics.filter(({ message }) =>
           message.includes("Fix the spelling")
-        ).length >= 980,
+        ).length >= 80,
+      more: checked.diagnostics.at(-1)?.message.startsWith("And 900 more "),
       // A thousand looks took minutes; the call's CPU time stopped it.
       fast: ms < 30_000,
-    }).toStrictEqual({ ok: false, unknown: 1000, lookedFor: true, fast: true });
+    }).toStrictEqual({
+      ok: false,
+      unknown: 101,
+      lookedFor: true,
+      more: true,
+      fast: true,
+    });
   });
 
   it("builds a page whose file is as long as one may be, every word of it a class candidate", async () => {
@@ -596,6 +607,34 @@ export const Tone = ({ on }: { on: boolean }) => (
     );
 
     expect(built).toMatchObject({ ok: true, diagnostics: [] });
+  });
+
+  it("fails two files as long as one may be, each of nothing but unknown classes, naming the first hundred of each and counting the rest", async () => {
+    // 99,000 classes in a file of under 200,000 characters, the App's
+    // limit for one: twice more findings than one call takes as arguments.
+    const checked = await classChecks(
+      app({
+        "src/components/one.tsx": unknownClassesFile("One"),
+        "src/components/two.tsx": unknownClassesFile("Two"),
+      })
+    );
+
+    expect(
+      ["src/components/one.tsx", "src/components/two.tsx"].map((file) => {
+        const found = checked.diagnostics.filter(
+          (problem) =>
+            problem.file === file &&
+            problem.rule === "design/no-unknown-classes"
+        );
+        return { count: found.length, last: found.at(-1)?.message };
+      })
+    ).toStrictEqual(
+      Array.from({ length: 2 }, () => ({
+        count: 101,
+        last: "And 98900 more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.",
+      }))
+    );
+    expect(checked.ok).toBeFalsy();
   });
 
   it("fails a raw colour and an arbitrary value, naming the theme's colours and the scale", async () => {

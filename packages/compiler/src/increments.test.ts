@@ -6,6 +6,7 @@ import {
   moduleRecordOf,
   pageIncrementKeys,
   pageSources,
+  recordText,
 } from "./increments.ts";
 import { buildFiles } from "./inputs.ts";
 import {
@@ -41,6 +42,39 @@ describe("records handed to a build", () => {
       otherFile: undefined,
       badCode: undefined,
     });
+  });
+});
+
+describe("a record as core keeps it", () => {
+  it("holds a file's class sites as they were, far within a Durable Object's 8 MB row at the App's limits", () => {
+    // A file of under 200,000 characters writes up to 99,000 classes on
+    // one kit component: as objects, each naming the component, 11 MB.
+    const button = {
+      name: "Button",
+      module: "@grasp-os/app-kit/components/button",
+    };
+    const record = {
+      path: "src/components/b.tsx",
+      code: "x".repeat(200_000),
+      app: [],
+      kit: [],
+      icons: [],
+      candidates: [],
+      calls: [],
+      classes: [
+        ...Array.from({ length: 99_000 }, (_, at) => ({
+          name: "q",
+          line: 3,
+          column: 100_000 + at,
+          component: button,
+        })),
+        { name: "flex", line: 4, column: 1 },
+      ],
+    };
+    const text = recordText(record);
+
+    expect(moduleRecordOf(JSON.parse(text), record.path)).toStrictEqual(record);
+    expect(new TextEncoder().encode(text).length).toBeLessThan(2_000_000);
   });
 });
 

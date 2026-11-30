@@ -519,6 +519,9 @@ const nearest = (
   return found;
 };
 
+/** How many unknown classes a file's findings name, each where it is, before a count. */
+const unknownPerFile = 100;
+
 /** How many of the theme's colours a message lists before a count. */
 const listedColors = 16;
 
@@ -648,7 +651,27 @@ export const classProblems = async (
     return [];
   }
   const design = await kitDesignSystem();
-  return sites.flatMap((site) =>
+  const found = sites.flatMap((site) =>
     problemsOf(file, site, readingOf(design, site.name), design, looked)
   );
+  const unknown = found.filter(
+    ({ rule }) => rule === "design/no-unknown-classes"
+  );
+  // The first ones each where it is, then how many more where the next
+  // is: a file within the App's limits can write 100,000 classes
+  // Tailwind doesn't know.
+  const rest = unknown.slice(unknownPerFile);
+  const [next] = rest;
+  if (next === undefined) {
+    return found;
+  }
+  const left = new Set(rest);
+  const { fix: _fix, ...where } = next;
+  return [
+    ...found.filter((problem) => !left.has(problem)),
+    {
+      ...where,
+      message: `And ${rest.length} more classes in this file that the kit's Tailwind doesn't know, so no CSS is generated for them.`,
+    },
+  ];
 };
