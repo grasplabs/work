@@ -258,6 +258,18 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
         { label: "Notes", arg: "description" },
         { label: "Show as", arg: "transparency" },
       ],
+      // Its ends are wall-clock times in one zone; it invites nobody, and
+      // has no all-day form.
+      shows: {
+        kind: "event",
+        title: ["summary"],
+        start: ["start", "dateTime"],
+        end: ["end", "dateTime"],
+        startTimeZone: ["start", "timeZone"],
+        endTimeZone: ["end", "timeZone"],
+        location: ["location"],
+        notes: ["description"],
+      },
     },
     handler: async (
       { calendarId, start, end, transparency = "opaque", ...rest },

@@ -1,5 +1,5 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -1166,6 +1166,56 @@ describe("the Google Workspace connector's calendar writes", () => {
         },
       },
       made: [[]],
+    });
+  });
+
+  it("hold an event and an email for the person to confirm, each shown as what it makes", async () => {
+    const connection = await connected();
+    const { person } = connection;
+    const inChat = agentFor(person.userId, "agent-chat", "interactive");
+    const held = async (action: string, input: Input) => {
+      await callAs(inChat, {
+        connectionId: connection.id,
+        action,
+        input,
+        resource: person.email,
+        idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+      });
+      const pending = await exports.default.listPendingActions(person, "grasp");
+      return pending.find((each) => each.action === action)?.description?.shows;
+    };
+    expect({
+      event: await held(
+        "calendar.calendars.events.create",
+        focusTime(person.email)
+      ),
+      email: await held("gmail.users.messages.send.create", {
+        userId: person.email,
+        subject: "Q4 forecast",
+        body: "Attached.",
+        to: ["controller@example.com"],
+      }),
+      sent: google.sent,
+    }).toStrictEqual({
+      event: {
+        kind: "event",
+        title: ["summary"],
+        start: ["start", "dateTime"],
+        end: ["end", "dateTime"],
+        startTimeZone: ["start", "timeZone"],
+        endTimeZone: ["end", "timeZone"],
+        location: ["location"],
+        notes: ["description"],
+      },
+      email: {
+        kind: "email",
+        to: ["to"],
+        cc: ["cc"],
+        bcc: ["bcc"],
+        subject: ["subject"],
+        body: ["body"],
+      },
+      sent: [],
     });
   });
 

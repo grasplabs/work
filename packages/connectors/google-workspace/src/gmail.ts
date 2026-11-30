@@ -484,7 +484,18 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     resource: "userId",
     scopes: [googleScope("gmail.send")],
     routes: [`POST ${send}`],
-    describe: { title: "Send an email", fields: outgoingFields },
+    describe: {
+      title: "Send an email",
+      fields: outgoingFields,
+      shows: {
+        kind: "email",
+        to: ["to"],
+        cc: ["cc"],
+        bcc: ["bcc"],
+        subject: ["subject"],
+        body: ["body"],
+      },
+    },
     handler: async (args, api, call) => {
       checkAddressed("userId", args.userId);
       return await api.post(send, {
