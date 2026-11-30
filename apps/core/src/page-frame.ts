@@ -1,8 +1,10 @@
 import {
   graphsOfModules,
+  kitFileBrotli,
   kitFileCode,
   kitFiles,
   kitPreviewFiles,
+  unbrotli,
 } from "@grasp-os/compiler";
 import {
   fromBase64Url,
@@ -978,8 +980,95 @@ const releaseKitFile = async (
   return code;
 };
 
+/**
+ * This release's kit files whose compressed twin (`kitFileBrotli`) this
+ * isolate checked, by name: true when it decompresses to the bytes the
+ * name is the hash of, and is served from then on; false when it doesn't
+ * or is missing, logged once, and never asked for again.
+ */
+const kitTwinChecked = new Map<string, boolean>();
+
+/**
+ * Whether `compressed` decompresses, no further than any file core
+ * serves, to the bytes kit file name `file` is the hash of.
+ */
+const isTwinOf = async (
+  compressed: ArrayBuffer,
+  file: string
+): Promise<boolean> => {
+  try {
+    const bytes = unbrotli(new Uint8Array(compressed), frameObjectMaxBytes);
+    return (await sha256HexOfBytes(bytes)) === file;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * This release's kit file `file` as the release compressed it with
+ * Brotli (`kitFileBrotli`): undefined for one not this release's, which
+ * has no twin, and for a twin that isn't its bytes compressed
+ * (`kitTwinChecked`). Checked as `releaseKitFile` checks the file: the
+ * static assets serve it as their platform decides, and a twin decoded or
+ * altered on the way would be cached for a year as code no browser can
+ * read.
+ */
+const releaseKitFileBrotli = async (
+  assets: Fetcher,
+  file: string
+): Promise<ArrayBuffer | undefined> => {
+  const checked = kitTwinChecked.get(file);
+  const release = await releaseKitFiles(assets);
+  if (checked === false || !release.has(file)) {
+    return undefined;
+  }
+  const compressed = await kitFileBrotli(assets, file);
+  if (checked === true) {
+    return compressed;
+  }
+  const twin = compressed !== undefined && (await isTwinOf(compressed, file));
+  kitTwinChecked.set(file, twin);
+  if (!twin) {
+    log.error("page_frame.kit_file_corrupt", { file, kept: "assets-brotli" });
+    return undefined;
+  }
+  return compressed;
+};
+
+/** One coding of an `Accept-Encoding` header, lowercased, and its weight (RFC 9110 12.5.3). */
+const acceptedCoding =
+  /^(?<coding>[^\s;]+)\s*(?:;\s*q=(?<weight>0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/u;
+
+/**
+ * Whether `request`'s client takes Brotli: `br`, or else `*`, at a weight
+ * above 0 in its `Accept-Encoding`; not without the header, as identity
+ * is always taken. Behind Cloudflare's edge the header may be the edge's
+ * own, which then decodes for a client that takes no Brotli ("Content
+ * compression", Cloudflare's Speed docs).
+ */
+const acceptsBrotli = (request: Request): boolean => {
+  const header = request.headers.get("accept-encoding") ?? "";
+  const weights = new Map(
+    header.split(",").flatMap((part) => {
+      const { coding, weight = "1" } =
+        acceptedCoding.exec(part.trim().toLowerCase())?.groups ?? {};
+      return coding === undefined ? [] : [[coding, Number(weight)] as const];
+    })
+  );
+  return (weights.get("br") ?? weights.get("*") ?? 0) > 0;
+};
+
 /** A year, as long as caches keep anything. */
 const kitFileMaxAge = 365 * 24 * 60 * 60;
+
+/** How core serves each of the kit's files, compressed or not. */
+const kitFileHeaders = {
+  "content-type": "text/javascript; charset=utf-8",
+  // A frame's origin is opaque, so its imports are cross-origin.
+  "access-control-allow-origin": "*",
+  "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
+  vary: "accept-encoding",
+};
 
 /**
  * A file of the kit, as a frame imports it (`/_kit/<hash>.js`), or null
@@ -996,15 +1085,31 @@ const kitFileMaxAge = 365 * 24 * 60 * 60;
  * starting core there isn't known, and an older release's file isn't
  * among them anyway. On-prem, core answers the same way, over its assets
  * Worker (on-prem/assets.ts).
+ *
+ * This release's files go as it compressed them to a client that takes
+ * Brotli (`releaseKitFileBrotli`), sent as they are (`encodeBody`), never
+ * compressed again; the browser checks their integrity against the bytes
+ * it decodes.
  */
 export const kitFileResponse = async (
   env: Env,
-  url: URL
+  request: Request
 ): Promise<Response | null> => {
+  const url = new URL(request.url);
   if (!url.pathname.startsWith(`${pageKitPath}/`)) {
     return null;
   }
   const file = kitFileAddress.exec(url.pathname)?.groups?.file;
+  const compressed =
+    file === undefined || !acceptsBrotli(request)
+      ? undefined
+      : await releaseKitFileBrotli(env.ASSETS, file);
+  if (compressed !== undefined) {
+    return new Response(compressed, {
+      headers: { ...kitFileHeaders, "content-encoding": "br" },
+      encodeBody: "manual",
+    });
+  }
   const released =
     file === undefined ? undefined : await releaseKitFile(env.ASSETS, file);
   const code =
@@ -1017,14 +1122,7 @@ export const kitFileResponse = async (
       headers: { "cache-control": "no-store" },
     });
   }
-  return new Response(code, {
-    headers: {
-      "content-type": "text/javascript; charset=utf-8",
-      // A frame's origin is opaque, so its imports are cross-origin.
-      "access-control-allow-origin": "*",
-      "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
-    },
-  });
+  return new Response(code, { headers: kitFileHeaders });
 };
 
 /** A kit file's Subresource Integrity: the SHA-256 its name is. */

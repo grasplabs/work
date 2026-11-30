@@ -10,14 +10,26 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 
+import { z } from "zod";
+
+import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
+import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
   mailIngressRequest,
   mailRejectedStatus,
@@ -25,6 +37,7 @@ import {
   signMail,
 } from "../packages/shared/src/mail-ingress.ts";
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
+import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
@@ -212,6 +225,68 @@ const frontendServed = async (origin: string): Promise<void> => {
   }
 };
 
+/**
+ * A file of the kit, as a frame imports it through core and the on-prem
+ * assets service: compressed as the release built it, under the length
+ * of what it built, to a client that takes Brotli, and as it is to one
+ * that doesn't, each decoding to the bytes its name is the hash of.
+ * Node's `fetch` decodes Brotli.
+ */
+const kitServed = async (origin: string): Promise<void> => {
+  const version = /"(?<version>[0-9a-f]+)"/u.exec(
+    readFileSync(
+      path.join(import.meta.dirname, "../packages/compiler/dist/version.js"),
+      "utf-8"
+    )
+  )?.groups?.version;
+  const release = path.join(
+    import.meta.dirname,
+    "../apps/web/dist",
+    compilerAssets.directory(version ?? "")
+  );
+  const [file = ""] = Object.values(
+    z
+      .object({ files: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(release, compilerAssets.kitFiles), "utf-8")
+        )
+      ).files
+  );
+  const twinBytes = statSync(
+    path.join(release, brotliTwinPath(kitFilePath(file)))
+  ).size;
+  for (const accept of ["gzip, deflate, br", "gzip, deflate"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const response = await fetch(new URL(`${pageKitPath}/${file}.js`, origin), {
+      headers: {
+        [routerSecretHeader]: ROUTER_SECRET,
+        "accept-encoding": accept,
+      },
+    });
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const encoding = response.headers.get("content-encoding");
+    const length = Number(response.headers.get("content-length"));
+    const served = {
+      named: createHash("sha256").update(bytes).digest("hex") === file,
+      encoding,
+      length:
+        encoding === "br" ? length === twinBytes : length === bytes.length,
+    };
+    const expected = {
+      named: true,
+      encoding: accept.includes("br") ? "br" : null,
+      length: true,
+    };
+    if (!response.ok || JSON.stringify(served) !== JSON.stringify(expected)) {
+      throw new Error(
+        `the kit's file ${file} for ${accept}: core answered ${String(response.status)} ${JSON.stringify(served)}`
+      );
+    }
+  }
+};
+
 // Everything from here runs inside the scope that stops the sandbox
 // supervisor and core and removes `out`, however the run ends.
 let sandbox: SandboxSupervisor | undefined;
@@ -269,11 +344,12 @@ try {
     console.warn(`known on-prem gap: ${why}`);
   }
   await frontendServed(`http://127.0.0.1:${PORT}`);
+  await kitServed(`http://127.0.0.1:${PORT}`);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
   console.info(
     excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend, and it takes signed mail"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend, and it takes signed mail"
+      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, and it takes signed mail"
+      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, and it takes signed mail"
   );
 } finally {
   server?.kill();

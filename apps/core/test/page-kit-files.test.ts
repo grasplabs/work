@@ -1,3 +1,6 @@
+import { brotliCompressSync } from "node:zlib";
+
+import { kitFileBrotli, kitFiles, unbrotli } from "@grasp-os/compiler";
 import {
   fromHex,
   sha256Hex,
@@ -10,11 +13,16 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealedPage } from "../src/app-releases.ts";
 import { derivedHmacKey } from "../src/derived-keys.ts";
-import { frameAccess, kitFileResponse, stageFrame } from "../src/page-frame.ts";
+import {
+  frameAccess,
+  frameObjectMaxBytes,
+  kitFileResponse,
+  stageFrame,
+} from "../src/page-frame.ts";
 import { pageArtifact } from "../src/pages.ts";
 import { testApp } from "./app-definitions.ts";
 import { rewritePages } from "./app-releases-harness.ts";
@@ -43,6 +51,12 @@ import { signedInApi } from "./sign-in.ts";
 //   there: kept again from the build's own code at the build's next open,
 //   so the page starts again.
 // - Anything else under the kit's path: a 404 no cache keeps.
+// - This release's file compressed as the release built it, to a browser
+//   that takes Brotli: its twin decoded or altered on the way from the
+//   static assets, or other bytes there, served for a year as code no
+//   browser can read. Checked once per isolate, and served as it is
+//   otherwise, logged once, the twin never asked for again; a file not
+//   this release's has no twin to ask for.
 // - A file of the kit's an App or a person's data could reach: none, a
 //   file is code alone, and needs no token or session.
 // - An older release's file gone with its release, under a frame of a
@@ -103,8 +117,19 @@ const staged = async (code: string): Promise<string> => {
   return artifact;
 };
 
+/**
+ * A static assets' answer: `body` as `type`, or, for no file, the
+ * frontend's page, as a path that names none is answered.
+ */
+const assetAnswer = (body: BodyInit | undefined, type: string): Response =>
+  body === undefined
+    ? new Response("<!doctype html>", {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      })
+    : new Response(body, { headers: { "content-type": type } });
+
 describe("the kit's files", { timeout: 60_000 }, () => {
-  it("are served to anyone, kept by any cache for a year, as the bytes their address and the frame's integrity name", async () => {
+  it("are served to anyone, kept by any cache for a year, as the bytes their address and the frame's integrity name, compressed as the release built them to a browser that takes Brotli", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Kit files" });
     await release(builder, app, files);
@@ -119,8 +144,23 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         const response = await routed(pathOf(address));
         const bytes = new Uint8Array(await response.arrayBuffer());
         const file = kitFileOf(address);
+        // As a browser asks; `fetch` decodes what it gets, once.
+        const compressed = await routed(pathOf(address), {
+          "accept-encoding": "gzip, deflate, br, zstd",
+        });
         return {
+          compressed: {
+            status: compressed.status,
+            encoding: compressed.headers.get("content-encoding"),
+            vary: compressed.headers.get("vary"),
+            named:
+              (await sha256HexOfBytes(
+                new Uint8Array(await compressed.arrayBuffer())
+              )) === file,
+          },
           status: response.status,
+          encoding: response.headers.get("content-encoding"),
+          vary: response.headers.get("vary"),
           cache: response.headers.get("cache-control"),
           cors: response.headers.get("access-control-allow-origin"),
           type: response.headers.get("content-type"),
@@ -136,7 +176,15 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     expect(addresses.length).toBeGreaterThan(1);
     expect(served).toStrictEqual(
       addresses.map(() => ({
+        compressed: {
+          status: 200,
+          encoding: "br",
+          vary: "accept-encoding",
+          named: true,
+        },
         status: 200,
+        encoding: null,
+        vary: "accept-encoding",
         cache: "public, max-age=31536000, immutable",
         cors: "*",
         type: "text/javascript; charset=utf-8",
@@ -246,7 +294,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         async (name) =>
           await kitFileResponse(
             served,
-            new URL(`https://core${pageKitPath}/${name}.js`)
+            new Request(`https://core${pageKitPath}/${name}.js`)
           )
       )
     );
@@ -255,6 +303,150 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       kept: kept?.status,
       broken: [broken?.status, broken?.headers.get("cache-control")],
     }).toStrictEqual({ kept: 200, broken: [404, "no-store"] });
+  });
+
+  it("sends this release's file as its twin's bytes, as they are, to a client whose Accept-Encoding takes Brotli, and as it is to any other", async () => {
+    const { files: listed } = await kitFiles(env.ASSETS);
+    const file = Object.values(listed)[0] ?? "";
+    const twin = new Uint8Array(
+      (await kitFileBrotli(env.ASSETS, file)) ?? new ArrayBuffer(0)
+    );
+    // What each client is sent: the twin as it is, or the file.
+    const sent = async (accept?: string): Promise<string> => {
+      const response = await kitFileResponse(
+        env,
+        new Request(`https://core${pageKitPath}/${file}.js`, {
+          headers: accept === undefined ? {} : { "accept-encoding": accept },
+        })
+      );
+      const bytes = new Uint8Array((await response?.arrayBuffer()) ?? []);
+      const encoding = response?.headers.get("content-encoding");
+      const vary = response?.headers.get("vary");
+      if (encoding === "br") {
+        const same =
+          bytes.byteLength === twin.byteLength &&
+          bytes.every((byte, at) => byte === twin[at]);
+        return same ? `twin, vary ${vary}` : "other bytes";
+      }
+      const named = (await sha256HexOfBytes(bytes)) === file;
+      return named ? `file, vary ${vary}` : "other bytes";
+    };
+    const decoded = unbrotli(twin, frameObjectMaxBytes);
+    const taken = ["br", "gzip, BR;q=0.5", "*", "identity, *;q=0.001"];
+    const notTaken = [undefined, "", "gzip", "br;q=0, *", "*;q=0", "br;q=2"];
+
+    expect({
+      twin: (await sha256HexOfBytes(decoded)) === file,
+      taken: await Promise.all(taken.map(sent)),
+      notTaken: await Promise.all(notTaken.map(sent)),
+    }).toStrictEqual({
+      twin: true,
+      taken: taken.map(() => "twin, vary accept-encoding"),
+      notTaken: notTaken.map(() => "file, vary accept-encoding"),
+    });
+  });
+
+  it("serves this release's file as it is, logged once and its twin never asked for again, when the twin isn't its bytes compressed, and asks for no twin of a file not this release's", async () => {
+    const code = [
+      "export const notBrotli = 1;\n",
+      "export const otherBytes = 1;\n",
+      "export const unlisted = 1;\n",
+    ];
+    const [notBrotli = "", otherBytes = "", unlisted = ""] = await Promise.all(
+      code.map(async (text) => await sha256Hex(text))
+    );
+    const codeOf = new Map([
+      [notBrotli, code[0]],
+      [otherBytes, code[1]],
+      [unlisted, code[2]],
+    ]);
+    const twinOf = new Map([
+      [notBrotli, new TextEncoder().encode(code[0])],
+      [otherBytes, brotliCompressSync("export const otherBytes = 2;\n")],
+    ]);
+    const listing = JSON.stringify({
+      version: "twins",
+      files: { "kit~notBrotli": notBrotli, "kit~otherBytes": otherBytes },
+      lazy: [],
+    });
+    // The release's static assets.
+    const twinsAsked: string[] = [];
+    const assets: Fetcher = {
+      fetch: async (input) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input)
+        );
+        const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+        if (name.endsWith(".json")) {
+          return await Promise.resolve(
+            assetAnswer(listing, "application/json")
+          );
+        }
+        if (name.endsWith(".js.br")) {
+          const file = name.slice(0, -".js.br".length);
+          twinsAsked.push(file);
+          return await Promise.resolve(
+            assetAnswer(twinOf.get(file), "application/octet-stream")
+          );
+        }
+        return await Promise.resolve(
+          assetAnswer(
+            codeOf.get(name.slice(0, -".js".length)),
+            "text/javascript; charset=utf-8"
+          )
+        );
+      },
+      connect: (address, options) => env.ASSETS.connect(address, options),
+    };
+    const asked = [notBrotli, otherBytes, unlisted];
+    const served = async () =>
+      await Promise.all(
+        asked.map(async (file) => {
+          const response = await kitFileResponse(
+            { ...env, ASSETS: assets },
+            new Request(`https://core${pageKitPath}/${file}.js`, {
+              headers: { "accept-encoding": "br" },
+            })
+          );
+          return {
+            status: response?.status,
+            encoding: response?.headers.get("content-encoding"),
+            code: await response?.text(),
+          };
+        })
+      );
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    const first = await served();
+    const again = await served();
+    const logs = logged.mock.calls.map(([fields]: unknown[]) =>
+      JSON.stringify(fields)
+    );
+    logged.mockRestore();
+
+    const plain = code.map((text) => ({
+      status: 200,
+      encoding: null,
+      code: text,
+    }));
+    expect({
+      first,
+      again,
+      twinsAsked: twinsAsked.toSorted(),
+      logs: logs.toSorted(),
+    }).toStrictEqual({
+      first: plain,
+      again: plain,
+      twinsAsked: [notBrotli, otherBytes].toSorted(),
+      logs: [notBrotli, otherBytes]
+        .map((file) =>
+          JSON.stringify({
+            event: "page_frame.kit_file_corrupt",
+            file,
+            kept: "assets-brotli",
+          })
+        )
+        .toSorted(),
+    });
   });
 
   it("keeps a build's kit files alone, nothing else its code holds", async () => {

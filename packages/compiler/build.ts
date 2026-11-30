@@ -55,6 +55,7 @@ import {
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
 import { serverSdkImports } from "./src/app-code.ts";
+import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
@@ -2505,7 +2506,7 @@ const buildAppCompiler = async (
     [compilerAssets.kit]: kitJson,
     [compilerAssets.kitFiles]: JSON.stringify(kitFiles),
     [compilerAssets.kitPreviewFiles]: JSON.stringify(kitPreviewFiles),
-    ...kitChunkFiles(kitBuild, previewKitBuild),
+    ...(await withBrotliTwins(kitChunkFiles(kitBuild, previewKitBuild))),
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.packageBuilder]: packageBuilder,
