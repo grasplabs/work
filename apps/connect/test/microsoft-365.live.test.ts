@@ -17,8 +17,8 @@
  *   vp test run --project @grasp-os/connect test/microsoft-365.live.test.ts
  *
  * Add M365_SMOKE_WRITES=1 to also create a draft in the mailbox, try to
- * move it to a folder of another mailbox (refused), and move it to Deleted
- * Items. A move works only in the user's own mailbox, so for the writes
+ * move it to a folder of another mailbox and to Deleted Items (both
+ * refused), and move it to the archive. A move works only in the user's own mailbox, so for the writes
  * M365_SMOKE_MAILBOX must be the user's own. M365_SMOKE_FOREIGN_FOLDER
  * names that other folder: say, a shared mailbox's Inbox's ID. Never point
  * it at a client's tenant.
@@ -107,7 +107,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
   });
 
   it.runIf(config?.M365_SMOKE_WRITES === "1")(
-    "creates a draft, and moves it to Deleted Items but not another mailbox",
+    "creates a draft, and moves it to the archive, but not to another mailbox or to Deleted Items",
     async () => {
       const id = await connection();
       const mailbox = config?.M365_SMOKE_MAILBOX ?? "";
@@ -139,12 +139,28 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
           )
         )
       ).resolves.toBe("connect.action_failed");
+      // Deleted Items deletes what is moved there: refused.
+      await expect(
+        outcome(
+          run(
+            id,
+            "users.messages.move.create",
+            {
+              mailbox,
+              message: String(draft.id),
+              destinationId: "deleteditems",
+            },
+            mailbox,
+            `${key}:move-deleted`
+          )
+        )
+      ).resolves.toBe("connect.action_failed");
       // Still where it was: the move below starts from the same ID.
       await expect(
         run(
           id,
           "users.messages.move.create",
-          { mailbox, message: String(draft.id), destinationId: "deleteditems" },
+          { mailbox, message: String(draft.id), destinationId: "archive" },
           mailbox,
           `${key}:move`
         )

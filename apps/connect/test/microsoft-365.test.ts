@@ -7,6 +7,7 @@ import { outcome } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
+  deletingFolders,
   categoriesSkipToken,
   endlessAttachments,
   foreignFolderId,
@@ -640,10 +641,17 @@ describe("the Microsoft 365 connector's mail tools", () => {
     await expect(move("archive", "run-7:move-invoice")).resolves.toStrictEqual(
       first
     );
-    // The destination is looked up in the person's own mailbox, and the
-    // message moved to the folder it names there.
+    // The destination is looked up in the person's own mailbox, with the
+    // folders that delete what is moved there, and the message moved to
+    // the folder it names.
     expect(requests()).toMatchObject([
       { method: "GET", path: `${ownPath}/mailFolders/archive` },
+      { method: "GET", path: `${ownPath}/mailFolders/deleteditems` },
+      { method: "GET", path: `${ownPath}/mailFolders/junkemail` },
+      {
+        method: "GET",
+        path: `${ownPath}/mailFolders/recoverableitemsdeletions`,
+      },
       {
         method: "POST",
         path: `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
@@ -655,6 +663,39 @@ describe("the Microsoft 365 connector's mail tools", () => {
       toolError(move(foreignFolderId, "run-7:move-away"))
     ).resolves.toMatchObject({ error: { code: "not_found" } });
     expect(writesOf("POST")).toHaveLength(1);
+  });
+
+  it("never move an email to a folder that deletes it, by its well-known name or its ID", async () => {
+    const { connection, own } = await connectedOwn();
+    const destinations = [
+      "deleteditems",
+      "DeletedItems",
+      " junkemail",
+      "recoverableitemsdeletions",
+      ...Object.values(deletingFolders).map(({ id }) => id),
+    ];
+    const refusals = await Promise.all(
+      destinations.map(
+        async (destinationId) =>
+          await toolError(
+            call(
+              connection,
+              "users.messages.move.create",
+              { mailbox: own, message: messageId(own, 1), destinationId },
+              { resource: own, idempotencyKey: crypto.randomUUID() }
+            )
+          )
+      )
+    );
+    const deleting = {
+      error: {
+        code: "invalid",
+        message:
+          "Moving an email to Deleted Items or Junk Email deletes it: no move does that",
+      },
+    };
+    expect(refusals).toStrictEqual(destinations.map(() => deleting));
+    expect(writesOf("POST")).toStrictEqual([]);
   });
 
   it("move an email only when it and its folder are the ones the card shows", async () => {

@@ -73,6 +73,50 @@ const requireShown = async (
   }
 };
 
+/**
+ * The well-known folders a message moved to is deleted from: Deleted
+ * Items and Junk Email, which Outlook empties, and the recoverable items'
+ * deletions, which it purges. Moving there is deleting, which Grasp never
+ * does: by any of these names or their IDs, the move is refused.
+ */
+const deletingFolders: readonly string[] = [
+  "deleteditems",
+  "junkemail",
+  "recoverableitemsdeletions",
+];
+
+const Folder = v.object({
+  id: v.string(),
+  displayName: v.string().nullable().optional(),
+});
+
+const deletes = () =>
+  new ToolError(
+    "Moving an email to Deleted Items or Junk Email deletes it: no move does that",
+    { code: "invalid" }
+  );
+
+/** The ID of `inMailbox`'s folder `folder` names, or null if it has none. */
+const folderIdOf = async (
+  api: Api,
+  inMailbox: string,
+  folder: string
+): Promise<string | null> => {
+  try {
+    const { id } = await api.get(folderRoute, {
+      path: { mailbox: inMailbox, folder },
+      query: { $select: "id" },
+      returns: Folder,
+    });
+    return id;
+  } catch (error) {
+    if (error instanceof ToolError && error.details?.code === "not_found") {
+      return null;
+    }
+    throw error;
+  }
+};
+
 /** A moved message: its new ID, and the folder it is in now. */
 const Moved = v.object({
   id: v.string(),
@@ -133,7 +177,7 @@ const requireKnownCategories = async (
 export const mailSortingTools = {
   "users.messages.move.create": tool({
     description:
-      "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive). The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
+      "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), never to Deleted Items, Junk Email or the recoverable items, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
     readOnly: false,
     reach: "own",
     resource: "mailbox",
@@ -164,6 +208,10 @@ export const mailSortingTools = {
       { mailbox: inMailbox, message, destinationId, folderName, ...shown },
       api
     ) => {
+      // A well-known name Graph reads in any case, and with spaces around.
+      if (deletingFolders.includes(destinationId.trim().toLowerCase())) {
+        throw deletes();
+      }
       await requireShown(api, { mailbox: inMailbox, message }, shown);
       // The destination is looked up in the same mailbox first, and the
       // message moved to the folder that names: a folder of another
@@ -171,15 +219,22 @@ export const mailSortingTools = {
       const folder = await api.get(folderRoute, {
         path: { mailbox: inMailbox, folder: destinationId },
         query: { $select: "id,displayName" },
-        returns: v.object({
-          id: v.string(),
-          displayName: v.string().nullable().optional(),
-        }),
+        returns: Folder,
       });
       if (folderName !== undefined && folder.displayName !== folderName) {
         throw new ToolError("That folder isn't the one the card names", {
           code: "invalid",
         });
+      }
+      // The deleting folders by their IDs, as this mailbox has them: a
+      // destination named by its ID is one of them all the same.
+      const deleting = await Promise.all(
+        deletingFolders.map(
+          async (name) => await folderIdOf(api, inMailbox, name)
+        )
+      );
+      if (deleting.includes(folder.id)) {
+        throw deletes();
       }
       return await api.post(moveRoute, {
         path: { mailbox: inMailbox, message },

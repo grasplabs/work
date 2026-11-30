@@ -359,16 +359,48 @@ export const archiveFolderId =
 export const foreignFolderId =
   "AQMkADCeoMailboxFolderAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
-/** `GET /mailFolders/{id}`: the Archive folder by name or ID, else none. */
-export const mailFolder = (id: string) =>
-  id === "archive" || id === archiveFolderId
-    ? {
+/**
+ * The well-known folders a message moved to is deleted from, by their
+ * well-known names: their IDs, and the names Outlook shows them by.
+ */
+export const deletingFolders = {
+  deleteditems: {
+    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADDeleted=",
+    displayName: "Deleted Items",
+  },
+  junkemail: {
+    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADJunk=",
+    displayName: "Junk Email",
+  },
+  recoverableitemsdeletions: {
+    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADRecoverable=",
+    displayName: "Deletions",
+  },
+} as const;
+
+const folders = [
+  { name: "archive", id: archiveFolderId, displayName: "Archive" },
+  ...Object.entries(deletingFolders).map(([name, folder]) => ({
+    name,
+    ...folder,
+  })),
+];
+
+/**
+ * `GET /mailFolders/{id}`: the Archive folder and the deleting ones, by
+ * well-known name or ID, else none.
+ */
+export const mailFolder = (id: string) => {
+  const found = folders.find((each) => each.name === id || each.id === id);
+  return found === undefined
+    ? undefined
+    : {
         "@odata.context":
           "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName)/$entity",
-        id: archiveFolderId,
-        displayName: "Archive",
-      }
-    : undefined;
+        id: found.id,
+        displayName: found.displayName,
+      };
+};
 
 /** What `POST /messages/{id}/move` returns: the message, with a new ID. */
 export const moved = (mailbox: string, n: number) => ({
