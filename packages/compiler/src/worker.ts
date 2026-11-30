@@ -50,6 +50,7 @@ import {
   importError,
   codeImportError,
   typeFileError,
+  PackageImportError,
   rewriteAppCodeImports,
   rewriteCodeImports,
   generatedWorkflowCode,
@@ -242,6 +243,23 @@ const referenceErrors = (
   });
 
 /**
+ * An import of an approved package `file` makes that its built module
+ * refused (`PackageImportError`), where the source first imports it.
+ */
+const packageImportProblem = (
+  file: string,
+  { message, specifier }: PackageImportError,
+  imports: readonly ImportSite[]
+): Diagnostic => {
+  const line = imports.find((site) => site.specifier === specifier)?.line;
+  return problem(
+    "imports",
+    message,
+    line === undefined ? { file } : { file, line }
+  );
+};
+
+/**
  * Compiles one App file, with what it imports, or says why it can't be:
  * with `refresh`, for a preview, instrumented for React Fast Refresh. A
  * file the parser refuses is added to `unparsed`, and one whose compiled
@@ -312,7 +330,14 @@ const compileFile = (
     icons: new Set(),
   };
   try {
-    const code = rewriteImports(transformed.code, path, files, kit, imported);
+    const code = rewriteImports(
+      transformed.code,
+      path,
+      files,
+      kit,
+      imported,
+      bundled
+    );
     const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
     if (!refresh) {
       return { code, imported, calls, classes };
@@ -325,6 +350,9 @@ const compileFile = (
       classes,
     };
   } catch (error) {
+    if (error instanceof PackageImportError) {
+      return { errors: [packageImportProblem(path, error, imports)], calls };
+    }
     // An import only the compiled code makes, refused: its JSX runtime.
     untyped.add(path);
     return {
@@ -1087,13 +1115,17 @@ const compileAppCodeFile = (
   }
   try {
     // Pointing imports elsewhere changes no line, so the map holds.
-    const code = rewriteAppCodeImports(compiled, path, files);
+    const code = rewriteAppCodeImports(compiled, path, files, bundled);
     return {
       code: map === undefined ? code : `${code}\n//# sourceMappingURL=${map}\n`,
     };
   } catch (error) {
     return {
-      errors: [problem("imports", messageOf(error), { file: path })],
+      errors: [
+        error instanceof PackageImportError
+          ? packageImportProblem(path, error, imports)
+          : problem("imports", messageOf(error), { file: path }),
+      ],
     };
   }
 };
@@ -1240,9 +1272,8 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
   // The App's approved packages, bundled by core for its isolate, which
   // has no network: each loads as a module of the build, by flat name.
-  const packages = packageModulesByName(
-    bundledPackagesOf(files[packageModulesFile])
-  );
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
   const errors: Diagnostic[] = [];
@@ -1253,7 +1284,10 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
         source,
         known,
         new Set(),
-        new Set(Object.keys(files))
+        new Set(Object.keys(files)),
+        [],
+        [],
+        approved
       );
       if ("code" in result) {
         modules[appModuleName(path)] = result.code;

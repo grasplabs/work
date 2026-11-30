@@ -1,3 +1,4 @@
+import { moduleExportNameOf, wholeEntry } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
 import type { Import } from "es-module-lexer/js";
 
@@ -10,6 +11,7 @@ import {
   kitPeers,
   ownEntry,
   packageModuleIn,
+  packageModulePrefix,
   packageRefusal,
   pageDataModel,
   pageIcons,
@@ -65,31 +67,42 @@ interface Edit {
   text: string;
 }
 
+/** What an import is pointed at: a module, or a statement in its place. */
+type Pointed = string | { statement: string };
+
+/** An import of a module in compiled code: what es-module-lexer finds but `import.meta`. */
+type ModuleImport = Exclude<Import, { type: "import-meta" }>;
+
 /**
  * `code`, a module oxc's transform made, with its imports pointed
  * elsewhere, as es-module-lexer finds them: each import's specifier
- * replaced by what `moduleFor` answers for it, which throws for one that
- * isn't allowed, or the whole statement by what `statement` answers, when
- * it answers one. Every specifier goes in quoted (`JSON.stringify`),
- * quotes and all, so nothing a name holds reads as code.
+ * replaced by the module `point` answers for it, which throws for one
+ * that isn't allowed, or the whole statement by the statement it answers.
+ * Every specifier goes in quoted (`JSON.stringify`), quotes and all, so
+ * nothing a name holds reads as code.
  */
 const pointImports = (
   code: string,
-  moduleFor: (specifier: string | undefined) => string,
-  statement?: (site: Import) => string | undefined
+  point: (site: ModuleImport) => Pointed
 ): string => {
   const [imports] = parse(code);
   const edits = imports.flatMap((site): Edit[] => {
     if (site.type === "import-meta") {
       return [];
     }
-    const replaced = statement?.(site);
-    if (replaced !== undefined) {
-      return [{ start: site.importStart, end: site.importEnd, text: replaced }];
+    const pointed = point(site);
+    if (typeof pointed !== "string") {
+      return [
+        {
+          start: site.importStart,
+          end: site.importEnd,
+          text: pointed.statement,
+        },
+      ];
     }
     // An `import()`'s span is its argument, quotes and all; a static
     // import's, the specifier's text alone, between its quotes.
-    const quoted = JSON.stringify(moduleFor(site.specifier));
+    const quoted = JSON.stringify(pointed);
     return site.type === "dynamic"
       ? [{ start: site.start, end: site.end, text: quoted }]
       : [{ start: site.start - 1, end: site.end + 1, text: quoted }];
@@ -101,6 +114,155 @@ const pointImports = (
     at = end;
   }
   return text + code.slice(at);
+};
+
+/**
+ * Why an import of an approved package's entry is refused: it takes what
+ * the entry's built module doesn't export. Said where the source imports
+ * `specifier`.
+ */
+export class PackageImportError extends Error {
+  override name = "PackageImportError";
+  readonly specifier: string;
+
+  constructor(message: string, specifier: string) {
+    super(message);
+    this.specifier = specifier;
+  }
+}
+
+/** The names each entry's built module exports, read once a build. */
+const builtExports = new WeakMap<BundledPackages, Map<string, Set<string>>>();
+
+/** The names the module `bundled` built for `entry` exports. */
+const exportsOfEntry = (
+  bundled: BundledPackages,
+  entry: string
+): ReadonlySet<string> => {
+  const read = builtExports.get(bundled) ?? new Map<string, Set<string>>();
+  builtExports.set(bundled, read);
+  const known = read.get(entry);
+  if (known !== undefined) {
+    return known;
+  }
+  const code = Object.hasOwn(bundled.modules, entry)
+    ? bundled.modules[entry]
+    : undefined;
+  const names = new Set(
+    parse(code ?? "")[1].flatMap((each) =>
+      each.type === "reexport-all" ? [] : [each.name]
+    )
+  );
+  read.set(entry, names);
+  return names;
+};
+
+/**
+ * An import of an approved package's entry (`site` of `code`), held to
+ * the names its built module (`module`, built down to what the App takes
+ * of it) exports, and pointed at it: a name it doesn't export is refused
+ * here, never left to fail in a page or an isolate. The whole of a
+ * CommonJS entry (its `*` export, the package builder's) stands in for
+ * its namespace, as Vite's interop gives one: an `import * as`, an
+ * `export * as` and an `import()` of it take that; an `export *` of it is
+ * refused, as its names are only known once it runs. Undefined when only
+ * the specifier changes.
+ */
+const packageStatement = (
+  code: string,
+  site: Import,
+  module: string,
+  bundled: BundledPackages
+): string | undefined => {
+  const specifier = site.specifier ?? "";
+  const exported = exportsOfEntry(bundled, specifier);
+  // Said by the package builder, never read off the names: an ES module
+  // may call one of its own exports `"*"`.
+  const whole = bundled.commonJs.has(specifier);
+  if (site.type === "dynamic") {
+    return whole
+      ? `import(${JSON.stringify(module)}).then((m)=>m[${JSON.stringify(wholeEntry)}])`
+      : undefined;
+  }
+  const [read] = children(
+    parsed("statement.js", code.slice(site.importStart, site.importEnd))
+      ?.program,
+    "body"
+  );
+  if (read?.type === "ExportAllDeclaration") {
+    const as = moduleExportNameOf(child(read, "exported"));
+    if (!whole) {
+      return undefined;
+    }
+    if (as === undefined) {
+      throw new PackageImportError(
+        `export * can't re-export "${specifier}": it is a CommonJS package, whose names are known only once it runs. Re-export each name instead, as export { name } from "${specifier}".`,
+        specifier
+      );
+    }
+    return `export{${JSON.stringify(wholeEntry)} as ${JSON.stringify(as)}}from${JSON.stringify(module)}`;
+  }
+  const specifiers = children(read, "specifiers");
+  // [the name taken, what it is called here]
+  const taken = specifiers.map((each): [string, string] => {
+    const local = moduleExportNameOf(child(each, "local")) ?? "";
+    if (each.type === "ImportDefaultSpecifier") {
+      return ["default", local];
+    }
+    if (each.type === "ImportNamespaceSpecifier") {
+      return [wholeEntry, local];
+    }
+    return each.type === "ExportSpecifier"
+      ? [local, moduleExportNameOf(child(each, "exported")) ?? local]
+      : [moduleExportNameOf(child(each, "imported")) ?? "", local];
+  });
+  // Every name taken by name, `"*"` included (`import { "*" as all }`),
+  // which only the CommonJS stand-in exports; a namespace import of an ES
+  // module is the module itself.
+  const byName = taken.filter(
+    (_, at) => specifiers[at]?.type !== "ImportNamespaceSpecifier"
+  );
+  for (const [name] of byName) {
+    if (name === "default" && !exported.has(name)) {
+      throw new PackageImportError(
+        `"${specifier}" has no default export: import its names instead, as import { name } from "${specifier}".`,
+        specifier
+      );
+    }
+    if (!exported.has(name)) {
+      throw new PackageImportError(
+        `"${specifier}" doesn't export "${name}": import only what it exports, and check the name's spelling and case.`,
+        specifier
+      );
+    }
+  }
+  // Only an `import * as` of the stand-in changes more than its specifier:
+  // the stand-in's namespace is its `"*"` export.
+  if (
+    !whole ||
+    read?.type !== "ImportDeclaration" ||
+    !specifiers.some((each) => each.type === "ImportNamespaceSpecifier")
+  ) {
+    return undefined;
+  }
+  return `import{${taken.map(([name, local]) => `${JSON.stringify(name)} as ${local}`).join(",")}}from${JSON.stringify(module)}`;
+};
+
+/**
+ * `site` of `code`, an import pointed at `module`: held to what the
+ * module exports when it is an approved package's (`packageStatement`).
+ */
+const pointedAt = (
+  code: string,
+  site: ModuleImport,
+  module: string,
+  bundled: BundledPackages | undefined
+): Pointed => {
+  const statement =
+    bundled === undefined || !module.startsWith(packageModulePrefix)
+      ? undefined
+      : packageStatement(code, site, module, bundled);
+  return statement === undefined ? module : { statement };
 };
 
 /** Why an import of icons can't be read: it names none of them. */
@@ -471,14 +633,17 @@ const compilerRuntime = "react/compiler-runtime";
  * It reads compiled code, so it also sees the imports the React Compiler
  * and the JSX transform added, which the check of the source can't: a
  * `@jsxImportSource` comment, for one, makes JSX import from any package.
- * Anything that isn't the kit or the App's own files throws.
+ * Anything that isn't the kit or the App's own files throws, and so does
+ * a name an approved package's module (`bundled`) doesn't export
+ * (`packageStatement`).
  */
 export const rewriteImports = (
   code: string,
   file: string,
   files: ReadonlySet<string>,
   kit: Kit,
-  imported: ModuleImports
+  imported: ModuleImports,
+  bundled?: BundledPackages
 ): string => {
   const allowed = new Set([...kit.imports, compilerRuntime]);
   const kitModule = (module: string): string => {
@@ -531,10 +696,15 @@ export const rewriteImports = (
     imported.app.add(module);
     return module;
   };
-  return pointImports(code, moduleFor, (site) =>
+  return pointImports(code, (site) =>
     site.type === "static" && site.specifier === "lucide-react"
-      ? iconStatement(code.slice(site.importStart, site.importEnd), icon)
-      : undefined
+      ? {
+          statement: iconStatement(
+            code.slice(site.importStart, site.importEnd),
+            icon
+          ),
+        }
+      : pointedAt(code, site, moduleFor(site.specifier), bundled)
   );
 };
 
@@ -550,7 +720,7 @@ export const rewritePackageImports = (
   kit: Kit,
   imported: ModuleImports
 ): string =>
-  pointImports(code, (specifier) => {
+  pointImports(code, ({ specifier }) => {
     // React's alone, as the package builder leaves only those out: any
     // other of the kit's modules (its `createLucideIcon` as
     // `lucide-react`) is no package's whole.
@@ -692,7 +862,7 @@ export const rewriteCodeImports = (
   file: string,
   files: ReadonlySet<string>
 ): string =>
-  pointImports(code, (specifier) => {
+  pointImports(code, ({ specifier }) => {
     const error = codeImportError(kind, { specifier }, file, files);
     if (error !== undefined || specifier === undefined) {
       throw new Error(error);
@@ -708,17 +878,19 @@ export const rewriteCodeImports = (
 /**
  * Points the imports of a compiled file of an App's server code of spec
  * 8's layout (app-code.ts) at flat module names, throwing on any its kind
- * can't import.
+ * can't import, and on a name an approved package's module (`bundled`)
+ * doesn't export (`packageStatement`).
  */
 export const rewriteAppCodeImports = (
   code: string,
   file: string,
-  files: ReadonlySet<string>
+  files: ReadonlySet<string>,
+  bundled?: BundledPackages
 ): string =>
-  pointImports(code, (specifier) => {
-    const resolved = appCodeImport(file, specifier, files);
+  pointImports(code, (site) => {
+    const resolved = appCodeImport(file, site.specifier, files);
     if ("error" in resolved) {
       throw new Error(resolved.error);
     }
-    return resolved.module;
+    return pointedAt(code, site, resolved.module, bundled);
   });

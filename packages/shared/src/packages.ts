@@ -389,6 +389,36 @@ export const graspLockHash = async ({
   ...graph
 }: GraspLock): Promise<string> => await sha256Hex(canonicalJson(graph));
 
+/**
+ * What an App's code takes of each approved entry it imports, by entry,
+ * sorted: the names it imports or re-exports by name, `default`, and `*`
+ * where it takes the entry whole (`import * as`, `export *`, `import()`),
+ * as no name says what it reads. An entry imported for its side effects
+ * alone takes none; one nobody imports isn't listed. The builder builds
+ * each entry down to these, as the bundler's tree shaking does for an App
+ * bundled whole.
+ */
+export type PackageImports = Readonly<Record<string, readonly string[]>>;
+
+/** What `PackageImports` names for a whole entry: every name. */
+export const wholeEntry = "*";
+
+/**
+ * The text of a name an import or export statement takes or gives, as an
+ * ESTree `ModuleExportName` holds it: an identifier's name, or a string's
+ * value (`export { a as "b" }`); undefined for any other node.
+ */
+export const moduleExportNameOf = (node: unknown): string | undefined => {
+  if (typeof node !== "object" || node === null) {
+    return undefined;
+  }
+  const name: unknown =
+    Reflect.get(node, "type") === "Literal"
+      ? Reflect.get(node, "value")
+      : Reflect.get(node, "name");
+  return typeof name === "string" ? name : undefined;
+};
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;
@@ -405,6 +435,8 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
+    commonJs: z.array(packageEntrySchema),
   }),
   z.strictObject({
     ok: z.literal(false),
