@@ -1,3 +1,4 @@
+import { buildFiles } from "@grasp-os/compiler";
 import type { SavedBuild } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
@@ -5,17 +6,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealRelease } from "../src/app-releases.ts";
 import { buildPages, versionPages } from "../src/pages.ts";
-import { buildOnSave, draftLintBuild } from "../src/save-builds.ts";
+import { savedBuild } from "../src/save-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// Saving an App's files builds them at once, so its pages open without
-// building, and whoever saved (an agent, most of all) hears what doesn't
-// build in the same call. A build never fails the save, and one that
-// can't finish is reported as such within a bound.
+// A draft's builds as its App's gate reports them (app-gate.ts,
+// save-builds.ts `savedBuild`): whoever wrote (an agent, most of all)
+// hears what doesn't build, where and of which kind, in the same call. A
+// build never fails the write, and one that can't finish is reported as
+// such within a bound.
 
 const idp = mockIdp();
 
@@ -29,16 +32,6 @@ function Desk() {
 export const Route = createFileRoute("/")({ component: Desk });
 `,
 });
-
-/** A Worker Loader that fails the test if anything is built. */
-const noBuilds: WorkerLoader = {
-  get: () => {
-    throw new Error("Built again");
-  },
-  load: () => {
-    throw new Error("Built again");
-  },
-};
 
 /** Where each problem is, and how bad, as the agent's repair loop reads it. */
 const where = (build: SavedBuild): string[] =>
@@ -54,37 +47,40 @@ const newApp = async (
   return id;
 };
 
-/** `files` built as a save builds them, for a new App's draft. */
-const saved = async (files: Readonly<Record<string, string>>, on: Env = env) =>
-  await buildOnSave(
-    on,
-    { app: appIdSchema.parse(crypto.randomUUID()), version: 0, files },
-    { profile: "production" }
-  );
+/** The pages of `files` built as the gate reports a build, for a new App's draft. */
+const saved = async (
+  files: Readonly<Record<string, string>>,
+  on: Env = env
+): Promise<{ pages: SavedBuild }> => {
+  const app = appIdSchema.parse(crypto.randomUUID());
+  const source = { app, version: 0, files: { ...files } };
+  return {
+    pages: await savedBuild(
+      "pages",
+      source,
+      buildFiles,
+      async () => await buildPages(on, source.files, app)
+    ),
+  };
+};
 
-describe("building on save", { timeout: 60_000 }, () => {
-  it("builds what a save holds, so its pages open without building", async () => {
-    // Files no other test builds, so nothing is in the cache before.
-    const files = page(crypto.randomUUID());
-    const unbuilt = { ...env, LOADER: noBuilds };
+/**
+ * `files`' lint as the gate of the draft of a new App of `builder`'s lints
+ * them, once the builder saved them into it.
+ */
+const linted = async (
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  files: Record<string, string>
+) => {
+  const id = await newApp(builder);
+  const subject = { kind: "app", id } as const;
+  const { revision } = await builder.api.drafts.get(subject);
+  const written = await builder.api.drafts.write(subject, revision, files);
+  const { builds } = await gateVerdict(appIdSchema.parse(id), written.revision);
+  return builds.lint;
+};
 
-    const builds = await saved(files);
-
-    expect(builds).toStrictEqual({
-      pages: { status: "ok", diagnostics: [] },
-    });
-    // Opening it loads what the save built, once it is kept (in the
-    // background).
-    await vi.waitFor(
-      async () => {
-        await expect(
-          buildPages(unbuilt, files, "app-test")
-        ).resolves.toMatchObject({ ok: true });
-      },
-      { timeout: 10_000, interval: 50 }
-    );
-  });
-
+describe("a draft's builds", { timeout: 60_000 }, () => {
   it("builds a page with an unused import: an unused name is the lint's, never the build's", async () => {
     const builds = await saved({
       "src/routes/index.tsx": `import { Badge } from "@grasp-os/app-kit/components/badge";
@@ -117,7 +113,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("says a build couldn't run when the compiler can't be reached, and leaves it to its first use", async () => {
+  it("says a build couldn't run when the compiler can't be reached, and leaves it to the next check", async () => {
     const unreachable: WorkerLoader = {
       get: () => {
         throw new Error("The compiler is unreachable");
@@ -135,8 +131,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       pages: {
         status: "error",
         diagnostics: [],
-        error:
-          "The build couldn't run now. It runs again when this is first used.",
+        error: "The build couldn't run now. It runs again at the next check.",
       },
     });
     // The warning says why, not only what kind of error.
@@ -150,95 +145,6 @@ export const Route = createFileRoute("/")({ component: Desk });
     ]);
     await expect(buildPages(env, files, "app-test")).resolves.toMatchObject({
       ok: true,
-    });
-  });
-
-  it("says a build that doesn't finish within its wait couldn't run, rather than wait on", async () => {
-    const files = page(crypto.randomUUID());
-    const held = Promise.withResolvers<boolean>();
-    // The build cache, which answers only once the test lets it: the
-    // build waits on its entry before it starts.
-    const holding = holdingBuilds(env.FILES, held.promise);
-
-    // The compiler, counting the builds that start it.
-    let built = 0;
-    const counting: WorkerLoader = {
-      get: (...args) => {
-        built += 1;
-        return env.LOADER.get(...args);
-      },
-      load: (...args) => {
-        built += 1;
-        return env.LOADER.load(...args);
-      },
-    };
-
-    const builds = await buildOnSave(
-      { ...env, FILES: holding, BUILD_WAIT_MS: "50" },
-      {
-        app: appIdSchema.parse(crypto.randomUUID()),
-        version: 1,
-        files,
-      },
-      { profile: "production" }
-    );
-    // Still held: the build that didn't finish has cached nothing, so its
-    // first use builds it anew.
-    const firstUse = await buildPages(
-      { ...env, LOADER: counting },
-      files,
-      "app-test"
-    );
-    held.resolve(true);
-
-    expect({ builds, firstUse: firstUse.ok, rebuilt: built > 0 }).toStrictEqual(
-      {
-        builds: {
-          pages: {
-            status: "error",
-            diagnostics: [],
-            error:
-              "The build didn't finish in time. It runs again when this is first used.",
-          },
-        },
-        firstUse: true,
-        rebuilt: true,
-      }
-    );
-  });
-
-  it("builds a page whose kept module record never answers, taking that read for a miss", async () => {
-    const files = page(crypto.randomUUID());
-    // Core's bucket, where a read of a module's record never answers, as
-    // a read of R2's slowest might not for tens of seconds.
-    const never = Promise.withResolvers<boolean>();
-    let moduleReads = 0;
-    const stuck: R2Bucket = new Proxy(env.FILES, {
-      get: (target, property) => {
-        const value: unknown = Reflect.get(target, property);
-        if (property === "get") {
-          return async (
-            ...args: Parameters<R2Bucket["get"]>
-          ): Promise<R2ObjectBody | null> => {
-            if (args[0].includes("/module/")) {
-              moduleReads += 1;
-              await never.promise;
-            }
-            return await target.get(...args);
-          };
-        }
-        return typeof value === "function"
-          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-          : value;
-      },
-    });
-
-    const built = await buildPages({ ...env, FILES: stuck }, files, "app-test");
-    never.resolve(true);
-
-    expect({ ok: built.ok, read: moduleReads > 0 }).toStrictEqual({
-      ok: true,
-      read: true,
     });
   });
 
@@ -287,7 +193,7 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 });
 
-describe("a save's diagnostics", { timeout: 60_000 }, () => {
+describe("a draft's diagnostics", { timeout: 60_000 }, () => {
   it.each([
     [
       "limits",
@@ -333,16 +239,8 @@ describe("a save's diagnostics", { timeout: 60_000 }, () => {
   ] as const)(
     "names a problem's category, %s, in a closed set that holds nothing of the App's",
     async (category, files) => {
-      // Built as a save builds them: past what a commit takes, for limits.
-      const builds = await buildOnSave(
-        env,
-        {
-          app: appIdSchema.parse(crypto.randomUUID()),
-          version: 1,
-          files,
-        },
-        { profile: "production" }
-      );
+      // Built as the gate reports them: past what a commit takes, for limits.
+      const builds = await saved(files);
       expect(
         builds.pages.diagnostics
           .filter(({ severity }) => severity === "error")
@@ -352,17 +250,13 @@ describe("a save's diagnostics", { timeout: 60_000 }, () => {
   );
 
   it("names the design system's findings by their category in the lint, apart from the code's", async () => {
-    const linted = await draftLintBuild(env, {
-      app: appIdSchema.parse(crypto.randomUUID()),
-      version: 1,
-      files: {
-        "src/routes/index.tsx":
-          'import { createFileRoute } from "@tanstack/react-router"; function Desk() {\n  debugger;\n  return <form>desk</form>;\n}\nexport const Route = createFileRoute("/")({ component: Desk });\n',
-      },
+    const lint = await linted(await signedInApi(idp, "builder"), {
+      "src/routes/index.tsx":
+        'import { createFileRoute } from "@tanstack/react-router"; function Desk() {\n  debugger;\n  return <form>desk</form>;\n}\nexport const Route = createFileRoute("/")({ component: Desk });\n',
     });
 
     expect(
-      linted.diagnostics
+      lint.diagnostics
         .filter(
           ({ rule }) =>
             rule === "react/forbid-elements" || rule === "no-debugger"

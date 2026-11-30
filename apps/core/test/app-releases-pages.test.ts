@@ -1,16 +1,19 @@
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withDraftReferences } from "../src/draft-references.ts";
+import { draftOf } from "../src/app-drafted.ts";
+import { withReferencesText } from "../src/draft-references.ts";
+import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
 import { buildPages } from "../src/pages.ts";
-import { withFiles } from "./app-definitions.ts";
+import { sourceParts, withFiles } from "./app-definitions.ts";
+import type { TestSource } from "./app-definitions.ts";
 import {
   errorsOf,
   notesFiles,
   pageShowingProps,
   saidSchema,
 } from "./app-releases-harness.ts";
+import { appWith } from "./sealed-apps.ts";
 
 // Sealing an App's release (spec 8, 16) through the real compiler, Loader
 // isolates, R2 and D1: what a seal pins, that what it pins can't change
@@ -20,18 +23,27 @@ import {
 // workflow may name, as its build reads them.
 
 /**
- * `files` as a draft's pages build has them: with what the host generates
- * from their server code, the data model's types among it.
+ * `files`, the notes App's server code with pages of a test's own, as a
+ * draft's pages build has them (app-gate.ts): with the references the
+ * release its draft seals to generates, the data model's types among
+ * them. A seal reads no page, so the notes App's own draft seals to it.
  */
-const drafted = async (
-  files: Record<string, string>
-): Promise<Record<string, string>> => {
-  const { files: withModules } = await withDraftReferences(
-    env,
-    appIdSchema.parse(crypto.randomUUID()),
-    files
+const drafted = async (files: TestSource): Promise<Record<string, string>> => {
+  const { app } = await appWith(notesFiles());
+  const sealed = await draftRelease(env, app, await draftOf(env, app));
+  if (sealed === null) {
+    throw new Error("The notes App's draft holds nothing");
+  }
+  const { files: own } = sourceParts(files);
+  const pages = Object.fromEntries(
+    Object.entries(own).flatMap(([path, text]) =>
+      text === null ? [] : [[path, text]]
+    )
   );
-  return withModules;
+  return await withReferencesText(
+    pages,
+    async () => (await releaseReferences(sealed, pages)) ?? undefined
+  );
 };
 
 describe("pages", { timeout: 120_000 }, () => {

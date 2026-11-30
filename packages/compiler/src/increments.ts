@@ -13,10 +13,13 @@ import {
 
 // What a pages build keeps of each of its files, so the next build of
 // files that changed only in part reuses it (spec 19.2, GRA-958): each
-// module's transform. Core keeps them in its one cache, as it keeps whole
-// builds, served only under core's MAC (core's build-cache.ts), and hands
-// them to the next build; the compiler uses one only under the key it works out itself
-// from what the record stands for, and checks everything else again.
+// module's transform, and each file's lint (`lintKey`). Core keeps them
+// in the App's own object, which only core writes, the set the latest
+// build used, under the toolchain that made them (core's app-gate.ts), so
+// a release that changes the compiler, the kit or the lint's rules finds
+// none and builds everything again; and hands them to the next build. The
+// compiler uses one only under the key it works out itself from what the
+// record stands for, and checks everything else again.
 //
 // - A module's transform (oxc's React Compiler, types stripped, imports
 //   pointed at flat names) and the classes it writes is a function of its path and source, the
@@ -26,9 +29,10 @@ import {
 // - The type check reads every file each build, in an isolate of its own
 //   (checker.ts): tsrs keeps no program between checks, and checks a whole
 //   App in about the time a kept check would save. The CSS is built again
-//   from every module's candidates, its classes checked again against the
-//   kit (classes.ts), and the lint runs over every file: "incremental"
-//   never skips a gate.
+//   from every module's candidates, and its classes checked again against
+//   the kit (classes.ts): "incremental" never skips a gate. A file's lint
+//   is a function of its path and source under one toolchain: kept, it is
+//   the same lint.
 
 /**
  * Part of every key: a change to what a record holds or means, or to how
@@ -53,11 +57,6 @@ export interface ModuleRecord {
   classes: ClassSite[];
 }
 
-/** What a build is handed of earlier ones, or keeps of its own: records by key. */
-export interface Increments {
-  modules: Record<string, ModuleRecord>;
-}
-
 /**
  * How much of a build was done now and how much reused: counts, as the
  * compiler's isolate can't time its own work (a Worker's clock stands
@@ -70,23 +69,34 @@ export interface BuildMetrics {
   reused: number;
 }
 
+/**
+ * What a build made now for the next to reuse: each record as the JSON
+ * text core keeps, with the path it is of beside it, so core keeps it
+ * without ever holding the records parsed, all at once, next to their
+ * text (at 2,000 files those objects alone are about 24 MB).
+ */
+export interface FreshRecords {
+  modules: Record<string, { path: string; text: string }>;
+}
+
 /** A build, what it kept for the next, and how it came about. */
 export interface IncrementalBuild<Build> {
   built: Build;
-  fresh: Increments;
+  fresh: FreshRecords;
   metrics: BuildMetrics;
 }
 
 /**
- * What a build is handed of earlier ones, as it came: records by key, each
- * checked where it is used (`moduleRecordOf`).
+ * What a build is handed of earlier ones, as it came: records by key (each
+ * its JSON text, as core keeps it), each parsed and checked where it is
+ * used (`moduleRecordOf`).
  */
 export interface Handed {
   modules: Readonly<Record<string, unknown>>;
 }
 
 /** No records. */
-export const noIncrements = (): Increments => ({ modules: {} });
+export const noIncrements = (): Handed => ({ modules: {} });
 
 const keyOf = async (parts: readonly unknown[]): Promise<string> =>
   await sha256Hex(JSON.stringify([incrementSchema, ...parts]));

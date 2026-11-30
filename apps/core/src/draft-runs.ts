@@ -312,24 +312,38 @@ const sealedDraft = async (
 /**
  * The release `draft`, a draft of `app`, seals to (`sealed`), the very one
  * its calls run on: what a review of the draft reads its manifest from
- * (app-review.ts). Null for a draft that holds nothing; throws as the
- * seal does.
+ * (app-review.ts), and the draft's gate its pages' references and its
+ * server check's registration (app-gate.ts), sealed by `sealer` when no
+ * isolate or R2 holds it. Null for a draft that holds nothing; throws as
+ * the seal does.
  */
 export const draftRelease = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  sealer?: Sealer
 ): Promise<Release | null> => {
-  const drafted = await sealedDraft(env, app, draft);
+  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
   return drafted?.release ?? null;
 };
+
+/**
+ * The page modules `release` generates for pages of `files`, the code it
+ * was sealed from (`draftReferences`). Null when it generates none.
+ */
+export const releaseReferences = async (
+  release: Release,
+  files: Readonly<Record<string, string>>
+): Promise<PageModules | null> =>
+  pageModulesOf(await generateModules(release.app, serverFunctionsIn(files))) ??
+  null;
 
 /**
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on:
- * sealed by `sealer` when no isolate or R2 holds it. Null when it
+ * release the draft seals to (`sealed`), the very one its calls run on,
+ * sealed by `sealer` inside the App's preview object. Null when it
  * generates none; throws as the seal does.
  */
 export const draftReferences = async (
@@ -343,11 +357,7 @@ export const draftReferences = async (
     return null;
   }
   const { source, release } = drafted;
-  const generated = await generateModules(
-    release.app,
-    serverFunctionsIn(Object.fromEntries(source.files))
-  );
-  return pageModulesOf(generated) ?? null;
+  return await releaseReferences(release, Object.fromEntries(source.files));
 };
 
 /**

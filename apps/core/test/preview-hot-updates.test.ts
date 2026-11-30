@@ -1,8 +1,6 @@
 import { kitModuleName, kitPreviewFiles } from "@grasp-os/compiler";
-import type { PreviewBundle, PreviewUpdate } from "@grasp-os/shared/chat";
 import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -29,12 +27,11 @@ import {
   chatWithDraft,
   outcome,
   previewCall,
-  previewOf,
   previewStores,
   requestFor,
   refreshed,
 } from "./previews.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
 // they have open (apps.preview.update, spec 19.2.1): the page as one module for
@@ -67,20 +64,6 @@ const sealedManifestSchema = z
   })
   .loose();
 
-/** An update of `app`'s preview at `revision`, its page's module `entry`, as a build answers one. */
-const builtAt = (
-  app: AppId,
-  revision: number,
-  entry: string
-): PreviewUpdate => ({
-  app,
-  refresh: { revision, entry, modules: {}, css: "", kit: [], kitOpened: 0 },
-});
-
-/** The page's module of what a build answered, an update. */
-const entryBuilt = (built: PreviewBundle | PreviewUpdate): string =>
-  "refresh" in built ? (built.refresh?.entry ?? "") : "";
-
 /** What the test reads of a staged frame's manifest. */
 const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 
@@ -88,7 +71,7 @@ const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 const deskSaying = (word: string): string =>
   (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
     'titles.join(", ")',
-    `"${word} " + titles.join(", ")`
+    `["${word} ", ...titles].join(", ")`
   );
 
 /** The code of an error, or what was answered. */
@@ -105,8 +88,8 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
-    '(await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
-    JSON.stringify([title])
+    'async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
+    `() => ${JSON.stringify([title])}`
   );
 
 /**
@@ -323,9 +306,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     const app = appIdSchema.parse(id);
     const page = `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `;
     await release(builder, app, { "src/routes/index.tsx": page });
@@ -392,9 +374,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     await release(builder, app, {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
@@ -417,49 +398,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 
-  it("builds a preview's revision once for each person, and never one the draft moved past", async () => {
-    const { builder, app, revision, write } = await setUp();
-    const object = previewOf(app);
-    const built: number[] = [];
-    const building = (at: number) => async (): Promise<PreviewUpdate> => {
-      built.push(at);
-      return await Promise.resolve(builtAt(app, at, String(at)));
-    };
-    const next = await write(
-      { "src/routes/index.tsx": deskSaying("Newer") },
-      revision
-    );
-    const newer = await object.build(
-      builder.userId,
-      "update:desk",
-      next,
-      building(next)
-    );
-    // A preview that still knows only the revision before asks for it.
-    const older = await codeOf(
-      object.build(builder.userId, "update:desk", revision, building(revision))
-    );
-    // Someone else's ask builds for them, never sharing the builder's.
-    const theirs = await object.build(
-      "someone-else",
-      "update:desk",
-      next,
-      building(next)
-    );
-    expect({
-      newer: entryBuilt(newer),
-      older,
-      theirs: entryBuilt(theirs),
-      built,
-    }).toStrictEqual({
-      newer: String(next),
-      older: "app.preview_outdated",
-      theirs: String(next),
-      built: [next, next],
-    });
-  });
-
-  it("says the draft's server code doesn't build even of a page that calls none of it", async () => {
+  it("refuses the draft's update while its server code doesn't build, even of a page that calls none of it, and takes the fix", async () => {
     const { builder, app, revision, write } = await setUp();
     const { apps } = builder.api;
     const broken = await write(
@@ -467,25 +406,23 @@ export const Route = createFileRoute("/")({ component: Desk });
         "server/notes.ts": titlesUnbuilt,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Static</main>;
-}
+const Desk = () => <main>Static</main>;
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,
       },
       revision
     );
-    const update = refreshed(await apps.preview.update(app, broken, {}));
+    const update = await refusalOf(apps.preview.update(app, broken, {}));
     const fixed = await write(
       { "server/notes.ts": titlesSaying("fixed") },
       broken
     );
     const afterFix = refreshed(await apps.preview.update(app, fixed, {}));
-    expect({
-      broken: update.serverUnbuilt,
-      fixed: afterFix.serverUnbuilt,
-    }).toStrictEqual({ broken: true, fixed: undefined });
+    expect({ broken: update, fixed: afterFix.revision }).toStrictEqual({
+      broken: "page.build_failed",
+      fixed,
+    });
   });
 
   it("seals the same release whatever the draft's pages and components hold, but not its server code", async () => {

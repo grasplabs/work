@@ -31,6 +31,7 @@ import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { pageErrors } from "@grasp-os/shared/pages";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -55,6 +56,8 @@ import {
 } from "./app-definition.ts";
 import { appDraftedAt, draftOf, saveDraft } from "./app-drafted.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
+import { buildPassed } from "./app-gate.ts";
+import type { GateAnswer, GateBuilds } from "./app-gate.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
 import {
   bindableContract,
@@ -73,14 +76,12 @@ import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
-import { inspectDraft } from "./draft-references.ts";
-import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { appPreview, chatSession } from "./durable-objects.ts";
+import { appPreview, callObject, chatSession } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
@@ -90,11 +91,6 @@ import { isPlainData } from "./plain-data.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
-import {
-  buildOnSave,
-  draftLintBuild,
-  draftServerBuild,
-} from "./save-builds.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await env.build.write(app, { ... })`. The
@@ -115,18 +111,18 @@ import { requireWorkContext } from "./work-contexts.ts";
 // version that declares it. So nothing the agent writes reaches a binding that no review
 // lists.
 //
-// Every write answers with what its pages compile to, as the App's preview
-// builds them, which it updates per write for every builder: what
-// doesn't parse or compile, never the type check or the lint. Those run
-// when the turn would answer having written (`turnCheck`, chat-harness.ts),
-// over every draft the turn wrote, and again each time it fixes and would
-// answer again, until they pass, at most three times a turn
-// (chat-harness.ts): the pages with their type check, the server
-// code as its seal type-checks it, Ultracite's lint and what the preview
-// ran into, every gate at once and none hiding another, sorted by file,
-// each named once (`writtenDiagnostics`). What fails goes back to the
-// agent, which fixes it in the same turn. Publishing checks the draft the
-// same way again, and refuses it while anything fails. The agent can also call
+// Every write answers with what its App's gate found (app-gate.ts), the one
+// build the App's object makes of each change, which its preview shows
+// once it passes: the pages with their type check, the server code as its
+// seal type-checks it and Ultracite's lint, every gate at once and none
+// hiding another, sorted by file, each named once (`writtenDiagnostics`).
+// The turn's check (`turnCheck`, chat-harness.ts), when the turn would
+// answer having written, looks up the gate's verdict of every draft the
+// turn wrote with what the preview ran into, and again each time it fixes
+// and would answer again, until they pass, at most three times a turn
+// (chat-harness.ts). What fails goes back to the agent, which fixes it in
+// the same turn. Publishing looks up the same verdict, and refuses the
+// draft while anything fails. The agent can also call
 // the draft's server code itself (`call`), in that same preview: the draft
 // sealed into a draft release, on the preview's one store of test data,
 // never the App's live data (draft-runs.ts). Tests run in isolates with an empty
@@ -335,12 +331,16 @@ export interface DraftFailures {
   /** How many more there were. */
   leftOut: number;
   /** A build that couldn't run now, by kind, with why. */
-  notChecked: Partial<Record<keyof DraftBuilds, string>>;
+  notChecked: Partial<Record<keyof GateBuilds, string>>;
 }
 
 /**
- * What a write of a draft answers: what it changed, and what its pages
- * compile to now (no type check or lint: the turn's check has those).
+ * What a write of a draft answers: what it changed, and what its App's
+ * gate found of the revision it made (`outcome`, app-gate.ts): passed,
+ * refused with what to fix, unchecked (a build couldn't run now),
+ * superseded by a newer revision before it built (`supersededBy`: read the
+ * draft again; nothing of that revision's findings), or pending, still
+ * building past the build wait.
  */
 export interface DraftWrite extends DraftFailures {
   /** The version it is over; null for an App with none yet. */
@@ -355,6 +355,9 @@ export interface DraftWrite extends DraftFailures {
    * wrote it knows it without reading the draft again.
    */
   saved: Record<string, string>;
+  outcome: GateAnswer["outcome"];
+  /** The newer revision, and who wrote it, with `superseded`. */
+  supersededBy?: { revision: number; personId: string | null };
 }
 
 /**
@@ -383,7 +386,7 @@ export interface DraftCheck {
   server: SavedBuild;
   /**
    * What Ultracite's rules (the repo's own bar) say of its TypeScript
-   * (`draftLintBuild`): what fixes itself was fixed as it was written
+   * (app-gate.ts): what fixes itself was fixed as it was written
    * (`write`), so what is left is the agent's to fix.
    */
   lint: SavedBuild;
@@ -402,14 +405,6 @@ export interface DraftCheck {
     seen: boolean;
   };
 }
-
-/**
- * Whether a build lets a draft through: it built, or had nothing to, and
- * never against stand-ins for references its server code didn't generate
- * (`standIn`): pages checked against those accept any call.
- */
-const buildPassed = ({ status, standIn }: SavedBuild): boolean =>
-  (status === "ok" || status === "none") && standIn !== true;
 
 /** A build as a check answers it: its first diagnostics only. */
 const reported = (build: SavedBuild): SavedBuild => ({
@@ -446,43 +441,6 @@ const previewOf = async (
   };
 };
 
-/** A draft's builds: its pages, its server code and its lint. */
-export type DraftBuilds = Pick<DraftCheck, "pages" | "server" | "lint">;
-
-/**
- * Builds a draft's `files` as a save does (`buildOnSave`: pages) and
- * its server code as its seal type-checks it (`draftServerBuild`), both at
- * once: every gate of each, none hiding the other. Its server code is inspected once, at most, for both
- * (`inspectDraft`): the pages' references and the server check read the
- * same registration, so a sandbox that ends one inspection can't check
- * the pages against stand-ins while the server passes.
- */
-const draftBuilds = async (
-  env: Env,
-  app: AppId,
-  base: number | null,
-  files: Record<string, string>
-): Promise<DraftBuilds> => {
-  const version = base ?? 0;
-  let inspecting: Promise<DraftInspection> | undefined;
-  // Only once something reads it: a draft with no server code nor pages
-  // that import its references inspects nothing.
-  const inspection = async (): Promise<DraftInspection> => {
-    inspecting ??= inspectDraft(env, app, files, { profile: "preview" });
-    return await inspecting;
-  };
-  const [saved, server, lint] = await Promise.all([
-    buildOnSave(
-      env,
-      { app, version, files },
-      { profile: "preview", inspection }
-    ),
-    draftServerBuild(env, { app, version, files }, inspection),
-    draftLintBuild(env, { app, version, files }),
-  ]);
-  return { pages: saved.pages, server, lint };
-};
-
 /** Where a diagnostic is, to sort by: its file (the App's own last), line and column. */
 const placeOf = ({ file, line, column }: BuildDiagnostic): string =>
   `${file ?? "\uFFFF"}\u0000${String(line ?? 0).padStart(8, "0")}\u0000${String(column ?? 0).padStart(8, "0")}`;
@@ -494,7 +452,7 @@ const placeOf = ({ file, line, column }: BuildDiagnostic): string =>
  * {@link maxReported}, errors first where that cuts some off; and the
  * builds that couldn't run, with why.
  */
-const writtenDiagnostics = (builds: Partial<DraftBuilds>): DraftFailures => {
+const writtenDiagnostics = (builds: Partial<GateBuilds>): DraftFailures => {
   const notChecked: DraftFailures["notChecked"] = {};
   for (const kind of ["pages", "server", "lint"] as const) {
     const build = builds[kind];
@@ -547,29 +505,61 @@ const writtenDiagnostics = (builds: Partial<DraftBuilds>): DraftFailures => {
 };
 
 /**
- * Builds a draft's `files` (`check`), and reads what the preview of its revision ran into: a check fails while
- * it has any problem.
+ * The App's gate's verdict of its draft at `revision` (app-gate.ts,
+ * `AppPreview.checked`), as a check reports it, with what the preview of
+ * that revision ran into: a check fails while it has any problem. Builds
+ * nothing here: the gate built the revision as it was written, and is
+ * waited for while it builds; `page.build_slow` once its build outlasts
+ * the build wait (pages.ts `buildWaitMs`), to check again in a moment,
+ * never a check that fails with nothing to fix; `draft.conflict` once the
+ * draft moved past `revision` before it built.
  */
-export const checkFiles = async (
+export const checkedDraft = async (
   env: Env,
   app: AppId,
-  { base, revision }: Pick<DraftState, "base" | "revision">,
-  files: Record<string, string>
+  revision: number
 ): Promise<DraftCheck> => {
-  const builds = await draftBuilds(env, app, base, files);
-  const built = [builds.pages, builds.server, builds.lint].every(buildPassed);
+  const gate = await callObject(
+    async () => await appPreview(env, app).checked(revision)
+  );
+  if (gate.outcome === "pending") {
+    throw pageErrors.create("page.build_slow");
+  }
+  if (gate.outcome === "superseded") {
+    throw draftErrors.create("draft.conflict");
+  }
+  const { pages, server, lint } = gate.builds;
   // The preview runs the draft's pages and server code: a lint finding
   // doesn't stop it, so the check still waits for what it runs into, and
   // the agent fixes both at once.
-  const runs = [builds.pages, builds.server].every(buildPassed);
+  const runs = [pages, server].every(buildPassed);
   const preview = await previewOf(env, app, revision, runs);
   return {
     // A warning (React's development warnings, say) shows, never fails.
-    passed: built && preview.problems.every(({ kind }) => kind === "warning"),
-    pages: reported(builds.pages),
-    server: reported(builds.server),
-    lint: reported(builds.lint),
+    passed:
+      gate.outcome === "passed" &&
+      preview.problems.every(({ kind }) => kind === "warning"),
+    pages: reported(pages),
+    server: reported(server),
+    lint: reported(lint),
     preview,
+  };
+};
+
+/**
+ * What a write answers of its App's gate (`gate`): its verdict and every
+ * finding, or that a newer revision superseded it, or that it is pending.
+ */
+const gateWritten = (
+  gate: GateAnswer
+): Pick<DraftWrite, keyof DraftFailures | "outcome" | "supersededBy"> => {
+  if ("builds" in gate) {
+    return { outcome: gate.outcome, ...writtenDiagnostics(gate.builds) };
+  }
+  return {
+    outcome: gate.outcome,
+    ...(gate.outcome === "superseded" ? { supersededBy: gate.by } : {}),
+    ...writtenDiagnostics({}),
   };
 };
 
@@ -691,7 +681,8 @@ export const buildingAs = async (
  * draft of an App with no version gets an empty definition with its
  * first write. `admit`, if given, admits the write right before it is
  * saved. Answers the draft as written: every path it changes now,
- * sorted, and the revision the write left it at.
+ * sorted, and the revision the write left it at; and what its App's gate
+ * found of that revision (`gate`, app-drafted.ts `saveDraft`).
  */
 export const saveDraftChanges = async (
   env: Env,
@@ -709,7 +700,7 @@ export const saveDraftChanges = async (
     definition?: AppDefinition;
   },
   admit?: () => Promise<void>
-): Promise<Draft> =>
+): Promise<Draft & { gate: GateAnswer }> =>
   // The write's own stages, for the line of the change it makes
   // (drafts.ts `build.gate`): its tidy, and how long it took to land.
   await withStages({}, async () => {
@@ -994,7 +985,7 @@ export const defineInDraft = async <Saved>(
 
 /** What the model reads with the turn's check, before what failed. */
 const turnCheckNote =
-  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: types, Ultracite's lint, and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `env.build.check(app)`.";
+  "Grasp checked the drafts you wrote this turn, as it does each time you would answer after writing: what each write's check found (types, Ultracite's lint) and what the App's preview ran into. Fix what fails below and write again; it is checked again when you answer, at most three times this turn. Read each problem's message, and what the preview ran into, with `env.build.check(app)`.";
 
 /**
  * What the turn's check found in one draft, as the model reads it: where
@@ -1026,7 +1017,8 @@ export interface TurnCheck {
 /**
  * Checks the drafts the chat's agent wrote this turn (as the chat's work
  * names them: chat-work.ts) as the turn would answer (chat-harness.ts):
- * each as publishing checks it (`checkFiles`), so the agent fixes what fails in
+ * each as publishing checks it (`checkedDraft`: its gate's verdict, looked
+ * up, with what its preview ran into), so the agent fixes what fails in
  * the same turn rather than when a builder publishes. Nothing when the turn wrote
  * none, its person may no longer build them, or they are where they were
  * at the check `checked` names: an answer that wrote nothing since its
@@ -1089,13 +1081,7 @@ export const turnCheck = async (
         if (!changesAnything(draft)) {
           return [];
         }
-        const files = await filesOf(env, appKind, id, draft);
-        const check = await checkFiles(
-          env,
-          id,
-          draft,
-          Object.fromEntries(files)
-        );
+        const check = await checkedDraft(env, id, draft.revision);
         if (check.passed) {
           return [];
         }
@@ -1354,7 +1340,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * what was read never lands over another's write, a discard or a
    * restore after the read.
    *
-   * Answers with what its pages compile to now (`#save`).
+   * Answers with what its App's gate found of it (`#save`).
    */
   async write(
     app: unknown,
@@ -1393,7 +1379,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * writes it with the config and schema generated from it. Answers the
    * problem, saving nothing, for an operation the definition can't take;
    * otherwise what the change does to the App's records (`plan`) and what
-   * its pages compile to now, as `write` does.
+   * its App's gate found of it, as `write` does.
    */
   async define(app: unknown, operation: unknown): Promise<DraftDefinition> {
     return await this.#build(
@@ -1426,9 +1412,8 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
    * (`buildingAs`), with its definition as `definition` if given, refused as a
    * whole as the changes of a commit would be, or when it writes a file
    * under `workflows/`, which the agent never does (it may delete one).
-   * Answers with what the draft's pages compile to now, as its preview
-   * builds them: what doesn't compile, which the agent fixes next. The
-   * type check and the lint wait for the turn's check.
+   * Answers with what the App's gate found of the revision it made, once
+   * it built (app-gate.ts): every finding, which the agent fixes next.
    */
   async #save(
     by: Acting,
@@ -1448,7 +1433,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       kind: "app",
       id: found.id,
     });
-    const { changed, revision } = await saveDraftChanges(
+    const { changed, revision, gate } = await saveDraftChanges(
       env,
       { by, chat: { workspaceId, chatId, ...run } },
       found,
@@ -1465,18 +1450,6 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     await chat.draftWritten(personId).catch((error: unknown) => {
       log.warn("agent.draft_written_untold", errorFields(error));
     });
-    // The draft as saved, its files with the changes applied: its pages
-    // compiled as the preview compiles them, without the type check, so
-    // the agent hears at once what doesn't compile.
-    const { pages } = await buildOnSave(
-      env,
-      {
-        app: found.id,
-        version: draft.base ?? 0,
-        files: Object.fromEntries(files),
-      },
-      { profile: "preview", checks: false }
-    );
     return {
       base: draft.base,
       revision,
@@ -1491,14 +1464,14 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
           })
         )
       ),
-      ...writtenDiagnostics({ pages }),
+      ...gateWritten(gate),
     };
   }
 
   /**
-   * Checks the App's draft as publishing it does (`checkFiles`): what the
-   * turn's check found, with what the preview ran into as data, in the
-   * call's own result. The call waits for its builds.
+   * Checks the App's draft as publishing it does (`checkedDraft`): what
+   * the turn's check found, with what the preview ran into as data, in the
+   * call's own result. The call waits for a build under way.
    */
   async check(app: unknown): Promise<DraftCheck> {
     return await this.#build(
@@ -1506,8 +1479,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       async (by) => {
         const id = await this.#readable(by, app);
         const draft = await draftOf(this.env, id);
-        const files = await filesOf(this.env, appKind, id, draft);
-        return await checkFiles(this.env, id, draft, Object.fromEntries(files));
+        return await checkedDraft(this.env, id, draft.revision);
       },
       (checked) => ({
         app: typeof app === "string" ? app : null,
@@ -1799,8 +1771,9 @@ const buildDeclaration = `/**
  * every builder of the App and their agents share: a write over a
  * revision another moved past is refused (\`draft.conflict\`): read the
  * files again and write anew. Each
- * write answers with what doesn't compile, and as you answer you are told
- * what else fails (types, lint, the preview): fix it and write again.
+ * write answers with what its check found (what doesn't compile, types,
+ * lint), and as you answer you are told what still fails, the preview's
+ * problems too: fix it and write again.
  * If the same error comes back three times, stop and tell the person in
  * plain words what you're stuck on. Nothing here makes a change live: a
  * builder of the App does that in Grasp.
@@ -1991,13 +1964,18 @@ build: {
    * redo your change on what it has now, and write over its revision.
    * TypeScript is saved fixed and formatted (oxfmt, and what Ultracite's
    * rules fix themselves): read the file again before editing it by text.
-   * Answers with what the draft's pages compile to now, as the App's
-   * preview builds them (what doesn't parse or compile, the React
-   * Compiler's refusals), sorted by file: fix the errors and write again.
-   * Types, Ultracite's lint and what the preview runs into are checked
-   * when you would answer: you are told what fails, to fix it then, and
-   * it is checked again once you have. A build
-   * that couldn't run now is in \`notChecked\`.
+   * Answers once the App's check of the revision it made is done, with
+   * every finding of its pages (what doesn't parse or compile, types, the
+   * design system's checks, the React Compiler's refusals), its server code
+   * and Ultracite's lint, sorted by file, and \`outcome\`: \`passed\` (the
+   * preview shows it); \`refused\` (fix the errors and write again: the
+   * preview keeps its last build that passed until then); \`unchecked\` (a
+   * build couldn't run now, in \`notChecked\`); \`superseded\` (another
+   * builder or agent wrote a newer revision before it was checked,
+   * \`supersededBy\`: read \`files\` again); or \`pending\` (still being
+   * checked: \`check\` reads it). What the preview runs into is checked
+   * when you would answer: you are told what fails, to fix it then, and it
+   * is checked again once you have.
    */
   write(app: string, changes: Record<string, string | null>, over: { revision: number }): Promise<{
     base: number | null;
@@ -2011,7 +1989,10 @@ build: {
     diagnostics: Build["diagnostics"];
     /** Diagnostics past the first 50. */
     leftOut: number;
-    notChecked: { pages?: string };
+    notChecked: { pages?: string; server?: string; lint?: string };
+    outcome: "passed" | "refused" | "unchecked" | "superseded" | "pending";
+    /** With \`superseded\`: the newer revision, and who wrote it. */
+    supersededBy?: { revision: number; personId: string | null };
   }>;
   /**
    * Changes the App's definition in the draft, as the chat's definition
@@ -2176,7 +2157,7 @@ build: {
 export const buildApi: AgentApi = {
   name: "build",
   summary:
-    "Building Apps in their shared draft: write their files (each write answers with what doesn't compile; types, lint and the preview are checked as you answer), and ask for the permissions they need. Nothing goes live until a builder publishes the draft, and no permission holds until an admin grants it.",
+    "Building Apps in their shared draft: write their files (each write answers with what its check found: what doesn't compile, types and lint; the preview is checked as you answer), and ask for the permissions they need. Nothing goes live until a builder publishes the draft, and no permission holds until an admin grants it.",
   types: buildTypes,
   declaration: buildDeclaration,
   stub: (scope) => exports.BuildApi({ props: scope }),

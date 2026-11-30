@@ -1,10 +1,11 @@
 import { definitionText } from "@grasp-os/runtime/definition";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
+import { pageErrors } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { draftRelease } from "../src/draft-runs.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import {
   appName,
   findApp,
@@ -20,6 +21,7 @@ import {
   codeResults,
   codeStep,
   says,
+  setObjectEnv,
   toolResults,
   toolStep,
   transcript,
@@ -176,8 +178,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
 
     const [written] = await toolResults(chat.stub, chat.chat.id);
     expect(written?.isError).toBeFalsy();
-    // It compiles: the write says nothing fails.
-    expect(returned(written?.text)).toMatchObject({ errors: 0, leftOut: 0 });
+    // Its gate found both: the write says so, and the turn's check too.
+    expect(returned(written?.text)).toMatchObject({
+      outcome: "refused",
+      errors: 2,
+      leftOut: 0,
+    });
     expect({
       checks: turnChecks(chat.provider),
       answer: answered.answer,
@@ -381,20 +387,18 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
-  it("never passes pages checked against stand-ins, though the sandbox ends one inspection and not the next", async () => {
-    // The attack, under load: the sandbox ends one inspection of the
-    // server code (its deadline), so the pages fall back to the
-    // permissive stand-ins, while another inspection of the same code
-    // registers and passes the server check. Passed then, a page with
-    // calls that don't exist would be published. The draft's builds
-    // inspect once, for both, and a stand-in check never passes.
+  it("never passes pages checked against stand-ins, while the sandbox ends the inspections of the server code they call", async () => {
+    // The attack, under load: the sandbox ends the inspections of the
+    // server code (their deadline), so the pages are built against the
+    // permissive stand-ins. Passed then, a page with calls that don't
+    // exist would be published. A stand-in check never passes, and the
+    // gate's verdict says so to the check that looks it up.
     const { person, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         ${findApp}
         const checked = await env.build.check(app.id);
         return {
           passed: checked.passed,
-          standIn: checked.pages.standIn ?? false,
           server: checked.server.status,
         };
       };`),
@@ -406,20 +410,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const files = withFiles(notesFiles, {
       "server/notes.ts": `${notesFiles.files["server/notes.ts"] ?? ""}// ${crypto.randomUUID()}\n`,
     });
-    await saveDraft(
-      env,
-      app,
-      await revisionOf(app),
-      {
-        changes: files.files,
-        definition: definitionText(files.definition),
-      },
-      await agentWriting(person, chatId)
-    );
-    // The seal the write started for the App's preview (draft-seals.ts),
-    // over before the sandbox is set: only the check's inspections count.
-    await draftRelease(env, appIdSchema.parse(app), await draftOf(env, app));
-    // The sandbox ends the first inspection only, as its deadline would.
+    // The sandbox ends every inspection, as their deadline would.
     const { LOADER: loader } = env;
     let inspections = 0;
     const ending: WorkerLoader = {
@@ -435,53 +426,56 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
                   return worker;
                 }
                 inspections += 1;
-                return inspections === 1
-                  ? {
-                      ...worker,
-                      modules: {
-                        ...worker.modules,
-                        "grasp-inspect.js":
-                          'import { WorkerEntrypoint } from "cloudflare:workers";\nexport class Inspect extends WorkerEntrypoint { manifest() { throw new Error("The sandbox ended it: past its deadline."); } }\n',
-                      },
-                    }
-                  : worker;
+                return {
+                  ...worker,
+                  modules: {
+                    ...worker.modules,
+                    "grasp-inspect.js":
+                      'import { WorkerEntrypoint } from "cloudflare:workers";\nexport class Inspect extends WorkerEntrypoint { manifest() { throw new Error("The sandbox ended it: past its deadline."); } }\n',
+                  },
+                };
               }
             : code
         ),
       load: (code) => loader.load(code),
     };
+    let written: Awaited<ReturnType<typeof saveDraft>>;
     try {
       env.LOADER = ending;
-      await chat.ask("Check the notes App");
+      written = await saveDraft(
+        env,
+        app,
+        await revisionOf(app),
+        {
+          changes: files.files,
+          definition: definitionText(files.definition),
+        },
+        await agentWriting(person, chatId)
+      );
     } finally {
       env.LOADER = loader;
     }
+    await chat.ask("Check the notes App");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect({ inspections, checked: returned(result?.text) }).toStrictEqual({
-      // One inspection, read by the pages and the server check alike.
-      inspections: 1,
-      checked: {
-        passed: false,
-        standIn: true,
-        server: "failed",
-      },
+    expect({
+      inspected: inspections > 0,
+      written: written.gate.outcome,
+      checked: returned(result?.text),
+    }).toStrictEqual({
+      inspected: true,
+      written: "refused",
+      checked: { passed: false, server: "failed" },
     });
     await expect(
       person.api.versions.list({ kind: "app", id: app })
     ).resolves.toStrictEqual([]);
   });
 
-  it("says a write's build couldn't run, passes nothing then, and checks it at the next write once it can", async () => {
-    const write = `export default async (self, env) => {
-      ${findApp}
-      const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": fixed })}, { revision: (await env.build.files(app.id)).revision });
-      const checked = await env.build.check(app.id);
-      return { errors: written.errors, notChecked: written.notChecked, passed: checked.passed };
-    };`;
+  it("says a write's build couldn't run, and passes nothing then", async () => {
     // Never built before, so no build of it is in the cache to serve.
     const unbuilt = `${fixed}\n// ${crypto.randomUUID()}\n`;
-    const { chat } = await setUp(
+    const { chat, person } = await setUp(
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
@@ -490,8 +484,6 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         return { errors: written.errors, notChecked: written.notChecked, passed: checked.passed };
       };`),
         says("It couldn't be built now."),
-        codeStep(write),
-        says("Built."),
       ],
       "builder",
       true
@@ -508,41 +500,49 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       },
       load: (code) => loader.load(code),
     };
+    // In the App's object too, which builds its draft (app-gate.ts).
+    const apps = await person.api.apps.list();
+    const made = apps.find(({ name }) => name === appName);
+    const restore = await setObjectEnv(
+      appPreview(env, appIdSchema.parse(made?.id)),
+      { LOADER: down }
+    );
     try {
       env.LOADER = down;
       await chat.ask("Build an invoice desk");
     } finally {
       env.LOADER = loader;
+      await restore();
     }
-    await chat.ask("Check it again");
 
     const results = await codeResults(chat.stub, chat.chat.id);
-    // No error found, but not checked either: never passed.
-    expect(returned(results[0]?.text)).toStrictEqual({
+    // No error found, but not checked either: never passed. A later look
+    // builds it again (app-gate.test.ts).
+    // (Its server check couldn't either, unless kept from an earlier one.)
+    expect(returned(results[0]?.text)).toMatchObject({
       errors: 0,
       notChecked: {
-        pages:
-          "The build couldn't run now. It runs again when this is first used.",
+        pages: "The build couldn't run now. It runs again at the next check.",
       },
       passed: false,
     });
-    expect(returned(results[1]?.text)).toStrictEqual({
-      errors: 0,
-      notChecked: {},
-      passed: true,
-    });
   });
 
-  it("says a write's build didn't finish within its bound, and passes nothing", async () => {
+  it("says a write's check didn't finish within its bound, and passes nothing", async () => {
     const { chat } = await setUp(
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
         const written = await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": fixed })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        let checked;
+        try {
+          checked = await env.build.check(app.id);
+        } catch (error) {
+          checked = error.message;
+        }
         return {
-          written: { errors: written.errors, notChecked: written.notChecked },
-          checked: { passed: checked.passed, pages: checked.pages },
+          written: { errors: written.errors, outcome: written.outcome },
+          checked,
         };
       };`),
         says("It couldn't be built in time."),
@@ -581,14 +581,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     }
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    const late =
-      "The build didn't finish in time. It runs again when this is first used.";
     expect(returned(result?.text)).toStrictEqual({
-      written: { errors: 0, notChecked: { pages: late } },
-      checked: {
-        passed: false,
-        pages: { status: "error", diagnostics: [], error: late },
-      },
+      // Saved, and still being checked: the next check finds the verdict.
+      written: { errors: 0, outcome: "pending" },
+      checked: pageErrors.create("page.build_slow").message,
     });
   });
 });

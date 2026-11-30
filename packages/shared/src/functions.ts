@@ -274,6 +274,7 @@ export const draftSealFailures: ReadonlySet<string> = new Set([
   "version.inspection_failed",
   "version.invalid_manifest",
   "version.function_undeclared",
+  "version.invalid_migration",
 ]);
 
 /**

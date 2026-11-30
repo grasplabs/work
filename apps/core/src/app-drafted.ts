@@ -2,11 +2,13 @@ import { appErrors } from "@grasp-os/shared/apps";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { SQL } from "drizzle-orm";
 import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
+import type { GateAnswer } from "./app-gate.ts";
 import { appFor, editableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
@@ -14,7 +16,7 @@ import { apps, appVersions } from "./db/core/schema.ts";
 import type { DraftState, Live, Who } from "./draft-store.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
-import { stateOfObject, writeToObject } from "./object-drafts.ts";
+import { callDraft, stateOfObject, writeToObject } from "./object-drafts.ts";
 import type { DraftObject, Drafted } from "./object-drafts.ts";
 
 // Core's side of an App's draft, kept in the App's own object
@@ -156,8 +158,12 @@ export const draftOf = async (env: Env, id: string): Promise<DraftState> =>
  * another change landed since `over`. Whatever the caller checked before
  * its slow work (reading files, tidying), `admit`, if given, admits the
  * write, and the writer is checked again last, right before the call: a
- * builder no more, or an App archived meanwhile, writes nothing. The
- * App's object builds its preview and logs its line.
+ * builder no more, or an App archived meanwhile, writes nothing. Once it
+ * landed, it waits for its gate, the build its App's object makes of the
+ * revision it wrote (app-gate.ts `checked`), a person's save as an
+ * agent's write: what it answers is `gate`. The write stands whatever the
+ * gate finds, and whether or not its answer comes: a gate whose answer
+ * doesn't come is `pending`, for the next check to find.
  */
 export const saveDraft = async (
   env: Env,
@@ -172,17 +178,24 @@ export const saveDraft = async (
   },
   writer: DraftWriter,
   admit?: () => Promise<void>
-): Promise<Draft> => {
+): Promise<Draft & { gate: GateAnswer }> => {
   await admit?.();
-  const written = await writeToObject(
-    await appDrafted(env, writer.by, id, { writes: true }),
-    writer.by,
-    {
-      revision: over,
-      changes,
-      ...(definition === undefined ? {} : { definition }),
-      ...("chat" in writer ? { chat: writer.chat } : { detail: writer.detail }),
-    }
-  );
-  return written;
+  const drafted = await appDrafted(env, writer.by, id, { writes: true });
+  const written = await writeToObject(drafted, writer.by, {
+    revision: over,
+    changes,
+    ...(definition === undefined ? {} : { definition }),
+    ...("chat" in writer ? { chat: writer.chat } : { detail: writer.detail }),
+  });
+  let gate: GateAnswer;
+  try {
+    gate = await callDraft(
+      async () =>
+        await appPreview(env, appIdSchema.parse(id)).checked(written.revision)
+    );
+  } catch (error) {
+    log.warn("draft.gate_unanswered", { appId: id, ...errorFields(error) });
+    gate = { revision: written.revision, outcome: "pending" };
+  }
+  return { ...written, gate };
 };

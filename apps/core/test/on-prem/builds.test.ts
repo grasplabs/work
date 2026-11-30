@@ -1,3 +1,4 @@
+import type { SavedBuild } from "@grasp-os/shared/apps";
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { wholeEntry } from "@grasp-os/shared/packages";
@@ -5,17 +6,22 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { createApp } from "../../src/apps.ts";
+import { appPreview } from "../../src/durable-objects.ts";
 import { runBuilder } from "../../src/packages/build.ts";
 import { buildPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
-import { draftLintBuild } from "../../src/save-builds.ts";
+import { setObjectEnv } from "../agent-chat.ts";
+import { savedVerdict } from "../draft-verdicts.ts";
+import { person } from "../sealed-apps.ts";
 import {
   ANSWER_MS,
   DEADLINE_MS,
   answerTime,
   endlessCheck,
   explodingTypes,
+  noLoader,
   onPrem,
   page,
   probing,
@@ -249,13 +255,18 @@ export default class extends WorkerEntrypoint {
   }
 }
 `;
-    const { SANDBOX_HOST: host } = env;
+    const { SANDBOX_HOST: host, ASSETS: assets } = env;
     if (host === undefined) {
       throw new Error("The on-prem project binds SANDBOX_HOST.");
     }
+    const owner = await person("builder");
+    const { id } = await createApp(env, owner, { name: "Lint" });
+    const app = appIdSchema.parse(id);
     let sessions = 0;
-    const stopped = {
-      ...onPrem,
+    // The App's object as on-prem, the lint never ending on the sandbox
+    // host: its gate lints its draft there (app-gate.ts).
+    const restore = await setObjectEnv(appPreview(env, app), {
+      LOADER: noLoader,
       SANDBOX_DEADLINE_MS: "1500",
       SANDBOX_HOST: {
         fetch: async (...args: Parameters<Fetcher["fetch"]>) => {
@@ -272,21 +283,29 @@ export default class extends WorkerEntrypoint {
             ? new Response(spinning, {
                 headers: { "content-type": "text/javascript" },
               })
-            : await env.ASSETS.fetch(...args),
-        connect: env.ASSETS.connect.bind(env.ASSETS),
+            : await assets.fetch(...args),
+        connect: assets.connect.bind(assets),
       },
-    };
-
-    const linted = await draftLintBuild(stopped, {
-      app: appIdSchema.parse(crypto.randomUUID()),
-      version: 0,
-      files: Object.fromEntries(
-        Array.from({ length: 4 }, (_, at) => [
-          `src/components/same-${at}.ts`,
-          `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
-        ])
-      ),
     });
+    let linted: SavedBuild;
+    try {
+      // Saved by its builder: code that is neither pages nor server code,
+      // so the lint is the gate's one build, and its one on the host.
+      ({
+        builds: { lint: linted },
+      } = await savedVerdict(
+        app,
+        owner,
+        Object.fromEntries(
+          Array.from({ length: 4 }, (_, at) => [
+            `lib/same-${at}.ts`,
+            `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
+          ])
+        )
+      ));
+    } finally {
+      await restore();
+    }
 
     expect({
       status: linted.status,

@@ -1,7 +1,12 @@
-import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
+import {
+  buildFiles,
+  kitModuleName,
+  packageModuleName,
+} from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,7 +16,7 @@ import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages, checkAppCode } from "../src/pages.ts";
-import { buildOnSave } from "../src/save-builds.ts";
+import { savedBuild } from "../src/save-builds.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -336,6 +341,15 @@ const typeErrorsOf = async (
   };
 };
 
+/** `files`' pages as a draft's gate reports their build (save-builds.ts `savedBuild`). */
+const pagesSaved = async (app: string, files: Record<string, string>) =>
+  await savedBuild(
+    "pages",
+    { app: appIdSchema.parse(app), version: 0, files },
+    buildFiles,
+    async () => await buildPages(env, files, app)
+  );
+
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
     const [page, server] = [await chart(), await maths()];
@@ -476,11 +490,7 @@ export const doubled = query({
     await approved(fixture, [name]);
     const logged = vi.spyOn(console, "error");
 
-    const { pages } = await buildOnSave(
-      env,
-      { app: fixture.app, version: 0, files: files.files },
-      { profile: "production" }
-    );
+    const pages = await pagesSaved(fixture.app, files.files);
 
     expect({
       status: pages.status,
@@ -679,11 +689,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
 
     const built = await whileSourcesDown([page, server], async () => {
       const build = await outcome(buildPages(env, files.files, fixture.app));
-      const { pages } = await buildOnSave(
-        env,
-        { app: fixture.app, version: 0, files: files.files },
-        { profile: "production" }
-      );
+      const pages = await pagesSaved(fixture.app, files.files);
       return {
         build,
         saved: pages.status,

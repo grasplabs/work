@@ -113,7 +113,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("takes a write of its pages while its server code doesn't build, on the references it last built, its calls saying why", async () => {
+  it("keeps the last build that passed while its server code doesn't build, the write's update refused, its calls saying why", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
     await previewLease(builder, app);
@@ -131,7 +131,9 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       },
       revision
     );
-    const update = await builder.api.apps.preview.update(app, broken, {});
+    const update = await refusalOf(
+      builder.api.apps.preview.update(app, broken, {})
+    );
     const titles = outcome(
       await previewCall(
         builder,
@@ -142,13 +144,9 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
         })
       )
     );
-    expect({
-      refreshed: "refresh" in update && update.refresh.revision,
-      serverUnbuilt: "refresh" in update && update.refresh.serverUnbuilt,
-      titles,
-    }).toStrictEqual({
-      refreshed: broken,
-      serverUnbuilt: true,
+    expect({ update, titles }).toStrictEqual({
+      // Its gate refused it: the frame keeps what it shows, and hears why.
+      update: "page.build_failed",
       titles: "version.build_failed",
     });
   });

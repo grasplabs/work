@@ -134,7 +134,7 @@ test("a chat building an App offers its workspace, whose preview changes none of
   }
 });
 
-test("an App's own chat writes its page and server code, and its workspace previews it, taking each write in place, its page's even while the server code doesn't build", async ({
+test("an App's own chat writes its page and server code, and its workspace previews it, taking each write in place once it passes its check, the last that passed kept while the server code doesn't build", async ({
   pageOf,
 }) => {
   const { builder } = peopleIn("chatPreview");
@@ -205,18 +205,14 @@ test("an App's own chat writes its page and server code, and its workspace previ
     await frame.getByRole("button", { name: "Add another" }).click();
     await expect(frame.getByRole("status")).toHaveText("2 counted anew");
 
-    // Server code that doesn't build, with a write of the page: the page
-    // still takes the write, built against the references the draft last
-    // generated, and its calls show the server code's error, while the
-    // problem is being fixed.
+    // Server code that doesn't build, with a write of the page: the App's
+    // check refuses the change, and the frame keeps the last build that
+    // passed while the problem is being fixed.
     await askOnceIdle(chat, "Take more.");
     await expect(chat.getByText("It takes more.")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(frame.getByRole("alert")).toContainText(
-      "server code doesn't build",
-      { timeout: 10_000 }
-    );
+    await expect(frame.getByRole("status")).toHaveText("2 counted anew");
     // Said in the bar beside the preview's controls, never over the App.
     const fixing = page
       .getByRole("status")
@@ -224,8 +220,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
     await expect(fixing).toBeVisible();
     await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
 
-    // Once it builds, the frame takes it: started afresh, as the error the
-    // page showed can't be taken back in place, its data kept.
+    // Once it passes, the frame takes it, its data kept.
     await askOnceIdle(chat, "Fix the count.");
     await expect(chat.getByText("The count is fixed.")).toBeVisible({
       timeout: 30_000,
