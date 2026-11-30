@@ -177,11 +177,7 @@ describe("retries", () => {
 
   it("keeps only the token's own limit from the Ratelimit header, never another limit a call counted under", async () => {
     const account = cloudflare.addAccount("Acme");
-    const fresh = cloudflareApi({
-      token,
-      retryDelayMs: 0,
-      failRateLimited: true,
-    });
+    const fresh = cloudflareApi({ token, retryDelayMs: 0 });
     /** What the client holds of the token's limit after an answer carrying `header`. */
     const keptAfter = async (header: string) => {
       cloudflare.rateLimit.header = header;
