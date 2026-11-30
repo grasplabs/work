@@ -21,8 +21,9 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
-import { modelForRole, modelSettings, models } from "../models.ts";
+import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
+import { platformAi } from "../platform-ai.ts";
 import {
   foldTeams,
   mapProblems,
@@ -373,7 +374,11 @@ export const mapInputOf = async (
   };
 };
 
-/** One call to the careful model, with its answer checked against `schema`. */
+/**
+ * One call to the map's own model, with its answer checked against
+ * `schema`: on Grasp's key (`platformAi.opportunityMap`), for Grasp makes
+ * the map for itself, never on the company's own key or models.
+ */
 const ask = async <T>(
   env: Env,
   by: AuditActor,
@@ -383,9 +388,8 @@ const ask = async <T>(
     schema: z.ZodType<T>;
   }
 ): Promise<T> => {
-  const model = modelForRole(await modelSettings(env), "careful");
-  const { output } = await models(env).call({
-    model,
+  const { output } = await models(env).opportunityMap({
+    model: platformAi.opportunityMap.model,
     purpose: "onboarding.opportunity_map",
     trigger: by,
     work: { onboarding: true },
