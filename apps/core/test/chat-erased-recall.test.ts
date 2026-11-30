@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
@@ -44,6 +45,9 @@ import {
   restoreStore,
 } from "./brain-next-store-copy.ts";
 import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
+import { mailControlUrl } from "./mail-server.ts";
+import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -55,7 +59,8 @@ import {
   writesNote,
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
+import { testBinding } from "./test-env.ts";
 
 // What a chat keeps showing of what it read from the Brain (GRA-1807),
 // through a person's own chats as they ask and open them: the Workspace,
@@ -74,6 +79,9 @@ const idp = mockIdp();
 
 /** Signing people in and whole turns take a while on CI. */
 const slow = { timeout: 120_000 };
+
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
 
 /** A word no other test's sources hold: letters only. */
 const word = () =>
@@ -256,7 +264,7 @@ const teamsDirect = async () => {
   );
   const stub = workspace(env, personalWorkspaceId(person.userId));
   const ask = async (question: string) =>
-    await teamsTurn(person.userId, question, {
+    await conversationTurn(person.userId, question, {
       kind: "direct",
     });
   await ask("Please look that up.");
@@ -1298,6 +1306,94 @@ describe("what a chat shows of what it read from the Brain", () => {
   );
 
   it(
+    "clears what a chat app conversation read that its writes are traced to once a source it read is erased, from its next model request on",
+    slow,
+    async () => {
+      const depot = word();
+      // Digits, so a write naming it must be traced (stephen-rules.ts).
+      const marker = `zq${crypto.randomUUID().replaceAll(/\D/gu, "").slice(0, 10)}`;
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      // A mail the turn reads that quotes the source, as a mail the agent
+      // sent from it earlier does.
+      const read = { messages: [{ id: marker, subject: "Gate code" }] };
+      const mail = await mailConnection(
+        [],
+        [{ name: "MAIL_READ", read: true }],
+        { audience: "everyone" }
+      );
+      const providers = testBinding("CONNECT_PROVIDERS");
+      if (!isFetcher(providers)) {
+        throw new TypeError("Expected the providers Worker");
+      }
+      const tools: ToolkitServer = {
+        list: [
+          {
+            name: "MAIL_READ",
+            inputSchema: {
+              type: "object",
+              properties: { query: { type: "string" } },
+            },
+          },
+        ],
+        answers: {
+          MAIL_READ: {
+            content: [{ type: "text", text: JSON.stringify(read) }],
+            structuredContent: read,
+          },
+        },
+      };
+      await providers.fetch(
+        mailControlUrl(mail.id.replace("connection-", "")),
+        { method: "POST", body: JSON.stringify(tools) }
+      );
+      await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["MAIL_READ"],
+        binding: "MAIL",
+      });
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const asked = { question: depot, budget: { tokens: 800 } };
+      await fakeProvider(
+        codeStep(
+          `export default async (self, env) => { await env.brain.recall(${JSON.stringify(asked)}); await env.connections.call("MAIL", "MAIL_READ", { query: "gate" }); return "read"; };`
+        ),
+        says("Noted."),
+        says("Ok.")
+      );
+      const turn = await conversationTurn(
+        person.userId,
+        "Please look that up."
+      );
+      const traced = async () =>
+        await turn.object.heldWriteRefusal(
+          person.userId,
+          { messageId: marker },
+          ["messageId"]
+        );
+      const before = await traced();
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      // Its next turn's model request checks what it read first.
+      await conversationTurn(
+        person.userId,
+        "Thanks.",
+        undefined,
+        turn.conversation
+      );
+
+      expect({ before, after: await traced() }).toStrictEqual({
+        before: undefined,
+        after: "agent.write_untraced",
+      });
+    }
+  );
+
+  it(
     "shows a recall withheld when the Brain can't be asked as the chat opens, rewriting nothing, and replaces it at the next open",
     slow,
     async () => {
@@ -1473,7 +1569,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const written = await recalled("written");
       const twin = await recalled("twin");
       const teamsAsk = async (question: string) =>
-        await teamsTurn(ben, question, {
+        await conversationTurn(ben, question, {
           kind: "direct",
         });
       await teamsAsk(`What do we know about ${topic.teams}?`);

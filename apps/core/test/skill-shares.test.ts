@@ -49,7 +49,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 import {
   joinTeam,
   leaveTeam,
@@ -676,10 +676,14 @@ describe("writing and sharing skills", setUpTime, () => {
 
     const group = workspace(env, personalWorkspaceId(author.userId));
     const groupProvider = await fakeProvider(selectsForATender, says("Done."));
-    const { chatId } = await teamsTurn(author.userId, "Quote a tender.", {
-      kind: "group",
-      audience: { members: [author.userId, other.userId], outsiders: false },
-    });
+    const { chatId } = await conversationTurn(
+      author.userId,
+      "Quote a tender.",
+      {
+        kind: "group",
+        audience: { members: [author.userId, other.userId], outsiders: false },
+      }
+    );
     const sharedThread = {
       selected: await returnedIn(group, chatId),
       listed: listedIn(groupProvider.requests),
@@ -691,7 +695,11 @@ describe("writing and sharing skills", setUpTime, () => {
      */
     const askedIn = async (platform: string, place: ChannelPlace) => {
       const provider = await fakeProvider(selectsForATender, says("Done."));
-      const asked = await teamsTurn(author.userId, "Quote a tender.", place);
+      const asked = await conversationTurn(
+        author.userId,
+        "Quote a tender.",
+        place
+      );
       return {
         selected: await returnedIn(group, asked.chatId),
         listed: listedIn(provider.requests),
@@ -1267,13 +1275,17 @@ describe("sharing a skill with a team", setUpTime, () => {
     await own.ask("Quote a tender.");
     const group = workspace(env, personalWorkspaceId(author.userId));
     const groupProvider = await fakeProvider(selectsThis, says("Done."));
-    const { chatId } = await teamsTurn(author.userId, "Quote a tender.", {
-      kind: "group",
-      audience: {
-        members: [author.userId, outsider.userId],
-        outsiders: false,
-      },
-    });
+    const { chatId } = await conversationTurn(
+      author.userId,
+      "Quote a tender.",
+      {
+        kind: "group",
+        audience: {
+          members: [author.userId, outsider.userId],
+          outsiders: false,
+        },
+      }
+    );
     const others = await chatOf(outsider.userId, selectsThis, says("Done."));
     await others.ask("Quote a tender.");
 

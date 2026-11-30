@@ -43,7 +43,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // A person's chat turns in the new Brain (GRA-1805), through the real
 // path: a turn answered in their Workspace, noted from its audit event as
@@ -674,10 +674,10 @@ describe("a person's chat turn", () => {
     );
     // Their direct message is their own chat (GRA-1821); a thread others
     // share is not, though its roster holds them alone.
-    const direct = await teamsTurn(person.userId, `Direct ${marker}?`, {
+    const direct = await conversationTurn(person.userId, `Direct ${marker}?`, {
       kind: "direct",
     });
-    await teamsTurn(person.userId, `Shared ${marker}?`, {
+    await conversationTurn(person.userId, `Shared ${marker}?`, {
       kind: "group",
       audience: { members: [person.userId], outsiders: false },
     });

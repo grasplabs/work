@@ -1,11 +1,7 @@
 import { decodeThreadId } from "@chat-adapter/teams";
-import type { Message as PiMessage } from "@earendil-works/pi-ai";
-import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { ChatRef } from "@grasp-os/shared/ids";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
   createExecutionContext,
-  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -14,14 +10,14 @@ import type { CryptoKey as JoseKey } from "jose";
 import { beforeAll, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { isMessage } from "../src/agent-messages.ts";
 import { channelThreadOf } from "../src/channel-threads.ts";
-import { answerInChat } from "../src/channels/answer.ts";
+import { confirmAction } from "../src/channels/cards.tsx";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
+import { channelLocales, say } from "../src/channels/words.ts";
+import { keepAudience } from "../src/chat-audiences.ts";
 import { channelConversation } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
   botConnectorFailOnceUrl,
   botConnectorMembersUrl,
@@ -213,280 +209,6 @@ export const onGroupRoster = async (
 /** A direct message, as the door names one. */
 const direct: ChannelPlace = { kind: "direct" };
 
-/** A record of a message as its conversation keeps it (channel-conversation.ts). */
-const turnRecordSchema = z.looseObject({
-  state: z.string(),
-  park: z.string().optional(),
-  parked: z.array(z.string()),
-});
-
-/**
- * Whether conversation `ref` has taken each of `messageIds` it holds as
- * far as it goes without its person: its turn done, or waiting on them
- * with its card posted (and, for one queued into a turn, that turn so).
- */
-const settledIn = async (
-  ref: ChatRef,
-  messageIds: readonly string[]
-): Promise<boolean> =>
-  await runInDurableObject(
-    channelConversation(env, ref),
-    (_instance, state) => {
-      const { kv } = state.storage;
-      const resting = (id: string | undefined): boolean => {
-        if (id === undefined) {
-          return true;
-        }
-        const turn = turnRecordSchema.safeParse(kv.get(`turn:${id}`));
-        if (!turn.success) {
-          return true;
-        }
-        const { state: now, park, parked } = turn.data;
-        return (
-          now === "done" ||
-          (now === "running" && park === undefined && parked.length > 0)
-        );
-      };
-      const current = z.string().optional().safeParse(kv.get("current")).data;
-      return messageIds.every((id) => {
-        const turn = turnRecordSchema.safeParse(kv.get(`turn:${id}`));
-        if (!turn.success) {
-          return true;
-        }
-        return turn.data.state === "joined" ? resting(current) : resting(id);
-      });
-    }
-  );
-
-/**
- * Until every chat app conversation took `messageIds` as far as it goes
- * without its person (`settledIn`): the door hands a message over and is
- * done, and its conversation answers it in its own time.
- */
-export const conversationsSettled = async (
-  messageIds: readonly string[]
-): Promise<void> => {
-  const { results } = await env.DB.prepare(
-    "SELECT user_id AS userId, chat_id AS chatId FROM channel_threads"
-  ).all<{ userId: string; chatId: string }>();
-  const refs = results.map(({ userId, chatId }) => ({
-    workspaceId: channelWorkspaceId(userId),
-    chatId: chatIdSchema.parse(chatId),
-  }));
-  await vi.waitFor(
-    async () => {
-      for (const ref of refs) {
-        // oxlint-disable-next-line no-await-in-loop -- one object at a time
-        if (!(await settledIn(ref, messageIds))) {
-          throw new Error("A conversation is still answering");
-        }
-      }
-    },
-    { timeout: 30_000, interval: 20 }
-  );
-};
-
-/** A message as pi keeps it, told apart by its role. */
-const piMessageSchema = z.custom<PiMessage>(
-  (value) =>
-    typeof value === "object" &&
-    value !== null &&
-    isMessage(z.object({ role: z.unknown() }).parse(value))
-);
-
-/** Conversation `ref`'s transcript, oldest first, as its object keeps it. */
-export const conversationTranscript = async (
-  ref: ChatRef
-): Promise<PiMessage[]> =>
-  await runInDurableObject(channelConversation(env, ref), (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
-      .toArray()
-      .map(({ message }) => piMessageSchema.parse(JSON.parse(message)))
-  );
-
-/**
- * How message `messageId`'s turn in conversation `ref` stands once settled
- * (`conversationsSettled`): `waiting` while its step waits on its person,
- * else what it was posted as, an answer or a line.
- */
-const outcomeIn = async (
-  ref: ChatRef,
-  messageId: string
-): Promise<"waiting" | "answered" | "failed"> =>
-  await runInDurableObject(
-    channelConversation(env, ref),
-    (_instance, state) => {
-      const turn = z
-        .looseObject({
-          state: z.string(),
-          end: z.object({ kind: z.string() }).optional(),
-        })
-        .safeParse(state.storage.kv.get(`turn:${messageId}`));
-      if (!turn.success || turn.data.state === "running") {
-        return "waiting";
-      }
-      return turn.data.end?.kind === "answer" ? "answered" : "failed";
-    }
-  );
-
-/**
- * Until conversation `ref` has no turn under way or waiting, then the
- * words of its last answer.
- */
-export const conversationAnswered = async (ref: ChatRef): Promise<string> => {
-  await vi.waitFor(
-    async () => {
-      const current = await runInDurableObject(
-        channelConversation(env, ref),
-        (_instance, state) => state.storage.kv.get("current")
-      );
-      if (current !== undefined) {
-        throw new Error("Its turn is still under way");
-      }
-    },
-    { timeout: 30_000, interval: 20 }
-  );
-  const transcript = await conversationTranscript(ref);
-  const said = transcript.findLast(({ role }) => role === "assistant");
-  return said?.role === "assistant"
-    ? said.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("")
-    : "";
-};
-
-/**
- * `personId`'s conversation in Teams' `conversation` (their direct message,
- * or at `place` a chat others share), as its first message makes it
- * (channel-threads.ts): its ref, and its object.
- */
-export const teamsConversationOf = async (
-  personId: string,
-  place: ChannelPlace = direct,
-  conversation: string = place.kind === "direct" ? `a:${unique()}` : newGroup()
-) => {
-  const adapter = await teamsAdapter(env);
-  const threadId = adapter.encodeThreadId({
-    conversationId: conversation,
-    serviceUrl,
-    conversationType: place.kind === "direct" ? "personal" : "groupChat",
-  });
-  const ref = await channelThreadOf(env, {
-    userId: personId,
-    platform: "teams",
-    threadId,
-    direct: place.kind === "direct",
-  });
-  return {
-    ref,
-    chatId: ref.chatId,
-    conversation,
-    threadId,
-    object: channelConversation(env, ref),
-  };
-};
-
-/**
- * One message `personId` sent in Teams, handed over as the door hands a
- * message it verified (channels/answer.ts `answerInChat`), in their direct
- * message or, at `place`, a chat others share, and answered there by
- * their conversation for it: its ref, its thread, what its turn said
- * last, and what reached the thread from the handover itself (a line).
- * For tests whose people have no Teams account: the door's own checks
- * are channels-door.test.ts's.
- */
-export const teamsTurn = async (
-  personId: string,
-  text: string,
-  place: ChannelPlace = direct,
-  conversation: string = place.kind === "direct" ? `a:${unique()}` : newGroup()
-) => {
-  const adapter = await teamsAdapter(env);
-  const threadId = adapter.encodeThreadId({
-    conversationId: conversation,
-    serviceUrl,
-    conversationType: place.kind === "direct" ? "personal" : "groupChat",
-  });
-  const messageId = `1729${unique()}`;
-  const lines: string[] = [];
-  await answerInChat(env)({
-    platform: "teams",
-    userId: personId,
-    thread: {
-      id: threadId,
-      post: async (line: string) => {
-        lines.push(line);
-        await Promise.resolve();
-      },
-    },
-    message: { id: messageId, text, raw: {} },
-    place,
-  });
-  const ref = await channelThreadOf(env, {
-    userId: personId,
-    platform: "teams",
-    threadId,
-    direct: place.kind === "direct",
-  });
-  await conversationsSettled([messageId]);
-  const transcript = await conversationTranscript(ref);
-  const said = transcript.findLast(({ role }) => role === "assistant");
-  return {
-    ref,
-    chatId: ref.chatId,
-    conversation,
-    threadId,
-    lines,
-    outcome: await outcomeIn(ref, messageId),
-    answer:
-      said?.role === "assistant"
-        ? said.content
-            .flatMap((part) => (part.type === "text" ? [part.text] : []))
-            .join("")
-        : "",
-  };
-};
-
-/**
- * Posts `activity` to core as Teams would, through the router, and waits
- * for what it does in the background, and for the conversation it reached
- * to answer it as far as it goes without its person
- * (`conversationsSettled`).
- */
-export const post = async (
-  activity: unknown,
-  {
-    path = "/api/channels/teams",
-    authorization,
-    coreEnv = env,
-  }: { path?: string; authorization?: string | null; coreEnv?: Env } = {}
-): Promise<number> => {
-  const headers = new Headers({ "content-type": "application/json" });
-  headers.set(routerSecretHeader, env.ROUTER_SECRET);
-  const bearer =
-    authorization === undefined ? `Bearer ${await signed()}` : authorization;
-  if (bearer !== null) {
-    headers.set("authorization", bearer);
-  }
-  const ctx = createExecutionContext();
-  const response = await worker.fetch(
-    new Request(`https://acme.grasp.test${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(activity),
-    }),
-    coreEnv,
-    ctx
-  );
-  await waitOnExecutionContext(ctx);
-  const id = z.object({ id: z.string() }).safeParse(activity).data?.id;
-  if (id !== undefined) {
-    await conversationsSettled([id, `${id}:kept`]);
-  }
-  return response.status;
-};
-
 const reachedSchema = z.object({
   posted: z.array(
     z.object({
@@ -600,3 +322,289 @@ export const memberAnsweredBy = async (
  */
 export const member = async (idp: Idp, ...replies: ProviderReply[]) =>
   await memberAnsweredBy(idp, await fakeProvider(...replies));
+
+/** Stephen's lines for a turn that ended without trying, in any language. */
+const stoppedLines = channelLocales.flatMap((locale) => [
+  say("busy", locale),
+  say("removed", locale),
+]);
+
+/**
+ * Until each of the messages whose requests are `requestIds`
+ * (`<platform>:<message id>`) is as far as it goes without its person: its
+ * request settled (stephen-requests.ts, the last thing a turn does), or,
+ * while its step waits, the card of what it holds (or a line that it
+ * stopped) in what the platform was sent since (`shownSince`). One no
+ * conversation took makes no request, and waits for nothing.
+ */
+export const requestsSettled = async (
+  requestIds: readonly string[],
+  shownSince: () => Promise<unknown>
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { results } = await env.DB.prepare(
+        `SELECT outcome FROM stephen_requests WHERE id IN (${requestIds.map(() => "?").join(", ")})`
+      )
+        .bind(...requestIds)
+        .all<{ outcome: string }>();
+      if (results.every(({ outcome }) => outcome !== "stopped")) {
+        return;
+      }
+      const shown = JSON.stringify(await shownSince());
+      if (
+        !shown.includes(confirmAction) &&
+        !stoppedLines.some((line) => shown.includes(line))
+      ) {
+        throw new Error("A conversation is still answering");
+      }
+    },
+    { timeout: 30_000, interval: 20 }
+  );
+};
+
+/**
+ * `requestsSettled` for `messageIds`, handed to their conversation in
+ * Teams' `conversation`, shown in its activities after the first `from`.
+ */
+export const settledIn = async (
+  conversation: string,
+  messageIds: readonly string[],
+  from = 0
+): Promise<void> => {
+  await requestsSettled(
+    messageIds.map((id) => `teams:${id}`),
+    async () => {
+      const { activities } = await reached(conversation);
+      return activities.slice(from);
+    }
+  );
+};
+
+/** Every text a posted activity shows: its own, and its cards'. */
+const textsOf = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap(textsOf);
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Object.entries(value).flatMap(([key, each]) =>
+    key === "text" && typeof each === "string" ? [each] : textsOf(each)
+  );
+};
+
+/**
+ * How message `messageId`'s turn in Teams' `conversation` stands once
+ * settled (`settledIn`), as Teams was sent it after its first `from`
+ * activities: `waiting` while its step waits on its person, else whether
+ * it answered; the answer, as the cards labelled as made by AI show it
+ * last (an edit replaces what it edits); and how many activities the
+ * conversation had then.
+ */
+export const turnIn = async (
+  conversation: string,
+  messageId: string,
+  from = 0
+) => {
+  const { results } = await env.DB.prepare(
+    "SELECT outcome FROM stephen_requests WHERE id = ?"
+  )
+    .bind(`teams:${messageId}`)
+    .all<{ outcome: string }>();
+  const { sent } = await reached(conversation);
+  const shown = sent.slice(from).flatMap((each) => {
+    if (each.editOf !== undefined) {
+      return [];
+    }
+    const last = sent.findLast(({ editOf }) => editOf === each.id);
+    return [(last ?? each).activity];
+  });
+  const outcome = results[0]?.outcome ?? "stopped";
+  const answered = ["done", "unanswered", "notPossible"].includes(outcome);
+  const waitsOrFailed = JSON.stringify(shown).includes(confirmAction)
+    ? ("waiting" as const)
+    : ("failed" as const);
+  return {
+    outcome: answered ? ("answered" as const) : waitsOrFailed,
+    answer: shown
+      .filter((activity) =>
+        JSON.stringify(activity).includes("AIGeneratedContent")
+      )
+      .flatMap((activity) => textsOf(activity))
+      .join("\n\n"),
+    posted: sent.length,
+  };
+};
+
+/**
+ * `personId`'s conversation in Teams' `conversation` (their direct message,
+ * or at `place` a chat others share), as its first message makes it
+ * (channel-threads.ts): its ref, and its object.
+ */
+export const teamsConversationOf = async (
+  personId: string,
+  place: ChannelPlace = direct,
+  conversation: string = place.kind === "direct" ? `a:${unique()}` : newGroup()
+) => {
+  const adapter = await teamsAdapter(env);
+  const threadId = adapter.encodeThreadId({
+    conversationId: conversation,
+    serviceUrl,
+    conversationType: place.kind === "direct" ? "personal" : "groupChat",
+  });
+  const ref = await channelThreadOf(env, {
+    userId: personId,
+    platform: "teams",
+    threadId,
+    direct: place.kind === "direct",
+  });
+  if (place.kind !== "direct") {
+    // Who is in it now, as the door keeps it before handing a message over.
+    await keepAudience(env, ref, personId, place.audience);
+  }
+  return {
+    ref,
+    chatId: ref.chatId,
+    conversation,
+    threadId,
+    object: channelConversation(env, ref),
+  };
+};
+
+/**
+ * One message `personId` sent in Teams, straight to their conversation for
+ * it (`receive`, its public RPC), in their direct message or, at `place`,
+ * a chat others share: for tests that need only what a turn does, whose
+ * people have no Teams account (the door's own checks are
+ * channels-door.test.ts's). Its ref, its thread, and how it went, as Teams
+ * was sent it (`turnIn`).
+ */
+export const conversationTurn = async (
+  personId: string,
+  text: string,
+  place: ChannelPlace = direct,
+  conversation?: string
+) => {
+  const at = await teamsConversationOf(personId, place, conversation);
+  const messageId = `1729${unique()}`;
+  const { activities } = await reached(at.conversation);
+  const from = activities.length;
+  await at.object.receive({
+    personId,
+    messageId,
+    text,
+    locale: "en",
+    request: true,
+  });
+  await settledIn(at.conversation, [messageId], from);
+  return {
+    ...at,
+    messageId,
+    ...(await turnIn(at.conversation, messageId, from)),
+  };
+};
+
+/**
+ * Posts `activity` to core as Teams would, through the router, and waits
+ * for what it does in the background, and for the conversation it reached
+ * to answer it as far as it goes without its person (`settledIn`).
+ */
+export const post = async (
+  activity: unknown,
+  {
+    path = "/api/channels/teams",
+    authorization,
+    coreEnv = env,
+  }: { path?: string; authorization?: string | null; coreEnv?: Env } = {}
+): Promise<number> => {
+  const headers = new Headers({ "content-type": "application/json" });
+  headers.set(routerSecretHeader, env.ROUTER_SECRET);
+  const bearer =
+    authorization === undefined ? `Bearer ${await signed()}` : authorization;
+  if (bearer !== null) {
+    headers.set("authorization", bearer);
+  }
+  const handed = z
+    .object({ id: z.string(), conversation: z.object({ id: z.string() }) })
+    .safeParse(activity).data;
+  const before =
+    handed === undefined ? undefined : await reached(handed.conversation.id);
+  const from = before?.activities.length ?? 0;
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(
+    new Request(`https://acme.grasp.test${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(activity),
+    }),
+    coreEnv,
+    ctx
+  );
+  await waitOnExecutionContext(ctx);
+  if (handed !== undefined) {
+    await settledIn(
+      handed.conversation.id,
+      [handed.id, `${handed.id}:kept`],
+      from
+    );
+  }
+  return response.status;
+};
+
+/**
+ * One message `member` sent the bot in their Teams direct message, signed
+ * and posted through the door as Teams would (`post`): its conversation's
+ * ref, and how it went, as Teams was sent it (`turnIn`).
+ */
+export const teamsTurn = async (
+  who: { userId: string; teams: TeamsPerson },
+  text: string
+) => {
+  const message = messageFrom(who.teams, { text });
+  const { activities } = await reached(who.teams.conversation);
+  const from = activities.length;
+  await post(message);
+  const { ref } = await teamsConversationOf(
+    who.userId,
+    direct,
+    who.teams.conversation
+  );
+  return {
+    ref,
+    chatId: ref.chatId,
+    conversation: who.teams.conversation,
+    messageId: message.id,
+    ...(await turnIn(who.teams.conversation, message.id, from)),
+  };
+};
+
+/**
+ * Until the turn of `turn`, a message whose step waited, has ended: its
+ * answer, as Teams was sent it after what it showed before.
+ */
+export const conversationAnswered = async (turn: {
+  conversation: string;
+  messageId: string;
+  posted: number;
+}): Promise<string> => {
+  await vi.waitFor(
+    async () => {
+      const { results } = await env.DB.prepare(
+        "SELECT outcome FROM stephen_requests WHERE id = ?"
+      )
+        .bind(`teams:${turn.messageId}`)
+        .all<{ outcome: string }>();
+      if (results[0]?.outcome === "stopped") {
+        throw new Error("Its turn is still under way");
+      }
+    },
+    { timeout: 30_000, interval: 20 }
+  );
+  const { answer } = await turnIn(
+    turn.conversation,
+    turn.messageId,
+    turn.posted
+  );
+  return answer;
+};

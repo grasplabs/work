@@ -18,7 +18,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { teamsConversationOf, teamsTurn } from "./teams-door.ts";
+import { teamsConversationOf, conversationTurn } from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -166,7 +166,7 @@ describe("chat agent code output", () => {
         throw new Error("D1 is down for a moment");
       },
       async () => {
-        await teamsTurn(
+        await conversationTurn(
           userId,
           "Log it.",
           { kind: "direct" },

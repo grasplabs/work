@@ -11,7 +11,7 @@ import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { askIn, chatObjectOf, codeStep, model, says } from "./agent-chat.ts";
+import { askIn, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -33,6 +33,7 @@ import {
   messageFrom,
   post,
   reached,
+  teamsConversationOf,
   teamsPerson,
   watched,
 } from "./teams-door.ts";
@@ -213,20 +214,12 @@ const heldInTeams = async (
     throw new Error("Expected a card of held writes");
   }
   const ownWorkspace = workspace(env, personalWorkspaceId(person.userId));
-  const [direct] = await runInDurableObject(ownWorkspace, (_instance, state) =>
-    state.storage.sql
-      .exec<{
-        id: string;
-      }>(
-        "SELECT id FROM chats WHERE person_id = ? AND via = 'teams'",
-        person.userId
-      )
-      .toArray()
+  // Their direct message's own object, which keeps the hold.
+  const { object: ownChat } = await teamsConversationOf(
+    person.userId,
+    { kind: "direct" },
+    person.teams.conversation
   );
-  if (direct === undefined) {
-    throw new Error("Expected the direct message's chat");
-  }
-  const ownChat = chatObjectOf(ownWorkspace, direct.id);
   return {
     person,
     app,

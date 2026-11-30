@@ -16,7 +16,7 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 import { newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -262,7 +262,7 @@ describe("what a skill needs", setUpTime, () => {
     });
     const own = await chats.newChat();
     await own.ask("Mail the board.");
-    const { chatId: thread } = await teamsTurn(
+    const { chatId: thread } = await conversationTurn(
       author.userId,
       "Mail the board.",
       {

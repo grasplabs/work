@@ -12,7 +12,7 @@ import {
   post,
   providers,
   reached,
-  teamsTurn,
+  conversationTurn,
   watched,
 } from "./teams-door.ts";
 
@@ -378,7 +378,9 @@ describe("an answer written into its card", setUpTime, () => {
     // person's message is refused as the chat being busy.
     const { reply, release } = pausedReply(says("Still on it."), 3);
     const { userId, teams, provider } = await member(idp, reply);
-    const first = teamsTurn(userId, "What's on today?", { kind: "direct" });
+    const first = conversationTurn(userId, "What's on today?", {
+      kind: "direct",
+    });
     await expect
       .poll(() => provider.requests.length, { timeout: 15_000 })
       .toBe(1);

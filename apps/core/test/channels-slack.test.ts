@@ -58,6 +58,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
+  requestsSettled,
   messageFrom as teamsMessageFrom,
   post as postToTeams,
   reached,
@@ -129,6 +130,25 @@ interface Sent {
   caught?: boolean;
 }
 
+const callSchema = z.array(
+  z.object({
+    method: z.string(),
+    fields: z.record(z.string(), z.unknown()),
+    authorized: z.boolean(),
+  })
+);
+
+/** Every call Slack was sent. */
+const slackSawAll = async () => {
+  const response = await providers().fetch(slackPostedUrl);
+  return callSchema.parse(await response.json());
+};
+
+const slackSawIn = async (channel: string) => {
+  const all = await slackSawAll();
+  return all.filter(({ fields }) => fields.channel === channel);
+};
+
 /**
  * Posts `payload` to the door as Slack would, signed unless `signed` says
  * otherwise, and waits for what it does in the background: its status,
@@ -177,6 +197,17 @@ const post = async (
   );
   const text = await response.text();
   await waitOnExecutionContext(ctx);
+  // A message handed to its conversation, answered in its own time.
+  const ts = z
+    .object({ event: z.object({ ts: z.string() }) })
+    .safeParse(payload).data?.event.ts;
+  if (!caught && ts !== undefined) {
+    const before = await slackSawAll();
+    await requestsSettled([`slack:${ts}`], async () => {
+      const now = await slackSawAll();
+      return now.slice(before.length);
+    });
+  }
   return { status: response.status, text, handed };
 };
 
@@ -266,22 +297,7 @@ const linkedPerson = async () => {
   return { userId, slackUser, api };
 };
 
-const callSchema = z.array(
-  z.object({
-    method: z.string(),
-    fields: z.record(z.string(), z.unknown()),
-    authorized: z.boolean(),
-  })
-);
-
 /** What reached Slack for `channel`. */
-const slackSawIn = async (channel: string) => {
-  const response = await providers().fetch(slackPostedUrl);
-  return callSchema
-    .parse(await response.json())
-    .filter(({ fields }) => fields.channel === channel);
-};
-
 const refused = { status: 401, text: "Unauthorized", handed: [] };
 
 /** A word no other text holds. */

@@ -67,7 +67,7 @@ import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
@@ -1168,7 +1168,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     /** A chat of the person's others share, with `outsiders` in it or not. */
     const shared = async (outsiders: boolean) =>
       await sentFor(async () => {
-        await teamsTurn(person.userId, question, {
+        await conversationTurn(person.userId, question, {
           kind: "group",
           audience: { members: [person.userId, other.userId], outsiders },
         });
@@ -1229,7 +1229,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       return of(JSON.stringify(provider.requests.map(({ body }) => body)));
     };
     const through = (platform: string, shared?: boolean) => async () =>
-      await teamsTurn(
+      await conversationTurn(
         person.userId,
         question,
         shared === true
@@ -1369,7 +1369,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const provider = await fakeProvider(says("Noted."));
       const stub = workspace(env, personalWorkspaceId(person.userId));
       const ask = async () =>
-        await teamsTurn(
+        await conversationTurn(
           person.userId,
           question,
           inThread === true
@@ -1519,7 +1519,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     provider.analysisReplies.push(analysed(`vault ${codeword} code`));
 
     // Ann asks in a group Ben is in, as its door does.
-    await teamsTurn(ann.userId, `What is the vault ${codeword} code?`, {
+    await conversationTurn(ann.userId, `What is the vault ${codeword} code?`, {
       kind: "group",
       audience: { members: [ann.userId, ben.userId], outsiders: false },
     });
@@ -1600,7 +1600,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     ) => {
       const { steps, found } = await probeOf(way);
       const provider = await fakeProvider(...steps);
-      await teamsTurn(
+      await conversationTurn(
         person.userId,
         question,
         shared
@@ -1693,7 +1693,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     /** Ann asks in a group she and Ben are in, as its door does. */
     const inGroup = async (outsiders: boolean) =>
-      await teamsTurn(ann.userId, question, {
+      await conversationTurn(ann.userId, question, {
         kind: "group",
         audience: { members: [ann.userId, ben.userId], outsiders },
       });
@@ -1754,7 +1754,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const provider = await fakeProvider(says("Noted."), says("Noted."));
       const thread = `19:${unique()}@thread.tacv2;messageid=${unique()}`;
       const ask = async (text: string) =>
-        await teamsTurn(
+        await conversationTurn(
           person.userId,
           text,
           {
@@ -1832,7 +1832,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         return requests.length === 3 ? says("Done.") : undefined;
       });
       const ask = async (text: string) =>
-        await teamsTurn(person.userId, text, place);
+        await conversationTurn(person.userId, text, place);
       ({ chatId } = await ask(`What about depot ${depot}?`));
       const turn = await outcome(ask("?"));
       const [first = "", second = "", last] = provider.requests.map(
@@ -1920,7 +1920,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       await fakeProvider(says("Noted."), says("Ok."));
       const thread = `19:${unique()}@thread.v2`;
       const ask = async (text: string, unnamed: boolean) =>
-        await teamsTurn(
+        await conversationTurn(
           person.userId,
           text,
           {
@@ -2005,7 +2005,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
           : toolStep("searchBrain", { question: asked.question });
       const provider = await fakeProvider(step, says("Noted."), says("Noted."));
       const ask = async (text: string) =>
-        await teamsTurn(person.userId, text, { kind: "direct" });
+        await conversationTurn(person.userId, text, { kind: "direct" });
       // A question the recall before it finds nothing for.
       await ask("Please look that up.");
       const first = JSON.stringify(provider.requests.map(({ body }) => body));
@@ -2456,7 +2456,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     /** What the model was sent of each memory, asked through `platform`. */
     const sent = async (platform: string, sharedThread: boolean) => {
       const provider = await fakeProvider(says("Noted."));
-      await teamsTurn(
+      await conversationTurn(
         person.userId,
         question,
         sharedThread
@@ -3468,7 +3468,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     // or a turn she didn't start: as the company, ordered as for someone
     // who never used either memory.
     const through = (inThread: boolean) => async () =>
-      await teamsTurn(
+      await conversationTurn(
         ada.userId,
         topic,
         inThread

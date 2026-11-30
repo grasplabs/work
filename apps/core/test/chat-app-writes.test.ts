@@ -29,7 +29,7 @@ import { signedInApi } from "./sign-in.ts";
 import {
   conversationAnswered,
   teamsConversationOf,
-  teamsTurn,
+  conversationTurn,
 } from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -128,7 +128,12 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
   const ask = async (text: string) =>
     teams === undefined
       ? await askIn(stub, chat.id, { text, model })
-      : await teamsTurn(person.userId, text, undefined, teams.conversation);
+      : await conversationTurn(
+          person.userId,
+          text,
+          undefined,
+          teams.conversation
+        );
   return { person, mail, stub, chat, ask, provider, teams };
 };
 
@@ -167,9 +172,9 @@ const outcomeOf = async (
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await (teams === undefined
-      ? turnEnded({ id: personalWorkspaceId(person.userId), stub, chat })
-      : conversationAnswered(teams.ref));
+    await ("messageId" in answer
+      ? conversationAnswered(answer)
+      : turnEnded({ id: personalWorkspaceId(person.userId), stub, chat }));
   }
   const results = await codeResults(stub, chat.id);
   return {

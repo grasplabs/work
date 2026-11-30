@@ -32,7 +32,7 @@ import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
-import { conversationAnswered, teamsTurn } from "./teams-door.ts";
+import { conversationAnswered, conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
 // `env.connections` in a chat's code: the chat's agent acting through the
@@ -981,7 +981,7 @@ describe("a chat's connections", setUpTime, () => {
     });
     // The same workspace's agent, in a chat that came through Teams.
     const asked = "Send ben@acme.test the invoice.";
-    const teams = await teamsTurn(person.userId, asked);
+    const teams = await conversationTurn(person.userId, asked);
     const askedHere = await chat.ask(asked);
 
     // Where each was held: the Teams chat's in a chat app, the web chat's
@@ -1028,7 +1028,7 @@ describe("a chat's connections", setUpTime, () => {
     ).resolves.toBe("connect.pending_expired");
     // Its step is told it ended, and goes on to answer; the web chat's
     // still waits.
-    const ended = await conversationAnswered(teams.ref);
+    const ended = await conversationAnswered(teams);
     const [result] = await codeResults(chat.stub, teams.chatId);
     const after = await person.api.pendingActions.list();
     expect({

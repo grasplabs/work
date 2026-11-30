@@ -28,7 +28,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // The agent remembers on its own (GRA-1814): in a person's own chat in
 // Grasp's app it keeps what they said that will matter later, as their
@@ -808,7 +808,7 @@ describe("the agent remembering in a person's own chat", () => {
       const { ask } = await own.newChat();
       await ask("hey whats my name?");
       const provider = await fakeProvider(says("Shared."));
-      await teamsTurn(member.userId, "hey whats my name?", {
+      await conversationTurn(member.userId, "hey whats my name?", {
         kind: "group",
         audience: {
           members: [member.userId, colleague.userId],
@@ -1336,7 +1336,7 @@ describe("the agent remembering in a person's own chat", () => {
     ]);
     const stub = workspace(env, personalWorkspaceId(member.userId));
     const provider = await fakeProvider(savesPreference(), says("Shared."));
-    const shared = await teamsTurn(
+    const shared = await conversationTurn(
       member.userId,
       "I always want answers in Dutch.",
       {
@@ -1371,7 +1371,7 @@ describe("the agent remembering in a person's own chat", () => {
       const said = "I always want answers in Dutch.";
       const stub = workspace(env, personalWorkspaceId(member.userId));
       const provider = await fakeProvider(savesPreference(), says("Shared."));
-      const shared = await teamsTurn(member.userId, said, {
+      const shared = await conversationTurn(member.userId, said, {
         kind: "group",
         audience: {
           members: [member.userId, colleague.userId],

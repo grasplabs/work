@@ -27,7 +27,7 @@ import {
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // The profile a chat's turn starts with (GRA-1745, turn-recall.ts
 // `profileOf`): what the Brain holds about the person themselves, in
@@ -138,7 +138,7 @@ describe("the profile a chat starts with", setUpTime, () => {
     await aboutThemselves(personId, theirs);
     const sent = async (sharedThread: boolean) => {
       const provider = await fakeProvider(says("Noted."));
-      await teamsTurn(
+      await conversationTurn(
         personId,
         `What about ${word()}?`,
         sharedThread

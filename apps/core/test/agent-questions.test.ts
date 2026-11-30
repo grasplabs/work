@@ -9,7 +9,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // The chat's agent asking the person questions with options (its threat
 // model): the questions end the agent's turn and are kept with
@@ -206,7 +206,10 @@ describe(
 
       // No page of Grasp shows a chat app's chat (GRA-1919): what its
       // person reads is the answer the chat app is sent.
-      const { answer } = await teamsTurn(personId, "Set up the sales report.");
+      const { answer } = await conversationTurn(
+        personId,
+        "Set up the sales report."
+      );
 
       expect({
         offered: offersAsking(provider.requests[0]?.body),

@@ -59,7 +59,7 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model is
@@ -357,7 +357,7 @@ const findsInDirectMessage = async (
   secret: string
 ): Promise<boolean> => {
   const provider = await fakeProvider(says("Noted."));
-  await teamsTurn(personId, `What about ${topic}?`, { kind: "direct" });
+  await conversationTurn(personId, `What about ${topic}?`, { kind: "direct" });
   return JSON.stringify(provider.requests.map(({ body }) => body)).includes(
     secret
   );

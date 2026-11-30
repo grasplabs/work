@@ -191,9 +191,11 @@ export class ChannelConversation extends ConversationObject {
     choresAt: () => {
       const turn = this.#turn();
       if (turn?.end !== undefined || turn?.park !== undefined) {
-        return turn.retry?.at ?? 0;
+        return turn.retry?.at ?? Date.now();
       }
-      return turn === undefined && this.#inbox().length > 0 ? 0 : undefined;
+      return turn === undefined && this.#inbox().length > 0
+        ? Date.now()
+        : undefined;
     },
     chores: async () => {
       await this.#advance();

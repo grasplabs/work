@@ -24,7 +24,7 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // Grasp's thinking, shown in the brain while it answers (`show_thinking`,
 // src/agent-thinking.ts): the chat's agent names teams, what they said and
@@ -280,7 +280,7 @@ describe("show_thinking in a chat", slow, () => {
       says("Ops says tickets come in through Zendesk.")
     );
     const colleague = await signedInApi(idp, "user");
-    const shared = await teamsTurn(
+    const shared = await conversationTurn(
       member.userId,
       "Does the same pain hurt more than one team?",
       {

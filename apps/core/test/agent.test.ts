@@ -36,7 +36,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -279,7 +279,7 @@ describe("chat agent", () => {
     const agentId = chatAgentId;
     await fakeProvider(says("Hello."));
 
-    await teamsTurn(userId, "Hi.");
+    await conversationTurn(userId, "Hi.");
 
     const [event] = await modelCallsBy(userId, 1);
     expect(event?.actor).toStrictEqual({

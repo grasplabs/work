@@ -52,7 +52,7 @@ import {
 } from "./notes-app.ts";
 import { leave } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { teamsTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // What a chat writes for others once it used something only its person
 // may read (GRA-1843, private-reads.ts, held-app-calls.ts), through real
@@ -930,7 +930,7 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       const { person, chats, titles } = notes;
       await ownSource(person.userId, `Depot ${depot} opens at seven.`);
-      const { chatId } = await teamsTurn(
+      const { chatId } = await conversationTurn(
         person.userId,
         `When does depot ${depot} open? Note it.`,
         { kind: "direct" }

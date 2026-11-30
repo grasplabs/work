@@ -1,6 +1,5 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -11,7 +10,8 @@ import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { answeringProvider } from "./model-provider.ts";
+import type { ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
@@ -47,24 +47,6 @@ const setUpTime = { timeout: 90_000 };
 const dedicated =
   /"name":"(?<tool>createApp|readFile|writeFile|editFile|searchFiles|searchBrain|requestConnection|editWorkflow)"/u;
 
-/** The person's chats, as their Workspace keeps them. */
-const chatsOf = async (userId: string) =>
-  await runInDurableObject(
-    workspace(env, personalWorkspaceId(userId)),
-    (_instance, state) =>
-      state.storage.sql
-        .exec<{
-          id: string;
-          title: string;
-          via: string;
-          thread: string | null;
-        }>(
-          "SELECT id, title, via, thread FROM chats WHERE person_id = ? ORDER BY created_at",
-          userId
-        )
-        .toArray()
-  );
-
 /** Saves `text` as the next version of `file`, as `by` does from a page. */
 const save = async (
   by: Awaited<ReturnType<typeof signedInApi>>,
@@ -97,11 +79,13 @@ describe("in a group chat", setUpTime, () => {
       rosterRead: true,
       kept: [],
     });
-    // Her own chat, and her one chat for the group, apart.
-    await expect(chatsOf(ann.userId)).resolves.toMatchObject([
-      { title: "Microsoft Teams", via: "teams", thread: null },
-      { title: "Microsoft Teams group chat", via: "teams" },
-    ]);
+    // Her own conversation, and her one conversation for the group, apart.
+    const { results } = await env.DB.prepare(
+      "SELECT direct FROM channel_threads WHERE user_id = ? ORDER BY direct"
+    )
+      .bind(ann.userId)
+      .all<{ direct: number }>();
+    expect(results.map(({ direct }) => direct)).toStrictEqual([0, 1]);
   });
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
@@ -170,44 +154,39 @@ describe("in a group chat", setUpTime, () => {
   });
 
   it("gives an App's file to its builder in their own chat, in Grasp and in their direct message", async () => {
-    const provider = await fakeProvider(
-      says("Hi."),
-      says("Still here."),
-      says("In Grasp.")
-    );
+    const replies: ProviderReply[] = [];
+    const provider = await answeringProvider(() => replies.shift());
     const ada = await memberAnsweredBy(idp, provider, "builder");
     const u = unique();
     const { id: appId } = await ada.api.apps.create({ name: `Desk ${u}` });
     await save(ada, { scope: "app", appId }, `App ${u}`);
-    /** Keeps chat `chatId` as having worked on the App last, as Build it does. */
-    const workedOn = async (chatId: string) => {
-      await chatSession(env, {
-        workspaceId: personalWorkspaceId(ada.userId),
-        chatId: chatIdSchema.parse(chatId),
-      }).keepMade(ada.userId, { kind: "app", id: appId }, "call-plan");
-    };
-    await post(messageFrom(ada.teams, { text: "Hi." }));
-    const [direct] = await chatsOf(ada.userId);
-    if (direct === undefined) {
-      throw new TypeError("Expected her direct message's chat");
-    }
-    await workedOn(direct.id);
+    replies.push(
+      // Her direct message works on the App, as a build from there does.
+      codeStep(
+        `export default async (self, env) => { await env.build.write(${JSON.stringify(appId)}, { "notes.md": "Desk" }, { revision: (await env.build.files(${JSON.stringify(appId)})).revision }); return "saved"; };`
+      ),
+      says("Hi."),
+      says("Still here."),
+      says("In Grasp.")
+    );
+    await post(messageFrom(ada.teams, { text: "Note the desk." }));
     await post(messageFrom(ada.teams, { text: "And now?" }));
     const own = workspace(env, personalWorkspaceId(ada.userId));
     const web = await own.createChat("In Grasp", ada.userId);
-    await workedOn(web.id);
+    // Kept as having worked on the App last, as Build it does.
+    await chatSession(env, {
+      workspaceId: personalWorkspaceId(ada.userId),
+      chatId: chatIdSchema.parse(web.id),
+    }).keepMade(ada.userId, { kind: "app", id: appId }, "call-plan");
     await askIn(own, web.id, { text: "And here?", model });
 
     const told = (index: number) =>
       JSON.stringify(provider.requests[index]?.body ?? null).includes(
         `App ${u}`
       );
-    expect({
-      direct: { via: direct.via, toldApp: told(1) },
-      web: told(2),
-    }).toStrictEqual({
-      // Her direct message is her own chat, as in Grasp (GRA-1821).
-      direct: { via: "teams", toldApp: true },
+    // Her direct message is her own chat, as in Grasp (GRA-1821).
+    expect({ direct: told(2), web: told(3) }).toStrictEqual({
+      direct: true,
       web: true,
     });
   });
