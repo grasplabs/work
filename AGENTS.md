@@ -67,7 +67,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 
 ### Boundaries
 
-- In a client's deployment, every external call goes through connect and every model call through core's model gateway. Exceptions: sign-in, where core calls the identity provider's token and key endpoints, and the onboarding interview's live audio, which goes between the browser and Mistral.
+- In a client's deployment, every external call goes through connect and every model call through core's model gateway. Exceptions: sign-in, where core calls the identity provider's token and key endpoints, and the onboarding interview's live conversation (audio, typed text and the context the agent is told), which goes between the browser and Grasp's ElevenLabs agent.
 - Agents and Apps start with access to nothing; every resource needs an explicit permission. The one exception is the Brain: every agent, App and workflow reads it by default, as the person it acts for in that person's own chat, otherwise only what everyone in the company may read.
 - Anything that runs on its own is a workflow. Pages never run in the background or register hooks. Workflow code imports only `@grasp-os/sdk` (`check:runtime-boundary`).
 - Use only platform APIs that also run on workerd; platform services sit behind adapter interfaces so the on-prem profile can swap them.
