@@ -183,6 +183,13 @@
       "when": 1794063816568,
       "tag": "0025_schema_at_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796050847541,
+      "tag": "0026_unused_columns_dropped",
+      "breakpoints": true
     }
   ]
 }

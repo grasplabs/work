@@ -481,12 +481,6 @@ export const chatWorkflowOffers = sqliteTable(
     /** Its name when offered, as the card shows it. */
     workflowName: text("workflow_name").notNull(),
     /**
-     * Unused since a press starts the version live as it is pressed:
-     * written and read by nothing. Dropped in a later release (expand,
-     * then contract).
-     */
-    version: integer(),
-    /**
      * Its input, as the live version's contract took it as it was
      * offered: canonical JSON, checked again by the start.
      */
@@ -1374,12 +1368,6 @@ export const blueprints = sqliteTable(
     appId: text("app_id").references(() => apps.id),
     version: integer(),
     /**
-     * Unused since an admin approves access, never a version: nothing
-     * reads it, and it is written false. Dropped in a later release
-     * (expand, then contract).
-     */
-    approved: integer({ mode: "boolean" }).notNull(),
-    /**
      * What each App created from it asks for (JSON, `DeclaredPermission[]`),
      * each waiting for an admin there.
      */
@@ -1451,12 +1439,6 @@ export const appVersions = sqliteTable(
     parent: integer(),
     tree: text().notNull(),
     /**
-     * The hash of the version's code: its tree, the whole of its code.
-     * Null for a version committed before the column, which is no
-     * blueprint's.
-     */
-    code: text(),
-    /**
      * The version's App definition (@grasp-os/runtime's definition-types.ts), as its
      * text (`definitionText`): its name, tables with their stable IDs, access and
      * permissions, from which its `grasp.config.ts` and `server/schema.ts`
@@ -1469,43 +1451,13 @@ export const appVersions = sqliteTable(
     definitionHash: text("definition_hash"),
     files: integer().notNull(),
     authorId: text("author_id").notNull(),
-    /**
-     * Unused since every version is a published draft, which says nothing
-     * of its own: written empty. Dropped in a later release (expand, then
-     * contract).
-     */
-    message: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
-    /**
-     * Unused since an admin approves access, never a version: nothing
-     * reads it, and it is written null. Dropped in a later release
-     * (expand, then contract).
-     */
-    approved: integer(),
-    /**
-     * The previous release's names of the version's screens (JSON). Read
-     * by nothing here: kept while that release may still serve next to
-     * this one, and dropped once none does (expand, then contract).
-     */
-    screens: text({ mode: "json" })
-      .$type<string[]>()
-      .notNull()
-      .default(sql`'[]'`),
     /**
      * Whether the version has pages (`hasPages`), written when it is
      * committed: so listing every App someone can open is one query and
-     * reads no files (`listAppOverviews`). Migration 0218 sets it from
-     * `screens`; a version the previous release commits while both serve
-     * gets none (the default) until its next version.
+     * reads no files (`listAppOverviews`).
      */
     pages: integer({ mode: "boolean" }).notNull().default(false),
-    /**
-     * The chat's agent that wrote and proposed it (JSON, `AgentProposer`).
-     * Unused since a builder publishes the App's shared draft themselves:
-     * nothing reads or writes it. Kept so a roll back to the release before
-     * still has it; dropped in a later release (expand, then contract).
-     */
-    proposedBy: text("proposed_by", { mode: "json" }).$type<AgentProposer>(),
     /**
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
@@ -1715,16 +1667,6 @@ export const sdkReleaseManifests = sqliteTable(
     manifestHash: text("manifest_hash").notNull(),
     manifest: text().notNull(),
     sealedAt: timestamp("sealed_at").notNull(),
-    /**
-     * Unused since retention keeps the last versions rather than 90 days
-     * (src/release-retention.ts): dropped in a later release.
-     */
-    lastCurrentAt: timestamp("last_current_at"),
-    /**
-     * Unused since the sweep deletes a release in the one statement that
-     * checks nothing keeps it: dropped in a later release.
-     */
-    unreferencedSince: timestamp("unreferenced_since"),
     /**
      * When an admin revoked it: it runs no more (`version.revoked`), but
      * its bytes stay for audit and recovery, under the same retention.
@@ -2079,14 +2021,6 @@ export const appTestRuns = sqliteTable(
      * as JSON: no model is ever asked (workflows/fixture-calls.ts).
      */
     models: text().notNull().default("{}"),
-    /**
-     * Unused since a test's runs make no store calls: kept only until a
-     * later release drops it, with `store_id`, as an older core may still
-     * run on this schema (expand, then contract).
-     */
-    operations: text().notNull().default("{}"),
-    /** Unused, as `operations` is. */
-    storeId: text("store_id"),
     /**
      * A fault its test gave it (`restartAfterStep`): the task after whose
      * step's first journaled outcome its activation is restarted, once.
@@ -4564,12 +4498,6 @@ export const notifications = sqliteTable(
      */
     title: text(),
     body: text(),
-    /**
-     * The previous release's screen a message opened on. Neither read
-     * nor written here: kept while that release may still serve next to
-     * this one, and dropped once none does (expand, then contract).
-     */
-    screen: text(),
   },
   (table) => [
     // A person's list, latest first.
@@ -4769,14 +4697,6 @@ export const businessStores = sqliteTable("business_stores", {
    * record's own `_ownerId`, never this.
    */
   ownerId: text("owner_id").notNull(),
-  /**
-   * Unused; dropped in a later release (expand, then contract): nothing
-   * reads them, and the release a store serves is its App's current
-   * version's binding (`sdk_resource_bindings`).
-   */
-  activeSchemaVersion: integer("active_schema_version"),
-  activeSchemaHash: text("active_schema_hash"),
-  activeFunctionManifestHash: text("active_operation_manifest_hash"),
   /**
    * Unused since each App has one store of its own: kept only until a later
    * release drops it, as an older core may still run on this schema (expand,
@@ -5045,12 +4965,6 @@ export const triggerResources = sqliteTable(
     kind: text({
       enum: ["connector", "webhook", "schedule", "email"],
     }).notNull(),
-    /**
-     * Unused since a trigger has no versions: written 1, as it is NOT
-     * NULL, and read by nothing. Dropped in a later release (expand, then
-     * contract).
-     */
-    currentVersion: integer("current_version").notNull(),
     enabled: integer({ mode: "boolean" }).notNull(),
     createdAt: timestamp("created_at").notNull(),
     deletedAt: timestamp("deleted_at"),
@@ -5389,11 +5303,6 @@ export const triggerSchedules = sqliteTable(
     triggerId: text("trigger_id")
       .primaryKey()
       .references(() => triggerResources.id),
-    /**
-     * Unused since a trigger has no versions: written and read by
-     * nothing. Dropped in a later release (expand, then contract).
-     */
-    version: integer(),
     nextAt: timestamp("next_at"),
     failedStarts: integer("failed_starts").notNull().default(0),
     attempts: integer().notNull().default(0),
@@ -5435,12 +5344,6 @@ export const agentHeldStarts = sqliteTable(
     workflowResourceId: text("workflow_resource_id")
       .notNull()
       .references(() => workflowResources.id),
-    /**
-     * Unused since a held start starts the version live as it is
-     * confirmed: written and read by nothing. Dropped in a later release
-     * (expand, then contract).
-     */
-    workflowResourceVersion: integer("workflow_resource_version"),
     /** Null once the start is no longer open (held-starts.ts). */
     input: text(),
     inputHash: text("input_hash").notNull(),
@@ -6276,24 +6179,8 @@ export const workflowResourceLifecycles = sqliteTable(
       .primaryKey()
       .references(() => workflowResources.id),
     revision: integer().notNull(),
-    stage: text({
-      enum: ["mapped", "designed", "testing", "live", "scaling"],
-    }),
-    liveVersion: integer("live_version"),
-    liveApprovedBy: text("live_approved_by"),
-    liveApprovedAt: timestamp("live_approved_at"),
-    /**
-     * Whether whoever asked for the live version approved it themselves,
-     * allowed only while nobody else could (GRA-1227).
-     */
-    liveSelfApproved: integer("live_self_approved", { mode: "boolean" })
-      .notNull()
-      .default(false),
     pausedBy: text("paused_by"),
     pausedAt: timestamp("paused_at"),
-    goLiveVersion: integer("go_live_version"),
-    goLiveRequestedBy: text("go_live_requested_by"),
-    goLiveRequestedAt: timestamp("go_live_requested_at"),
     updatedAt: timestamp("updated_at").notNull(),
   }
 );
@@ -6512,13 +6399,6 @@ export const brainRecords = sqliteTable(
     id: text().notNull(),
     body: text().notNull(),
     addedAt: timestamp("added_at").notNull(),
-    /**
-     * When the record stopped counting: what a replaced kickoff transcript
-     * gave the brain, left out of `brain.read`. Nothing sets it any more
-     * (GRA-1748: the kickoff is a source of the new Brain, and its rows
-     * here were removed by migration 0259); dropped in a later release.
-     */
-    retiredAt: timestamp("retired_at"),
     /**
      * When an admin took the record out of the brain (brain-forget.ts):
      * its body is then a tombstone holding no words, only what a removed
@@ -6788,68 +6668,6 @@ export const stephenRequestQuestions = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [index("stephen_request_questions_topic_idx").on(table.topicId)]
-);
-
-/**
- * What an owner or admin was doing about one thing Needs you listed.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and swept until then.
- */
-export const stephenRequestNeeds = sqliteTable("stephen_request_needs", {
-  key: text().primaryKey(),
-  status: text({ enum: ["working", "fixed", "leftAsIs"] }).notNull(),
-  statusBy: text("status_by").notNull(),
-  statusAt: timestamp("status_at").notNull(),
-});
-
-/**
- * Grasp's proposal for one thing Needs you listed, in one language.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and swept until then.
- */
-export const stephenRequestProposals = sqliteTable(
-  "stephen_request_proposals",
-  {
-    key: text().notNull(),
-    locale: text().notNull(),
-    text: text().notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.key, table.locale] })]
-);
-
-/**
- * Where an owner or admin had the weekly summary of Stephen's requests go.
- * Nothing writes it since Workflows › Requests went; it is dropped in a
- * later release, and erased until then.
- */
-export const stephenSummaryReaders = sqliteTable("stephen_summary_readers", {
-  personId: text("person_id").primaryKey(),
-  via: text({ enum: ["teams", "email"] }).notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
-
-/**
- * One weekly summary, queued for one reader. Nothing writes or sends it
- * since Workflows › Requests went; it is dropped in a later release, and
- * swept and erased until then.
- */
-export const stephenSummaries = sqliteTable(
-  "stephen_summaries",
-  {
-    /** The Monday of the week it sums up. */
-    week: text().notNull(),
-    personId: text("person_id").notNull(),
-    via: text({ enum: ["teams", "email"] }).notNull(),
-    state: text({ enum: ["queued", "sent", "failed"] }).notNull(),
-    attempts: integer().notNull().default(0),
-    reason: text(),
-    queuedAt: timestamp("queued_at").notNull(),
-    /** While a run sends it: no other run takes it until then. */
-    claimedUntil: timestamp("claimed_until"),
-    settledAt: timestamp("settled_at"),
-  },
-  (table) => [primaryKey({ columns: [table.week, table.personId] })]
 );
 
 /**

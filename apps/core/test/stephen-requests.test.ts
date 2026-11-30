@@ -84,11 +84,7 @@ const cleanUp = async (): Promise<void> => {
     env.DB.prepare("DELETE FROM stephen_requests"),
     env.DB.prepare("DELETE FROM stephen_request_questions"),
     env.DB.prepare("DELETE FROM stephen_request_topics"),
-    env.DB.prepare("DELETE FROM stephen_request_needs"),
     env.DB.prepare("DELETE FROM stephen_request_cards"),
-    env.DB.prepare("DELETE FROM stephen_request_proposals"),
-    env.DB.prepare("DELETE FROM stephen_summary_readers"),
-    env.DB.prepare("DELETE FROM stephen_summaries"),
     env.DB.prepare("DELETE FROM org_settings"),
   ]);
 };

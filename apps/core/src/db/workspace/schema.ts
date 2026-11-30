@@ -81,12 +81,6 @@ export const chats = sqliteTable(
      */
     thread: text(),
     /**
-     * Unused, dropped in a later release: the App a chat was bound to.
-     * A chat's App or workflow is now the one it worked on, as the
-     * draft's checkpoints in its object name it (`chats`).
-     */
-    appId: text("app_id"),
-    /**
      * What "Make something" started the chat to make (`ChatMake`): an App
      * or a workflow; null for any other chat. Kept for good, so a reload
      * offers what it came for. A chat of a release before may hold a kind
@@ -132,7 +126,6 @@ export const chats = sqliteTable(
   // A person's list, most recently active first.
   (table) => [
     index("chats_person").on(table.personId, table.lastAt),
-    index("chats_app").on(table.personId, table.appId),
     index("chats_project").on(table.personId, table.projectId),
   ]
 );

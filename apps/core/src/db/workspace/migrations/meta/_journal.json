@@ -351,6 +351,13 @@
       "when": 1795912661489,
       "tag": "0049_chat_list_and_search",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796050847111,
+      "tag": "0050_unused_columns_dropped",
+      "breakpoints": true
     }
   ]
 }

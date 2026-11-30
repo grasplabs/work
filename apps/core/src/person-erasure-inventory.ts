@@ -293,11 +293,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (written by no release since Workflows › Requests went).
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
-  "core.stephen_summaries": { erased: "channels" },
-  "core.stephen_summary_readers": { erased: "channels" },
-  "core.stephen_request_needs": {
-    company: "what an owner or admin did about something Needs you listed",
-  },
   "core.agent_held_starts": { erased: "workspace" },
   "core.preview_fixture_stores": {
     none: "nothing writes or reads it; dropped by the next contract migration",
@@ -484,7 +479,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_team_groups": noPerson,
   // Never written; GRA-1589 drops it.
   "core.run_evidence_holds": noPerson,
-  "core.stephen_request_proposals": noPerson,
   "core.stephen_request_questions": {
     none: "Grasp's own wording, without names or details",
   },
@@ -642,14 +636,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Each App's store.
   "dataStore.sdk_store": { none: "who deleted the store, a process" },
   "dataStore.sdk_records": { company: "the App's records they own (D1)" },
-  "dataStore.sdk_abandoned_targets": { company: "migration work" },
-  "dataStore.sdk_schema_backfills": { none: "a backfill's process" },
   "dataStore.sdk_migration_work": { company: "migration work" },
   "dataStore.sdk_mutation_receipts": { company: "writes of the App's records" },
-  "dataStore.sdk_commit_writers": { company: "writes of the App's records" },
   "dataStore.sdk_files": { company: "the App's files they own" },
   "dataStore.sdk_file_delete_keys": { company: "the App's files they own" },
-  "dataStore.sdk_preferences": { erased: "apps" },
   // A store's change history (store-changes.ts): the values of changes
   // made for or by them go with their erasure (`forgetPerson`); who acted,
   // when and which fields changed stay, the company's record of its
@@ -669,11 +659,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "dataStore.sdk_file_chunks": noPerson,
   "dataStore.sdk_file_refs": noPerson,
   "dataStore.sdk_record_refs": noPerson,
-  "dataStore.sdk_reserved_fields": noPerson,
   // The resource, version and schema whose rules the store owes.
-  "dataStore.sdk_rules_owed": noPerson,
   "dataStore.sdk_schema_activations": noPerson,
-  "dataStore.sdk_schemas": noPerson,
   // Record IDs and the number each has in the search indexes. The indexes
   // themselves (`sdk_fts_*`, store-search.ts) are no Drizzle tables: they
   // hold a copy of `sdk_records`' text fields, kept in step by triggers
@@ -886,7 +873,7 @@ export const reviewedPersonColumns: Readonly<
   "core.app_test_decisions": ["decided_by", "recipients"],
   "core.app_test_runs": ["deciders", "principal"],
   "core.app_tool_classes": ["changed_by"],
-  "core.app_versions": ["author_id", "proposed_by"],
+  "core.app_versions": ["author_id"],
   "core.app_visitor_entries": ["added_by"],
   "core.app_visitor_grants": ["granted_by"],
   "core.app_webhook_deliveries": ["person_id"],
@@ -981,10 +968,7 @@ export const reviewedPersonColumns: Readonly<
   "core.sso_providers": ["user_id"],
   "core.stephen_places": ["changed_by"],
   "core.stephen_reach": ["changed_by"],
-  "core.stephen_request_needs": ["status_by"],
   "core.stephen_requests": ["person_id"],
-  "core.stephen_summaries": ["person_id"],
-  "core.stephen_summary_readers": ["person_id"],
   "core.team_members": ["user_id"],
   // The member a row is tied to; `account_id` names the person too, by
   // the provider's ID, and goes with them as well (directory-ties.ts).
@@ -1006,11 +990,7 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_item_tests": ["principal_id"],
   "core.workflow_model_waits": ["owner"],
   "core.model_usage": ["person_id"],
-  "core.workflow_resource_lifecycles": [
-    "go_live_requested_by",
-    "live_approved_by",
-    "paused_by",
-  ],
+  "core.workflow_resource_lifecycles": ["paused_by"],
   "core.workflow_resource_members": ["added_by", "member_id", "member_type"],
   "core.workflow_resource_params": ["set_by"],
   "core.workflow_resource_processes": ["set_by"],
@@ -1027,17 +1007,13 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_run_files": ["opened_by"],
   "core.workflow_runs": ["started_by"],
   "core.workflow_start_receipts": ["principal_id"],
-  "dataStore.sdk_abandoned_targets": ["abandoned_by"],
   "dataStore.sdk_cascade_jobs": ["actor", "principal"],
-  "dataStore.sdk_commit_writers": ["principal"],
   "dataStore.sdk_file_delete_keys": ["owner_id"],
   "dataStore.sdk_files": ["owner_id"],
   "dataStore.sdk_mutation_receipts": ["principal"],
   "dataStore.sdk_import_rows": ["principal"],
-  "dataStore.sdk_preferences": ["person_id"],
   "dataStore.sdk_record_changes": ["actor", "principal"],
   "dataStore.sdk_records": ["owner_id"],
-  "dataStore.sdk_schema_backfills": ["cursor_owner"],
   "dataStore.sdk_store": ["deleted_by"],
   "draftStore.checkpoints": ["person_id"],
   "draftStore.draft": ["updated_by"],

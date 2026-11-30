@@ -138,7 +138,6 @@ const tables: readonly ImmutableTable[] = [
           id: `trigger-${id}`,
           owner_id: "owner",
           kind: "schedule",
-          current_version: 1,
           enabled: 1,
           created_at: 1,
         },

@@ -406,8 +406,6 @@ export const markBlueprint = async (
         definition: definitionText(definition),
         appId: found.id,
         version: row.version,
-        // Unused (schema.ts): what an admin grants is the access.
-        approved: false,
         permissions: await declarableOf(env, found.id),
         markedBy: by.userId,
         markedAt: new Date(),
@@ -623,8 +621,6 @@ export const createFromBlueprint = async (
     definitionHash: tree.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: now,
     pages: hasPages(files),
     label: null,
@@ -1131,8 +1127,6 @@ export const acceptBlueprintUpdate = async (
     definitionHash: tree.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
     pages: hasPages(files),
     label: null,
@@ -1270,7 +1264,6 @@ export const installBuiltinBlueprint = async (
               definition: definition.text,
               appId: null,
               version: null,
-              approved: false,
               permissions: declared,
               workflows: shipped,
               markedBy: null,

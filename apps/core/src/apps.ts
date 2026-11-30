@@ -139,11 +139,7 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   (publish.ts, `publish`), else refused as a conflict.
 
 export type AppRow = typeof apps.$inferSelect;
-/** A version as this release writes it: without the columns nothing reads (schema.ts). */
-export type VersionRow = Omit<
-  typeof appVersions.$inferSelect,
-  "screens" | "code" | "approved" | "proposedBy"
->;
+export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
 const storedTreeSchema = z.record(z.string(), z.string());
@@ -1229,8 +1225,6 @@ export const commitDraft = async (
     definitionHash: stored.definition.hash,
     files: files.size,
     authorId: by.userId,
-    // Unused (schema.ts).
-    message: "",
     createdAt: new Date(),
     pages: hasPages(files),
     label: null,

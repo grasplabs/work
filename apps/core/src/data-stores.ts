@@ -303,7 +303,7 @@ export const appStoreFor = async (
     // the race above is never listed: every store in the inventory is
     // exactly one App's.
     db.insert(businessStores).select(
-      sql`SELECT ${id}, ${by.userId}, NULL, NULL, NULL, 1, 'data_store', ${now.getTime()}, NULL, NULL, NULL
+      sql`SELECT ${id}, ${by.userId}, 1, 'data_store', ${now.getTime()}, NULL, NULL, NULL
         WHERE EXISTS (SELECT 1 FROM app_default_stores
           WHERE app_id = ${app} AND store_id = ${id})`
     ),
