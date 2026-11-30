@@ -3,14 +3,14 @@ import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { SQL } from "drizzle-orm";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appFor, editableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
-import { apps } from "./db/core/schema.ts";
+import { apps, appVersions } from "./db/core/schema.ts";
 import type { DraftState, Live, Who } from "./draft-store.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
@@ -24,11 +24,18 @@ import type { DraftObject, Drafted } from "./object-drafts.ts";
 // App's row in core's database stays the truth of what is live; nothing
 // of the draft is kept there.
 
-/** What is live of App `id`, as its draft's object follows it (`Live`). */
-const liveOf = async (env: Env, id: AppId): Promise<Live> => {
+/**
+ * What is live of App `id`, as its draft's object follows it (`Live`),
+ * read in one statement: with the version it was made with, its first
+ * (an App made from a blueprint), if it has one.
+ */
+export const liveOf = async (env: Env, id: AppId): Promise<Live> => {
   const row = await drizzle(env.DB)
     .select({
       version: apps.currentVersion,
+      madeWith: sql<
+        number | null
+      >`(SELECT ${appVersions.version} FROM ${appVersions} WHERE ${appVersions.appId} = ${apps.id} AND ${appVersions.version} = 1)`,
       generation: apps.draftGeneration,
       fromRevision: apps.draftFromRevision,
       by: apps.draftMadeLiveBy,
@@ -96,9 +103,6 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
     chats: async (live, workspaceId) => await stub().chats(live, workspaceId),
     activated: async (live) => {
       await stub().activated(live);
-    },
-    begin: async (live, version) => {
-      await stub().begin(live, version);
     },
     claim: async (live, by, claimed) => await stub().claim(live, by, claimed),
   };

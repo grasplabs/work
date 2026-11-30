@@ -57,7 +57,6 @@ export interface DraftObject {
   keepMade: (live: Live, writer: Writer, key: string) => Promise<void>;
   chats: (live: Live, workspaceId: string) => Promise<string[]>;
   activated: (live: Live) => Promise<void>;
-  begin: (live: Live, version: number) => Promise<void>;
   claim: (
     live: Live,
     by: Who,

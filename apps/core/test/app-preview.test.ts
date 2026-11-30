@@ -558,10 +558,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const { id } = await builder.api.apps.create({ name: "Desk" });
     const app = appIdSchema.parse(id);
-    const { version } = await commitApp(builder.api, app, deskFiles());
-    await commitApp(builder.api, app, {
-      "src/routes/index.tsx": deskSaying("Later"),
-    });
+    await commitApp(builder.api, app, deskFiles());
+    const { version } = await commitApp(builder.api, app, deskFiles("Later"));
     const heard: number[] = [];
     await builder.api.drafts.watch(
       { kind: "app", id: app },
@@ -577,7 +575,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     );
     const before = await builder.api.drafts.get({ kind: "app", id: app });
 
-    // Back to the first: the draft, changing nothing, is over it then.
+    // The later one: the draft, never written and over the first (the
+    // version the App was made with), changing nothing, is over it then.
     await makeLive(env, await builder.api.whoami(), app, version);
     const after = await builder.api.drafts.get({ kind: "app", id: app });
     // The build of the preview it starts, waited for.
@@ -918,10 +917,8 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
     const app = appIdSchema.parse(id);
 
     const before = await answer(builder.api.apps.preview.open(app));
+    // Its first version: the draft, never written, is over it.
     await commitApp(builder.api, app, deskFiles("Committed"));
-    // Its draft over it, as an App made with a version starts.
-    const drafted = await appDraftedAt(env, app);
-    await drafted.object().begin(drafted.live, 1);
     const after = await builder.api.apps.preview.open(app);
 
     expect({
