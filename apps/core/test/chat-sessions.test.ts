@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { questionDataOf } from "../src/chat-harness.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
@@ -119,7 +120,7 @@ const sessionOf = (
     sentAt: Date.now(),
     scope: {
       workspaceId: id,
-      agentId: chat.agentId,
+      agentId: chatAgentId,
       chatId: chat.id,
       personId,
       via: chat.via,
@@ -1554,13 +1555,13 @@ const restoreFixture = async (
   // (in JSON kept inside a JSON string, its quotes escaped).
   const named: Record<string, string> = {
     [String.raw`workspaceId\":\"${ids.workspaceId}`]: String.raw`workspaceId\":\"${id}`,
-    [String.raw`agentId\":\"${ids.agentId}`]: String.raw`agentId\":\"${chat.agentId}`,
+    [String.raw`agentId\":\"${ids.agentId}`]: String.raw`agentId\":\"${chatAgentId}`,
   };
   const now: Record<string, string> = {
     [ids.chatId]: chat.id,
     [ids.personId]: personId,
     [ids.workspaceId]: id,
-    [ids.agentId]: chat.agentId,
+    [ids.agentId]: chatAgentId,
   };
   const swapped = (value: string | number | null) => {
     if (typeof value !== "string") {

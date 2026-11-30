@@ -9,6 +9,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
@@ -467,7 +468,7 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
         via: chat.via,
@@ -552,7 +553,7 @@ describe("a question sent while the agent answers", slow, () => {
       sentAt: Date.now(),
       scope: {
         workspaceId: id,
-        agentId: chat.agentId,
+        agentId: chatAgentId,
         chatId: chat.id,
         personId: userId,
         via: chat.via,

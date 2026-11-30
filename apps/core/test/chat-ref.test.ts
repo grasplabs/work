@@ -225,7 +225,6 @@ describe("a chat outside its Workspace object", () => {
     }).toStrictEqual({
       tables: [
         "agent_held_starts",
-        "agent_wakes",
         "chat_audiences",
         "chat_turns",
         "chat_workflow_offers",

@@ -60,12 +60,6 @@ export const chats = sqliteTable(
      */
     personId: text("person_id").notNull(),
     /**
-     * The agent that answers in the chat, acting for its person: the
-     * organization's agent admins grant to, whichever object holds the
-     * chat.
-     */
-    agentId: text("agent_id").notNull(),
-    /**
      * Which channel the chat came through: Grasp's own app (`web`), or a
      * chat platform by its Chat SDK adapter's name (`teams`), which its
      * agent's audit events then name (`via`). Chats made before it was

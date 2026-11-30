@@ -4040,11 +4040,9 @@ export const agentReach = sqliteTable("agent_reach", {
  * a turn only read; nothing fires them now, and a turn one started on an
  * earlier release ends as its chat opens (chat-harness.ts
  * `wokeBeforeRelease`). `next_at` is the next time
- * it fires, moved on as it fires, so one time fires once; `retry_at` is
- * set once after a fire that couldn't start. `workspace_id` and `chat_id`
- * are the chat its turns are in, in the person's own Workspace object,
- * made at its first fire. `last_at` and `last_outcome` say how its last fire went: `started`,
- * or the code of why it didn't.
+ * it fires, moved on as it fires, so one time fires once. `last_at` and
+ * `last_outcome` say how its last fire went: `started`, or the code of
+ * why it didn't.
  */
 export const agentWakes = sqliteTable(
   "agent_wakes",
@@ -4057,8 +4055,6 @@ export const agentWakes = sqliteTable(
     opening: text().notNull(),
     state: text({ enum: ["on", "paused"] }).notNull(),
     nextAt: timestamp("next_at"),
-    retryAt: timestamp("retry_at"),
-    ...optionalChatColumns(),
     lastAt: timestamp("last_at"),
     lastOutcome: text("last_outcome"),
     madeBy: text("made_by").notNull(),
@@ -4074,7 +4070,6 @@ export const agentWakes = sqliteTable(
     index("agent_wakes_next_idx")
       .on(table.nextAt)
       .where(sql`${table.nextAt} IS NOT NULL`),
-    wholeChat("agent_wakes"),
   ]
 );
 
@@ -4093,11 +4088,6 @@ export const agentDocuments = sqliteTable(
     type: text().$type<ChatFileType>().notNull(),
     /** The file's size, in bytes. */
     bytes: integer().notNull(),
-    /**
-     * How long `text` is, as JavaScript counts it (`text.length`): the
-     * units the agent's code slices it by, which SQLite's `length` isn't.
-     */
-    chars: integer().notNull(),
     text: text().notNull(),
     addedBy: text("added_by").notNull(),
     addedAt: timestamp("added_at").notNull(),

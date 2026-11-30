@@ -5,6 +5,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
   chatOf,
@@ -84,7 +85,7 @@ const sessionOf = (chat: Chat) =>
 const started = async (chat: Chat, turnId: string, woken: boolean) => {
   const scope = {
     workspaceId: chat.id,
-    agentId: chat.chat.agentId,
+    agentId: chatAgentId,
     chatId: chatIdSchema.parse(chat.chat.id),
     personId: chat.personId,
     via: chat.chat.via,

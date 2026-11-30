@@ -306,15 +306,8 @@ describe("a chat's assistant", setUpTime, () => {
       };
     };
     const plain = await ask();
-    // A chat the release before kept as Claire's, in its row and its facts.
+    // A chat the release before kept as Claire's, in its facts.
     const claires = await stub.createChat("Questions", member.userId);
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE chats SET agent_id = ? WHERE id = ?",
-        claire.id,
-        claires.id
-      );
-    });
     const told = await nextTurn(provider, async () => {
       // Its facts, as its object kept them before this release.
       await runInDurableObject(

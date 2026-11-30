@@ -42,8 +42,6 @@ export const messages = sqliteTable(
     thinkingMs: integer("thinking_ms"),
     /** For the person's Build it: the plan it built and what that made, as JSON. */
     built: text(),
-    /** The agent that gave an answer or asked a step of it; null for a question. */
-    agentId: text("agent_id"),
     /** What the person thought of an answer, and why, in their words. */
     rating: text({ enum: ["up", "down"] }),
     ratingReason: text("rating_reason"),
