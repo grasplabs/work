@@ -817,7 +817,7 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   // (it said "Hey," without one, as this ran only after the screen was drawn).
   // oxlint-disable-next-line react/hook-use-state -- set once, before anything under it draws
   useState(() => {
-    setLoopName(session.name);
+    setLoopName(session.name, session.kind === "lead");
     setLoopCompany(session.company);
     // Summed up but never agreed to (it broke off at his goodbye): it opens paused, with "I'm done".
     if (atEnd(progress)) {
@@ -826,9 +826,9 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
     return true;
   });
   useEffect(() => {
-    setLoopName(session.name);
+    setLoopName(session.name, session.kind === "lead");
     setLoopCompany(session.company);
-  }, [session.name, session.company]);
+  }, [session.name, session.kind, session.company]);
   // The conversation runs while it is on screen; a moment after, so a screen that only flashes by asks nothing.
   const running = talking && !guiding;
   // The minutes are over: he finishes his point and sums it up, in the conversation.

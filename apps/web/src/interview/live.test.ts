@@ -17,7 +17,12 @@ import {
   stopFunction,
   typeFunction,
 } from "./live.ts";
-import type { LiveHandlers, LiveSegment, StartAgent } from "./live.ts";
+import type {
+  AgentOpening,
+  LiveHandlers,
+  LiveSegment,
+  StartAgent,
+} from "./live.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
@@ -68,8 +73,11 @@ const faked = () => {
   return { started, start };
 };
 
-/** Joins a faked conversation, without sound when `textOnly`: what the page was told, and the conversation's callbacks. */
-const joined = async (textOnly = false) => {
+/**
+ * Joins a faked conversation, without sound when `textOnly`, opened with
+ * `opening`: what the page was told, and the conversation's callbacks.
+ */
+const joined = async (textOnly = false, opening?: AgentOpening) => {
   const segments: LiveSegment[] = [];
   const ends: string[] = [];
   const poses: string[] = [];
@@ -120,7 +128,8 @@ const joined = async (textOnly = false) => {
     },
     on,
     textOnly,
-    start
+    start,
+    opening
   );
   const { options } = started;
   if (live === null || options === null) {
@@ -159,13 +168,20 @@ describe("the live interview with the ElevenLabs agent", () => {
     vi.useRealTimers();
   });
 
-  it("sends no overrides nor dynamic variables, and tells the agent who it talks with, once, as it starts", async () => {
-    const { options, started } = await joined();
+  it("sends no overrides, only his first line as the one dynamic variable, and tells the agent who it talks with and where it stands, once, as it starts", async () => {
+    const { options, started } = await joined(false, {
+      line: "Hoi Tim. Wat doe je hier?",
+      note: "Minutes of the interview that ran before this conversation: 0.",
+    });
     expect(options.overrides).toBeUndefined();
-    // Anything the page fills in there is the page's to change: what is known of them is context.
-    expect(options.dynamicVariables).toBeUndefined();
+    // The page fills in his first line alone, in the language on screen; what is known of them is context.
+    expect(options.dynamicVariables).toStrictEqual({
+      opening: "Hoi Tim. Wat doe je hier?",
+    });
     expect(options.stripAudioTags).toBeTruthy();
-    expect(started.updates).toStrictEqual(["You are talking with Tim."]);
+    expect(started.updates).toStrictEqual([
+      "You are talking with Tim.\n\nMinutes of the interview that ran before this conversation: 0.",
+    ]);
   });
 
   it("hands what the agent writes down to the loop as it sent it, answers the agent what the loop kept, and takes none once it is closed", async () => {

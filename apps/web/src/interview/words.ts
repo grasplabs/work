@@ -13,6 +13,18 @@ export interface LoopWords {
   locale: Locale;
   /** Their "Yes, that's correct.", sent to him when they agree with his summary. */
   yes: string;
+  /**
+   * His first line of a conversation (the agent's `{{opening}}`, the one
+   * dynamic variable it takes, in its first message only): new, for
+   * someone about their own work or a lead about their team's, by name;
+   * or back after a pause or a reload.
+   */
+  opening: (name: string, lead: boolean) => string;
+  welcomeBack: string;
+  /** Back, his first line with the question that was open: answered straight away, nothing lost. */
+  welcomeBackTo: (question: string) => string;
+  /** His first line once they switched the language on screen mid-interview: in the new one. */
+  languageSwitched: string;
   // What follows is told to the agent as context, in English as its prompt is: what is known of
   // where the interview stands, never an instruction (its prompt says what it does with each).
   /** How many minutes of the interview ran before the conversation that opens now. */
@@ -21,6 +33,8 @@ export interface LoopWords {
   backNote: string;
   /** The question of his that was open when the conversation before ended. */
   openQuestionNote: (question: string) => string;
+  /** His first line asked that open question again. */
+  askedAgainNote: string;
   /** It opens again as they switched the language on screen: the conversation before was in another. */
   languageNote: string;
   /** It opens again as they asked to type from now on: typed, without sound. */
@@ -46,12 +60,20 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     locale,
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
+    opening: (name, lead) =>
+      lead
+        ? t`First what your team handles overall, then who takes care of what. ${name}, in a few words, what does your team do?`
+        : t`First your work as a whole, then we zoom in on one part of it. ${name}, in a sentence or two, what do you do here?`,
+    welcomeBack: t`Welcome back. Ready to continue?`,
+    welcomeBackTo: (question) => t`Welcome back. ${question}`,
+    languageSwitched: t`Sure, let’s go on in English.`,
     minutesNote: (minutes) =>
       `Minutes of the interview that ran before this conversation: ${minutes}.`,
     backNote:
       "They paused the interview and have just come back to it. They were greeted when it began.",
     openQuestionNote: (question) =>
       `Your question that was open when the conversation before ended: "${question}"`,
+    askedAgainNote: "Your first line asked that question again.",
     languageNote:
       "They just switched the language on screen, to the one named above. The conversation before was in another language.",
     typedNote:

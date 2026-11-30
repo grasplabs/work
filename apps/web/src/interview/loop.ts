@@ -24,7 +24,7 @@ import {
   update,
 } from "./kept.ts";
 import { joinLive } from "./live.ts";
-import type { Live, LiveDoing, LiveSegment } from "./live.ts";
+import type { AgentOpening, Live, LiveDoing, LiveSegment } from "./live.ts";
 import {
   hangUp,
   micMuted,
@@ -322,6 +322,9 @@ let firstName = "";
 /** Their first name, as the page told it: the guide greets them by it. */
 export const loopFirstName = (): string => firstName;
 
+/** Whether they lead a team and tell about its work, not their own. */
+let leads = false;
+
 /** The company's name, as the page knows it: he says where he looks, in the guide. */
 let company = "";
 export const loopCompany = (): string => company;
@@ -329,9 +332,10 @@ export const setLoopCompany = (name: string | undefined): void => {
   company = (name ?? "").trim();
 };
 
-/** Who he talks to, by the name the page knows them by. */
-export const setLoopName = (name: string): void => {
+/** Who he talks to, by the name the page knows them by, and whether they lead their team. */
+export const setLoopName = (name: string, lead = false): void => {
   firstName = name.trim();
+  leads = lead;
 };
 
 /** His last question, while it waits for its answer: none once they answered it, or he asked none. */
@@ -355,37 +359,54 @@ let switching: "language" | "type" | null = null;
 let toldTimeUp = false;
 
 /**
- * What the agent is told as a conversation opens, after core's context:
- * where the interview stands, as what is known, never as an instruction
- * (the agent takes no dynamic variables, and its first line is its own).
- * How long it ran before and, coming back, why it opens again and the
- * question that was open.
+ * How a conversation opens: his first line, in the language on screen
+ * (the agent's `{{opening}}`, its one dynamic variable), and what it is
+ * told after core's context: where the interview stands, as what is known,
+ * never as an instruction. How long it ran before and, coming back, why it
+ * opens again and the question that was open. Without a name, new, the
+ * agent's own first line stands.
  */
-const openingNoteFor = (
+const openingFor = (
   told: LoopWords,
   back: boolean,
   minutes: number
-): string => {
+): AgentOpening => {
   const ran = told.minutesNote(Math.floor(minutes));
   const switched = switching;
   switching = null;
   if (!back) {
-    return ran;
+    return {
+      line: firstName === "" ? null : told.opening(firstName, leads),
+      note: ran,
+    };
   }
   if (switched === "language") {
-    return [ran, told.languageNote].join("\n");
+    // The question that was open is in the language before: he says he goes on in the new one.
+    return {
+      line: told.languageSwitched,
+      note: [ran, told.languageNote].join("\n"),
+    };
   }
-  const open = openQuestion();
-  const openNote = open === null ? [] : [told.openQuestionNote(open)];
-  if (switched === "type") {
-    return [ran, told.typedNote, ...openNote].join("\n");
+  // Back to one whose minutes were over: it is at its summary, and asks nothing again.
+  const summing = switched !== "type" && sumUpOnJoin;
+  if (switched !== "type") {
+    sumUpOnJoin = false;
   }
-  // Back to one whose minutes were over: it is at its summary.
-  const summing = sumUpOnJoin;
-  sumUpOnJoin = false;
-  return summing
-    ? [ran, told.backNote, told.timeUpNote].join("\n")
-    : [ran, told.backNote, ...openNote].join("\n");
+  const open = summing ? null : openQuestion();
+  const why = switched === "type" ? told.typedNote : told.backNote;
+  if (open !== null) {
+    // The question that was open, asked again as his first line: answered straight away, nothing lost.
+    return {
+      line: switched === "type" ? open : told.welcomeBackTo(open),
+      note: [ran, why, told.openQuestionNote(open), told.askedAgainNote].join(
+        "\n"
+      ),
+    };
+  }
+  return {
+    line: told.welcomeBack,
+    note: [ran, why, ...(summing ? [told.timeUpNote] : [])].join("\n"),
+  };
 };
 
 /** Where the interview stands, as core is told it with each call. */
@@ -1312,8 +1333,9 @@ const converse = async (): Promise<void> => {
     },
     handlersFor(count),
     liveTextOnly,
-    // Where it stands: back after a pause or a reload, why, and the question that was open.
-    openingNoteFor(told, before.length > 0, minutesAt(now, Date.now()))
+    // His first line, and where it stands: back after a pause or a reload, why, and the question
+    // that was open.
+    openingFor(told, before.length > 0, minutesAt(now, Date.now()))
   );
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
