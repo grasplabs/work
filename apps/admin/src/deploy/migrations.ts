@@ -1,7 +1,7 @@
 /**
  * A release's D1 migrations, applied to a client's databases before its
- * Workers are deployed: expand only (AGENTS.md), so the running version
- * keeps working against the new schema. Each database skips what it has
+ * Workers are deployed: a hard cut (AGENTS.md), so a request the running
+ * version serves meanwhile may fail on the new schema. Each database skips what it has
  * already applied, so running this again after a failure applies only
  * what's left.
  *

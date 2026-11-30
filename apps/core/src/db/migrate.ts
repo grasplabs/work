@@ -29,8 +29,8 @@ const sqlOf = (migrations: Migrations, idx: number, tag: string): string => {
  * that `_migrations` doesn't list yet, and records each by index and tag. By
  * index, not by timestamp, so a migration can't be skipped for being older
  * than one already applied. An object whose schema is ahead of the code
- * (after a rollback) is left as it is, which is why schema changes must stay
- * additive until the old code is gone.
+ * (after a rollback) is left as it is: code of a release before a schema
+ * change may not run on it (AGENTS.md).
  *
  * Refuses a history that doesn't match the code: an applied migration with
  * another tag, or a missing migration before one already applied. If anything
