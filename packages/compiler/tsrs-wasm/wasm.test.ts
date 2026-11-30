@@ -154,7 +154,7 @@ export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
 const tooHeavyFinding = (folder: string, files: string) => ({
   rule: "limits",
   severity: "error",
-  message: `The type check of ${folder} (${files} and what they import) needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. Split the pages, or simplify the types they share.`,
+  message: `The type check of ${folder} (${files}) needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. Split the pages, or simplify the types they share.`,
 });
 
 /** A generated entity's field `k`: its type, and a value of it. */
@@ -364,7 +364,7 @@ describe("tsrs.wasm", () => {
       typeCheckRequest(heavy)
     );
     expect(stopped.diagnostics).toStrictEqual([
-      tooHeavyFinding("src/routes/", "8 files"),
+      tooHeavyFinding("src/routes/", "8 files and what they import"),
     ]);
     expect(stopped.memoryBytes).toBeLessThanOrEqual(94 * mib);
     // tsrs's own module, which grows on, passes the same pages.
@@ -383,7 +383,7 @@ describe("tsrs.wasm", () => {
 
   it("stops past V8's stack with the App's limit, never a pass", () => {
     expect(checked(oursModule, { "src/sum.ts": sum(5000) })).toStrictEqual([
-      tooHeavyFinding("src/", "1 file"),
+      tooHeavyFinding("src/", "1 file and what it imports"),
     ]);
   });
 
@@ -439,6 +439,6 @@ describe("tsrs.wasm", () => {
         files: { "src/sum.ts": new Uint8Array() },
         root: "/node_modules/",
       })
-    ).toStrictEqual([tooHeavyFinding("src/", "1 file")]);
+    ).toStrictEqual([tooHeavyFinding("src/", "1 file and what it imports")]);
   });
 });
