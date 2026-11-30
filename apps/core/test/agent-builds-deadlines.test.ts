@@ -59,7 +59,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       { timeout: 15_000, interval: 100 }
     );
     await expect(draftOf(env, existing)).resolves.toStrictEqual({
-      base: null,
+      base: 1,
       changes: {},
       definition: null,
       revision: 0,
@@ -133,7 +133,7 @@ export const Route = createFileRoute("/late")({ component: Page });
       { timeout: 15_000, interval: 100 }
     );
     await expect(draftOf(env, existing)).resolves.toStrictEqual({
-      base: null,
+      base: 1,
       changes: {},
       definition: null,
       revision: 0,

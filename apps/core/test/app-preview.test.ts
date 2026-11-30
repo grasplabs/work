@@ -1575,9 +1575,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           await r2.answered(frameKey(before.artifact));
           await preview.referencesKept();
           sandbox.release();
-          // The build under way, joined.
-          await preview.prepare();
-          // The pass the join asked for finds the draft built, and looks
+          // Once that build ends, the pass the join asked for finds the
+          // draft built, and looks
           // whether its frame is staged: the packages change as it looks.
           await r2.reached();
           const told = preview.prepare({ packages: true });
