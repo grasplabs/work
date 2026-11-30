@@ -1,7 +1,7 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -96,9 +96,9 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     borderRadius: "50%",
-    transitionProperty: "transform",
-    transitionDuration: "240ms",
-    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    transitionProperty: { default: "transform", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
   },
   orbOffered: {
     transform: {
@@ -146,9 +146,9 @@ const styles = stylex.create({
       }),
       [media.reducedMotion]: "none",
     },
-    animationDuration: "520ms",
+    animationDuration: duration.open,
     animationIterationCount: 1,
-    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    animationTimingFunction: duration.ease,
   },
   // What it says, on his middle: the press in words, in the system's own button colours.
   orbWords: {
@@ -163,14 +163,17 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
     pointerEvents: "none",
-    transitionProperty: "opacity, transform",
-    transitionDuration: "200ms",
+    transitionProperty: {
+      default: "opacity, transform",
+      [media.reducedMotion]: "opacity",
+    },
+    transitionDuration: duration.mark,
   },
   orbWordsGone: { opacity: 0, transform: "scale(0.7)" },
   // A second ring, a beat after the first and further out: the "boom" of it.
   orbRingLater: {
-    animationDelay: "140ms",
-    animationDuration: "900ms",
+    animationDelay: "50ms",
+    animationDuration: duration.ui,
     animationFillMode: "backwards",
   },
   // The ring that leaves him as it is pressed, in his mint pixels, and fades as it goes out.
@@ -190,9 +193,9 @@ const styles = stylex.create({
       }),
       [media.reducedMotion]: "none",
     },
-    animationDuration: "700ms",
+    animationDuration: duration.ui,
     animationIterationCount: 1,
-    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    animationTimingFunction: duration.ease,
   },
   // Where the outline's colour is read from: the system's mint, as it stands in light or dark.
   paint: { display: "none", color: colors.mint },
@@ -215,7 +218,7 @@ const styles = stylex.create({
       default: "background-color",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "300ms",
+    transitionDuration: duration.open,
   },
   stepOn: { backgroundColor: colors.mint },
   // Typed: what he says at this step, under the steps, to be read (nobody hears it).

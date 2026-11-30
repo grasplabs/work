@@ -19,8 +19,8 @@ import type { Flight, Place } from "../lib/word-flight";
 
 /** How far apart words that come together leave, in ms. */
 const apartMs = 80;
-/** How long a word's letters take to come, in ms. */
-const fadeMs = 460;
+/** How long a word's letters take to come, in ms: in by 300 ms after it leaves the field. */
+const fadeMs = 160;
 /** The house curve: quick to start, long to settle. */
 const settle = "cubic-bezier(0.22, 1, 0.36, 1)";
 

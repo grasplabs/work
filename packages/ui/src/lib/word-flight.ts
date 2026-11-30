@@ -23,11 +23,14 @@ export interface Flight {
   stop: () => void;
 }
 
-/** How long one square is in the air, in ms; the letters start to show at `landsAt` of it. */
-export const flightMs = 620;
+/**
+ * How long one square is in the air, in ms; the letters start to show at `landsAt` of it. With
+ * the spread, the last square lands within 300 ms of a word's leaving, as every answer ends.
+ */
+export const flightMs = 220;
 export const landsAt = 0.62;
 /** Over how long a word's squares leave, in ms: one after another, a stream and not a burst. */
-const spreadMs = 220;
+const spreadMs = 50;
 /** How far behind a square its two echoes follow, as a share of the way. */
 const echo = 0.045;
 
