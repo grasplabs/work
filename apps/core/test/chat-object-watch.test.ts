@@ -476,7 +476,7 @@ describe("a chat followed on its own object", () => {
             userId,
             { title: "Questions", make: null },
             { text, model },
-            { unattended: false, turnId: crypto.randomUUID(), remembers: true }
+            { turnId: crypto.randomUUID(), remembers: true }
           );
         const first = ask(`${statement} from now on, just so you know.`);
         await vi.waitFor(() => {

@@ -1,5 +1,5 @@
 /**
- * An organization's overview, composed as Grasp Work composes a page:
+ * An organization's overview, composed as the product composes a page:
  * what comes next first (who it waits on, for how long, and the one
  * thing to do about it), then the few figures that say how it is doing,
  * how it ran over the last weeks, what else needs Grasp, what staff and

@@ -164,18 +164,48 @@ export const appCodeTarget = serverTarget(
 
 /**
  * What the check reads of the kit (build.ts `typeChunks`): the type
- * chunks and the libraries they name, by path under `/node_modules`, and
- * where each module App code may import by name resolves among them, as
- * TypeScript resolves it from an App file.
+ * chunks and the libraries they name, one file's UTF-8 after another in
+ * one blob, where each is in it (`[offset, length]` by its path under
+ * `/node_modules`), and where each module App code may import by name
+ * resolves among them, as TypeScript resolves it from an App file. A
+ * release ships the blob as it is (`compilerAssets.types`) and the rest as
+ * JSON (`KitTypesIndex`, `compilerAssets.typesIndex`); a check reads a
+ * file as a view into the blob, never a copy of it.
  */
 export interface KitTypes {
-  readonly files: Readonly<Record<string, string>>;
+  readonly blob: Uint8Array;
+  readonly files: Readonly<Record<string, readonly [number, number]>>;
   readonly resolved: Readonly<Record<string, string>>;
 }
 
-/** One type check: the App files it checks (paths relative to the App), and how. */
+/** `KitTypes` but for its blob: how a release ships the rest. */
+export type KitTypesIndex = Omit<KitTypes, "blob">;
+
+/** The kit's types of `files` (UTF-8, by path), one after another in one blob. */
+export const kitTypesOf = (
+  files: Readonly<Record<string, Uint8Array>>,
+  resolved: Readonly<Record<string, string>>
+): KitTypes => {
+  const blob = new Uint8Array(
+    Object.values(files).reduce((size, bytes) => size + bytes.length, 0)
+  );
+  const at: Record<string, [number, number]> = {};
+  let offset = 0;
+  for (const [path, bytes] of Object.entries(files)) {
+    blob.set(bytes, offset);
+    at[path] = [offset, bytes.length];
+    offset += bytes.length;
+  }
+  return { blob, files: at, resolved };
+};
+
+/**
+ * One type check: the App files it checks (paths relative to the App),
+ * as UTF-8, and how. The files go to tsrs as they are: no string of them
+ * is made on the way, in the checker or in core (`typeCheckRequest`).
+ */
 export interface TypeCheckRequest {
-  readonly files: Readonly<Record<string, string>>;
+  readonly files: Readonly<Record<string, Uint8Array>>;
   readonly options: CompilerOptions;
   /** The modules App files may resolve by name; any, when absent. */
   readonly allowed?: readonly string[];
@@ -186,13 +216,21 @@ export interface TypeCheckRequest {
   readonly unreported?: readonly string[];
 }
 
-/** `target`'s check of `files`, as the checker's isolate takes it over RPC. */
+const encoder = new TextEncoder();
+
+/**
+ * `target`'s check of `files`, as the checker's isolate takes it over
+ * RPC: each file as the UTF-8 tsrs reads, encoded here once, the bytes
+ * tsrs's `memoryFileSystem` would make of the text.
+ */
 export const typeCheckRequest = (
   files: Readonly<Record<string, string>>,
   { options, allowed }: TypeTarget = generatedTarget,
   unreported: readonly string[] = []
 ): TypeCheckRequest => ({
-  files,
+  files: Object.fromEntries(
+    Object.entries(files).map(([path, text]) => [path, encoder.encode(text)])
+  ),
   options,
   ...(allowed === undefined ? {} : { allowed: [...allowed] }),
   ...(unreported.length === 0 ? {} : { unreported: [...unreported] }),
@@ -252,28 +290,28 @@ const normalized = (path: string): string => {
   return `/${parts.join("/")}`;
 };
 
-const encoder = new TextEncoder();
+/** A kit's directories under each root, and what each holds (`kitDirectories`). */
+type Directories = ReadonlyMap<string, ReadonlyMap<string, "f" | "d">>;
+
+const directoriesOf = new WeakMap<KitTypes, Map<string, Directories>>();
 
 /**
- * The files a check reads: the App's (and its tsconfig) in tsrs's
- * `memoryFileSystem`, and the kit's (`kit`, by path) through an index of
- * their directories, made at each check, answered as `memoryFileSystem`
- * answers them, in the same order (held by build-type-check.test.ts).
- * Its own looks at every file for each directory it is asked about, and
- * encodes every file before the run: over the kit's 1,500 files, that
- * took about a quarter of a large App's check. The kit's files are
- * encoded once each, as they are read.
+ * The directories of `kit`'s files where a check finds them (`root`), and
+ * what each holds, made once per kit and root: an isolate's checks all
+ * read the one kit (checker.ts), so none makes them again.
  */
-export const checkFileSystem = (
-  kit: Readonly<Record<string, string>>,
-  app: Readonly<Record<string, string>>
-): HostFileSystem => {
-  const files = new Map<string, string>();
+const kitDirectories = (kit: KitTypes, root: string): Directories => {
+  const byRoot = directoriesOf.get(kit) ?? new Map<string, Directories>();
+  directoriesOf.set(kit, byRoot);
+  const known = byRoot.get(root);
+  if (known !== undefined) {
+    return known;
+  }
   const directories = new Map<string, Map<string, "f" | "d">>();
-  for (const [path, text] of Object.entries(kit)) {
-    const at = normalized(path);
-    files.set(at, text);
-    const names = at.split("/").slice(1);
+  for (const path of Object.keys(kit.files)) {
+    const names = normalized(`${root}${path.slice(kitRoot.length)}`)
+      .split("/")
+      .slice(1);
     let directory = "/";
     for (const [index, name] of names.entries()) {
       const entries =
@@ -283,27 +321,47 @@ export const checkFileSystem = (
       directory = `${directory === "/" ? "" : directory}/${name}`;
     }
   }
+  byRoot.set(root, directories);
+  return directories;
+};
+
+/**
+ * The files a check reads: the App's (and its tsconfig) in tsrs's
+ * `memoryFileSystem`, and the kit's under `root` through the index of
+ * their directories (`kitDirectories`), answered as `memoryFileSystem`
+ * answers them, in the same order (held by build-type-check.test.ts).
+ * Its own looks at every file for each directory it is asked about: over
+ * the kit's 1,500 files, that took about a quarter of a large App's
+ * check. A file is read as the bytes it was handed, never copied: a
+ * kit's as a view into its blob, made as it is read.
+ */
+export const checkFileSystem = (
+  kit: KitTypes,
+  root: string,
+  app: Readonly<Record<string, Uint8Array | string>>
+): HostFileSystem => {
+  const directories = kitDirectories(kit, root);
+  /** Where `at` (normalized) is in the kit's blob, if it is a kit file. */
+  const kitFile = (at: string): readonly [number, number] | undefined =>
+    at.startsWith(root)
+      ? kit.files[`${kitRoot}${at.slice(root.length)}`]
+      : undefined;
   const own = memoryFileSystem(app);
-  const encoded = new Map<string, Uint8Array>();
-  const bytesOf = (at: string, text: string): Uint8Array => {
-    const bytes = encoded.get(at) ?? encoder.encode(text);
-    encoded.set(at, bytes);
-    return bytes;
-  };
   const entriesOf = (at: string): ["f" | "d", string][] =>
     [...(directories.get(at) ?? [])].map(([name, kind]) => [kind, name]);
   return {
     ...own,
     readFile: (path) => {
-      const at = normalized(path);
-      const text = files.get(at);
-      return text === undefined ? own.readFile(path) : bytesOf(at, text);
+      const found = kitFile(normalized(path));
+      return found === undefined
+        ? own.readFile(path)
+        : kit.blob.subarray(found[0], found[0] + found[1]);
     },
     stat: (path) => {
       const at = normalized(path);
-      const text = files.get(at);
-      if (text !== undefined) {
-        return { kind: "f", size: bytesOf(at, text).length, mtimeNs: 0n };
+      const found = kitFile(at);
+      if (found !== undefined) {
+        return { kind: "f", size: found[1], mtimeNs: 0n };
       }
       return at !== "/" && directories.has(at)
         ? { kind: "d", size: 0, mtimeNs: 0n }
@@ -328,12 +386,23 @@ const stopped = (message: string): Diagnostic[] => [
 /** Where JavaScript ends a line, as TypeScript counts lines. */
 const lineBreak = /\r\n?|[\n\u2028\u2029]/u;
 
-/** Where `position` (UTF-16 offset) is in `text`: 1-based. */
+/**
+ * An App file's text from the bytes it was checked as: the text it was
+ * encoded from, its byte-order mark kept, and each lone surrogate (which
+ * UTF-8 can't hold) U+FFFD, one UTF-16 unit for one, so an offset into
+ * the text is the same offset into this.
+ */
+const textDecoder = new TextDecoder("utf-8", {
+  fatal: false,
+  ignoreBOM: true,
+});
+
+/** Where `position` (UTF-16 offset) is in `bytes` (UTF-8): 1-based. */
 const lineAndColumn = (
-  text: string,
+  bytes: Uint8Array,
   position: number
 ): { line: number; column: number } => {
-  const before = text.slice(0, position).split(lineBreak);
+  const before = textDecoder.decode(bytes).slice(0, position).split(lineBreak);
   return {
     line: before.length,
     column: (before.at(-1)?.length ?? 0) + 1,
@@ -360,7 +429,7 @@ export const diagnosticsOfRun = (
     root,
     unreported = [],
   }: {
-    files: Readonly<Record<string, string>>;
+    files: Readonly<Record<string, Uint8Array>>;
     root: string;
     unreported?: readonly string[];
   }
@@ -413,9 +482,12 @@ export const diagnosticsOfRun = (
       return [result];
     }
     const file = fileName.slice(1);
+    // tsrs places every diagnostic in a file (`startPosition`, in UTF-16
+    // units, as the web counts columns); its offset is read here only
+    // should one come without.
     const at =
       diagnostic.startPosition === undefined
-        ? lineAndColumn(files[file] ?? "", diagnostic.pos)
+        ? lineAndColumn(files[file] ?? new Uint8Array(), diagnostic.pos)
         : {
             line: diagnostic.startPosition.line + 1,
             column: diagnostic.startPosition.character + 1,
@@ -460,12 +532,8 @@ export const typeCheck = (
     };
   }
   const root = allowed === undefined ? kitRoot : hiddenKitRoot;
-  const kitFiles: Record<string, string> = {};
-  for (const [path, text] of Object.entries(kit.files)) {
-    kitFiles[`${root}${path.slice(kitRoot.length)}`] = text;
-  }
   /** The App's files and its tsconfig. */
-  const memory: Record<string, string> = {};
+  const memory: Record<string, Uint8Array | string> = {};
   const paths: Record<string, unknown> = {};
   if (allowed !== undefined) {
     for (const name of allowed) {
@@ -482,8 +550,8 @@ export const typeCheck = (
   }
   const given = options.paths;
   Object.assign(paths, typeof given === "object" ? given : {});
-  for (const [path, text] of Object.entries(files)) {
-    memory[`/${path}`] = text;
+  for (const [path, bytes] of Object.entries(files)) {
+    memory[`/${path}`] = bytes;
   }
   memory["/tsconfig.json"] = JSON.stringify({
     compilerOptions: {
@@ -506,7 +574,7 @@ export const typeCheck = (
   });
   const errors: string[] = [];
   const decoder = new TextDecoder();
-  const host = checkFileSystem(kitFiles, memory);
+  const host = checkFileSystem(kit, root, memory);
   const read = new Set<string>();
   const { exitCode, reply, memoryBytes } = runTsc(
     module,

@@ -866,7 +866,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     agent.context.make === undefined
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
-  const plans = offersPlans(agent.context, scope.unattended === true);
+  const plans = offersPlans(agent.context);
   const tools: ToolRegistration[] = [
     executeCode(agent),
     readApi(apis),

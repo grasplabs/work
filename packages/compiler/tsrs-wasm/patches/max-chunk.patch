@@ -1,0 +1,45 @@
+Caps the chunks tsrs's arena takes from WebAssembly memory at 8 MiB
+instead of 64 MiB, on wasm32 only (crates/tsrs_core/src/arena.rs,
+MAX_CHUNK). This file is the notice that the line was changed
+(Apache-2.0, section 4): build.sh applies it to tsrs's source at the
+pinned commit, after tsrs's own module has been built unchanged and
+compared with npm's, and before ours is built. The release ships it
+beside tsrs.wasm.
+
+Why: the arena doubles each new chunk from 1 MiB up to MAX_CHUNK and
+takes every chunk from linear memory whole, and an isolate is charged
+for all of it, used or not. Measured in workerd (November 2026, the
+check's WebAssembly memory): a 200-file App 102.0 -> 76.9 MB, the
+largest part of a 2,000-file App 105.3 -> 80.1 MB, with the same
+diagnostics and no time cost measured locally. 4 MiB saves about 4 MB more on
+small checks; 8 MiB keeps the number of memory.grow calls a check makes
+what it is with tsrs's own chunks. A larger single allocation still gets
+a chunk of its own size.
+
+It changes one parsing decision too, not only where memory lies: the
+parser keeps a declaration file's member list unparsed until it is read
+(lazy declaration parsing) only when parsing it stayed within one arena
+chunk (tsrs_parser/src/parser_1.rs, arena_rewindable, which needs the
+same chunk: arena.rs). With more chunk boundaries past 15 MiB, a few
+lists are parsed eagerly instead. That is correct as long as lazy and
+eager parsing agree, which tsrs already relies on at its own 1, 2, 4 and
+8 MiB boundaries, and which this repo's "lazy declaration parsing" test
+and the parity test with tsrs's own module hold on their fixtures.
+
+On a new tsrs: if this no longer applies, see what arena.rs does with
+MAX_CHUNK on wasm32 now, and make the change again against it (or drop
+this file if tsrs caps chunks as low itself).
+
+diff --git a/crates/tsrs_core/src/arena.rs b/crates/tsrs_core/src/arena.rs
+index 0033f765..c1cac878 100644
+--- a/crates/tsrs_core/src/arena.rs
++++ b/crates/tsrs_core/src/arena.rs
+@@ -45,7 +45,7 @@ const HUGE_THREAD_CHUNK: Option<usize> = None;
+ const MAX_CHUNK: usize = 64 << 20;
+ /// 32-bit targets (wasm32) cap the doubling too: a doubled 1 GiB chunk would waste half of a 4 GiB address space.
+ #[cfg(all(not(compressed_ptrs), target_pointer_width = "32"))]
+-const MAX_CHUNK: usize = 64 << 20;
++const MAX_CHUNK: usize = 8 << 20;
+ 
+ /// Largest block size kept on a free list; classes are `size / 8`.
+ const MAX_FREE_SIZE: usize = 512;

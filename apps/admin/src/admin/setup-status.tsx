@@ -1,7 +1,7 @@
 /**
  * An organization's Setup, its first two tabs: how its own Grasp stands
  * (Status) and what the admin's audit log keeps of it (History), set on
- * the page as Grasp Work sets one: its facts as a list of names and
+ * the page as the product sets one: its facts as a list of names and
  * values, the one thing to do (open its Grasp) at the head, its Workers
  * as a table (rows as cards on a phone), its AI in a few facts, and what
  * needs a look as rows with their action. What the admin's records say

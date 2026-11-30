@@ -3,12 +3,12 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
+import { saveDraft } from "../src/app-drafted.ts";
 import { redefined, testApp } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { revisionOf } from "./live-version.ts";
 import { deskFiles } from "./preview-drafts.ts";
 import { chatWithDraft } from "./previews.ts";
 import { failure } from "./sealed-apps.ts";
@@ -103,11 +103,9 @@ describe("an App's draft files, for the App's code view", () => {
     const before = await builder.api.drafts.get({ kind: "app", id: app });
     await saveDraft(
       env,
-      appKind,
-
       app,
-      await readDraft(env, { kind: "app", id: app }),
-      { changes: {}, unchanged: [], definition: definitionText(reIded) },
+      await revisionOf(app),
+      { changes: {}, definition: definitionText(reIded) },
       await agentWriting(builder, chatId)
     );
     const after = await builder.api.drafts.get({ kind: "app", id: app });

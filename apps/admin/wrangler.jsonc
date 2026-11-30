@@ -24,7 +24,7 @@
   // what each does): production here, staging in `env.staging`, which
   // repeats every binding under its staging name, as wrangler inherits none
   // of them. STAGE is the stage this Worker serves (@grasp-os/shared/names);
-  // CF_ACCESS_ISS is Grasp Work's Access team, and CF_ACCESS_AUD its
+  // CF_ACCESS_ISS is Grasp's Access team, and CF_ACCESS_AUD its
   // application's tag; ENTRA_CLIENT_ID and GOOGLE_CLIENT_ID are Grasp's
   // Entra and Google OAuth apps, which each client's core and connect sign
   // in with; CLIENT_DOMAIN is where

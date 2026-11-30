@@ -72,8 +72,8 @@ export const releaseManifestsQueueName = (stage: Stage): string =>
   staged(`${namePrefix}release-manifests`, stage);
 
 /**
- * Grasp's Cloudflare account, "Grasp Work", where both stages run: an id,
- * not a credential.
+ * Grasp's Cloudflare account, where both stages run: an id, not a
+ * credential.
  */
 export const platformAccountId = "e8ff423bc46eb025fca37494777c1cc0";
 

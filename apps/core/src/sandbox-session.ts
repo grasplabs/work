@@ -71,11 +71,11 @@ export type SessionArgument =
 /**
  * A module of the release's own platform code (the App compiler, the
  * package builder, and what they load), as its bytes: JavaScript, a JSON
- * module or a WebAssembly module, which the sandbox host reads a chunk at
- * a time (`platformModules`).
+ * module, a WebAssembly module or a data module (bytes as they are), which
+ * the sandbox host reads a chunk at a time (`platformModules`).
  */
 export interface PlatformModule {
-  readonly type: "js" | "json" | "wasm";
+  readonly type: "js" | "json" | "wasm" | "data";
   readonly bytes: Uint8Array;
 }
 

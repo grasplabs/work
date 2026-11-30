@@ -16,7 +16,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  model,
   says,
   returnedOf,
   returnedText,
@@ -635,7 +634,7 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
     });
   });
 
-  it("addresses only the shared store from its code's reads, in its person's own chat asked or woken and in their direct message", async () => {
+  it("addresses only the shared store from its code's reads, in its person's own chat and in their direct message", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInWithRole(idp, "user");
     const team = await teamOf(person.userId);
@@ -650,10 +649,6 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
     const asked = await ownChatOf(admin, person.userId, code(), says("Done."));
     const inAsked = await storesAddressed(async () => {
       await asked.ask(word());
-    });
-    const woken = await ownChatOf(admin, person.userId, code(), says("Done."));
-    const inWoken = await storesAddressed(async () => {
-      await woken.stub.askUnattended(woken.chat.id, { text: word(), model });
     });
     const direct = await directMessageOf(
       admin,
@@ -673,10 +668,6 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
         byCode: inAsked.byCode,
         read: await returnedIn(asked.stub, asked.chat.id),
       },
-      woken: {
-        byCode: inWoken.byCode,
-        read: await returnedIn(woken.stub, woken.chat.id),
-      },
       direct: {
         own: inDirect.all.includes(own),
         byCode: inDirect.byCode,
@@ -688,8 +679,6 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
         byCode: ["brain"],
         read: returnedText([`found ${teamName}: ${teamStatement}`]),
       },
-      // A turn nobody started reads as the company alone.
-      woken: { byCode: ["brain"], read: returnedText([]) },
       // Their direct message is their own chat (GRA-1821): as asked.
       direct: {
         own: true,

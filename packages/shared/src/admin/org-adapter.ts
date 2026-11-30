@@ -213,7 +213,7 @@ const factsOf = (interview: HeldInterview): { facts: number; out: number } =>
     out: interview.progress.facts.filter((fact) => fact.out === true).length,
   };
 
-/** When an interview started, as Grasp's core says: none it doesn't say. */
+/** When an interview started, as a client's core says: none it doesn't say. */
 const heldBy = (interview: HeldInterview): { startedAt?: string } =>
   interview.progress.startedAt === null
     ? {}

@@ -7,8 +7,8 @@
  * shows or styles a bar (`findScrollbar`).
  *
  * no-old-product-name: what a client or buyer reads names the product
- * Grasp Work, never Grasp OS (GRA-143). It reads the strings and JSX text
- * of user-facing source, never comments, which are for us.
+ * Grasp, never Grasp Work or Grasp OS (GRA-143). It reads the strings and
+ * JSX text of user-facing source, never comments, which are for us.
  *
  * no-unbounded-rpc-target: Cap'n Web's `RpcTarget` (in workerd, workerd's
  * own, from `cloudflare:workers`) may only be extended through a bounded
@@ -193,11 +193,11 @@ const noOldProductName = {
   meta: {
     type: "problem",
     docs: {
-      description: "Name the product Grasp Work in what people read.",
+      description: "Name the product Grasp in what people read.",
     },
     messages: {
       found:
-        'The product is Grasp Work: "{{found}}" is its old name. Code names (grasp-os) stay as they are.',
+        'The product is Grasp: "{{found}}" is an old name, write "Grasp". Code names (grasp-os) stay as they are.',
     },
     schema: [],
   },

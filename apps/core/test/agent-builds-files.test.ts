@@ -5,8 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import {
   editing,
   fixed,
@@ -31,7 +30,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
 // `env.build` in a chat's code: the chat's agent building Apps for its
@@ -81,6 +80,15 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         detail.chat === chat.chat.id &&
         detail.method === "build.write"
     );
+    // The read and the edit each read their one file alone, never the
+    // whole draft.
+    const reads = events
+      .filter(
+        ({ action, detail }) =>
+          action === "agent.call" && detail.chat === chat.chat.id
+      )
+      .map(({ detail }) => detail.method)
+      .filter((method) => method === "build.file" || method === "build.files");
     expect({
       unread: [unread?.tool, unread?.isError],
       unreadSays: unread?.text.includes("Read AGENTS.md with readFile"),
@@ -88,6 +96,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       edited: [edited?.tool, edited?.isError],
       written: [written?.tool, written?.isError],
       draft: returned(draft?.text),
+      reads,
       // Each write the person's own, by the agent acting for them.
       writes: writes.map(({ actor, detail }) => [actor, detail.outcome]),
     }).toStrictEqual({
@@ -97,6 +106,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       edited: ["editFile", false],
       written: ["writeFile", false],
       draft: { agents: "# Ledger desk\n", desk: fixed, notes: "Desk notes" },
+      // readFile's and editFile's, then writeFile's check and the code's.
+      reads: ["build.file", "build.file", "build.files", "build.files"],
       writes: Array.from({ length: 2 }, () => [
         {
           type: "agent",
@@ -110,8 +121,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // The person discards the draft while an edit has read it and not
     // yet written: the edit is refused, and the discard stands.
     const chatId = chatIdSchema.parse(chat.chat.id);
-    // The edit's read of the App's files waits at this gate, after it read
-    // the draft's revision and before it writes.
+    // The edit's write reads the App's files at this gate, after the edit
+    // read the draft's revision and before the write lands.
     const gate: FilesGate = { reached: false, released: false };
     await gatedFilesDuring(
       (key) => key.startsWith(`apps/${existing}/trees/`),
@@ -138,7 +149,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     const results = await toolResults(chat.stub, chatId);
     const overtaken = results.at(-1);
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       overtaken: [overtaken?.tool, overtaken?.isError],
       conflict: overtaken?.text.includes(
@@ -149,6 +160,54 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       overtaken: ["editFile", true],
       conflict: true,
       draft: {},
+    });
+  });
+
+  it("writes nothing for an App archived while its edit was being prepared, checked again last", async () => {
+    const { builder, chat, existing } = await setUp((app) => [
+      toolStep("readFile", { app, path: "AGENTS.md" }),
+      says("Read."),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Ledger",
+        newText: "# Archived",
+      }),
+      says("Edited."),
+    ]);
+    await chat.ask("Read the notes");
+    const chatId = chatIdSchema.parse(chat.chat.id);
+    // The edit's write reads the App's files at this gate, past the
+    // write's first check and before it lands.
+    const gate: FilesGate = { reached: false, released: false };
+    await gatedFilesDuring(
+      (key) => key.startsWith(`apps/${existing}/trees/`),
+      gate,
+      async () => {
+        const reply = chat.ask("Change the heading");
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 15_000, interval: 20 }
+        );
+        await builder.api.apps.archive(existing);
+        gate.released = true;
+        await reply;
+      }
+    );
+    const results = await toolResults(chat.stub, chatId);
+    const edit = results.at(-1);
+    const { changes } = await draftOf(env, existing);
+
+    expect({
+      edit: [edit?.tool, edit?.isError],
+      archived: edit?.text.includes(appErrors.create("app.archived").message),
+      changes,
+    }).toStrictEqual({
+      edit: ["editFile", true],
+      archived: true,
+      changes: {},
     });
   });
 
@@ -164,13 +223,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     ]);
     await chat.ask("Read the App's notes");
     // Another builder's chat changes the file after the agent read it.
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     await saveDraft(
       env,
-      appKind,
       appIdSchema.parse(existing),
-      { ...draft, base: 1 },
-      { changes: { "AGENTS.md": "# Theirs\n" }, unchanged: [] },
+      { ...draft, base: 1 }.revision,
+      { changes: { "AGENTS.md": "# Theirs\n" } },
       await agentWriting(builder, crypto.randomUUID())
     );
 
@@ -180,7 +238,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       chat.stub,
       chat.chat.id
     );
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       refused: [refused?.tool, refused?.isError],
       says: refused?.text.includes("changed in the draft since you last read"),
@@ -209,13 +267,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await chat.ask("Read the App's notes");
     // Another builder's chat changes the file after the agent read it: the
     // text the edit replaces is there, but the agent never saw it.
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     await saveDraft(
       env,
-      appKind,
       appIdSchema.parse(existing),
-      { ...draft, base: 1 },
-      { changes: { "AGENTS.md": "# Theirs\n" }, unchanged: [] },
+      { ...draft, base: 1 }.revision,
+      { changes: { "AGENTS.md": "# Theirs\n" } },
       await agentWriting(builder, crypto.randomUUID())
     );
 
@@ -225,7 +282,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       chat.stub,
       chat.chat.id
     );
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       refused: [refused?.tool, refused?.isError],
       says: refused?.text.includes("changed in the draft since you last read"),
@@ -262,13 +319,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     ]);
     await chat.ask("Name the notes");
     // Another builder's chat changes the file after the agent wrote it.
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     await saveDraft(
       env,
-      appKind,
       appIdSchema.parse(existing),
-      { ...draft, base: 1 },
-      { changes: { "AGENTS.md": "# Theirs\n" }, unchanged: [] },
+      { ...draft, base: 1 }.revision,
+      { changes: { "AGENTS.md": "# Theirs\n" } },
       await agentWriting(builder, crypto.randomUUID())
     );
 
@@ -278,7 +334,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       chat.stub,
       chat.chat.id
     );
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       written: [written?.tool, written?.isError],
       edited: [edited?.tool, edited?.isError],
@@ -308,20 +364,19 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       says("Edited."),
     ]);
     await chat.ask("Read the App's notes");
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     await saveDraft(
       env,
-      appKind,
       appIdSchema.parse(existing),
-      { ...draft, base: 1 },
-      { changes: { "notes.txt": text }, unchanged: [] },
+      { ...draft, base: 1 }.revision,
+      { changes: { "notes.txt": text } },
       await agentWriting(builder, crypto.randomUUID())
     );
 
     await chat.ask("Fix the path");
 
     const [, read, edited] = await toolResults(chat.stub, chat.chat.id);
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       read: read?.text,
       edited: [edited?.tool, edited?.isError],
@@ -503,7 +558,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await chat.ask("Write fifty-one notes");
 
     const [refused] = await toolResults(chat.stub, chat.chat.id);
-    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    const { changes } = await draftOf(env, existing);
     expect({
       refused: refused?.isError,
       short: (refused?.text.length ?? Infinity) < 500,
@@ -585,6 +640,40 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("reads one file only as it reads the whole draft, for whom it lets in, and says which files there are for a path longer than any a draft has", async () => {
+    const theirs = await setUp([says("Hi.")], "user");
+    const { build: stranger } = await buildingApisIn(theirs.chat);
+    const { chat, builder, existing } = await setUp([says("Hi.")]);
+    const { build } = await buildingApisIn(chat);
+    const long = `${"folder/".repeat(40)}file.md`;
+    const notThere = await build.file(existing, long);
+    const { files } = await build.files(existing);
+    await builder.api.apps.archive(existing);
+    // Archived: read as the whole draft is, by the same check.
+    const archivedFiles = await outcome(build.files(existing));
+
+    expect({
+      stranger: [
+        await outcome(stranger.file(theirs.existing, "AGENTS.md")),
+        await outcome(stranger.files(theirs.existing)),
+      ],
+      long: {
+        length: long.length > 200,
+        content: notThere.content,
+        paths: notThere.paths,
+      },
+      archived: await outcome(build.file(existing, "AGENTS.md")),
+    }).toStrictEqual({
+      stranger: ["app.not_found", "app.not_found"],
+      long: {
+        length: true,
+        content: null,
+        paths: Object.keys(files).toSorted(),
+      },
+      archived: archivedFiles,
+    });
+  });
+
   it("never writes server/_generated/ for the agent, in any case or way, and generates it again from each write's code", async () => {
     const api = "server/_generated/api.ts";
     const forged = "export const api = { forged: { name: 'notes.secret' } };\n";
@@ -626,7 +715,7 @@ export const list = query({ args: {}, handler: async () => [] });
     const { api: generated } = z
       .object({ api: z.string() })
       .parse(returned(after?.text));
-    const draft = await readDraft(env, { kind: "app", id: existing });
+    const draft = await draftOf(env, existing);
     const refusals = z
       .record(z.string(), z.string())
       .parse(returned(code?.text));

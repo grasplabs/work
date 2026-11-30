@@ -1,5 +1,5 @@
 /**
- * A list of things that open nothing of their own, as Grasp Work draws a
+ * A list of things that open nothing of their own, as the product draws a
  * list: one table across the page, and below 84rem, where the columns no
  * longer fit, each thing as a row with the same facts in a line. In place
  * of a link, each holds what Grasp can do for it, at its end. Things that

@@ -1,6 +1,6 @@
-# Grasp Work
+# Grasp
 
-The product is Grasp Work. `grasp-os` and `@grasp-os/*` are code names; text clients read says Grasp Work, never Grasp OS (`vp run check:product-name`, lint rule `grasp/no-old-product-name`).
+The product is Grasp. `grasp-os` and `@grasp-os/*` are code names; text clients read says Grasp, never its old names Grasp Work or Grasp OS. `vp run check:product-name` holds every file in `apps/`, `packages/` and `e2e/`, and the root `README.md`, to that, comments (wrapped ones too) and tests included; of a translation catalog it reads the messages, not the translator comments, which come from the source comments it reads already. Lint rule `grasp/no-old-product-name` says the same of strings in the editor.
 
 A client is a company that runs Grasp; the admin's pages call it an organization. Each client is its own deployment in Grasp's Cloudflare account: the admin places it in its stage's Workers for Platforms namespace and provisions its own core and connect Workers, D1 databases and R2 buckets (`apps/admin/src/hosting/`). Staff choose its jurisdiction when they create it, Cloudflare's EU jurisdiction or none, and it is fixed once provisioned. An on-prem client's install sets itself up.
 
@@ -76,7 +76,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 
 ### State
 
-- **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, a workflow its draft in its draft object and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern. Exception: an App's draft is still in core's D1 (`drafts` tables), until it moves to its object as a workflow's has.
+- **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, an App its draft in its own object (`AppPreview`), a workflow its draft in its draft object (`DraftWatch`), and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern. The old central draft tables (`drafts`, `draft_files`, `draft_checkpoints`, `draft_checkpoint_files`, `draft_blobs`) are read by nothing and are dropped one release later.
 - Content only one person may read (their chats, their personal documents) is stored only where that person alone can reach it, such as their own Workspace object.
 - Store a fact once and change it only by an explicit act. Never derive state from build status, timing or another store's rows. Content never changes under a person because something in the background changed.
 - A check that guards a write is part of that write: compare-and-set in the same statement or transaction. Never read a set and write to its members in a later statement.
@@ -97,7 +97,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - Simplest design that is secure. No features, settings or toggles nobody asked for; validate input at the boundary only; a fixed choice is a constant in code.
 - Make a change only when it is clearly better overall and makes nothing worse. When reworking code, drop what has little value and say so in the pull request.
 - One system per job: use or extend the mechanism that exists before adding one. Prefer a proven package over own code. Use a library's defaults and documented surface, and change our design so it works as designed.
-- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml` (miniflare), and the WebAssembly builds in `packages/compiler/oxc-wasm` (patches in `patches/`) and `packages/compiler/tsrs-wasm` (its stack size, in `build.sh`).
+- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml` (miniflare), and the WebAssembly builds in `packages/compiler/oxc-wasm` (patches in `patches/`) and `packages/compiler/tsrs-wasm` (its stack size, in `build.sh`, and its arena's chunk cap, a one-line patch in `patches/`).
 - Code that reads a standard format (Markdown, URLs, MIME, email headers) uses a conformant parser or follows the specification's grammar exactly.
 - Allow and audit over blocking: block only where the risk is severe and obvious. No arbitrary caps on how much someone may store or list; paging covers size. Limits that protect the platform (request bodies, model tokens, uploads) stay.
 - All React is compiled by the React Compiler and the build fails on what it can't compile. Don't write `useMemo`, `useCallback` or `memo`; fix the component. A kit component that uses a library the compiler lists as incompatible may opt out alone with `"use no memo"`, a comment and an entry in the compiler's `kitOptOuts`. App code never opts out.
@@ -136,7 +136,7 @@ Test what the code does, at real boundaries, never how it does it.
 - **A retry is never the fix.** CI retries a failed test once (most Playwright projects twice) and `scripts/flaky-reporter.ts` names it: fix the flake.
 - No tautological, change-detector or absence tests. A bug fix extends the behaviour test that should have caught it; never a test named after a bug.
 - Keep suites flat, use async/await, never commit `.only` or `.skip`.
-- The full suite and the end-to-end tests run only in the merge queue (and nightly), not on pull requests. Before calling work done, run in full every test project that imports what you changed (`vp test --project <name> --maxWorkers=2`) and `vp check`. Projects are listed in `test.projects` in `vite.config.ts`, each named after its package (`@grasp-os/core`) or its config (`@grasp-os/core:pages`, `admin`, `scripts`). Run Playwright locally when `apps/web`, `apps/admin` or `e2e/` changed.
+- The full suite and the end-to-end tests run only in the merge queue (and nightly), not on pull requests. Before calling work done, run in full every test project that imports what you changed (`vp test --project <name> --maxWorkers=2`) and `vp check`. Projects are listed in `test.projects` in `vite.config.ts`, each named after its package (`@grasp-os/core`) or its config (`@grasp-os/core:pages`, `admin`, `scripts`). A change under `apps/core`, `packages/shared` or `packages/runtime` reaches `@grasp-os/core`, `@grasp-os/core:pages`, `@grasp-os/core:stephen` and `@grasp-os/core:on-prem`: run all four. A change under `apps/admin` also needs the admin's real build (`vp build --mode staging` in `apps/admin`, as CI's `admin-build` job does: it refuses a Worker-only module without its server-only marker). Run Playwright locally when `apps/web`, `apps/admin` or `e2e/` changed.
 
 ## Branches, review and release
 

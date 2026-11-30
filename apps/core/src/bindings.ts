@@ -52,12 +52,6 @@ export interface CallGrant {
    */
   readOnly?: boolean;
   /**
-   * The call comes from a turn nobody was there for
-   * (`AgentScope.unattended`): connect holds its side effects for its
-   * person, and the classes that reach other people aren't offered.
-   */
-  unattended?: boolean;
-  /**
    * The call's input holds a value core keeps from people (a workflow's
    * sensitive parameter as a binding argument): connect keeps none of it.
    */
@@ -95,7 +89,6 @@ const capabilityFor = async (
     connection,
     permissionId,
     readOnly,
-    unattended,
     sensitive,
     notAfter,
     heldUntil,
@@ -110,13 +103,7 @@ const capabilityFor = async (
   await requireWorkContext(env, authority, context);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect (tool-classes.ts).
-  const classed = await requireToolClassOn(
-    env,
-    authority,
-    connection,
-    action,
-    unattended === true
-  );
+  const classed = await requireToolClassOn(env, authority, connection, action);
   const scope = {
     connectionId: connection.connectionId,
     resource: connection.resource,
@@ -129,7 +116,6 @@ const capabilityFor = async (
     {
       ...scope,
       readOnly,
-      unattended,
       sensitive,
       notAfter,
       heldUntil,
@@ -313,8 +299,6 @@ export const requireStepKey = (
 export interface StubCaller {
   authority: Authority;
   readOnly?: boolean;
-  /** It comes from a turn nobody was there for (`CallGrant.unattended`). */
-  unattended?: boolean;
   /** Its input holds a sensitive value (`CallGrant.sensitive`). */
   sensitive?: boolean;
   /** When the work it comes from must end: the capability expires by then. */
@@ -375,7 +359,6 @@ const signedStub = async (
         : { authority };
     const allowed = {
       authority: caller.authority,
-      unattended: caller.unattended,
       notAfter: caller.notAfter,
       heldUntil: caller.heldUntil,
       chatApp: caller.chatApp,

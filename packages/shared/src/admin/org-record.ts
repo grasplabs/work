@@ -14,8 +14,8 @@ import { present } from "./present.ts";
  * interview, and the work drawn from what they said. In the prototype one organization was one
  * Durable Object. Pure.
  *
- * Core's onboarding rules (apps/core/src/onboarding/rules.ts) are these rules adapted to Grasp's
- * own roster and plan, and count days with the helpers here.
+ * Core's onboarding rules (apps/core/src/onboarding/rules.ts) are these rules adapted to core's own
+ * roster and plan, and count days with the helpers here.
  */
 
 /** A language the interviews are held in: the ones Grasp holds interviews in. */
@@ -488,7 +488,7 @@ export interface HeldInterview {
   /** When they last left in the middle, and in which part. */
   stopped: { at: string; phase: Phase } | null;
   /**
-   * What Stephen wrote down, as numbers alone, where what was said stays elsewhere: Grasp's
+   * What Stephen wrote down, as numbers alone, where what was said stays elsewhere: a client's
    * core keeps it behind its audited transcript read, and its admin snapshot carries only the
    * counts (`admin-snapshot-adapter.ts`). Every fact written down, and how many of those the person
    * took out in the read-back. With it, `progress` holds no lines or facts, and none are missing.
@@ -775,13 +775,13 @@ export interface StaffSnapshot {
   /** The AI used for this organization, day by day, as the Worker counted it. */
   usage: MeterDay[];
   now: string;
-  /** Who is in the company's platform, where that is known: Grasp's core names its members; the prototype's Worker had none. */
+  /** Who is in the company's platform, where that is known: a client's core names its members; the prototype's Worker had none. */
   members?: Member[];
-  /** How much Grasp knows, in percent, where the organization counts it itself, as Grasp's core does for its gate. */
+  /** How much Grasp knows, in percent, where the organization counts it itself, as a client's core does for its gate. */
   known?: number;
-  /** Grasp's staff paused the interviews, where the organization holds that itself, as Grasp's core does. */
+  /** Grasp's staff paused the interviews, where the organization holds that itself, as a client's core does. */
   paused?: boolean;
-  /** What the organization's own record doesn't hold yet, as Grasp's core holds no contract or drawn work: not a draft, not nothing, but not known. */
+  /** What the organization's own record doesn't hold yet, as a client's core holds no contract or drawn work: not a draft, not nothing, but not known. */
   unknown?: Unknown;
 }
 

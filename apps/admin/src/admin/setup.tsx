@@ -3,7 +3,7 @@
  * from the admin's own records (src/clients/setup.ts), tab by tab, each
  * its own address: how it stands and what needs a look, and what the
  * admin's audit log keeps of it (src/admin/setup-status.tsx), the
- * releases it gets, and its settings. Set on the page as Grasp Work sets
+ * releases it gets, and its settings. Set on the page as the product sets
  * one: a group's name over its facts and what staff do about them.
  *
  * What someone at Grasp does to it, where it shows

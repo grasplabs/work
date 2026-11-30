@@ -29,6 +29,7 @@ import {
   pictureKey,
   picturesPrefix,
   publishedSql,
+  stillEditableSql,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { identify } from "./auth/identity.ts";
@@ -55,7 +56,7 @@ import { routeMember } from "./staff-audit.ts";
 //   Grasp staff (refused on every App call, session-check.ts). Only whoever
 //   publishing lets in (`appKind.editable`, as publish.ts asks), and the
 //   write lands only while that still holds and the App isn't archived
-//   (`appKind.stillEditable`), as a draft's does. Its bytes are their own
+//   (`stillEditableSql`). Its bytes are their own
 //   object, served only once that write named it: a set refused between
 //   the check and the write changes nothing anyone sees.
 // - Two sets at once: each puts its own object, and the row ends naming
@@ -168,11 +169,7 @@ export const setVersionPicture = async (
         .update(appVersions)
         .set({ picture })
         .where(
-          and(
-            ofVersion,
-            publishedSql(app, version),
-            appKind.stillEditable(app, by)
-          )
+          and(ofVersion, publishedSql(app, version), stillEditableSql(app, by))
         )
         .returning({ version: appVersions.version }),
       outboxedIfChanged(

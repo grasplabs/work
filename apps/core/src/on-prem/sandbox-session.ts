@@ -71,7 +71,7 @@ type ArgumentSpec = { value: unknown } | { capability: string };
 
 /** A module the call hands over in chunks: its type, and how large it is. */
 interface ChunkedModule {
-  type: "js" | "json" | "wasm";
+  type: "js" | "json" | "wasm" | "data";
   size: number;
 }
 
@@ -119,7 +119,7 @@ const maxChunkedModules = 8;
  */
 const maxChunkedBytes = 64 * 1024 * 1024;
 
-const moduleTypes = new Set(["js", "json", "wasm"]);
+const moduleTypes = new Set(["js", "json", "wasm", "data"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -306,7 +306,11 @@ export const sessionCallOf = (body: unknown): SessionCall | undefined => {
 };
 
 /** What a Loader takes as a module that isn't JavaScript text. */
-type LoadedModule = string | { json: unknown } | { wasm: ArrayBuffer };
+type LoadedModule =
+  | string
+  | { json: unknown }
+  | { wasm: ArrayBuffer }
+  | { data: ArrayBuffer };
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 
@@ -339,6 +343,8 @@ export const readChunkedModules = async (
     }
     if (type === "wasm") {
       loaded[name] = { wasm: bytes.buffer };
+    } else if (type === "data") {
+      loaded[name] = { data: bytes.buffer };
     } else if (type === "json") {
       loaded[name] = { json: JSON.parse(utf8.decode(bytes)) };
     } else {

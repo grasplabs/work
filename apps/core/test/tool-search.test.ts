@@ -7,7 +7,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  model,
   readResult,
   returnedOf,
   says,
@@ -455,7 +454,7 @@ describe("a chat's tool search", setUpTime, () => {
     });
   });
 
-  it("marks a tool of the person's own connection the chat may only ask for, calls nothing of it, and shows none in a turn nobody started", async () => {
+  it("marks a tool of the person's own connection the chat may only ask for, and calls nothing of it", async () => {
     const person = await signedInApi(idp, "user");
     const tracker = await connectorConnection(
       [
@@ -472,17 +471,6 @@ describe("a chat's tool search", setUpTime, () => {
       ],
       person.userId
     );
-    const woken = await chatOf(
-      person.userId,
-      codeStep(
-        `export default async (self, env) => (await env.connections.search({ queries: ["comment on an issue"] }))[0].matches;`
-      ),
-      says("Nothing to comment with.")
-    );
-    await woken.stub.askUnattended(woken.chat.id, {
-      text: "Comment on the issue.",
-      model,
-    });
     const chat = await chatOf(
       person.userId,
       codeStep(
@@ -528,10 +516,6 @@ describe("a chat's tool search", setUpTime, () => {
       ],
       called: "connect.connection_not_found",
     });
-    // Such a turn can't ask for a connection, nor read the person's own,
-    // so it is shown none.
-    const [unattended] = await codeResults(woken.stub, woken.chat.id);
-    expect(returnedOf(unattended?.text)).toStrictEqual([]);
   });
 
   it("offers a tool of the person's own connector to ask for as connect keeps its server's list, and lets the chat ask for it; never a shared one", async () => {

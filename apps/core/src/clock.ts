@@ -23,6 +23,7 @@ import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
+import { eraseOwedDrafts } from "./draft-erasures.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
@@ -42,7 +43,6 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
-import { eraseDeletedDrafts } from "./workflow-resources.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { pumpConnectorEvents } from "./workflows/connector-events.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
@@ -290,12 +290,12 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "quarterHour",
     run: sweepCandidateRuns,
   },
-  // The drafts of deleted workflows whose erasure at their deletion
-  // failed, erased in their objects (src/workflow-resources.ts).
+  // The drafts of removed Apps and deleted workflows whose erasure as
+  // they went failed, erased in their objects (src/draft-erasures.ts).
   {
-    name: "workflows.draft_erasures",
+    name: "drafts.erasures",
     period: "quarterHour",
-    run: eraseDeletedDrafts,
+    run: eraseOwedDrafts,
   },
   // Its grace counts from real time, not the slot's.
   {

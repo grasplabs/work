@@ -46,7 +46,7 @@ import type { AttioReadError } from "../../../crm/attio.ts";
 import type { Crm, CrmDeal, CrmRecords } from "../../../crm/crm.ts";
 
 /**
- * An organization's Details, set on the page as Grasp Work sets one, its
+ * An organization's Details, set on the page as the product sets one, its
  * tab in the address: who Grasp deals with there, one for each thing, the
  * company as Grasp's Attio has it with its people and deals, the calls
  * with it, and its papers. Its contract and its members are tabs beside

@@ -1,5 +1,5 @@
 /**
- * An organization's Connectors, set on the page as Grasp Work sets one:
+ * An organization's Connectors, set on the page as the product sets one:
  * how its connections stand in four figures, the company's own
  * connections as a table (a card each on a phone), its people's own
  * counted by app, and what is still to connect as rows, or a line saying

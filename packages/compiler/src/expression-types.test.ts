@@ -8,7 +8,7 @@ import type {
   ExpressionScopeTypes,
   TypedExpression,
 } from "./expression-types.ts";
-import { typeCheck } from "./type-check.ts";
+import { kitTypesOf, typeCheck } from "./type-check.ts";
 
 // The check is pure (in memory) on both sides of the checker's isolate,
 // so tested on its own: the request it builds, run by tsrs as the
@@ -35,7 +35,7 @@ const typed = (
   return checked(
     request === undefined
       ? []
-      : typeCheck(tsrs, { files: {}, resolved: {} }, request).diagnostics
+      : typeCheck(tsrs, kitTypesOf({}, {}), request).diagnostics
   );
 };
 

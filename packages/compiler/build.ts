@@ -77,8 +77,8 @@ import {
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
-import { compilerOptions, serverLibs } from "./src/type-check.ts";
-import type { KitTypes } from "./src/type-check.ts";
+import { compilerOptions, kitTypesOf, serverLibs } from "./src/type-check.ts";
+import type { KitTypesIndex } from "./src/type-check.ts";
 import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
 
@@ -1250,8 +1250,8 @@ const kitOptions = {
 /**
  * tsrs, the checker App code is checked with (type-check.ts), which every
  * build-time check and emit of the kit runs on too: its WebAssembly, as
- * pinned (tsrs-wasm/: tsrs's own build with a smaller stack), compiled
- * once.
+ * pinned (tsrs-wasm/: tsrs's own build with a smaller stack and smaller
+ * arena chunks), compiled once.
  */
 const tsrsBytes = await tsrsWasm();
 const tsrsModule = new NodeModule(tsrsBytes);
@@ -1779,6 +1779,94 @@ const resolveKitType = (
 };
 
 /**
+ * What TypeScript reads of a package.json, beside its `exports`
+ * (`resolutionManifest`): to resolve a module with `moduleResolution:
+ * "bundler"`, and to name the package it is in, by its name, version and
+ * its peers' versions.
+ */
+const resolutionFields = [
+  "name",
+  "version",
+  "type",
+  "types",
+  "typings",
+  "main",
+  "tsconfig",
+  "typesVersions",
+  "imports",
+  "peerDependencies",
+];
+
+/**
+ * Whether an `exports` target leads to one of `kept`, from the package at
+ * `dir`, in any of its conditions: the file itself, or the declaration
+ * TypeScript reads for it (`./a.js` is typed by `./a.d.ts`).
+ */
+const leadsToKept = (
+  target: unknown,
+  dir: string,
+  kept: Readonly<Record<string, string>>
+): boolean =>
+  typeof target === "string"
+    ? [target, target.replace(/\.(?<format>[cm]?)js$/u, ".d.$<format>ts")].some(
+        (file) => Object.hasOwn(kept, path.posix.join(dir, file))
+      )
+    : typeof target === "object" &&
+      target !== null &&
+      Object.values(target).some((each) => leadsToKept(each, dir, kept));
+
+/**
+ * The kit's package.json `file` with only what resolution reads of it:
+ * the fields TypeScript reads (`resolutionFields`), and of its `exports`
+ * every pattern and each subpath that leads to a file the check of the
+ * kit read (`kept`). A subpath a check resolves leads to a file it then
+ * reads, and no check reads a file the kit's didn't, so every check
+ * resolves what it did. The rest was most of the kit's package.json
+ * text, a date library's map of its functions alone 199 K characters,
+ * parsed by every check that reached it (November 2026).
+ */
+const resolutionManifest = (
+  file: string,
+  text: string,
+  kept: Readonly<Record<string, string>>
+): string => {
+  const manifest: unknown = JSON.parse(text);
+  if (typeof manifest !== "object" || manifest === null) {
+    return text;
+  }
+  const trimmed: Record<string, unknown> = {};
+  for (const field of resolutionFields) {
+    if (Object.hasOwn(manifest, field)) {
+      trimmed[field] = Reflect.get(manifest, field);
+    }
+  }
+  const exported: unknown = Reflect.get(manifest, "exports");
+  if (exported !== undefined) {
+    const dir = path.posix.dirname(file);
+    trimmed.exports =
+      typeof exported === "object" &&
+      exported !== null &&
+      Object.keys(exported).some((key) => key.startsWith("."))
+        ? Object.fromEntries(
+            Object.entries(exported).filter(
+              ([subpath, target]) =>
+                subpath.includes("*") ||
+                subpath.endsWith("/") ||
+                leadsToKept(target, dir, kept)
+            )
+          )
+        : exported;
+  }
+  return JSON.stringify(trimmed);
+};
+
+/** The kit's types as `typeChunks` makes them: each file's text, by path. */
+interface TypeChunks {
+  readonly files: Readonly<Record<string, string>>;
+  readonly resolved: Readonly<Record<string, string>>;
+}
+
+/**
  * The kit's types with the type chunks in place of the platform's own
  * sources (`sources`, as `collectTypes` collected them for `specifiers`),
  * and of everything else only what a check of the chunks reads: the
@@ -1790,7 +1878,7 @@ const typeChunks = async (
   sources: Readonly<Record<string, string>>,
   specifiers: readonly string[],
   replaced: Readonly<Record<string, string>>
-): Promise<KitTypes> => {
+): Promise<TypeChunks> => {
   const libraries = Object.fromEntries(
     Object.entries(sources).filter(
       ([file]) =>
@@ -1806,7 +1894,7 @@ const typeChunks = async (
       `The kit's type chunks don't type-check: ${messageOf(error)}`
     );
   }
-  const kept = Object.fromEntries(
+  const kept: Record<string, string> = Object.fromEntries(
     Object.entries(files).filter(([file]) => read.has(file))
   );
   // Where each module App code may import resolves from an App file: the
@@ -1819,6 +1907,22 @@ const typeChunks = async (
       throw new Error(`The kit's types don't resolve ${specifier}`);
     }
     resolved[specifier] = found;
+  }
+  // Each package.json as far as resolution reads it, and a check of the
+  // kit still reads every file it read: one it no longer reads is one
+  // whose subpath the trim dropped, and its types would be `any`.
+  for (const [file, text] of Object.entries(kept)) {
+    if (path.posix.basename(file) === "package.json") {
+      kept[file] = resolutionManifest(file, text, kept);
+    }
+  }
+  const trimmed = readByKit(kept, specifiers);
+  const lost = [...read].filter((file) => !trimmed.read.has(file));
+  const gained = [...trimmed.read].filter((file) => !read.has(file));
+  if (trimmed.error !== undefined || lost.length > 0 || gained.length > 0) {
+    throw new Error(
+      `The kit's trimmed package.json files change what a check reads: ${trimmed.error === undefined ? "" : `${messageOf(trimmed.error)}; `}no longer ${lost.join(", ") || "nothing"}, now ${gained.join(", ") || "nothing"}`
+    );
   }
   return { files: kept, resolved };
 };
@@ -2090,7 +2194,12 @@ const buildChecker = async (): Promise<string> => {
       minify: true,
       target: "es2022",
       rolldownOptions: {
-        external: ["cloudflare:workers", "#types", "./tsrs.wasm"],
+        external: [
+          "cloudflare:workers",
+          "#types",
+          "./tsrs.wasm",
+          `./${compilerAssets.types}`,
+        ],
         output: {
           format: "es",
           codeSplitting: false,
@@ -2337,9 +2446,18 @@ const buildAppCompiler = async (
     colors: await themeColors(stylesheets),
   };
   const kitJson = JSON.stringify(kit);
-  const typesJson = JSON.stringify(
-    await typeChunks(typeSources, typed, replaced)
+  const chunks = await typeChunks(typeSources, typed, replaced);
+  const encoder = new TextEncoder();
+  const { blob: typesBlob, ...types } = kitTypesOf(
+    Object.fromEntries(
+      Object.entries(chunks.files).map(([file, text]) => [
+        file,
+        encoder.encode(text),
+      ])
+    ),
+    chunks.resolved
   );
+  const typesIndex = JSON.stringify(types satisfies KitTypesIndex);
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
@@ -2374,7 +2492,8 @@ const buildAppCompiler = async (
     .update(packageBuilder)
     .update(esbuild)
     .update(checker)
-    .update(typesJson)
+    .update(typesBlob)
+    .update(typesIndex)
     .update(tsrsBytes)
     .update(tsrsNotice)
     .digest("hex")
@@ -2392,7 +2511,8 @@ const buildAppCompiler = async (
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
-    [compilerAssets.types]: typesJson,
+    [compilerAssets.types]: typesBlob,
+    [compilerAssets.typesIndex]: typesIndex,
     [compilerAssets.tsrsWasm]: tsrsBytes,
     [compilerAssets.tsrsNotice]: tsrsNotice,
   });

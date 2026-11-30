@@ -2,7 +2,7 @@
  * The parts an organization's Setup (src/admin/setup.tsx,
  * src/admin/setup-status.tsx) is laid out with, shared with what staff do
  * there (src/admin/setup-actions.tsx) and its hosting
- * (src/hosting/client-hosting.tsx), set on the page as Grasp Work sets
+ * (src/hosting/client-hosting.tsx), set on the page as the product sets
  * one: a group's name over its facts, the facts as a list of names and
  * values (what needs a look marked amber), a quiet line for what it has
  * none of yet, a form's fields as wide as a form stands, a row of

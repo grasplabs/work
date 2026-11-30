@@ -9,7 +9,12 @@ import { env } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildKeepMs, buildPages, sweepBuilds } from "../src/pages.ts";
+import {
+  buildKeepMs,
+  buildPages,
+  requestKeyPart,
+  sweepBuilds,
+} from "../src/pages.ts";
 import { evaluate, reexported } from "./page-frames.ts";
 
 /** A sample App: two pages on the kit, sharing one of its own components. */
@@ -158,6 +163,34 @@ const sweptAt = async (at: number): Promise<void> => {
 };
 
 // Every build starts an isolate with the compiler in it.
+describe("a type check's key", () => {
+  it("names each file by its bytes' digest, and refuses a file that isn't bytes", async () => {
+    const options = { strict: true };
+    const keyed = await requestKeyPart({
+      files: { "src/a.ts": new TextEncoder().encode("export const a = 1;\n") },
+      options,
+    });
+    expect(keyed).toStrictEqual({
+      options,
+      files: [
+        [
+          "src/a.ts",
+          // SHA-256 of the file's UTF-8: `printf 'export const a = 1;\n' | shasum -a 256`.
+          "037ecd1db38c230c248787e60fd7bfc0cb0101b187b59535b6e7483be762d350",
+        ],
+      ],
+    });
+    // A file sent as text, as the compiler once sent it, would hash as an
+    // empty file's bytes: refused instead.
+    await expect(
+      requestKeyPart({
+        files: { "src/a.ts": "export const a = 1;\n" },
+        options,
+      })
+    ).rejects.toThrow("The type check's src/a.ts isn't bytes.");
+  });
+});
+
 describe("page builds", { timeout: 60_000 }, () => {
   it("builds every page into modules that run on the kit's", async () => {
     const built = await buildPages(env, sampleApp, "app-test");

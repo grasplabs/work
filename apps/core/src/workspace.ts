@@ -278,7 +278,7 @@ const answerUnseen = ({
  * `attended`).
  */
 const handsTurnsOver = ({ thread }: Pick<Chat, "thread">): boolean =>
-  answersAlone({ thread }, false);
+  answersAlone({ thread });
 
 /**
  * A chat not being deleted (`chatDeletes`): one that is is gone for every
@@ -1037,7 +1037,6 @@ export class Workspace extends DurableObject<Env> {
         chat,
         { text, model },
         {
-          unattended: false,
           remembers: true,
           ...(onText === undefined ? {} : { onText }),
           ...(replyTo === undefined ? {} : { replyTo }),
@@ -1085,34 +1084,7 @@ export class Workspace extends DurableObject<Env> {
    * which checks the chat is theirs.
    */
   async ask(chatId: unknown, question: Question): Promise<Answer> {
-    return await this.#asked(this.#chat(chatId), question, false);
-  }
-
-  /**
-   * A turn of the chat's agent that nobody asked for there and then: what
-   * wakes an agent (a schedule, an event) asks through here, with its own
-   * opening line as the question. As `ask`, but the turn only reads: a
-   * change through a connection is held for the chat's person until they
-   * confirm it, ending with the company's day, and every other write or
-   * side effect of its code is refused (`AgentScope.unattended`). It takes
-   * its caller's word for the chat, as `ask` does; nothing over `/rpc`
-   * reaches it.
-   */
-  async askUnattended(chatId: unknown, question: Question): Promise<Answer> {
-    return await this.#asked(this.#chat(chatId), question, true);
-  }
-
-  /**
-   * Hands `chat`'s turn to its own object and waits for its answer. Never
-   * asked again when the call breaks: the turn goes on there, and a second
-   * call would be a second question.
-   */
-  async #asked(
-    chat: Chat,
-    question: Question,
-    unattended: boolean
-  ): Promise<Answer> {
-    const { answer } = await this.#handedOver(chat, question, { unattended });
+    const { answer } = await this.#handedOver(this.#chat(chatId), question, {});
     return answer;
   }
 
@@ -1126,7 +1098,7 @@ export class Workspace extends DurableObject<Env> {
   async #handedOver(
     chat: Chat,
     question: Question,
-    asker: TurnAsker & { unattended: boolean; replyTo?: ChannelReply },
+    asker: TurnAsker & { replyTo?: ChannelReply },
     turnId: string = crypto.randomUUID()
   ): Promise<{ answer: Answer; calls: ToolCall[] }> {
     this.#requireUndeleted(chat.id);
@@ -1642,7 +1614,7 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * `personId`'s chat for `subject`, an App or a workflow: of `drafted`,
-   * the chats that worked on it (`chatsWorkedOn`: whose agent wrote its
+   * the chats that worked on it (its object's `chats`: whose agent wrote its
    * draft, or whose Build it made it), the one active last, as their list
    * shows it, so its page carries on where they left it, with all it
    * knows; `null` while they have none, when the next question there

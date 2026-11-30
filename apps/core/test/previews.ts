@@ -17,11 +17,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { sealDraftRelease } from "../src/app-releases.ts";
 import { appKind, draftDefinition } from "../src/apps.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { filesOf, readDraft, saveDraft } from "../src/drafts.ts";
-import type { DraftState } from "../src/drafts.ts";
+import type { DraftState } from "../src/draft-store.ts";
+import { filesOf } from "../src/drafts.ts";
 import {
   appPreview,
   inJurisdiction,
@@ -69,16 +70,13 @@ export const chatWithDraft = async (
     revision: number
   ): Promise<number> => {
     const { files, definition } = sourceParts(written);
-    const now = await readDraft(env, { kind: "app", id: app });
+    const now = await draftOf(env, app);
     await saveDraft(
       env,
-      appKind,
-
       app,
-      { ...now, base: 1, revision },
+      { ...now, base: 1, revision }.revision,
       {
         changes: { ...files },
-        unchanged: [],
         ...(definition === undefined
           ? {}
           : { definition: definitionText(definition) }),
@@ -88,7 +86,7 @@ export const chatWithDraft = async (
     await previewOf(app).prepare();
     return revision + 1;
   };
-  const before = await readDraft(env, { kind: "app", id: app });
+  const before = await draftOf(env, app);
   return { chatId, revision: await write(changes, before.revision), write };
 };
 

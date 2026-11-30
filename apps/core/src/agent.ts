@@ -621,11 +621,11 @@ export interface PromptTurn {
 
 /**
  * Whether a turn proposes what to make (`proposePlan`): one that builds,
- * never one nobody asked for (a wake-up), as a plan waits on the person's
- * press, nor a chat app's, which has no card to show it.
+ * never a chat app's, which has no card to show it, as a plan waits on the
+ * person's press.
  */
-export const offersPlans = (context: TurnContext, unattended: boolean) =>
-  context.builds === true && context.channel === undefined && !unattended;
+export const offersPlans = (context: TurnContext) =>
+  context.builds === true && context.channel === undefined;
 
 /**
  * The sections of the system prompt, in the order they come, each with
