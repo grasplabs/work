@@ -270,7 +270,7 @@ describe("tsrs.wasm", () => {
     );
   });
 
-  it("grows its memory to the checker's ceiling, 94 MiB, and no further, where tsrs's own grows on", () => {
+  it("grows its memory to the checker's ceiling, 90 MiB, and no further, where tsrs's own grows on", () => {
     expect({
       ours: growth(oursModule, checkMemoryCeiling),
       theirs: growth(theirsModule, checkMemoryCeiling),
