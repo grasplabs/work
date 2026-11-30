@@ -402,11 +402,24 @@ export const aiProvidersFake = () => {
       url.pathname === "/v1/convai/conversation/token"
     ) {
       return url.searchParams.get("agent_id")?.startsWith("agent_") === true
-        ? Response.json({ token: `conversation-token-${seen.length}` })
+        ? Response.json({
+            token: `conversation-token-${seen.length}`,
+            conversation_id: `conv_fake${seen.length}`,
+          })
         : Response.json(
             { detail: { status: "agent_not_found" } },
             { status: 404 }
           );
+    }
+    // A conversation nothing was planned for: unknown, as one of another account's is.
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/v1/convai/conversations/")
+    ) {
+      return Response.json(
+        { detail: { status: "conversation_not_found" } },
+        { status: 404 }
+      );
     }
     return request.method === "POST" ? elevenLabsLine(url, body) : undefined;
   };

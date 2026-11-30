@@ -7,7 +7,7 @@ import { escapeHtml } from "../mail-outbox.ts";
 import type { QueuedMail } from "../mail-outbox.ts";
 
 // The mails the onboarding sends (store.ts), in the five languages an
-// interview is held in, as interviewer-text.ts keeps Stephen's: each text
+// interview is held in: each text
 // whole, in every language, with named places for what goes in it
 // (`{name}`, `{company}`, `{closes}`, the counts). From Grasp, never from
 // the company's own domain (GRA-359): a reply reaches the company's

@@ -21,6 +21,8 @@ import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   agentConfigPath,
+  agentConversationPath,
+  agentSignedUrlQuery,
   agentTokenQuery,
   aiProviderIdSchema,
   aiProviders,
@@ -98,7 +100,6 @@ import type {
 } from "./model-transport.ts";
 import { recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
-import { isInterviewModel, platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
   charactersOf,
@@ -1811,9 +1812,6 @@ const parseCall = <Schema extends z.ZodType>(
  *   admins chose, of an AI provider it connected, with its key.
  * - `test`: an admin's test of a provider the organization connected
  *   (ai-providers.ts): any of that provider's models, with its key.
- * - `interview`: a turn of an onboarding interview (onboarding/
- *   interview.ts), Grasp's own feature: one of the models fixed for it in
- *   src/platform-ai.ts, with Grasp's key, whatever the organization chose.
  * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
  *   to its default's small model (`smallModelOf`) alone, with no fallback:
  *   of the default's maker, on the same key, and cheaper. Only core's own
@@ -1824,11 +1822,9 @@ const parseCall = <Schema extends z.ZodType>(
 type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
-  | { kind: "interview" }
   | { kind: "small" };
 
 const chosenVia: Via = { kind: "chosen" };
-const interviewVia: Via = { kind: "interview" };
 
 /** Where an admitted call goes, and how. */
 interface Routing {
@@ -1847,8 +1843,7 @@ const connectRouting = async (
   call: Session,
   ref: ModelRef,
   target: ConnectTarget,
-  fallbacks: readonly string[],
-  feature: PlatformAiFeature = "organization"
+  fallbacks: readonly string[]
 ): Promise<Routing> => {
   const endpoint = connectRoute(env, target, ref);
   if (endpoint === undefined) {
@@ -1862,9 +1857,10 @@ const connectRouting = async (
       region: target.platform?.region ?? aiProviders[target.provider].region,
       credential: target.credential,
       // A text call on Grasp's key is the organization's own, on Grasp's
-      // AI (`graspRouting`), which it pays Grasp for, or a feature of
-      // Grasp's own (`interviewRouting`), which Grasp pays for.
-      ...(target.credential === "platform" ? { feature } : {}),
+      // AI (`graspRouting`), which it pays Grasp for.
+      ...(target.credential === "platform"
+        ? { feature: "organization" as const }
+        : {}),
     },
     fallbacks,
   };
@@ -1964,36 +1960,6 @@ const platformTargetOf = (
 };
 
 /**
- * Where a turn of an interview goes: to one of the models fixed for it
- * (src/platform-ai.ts), on Grasp's key for their provider, and nothing
- * else. Only core's own onboarding asks, never an App or a person's chat;
- * a provider Grasp has no key for leaves it refused, never served by the
- * organization's own.
- */
-const interviewRouting = async (
-  env: Env,
-  call: Session,
-  routes: AiProviderRoutes,
-  ref: ModelRef | undefined
-): Promise<{ ref: ModelRef; routing: Routing }> => {
-  const onboarding = call.work !== undefined && "onboarding" in call.work;
-  if (ref === undefined || !onboarding || !isInterviewModel(call.model)) {
-    return await refuse(env, call, { code: "model.not_allowed" });
-  }
-  const target = platformTargetOf(env, routes, platformAi.interview.provider);
-  if (target === "model.not_allowed") {
-    return await refuse(env, call, { code: target, because: "platform" });
-  }
-  if (target === "model.unconfigured") {
-    throw modelErrors.create(target);
-  }
-  return {
-    ref,
-    routing: await connectRouting(env, call, ref, target, [], "interview"),
-  };
-};
-
-/**
  * Where `call` goes, as `via` lets it through (`Via`), or its refusal,
  * audited: a model of a provider with no key for it is never routed.
  */
@@ -2008,9 +1974,6 @@ const routingOf = async (
   const connected = routes.organization.find(
     (route) => route.provider === provider
   );
-  if (via.kind === "interview") {
-    return await interviewRouting(env, call, routes, ref);
-  }
   if (via.kind === "test") {
     if (
       ref === undefined ||
@@ -3688,6 +3651,97 @@ const agentVoice = async (
   }
 };
 
+/** What core reads of a conversation that ended (`agentConversation`): nothing it said. */
+const agentConversationSchema = z.object({
+  agent_id: z.string(),
+  status: z.string(),
+  metadata: z.object({ call_duration_secs: z.number().min(0) }),
+});
+
+/** How a conversation with one of Grasp's own voice agents stands, as its provider says. */
+export interface AgentConversation {
+  /** The agent that held it. */
+  agent: string;
+  /** `initiated`, `in-progress`, `processing`, `done` or `failed`, as ElevenLabs names them. */
+  status: string;
+  /** How long it ran, in seconds. */
+  seconds: number;
+}
+
+/**
+ * How one conversation with one of Grasp's own voice agents stands, read
+ * from its provider through connect with Grasp's key, by the ID it was
+ * opened with: no model is called and nothing is said. What the provider
+ * answers holds the conversation's transcript too; only whose agent held
+ * it, whether it is over and how long it ran are read, and nothing of it
+ * is kept or logged. Undefined when it can't be read.
+ */
+const agentConversation = async (
+  env: Env,
+  model: string,
+  conversation: string
+): Promise<AgentConversation | undefined> => {
+  const ref = parseAgentRef(model);
+  const path = `/v1/convai/conversations/${conversation}`;
+  if (ref === undefined || !agentConversationPath.test(path)) {
+    return undefined;
+  }
+  const target = platformTargetOf(env, await routesOrFailed(env), ref.provider);
+  if (typeof target === "string") {
+    return undefined;
+  }
+  try {
+    const answered = await connectRequest(
+      env,
+      target,
+      path,
+      { method: "GET", headers: { accept: "application/json" } },
+      {
+        providerRequest: crypto.randomUUID(),
+        endsAt: Date.now() + agentTokenRequestMs,
+      }
+    );
+    const read = agentConversationSchema.safeParse(
+      answered.ok ? await answered.json() : null
+    );
+    if (!answered.ok) {
+      await answered.body?.cancel();
+    }
+    if (!read.success) {
+      log.warn("model.agent_conversation_unread", { status: answered.status });
+      return undefined;
+    }
+    return {
+      agent: read.data.agent_id,
+      status: read.data.status,
+      seconds: read.data.metadata.call_duration_secs,
+    };
+  } catch (error) {
+    log.warn("model.agent_conversation_unread", errorFields(error));
+    return undefined;
+  }
+};
+
+/**
+ * Where a conversation with `ref` is asked at its provider, and with what
+ * query: a token, or for a typed one (`textOnly`) a signed address, which
+ * comes with its conversation's ID, as a token does by itself: what the
+ * conversation is read by once it ended (`agentConversation`). None when
+ * the provider has no agents.
+ */
+const conversationAsked = (
+  ref: AgentRef,
+  { textOnly }: Pick<ConversingSession, "textOnly">
+): { tokens: string; query: string } | undefined => {
+  const spec = aiProviders[ref.provider];
+  const tokens = textOnly ? spec.agentSignedUrls : spec.agentTokens;
+  const query = `?agent_id=${encodeURIComponent(ref.id)}${textOnly ? "&include_conversation_id=true" : ""}`;
+  return tokens !== undefined &&
+    (textOnly ? agentSignedUrlQuery : agentTokenQuery).test(query)
+    ? { tokens, query }
+    : undefined;
+};
+
 /**
  * Opens a conversation with one of Grasp's own voice agents through the
  * gateway: asks its provider for a conversation token with Grasp's key,
@@ -3706,17 +3760,11 @@ const openConversation = async (
 ): Promise<Response> => {
   const call = parseCall(conversingSchema, fields);
   const ref = parseAgentRef(call.model);
-  const spec = ref === undefined ? undefined : aiProviders[ref.provider];
-  const tokens = call.textOnly ? spec?.agentSignedUrls : spec?.agentTokens;
-  const query =
-    ref === undefined ? "" : `?agent_id=${encodeURIComponent(ref.id)}`;
-  if (
-    ref === undefined ||
-    tokens === undefined ||
-    !agentTokenQuery.test(query)
-  ) {
+  const asked = ref === undefined ? undefined : conversationAsked(ref, call);
+  if (ref === undefined || asked === undefined) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
+  const { tokens, query } = asked;
   try {
     createAuditEvent(conversingEntry(call, ref, largestConversed), "core");
   } catch {
@@ -3949,17 +3997,6 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
-  /**
-   * The onboarding interview's own calls (onboarding/interview.ts): to the
-   * model fixed for it (src/platform-ai.ts), on Grasp's key, whatever the
-   * organization chose; judged, metered and audited like any, and
-   * recorded as Grasp's `interview` feature.
-   */
-  interview: {
-    call: async <Output = undefined>(
-      call: ModelCall<Output>
-    ): Promise<ModelAnswer<Output>> => await callModel(env, call, interviewVia),
-  },
   /** Says a line. */
   speak: async (call: SpeechCall, signal?: AbortSignal): Promise<Speech> =>
     await speakLine(env, call, signal),
@@ -3987,4 +4024,13 @@ export const models = (env: Env) => ({
    */
   agentVoice: async (model: string): Promise<string | undefined> =>
     await agentVoice(env, model),
+  /**
+   * How a conversation with one of Grasp's own voice agents stands
+   * (`agentConversation`), by its ID; undefined when it can't be read.
+   */
+  agentConversation: async (
+    model: string,
+    conversation: string
+  ): Promise<AgentConversation | undefined> =>
+    await agentConversation(env, model, conversation),
 });

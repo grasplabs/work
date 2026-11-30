@@ -702,28 +702,38 @@ export const voiceUse = sqliteTable(
 );
 
 /**
- * The live conversation open on someone's link (onboarding/voice.ts), one
- * at most: the seconds held for it against their listening that day
- * (`voiceUse`), and when it opened, so what it didn't use is given back
- * once it ends or the next one opens. Nothing that was said.
+ * Each live conversation opened on someone's link today
+ * (onboarding/voice.ts), until what it didn't use is given back: the
+ * seconds held for it against their listening that day (`voiceUse`),
+ * which are the agent's longest conversation, and its ID at ElevenLabs,
+ * which is asked how long it really ran once it ended. Nothing that was
+ * said. The days before today go.
  */
-export const voiceHolds = sqliteTable("voice_holds", {
-  who: text().primaryKey(),
-  day: text().notNull(),
-  seconds: real().notNull(),
-  /** ISO 8601. */
-  at: text().notNull(),
-  /**
-   * Which conversation it is held for, as its pass names it: only that
-   * conversation's close or failed start gives it back.
-   */
-  hold: text(),
-});
+export const voiceConversations = sqliteTable(
+  "voice_conversations",
+  {
+    /** The conversation's own name, as its pass names it. */
+    hold: text().primaryKey(),
+    who: text().notNull(),
+    day: text().notNull(),
+    seconds: real().notNull(),
+    /** ISO 8601. */
+    at: text().notNull(),
+    /**
+     * Its ID at ElevenLabs, once it opened there; none before, or for a
+     * typed one ElevenLabs named none for, which is never given back.
+     */
+    conversation: text(),
+  },
+  (table) => [index("voice_conversations_who").on(table.who)]
+);
 
 /**
- * The text each interview ran on (onboarding/interviewer-text.ts), as its
- * last turn had it: the text's mark, who held it, and in which language.
- * Nothing that was said. Goes with the interview.
+ * The text each interview ran on, as its last turn had it: the text's
+ * mark, who held it, and in which language. Nothing that was said. No
+ * longer written or read since the interview runs on the ElevenLabs agent;
+ * dropped one release after #2669 (expand, then contract). Goes with the
+ * interview until then.
  */
 export const interviewSettings = sqliteTable("interview_settings", {
   person: text().primaryKey(),

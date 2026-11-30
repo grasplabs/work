@@ -12,7 +12,6 @@ import { vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
-import { platformAi } from "../src/platform-ai.ts";
 import { platformMistralKey } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -25,9 +24,6 @@ import { entraPerson, routed, signedIn, unique, whoami } from "./sign-in.ts";
 // company's sign-in as the person it was sent to, and the organization's
 // provider with Stephen's two models, faked behind connect
 // (test/model-provider.ts).
-
-/** The model that writes down what was said: Grasp's own, on its Mistral key (src/platform-ai.ts). */
-export const careful = platformAi.interview.notes;
 
 /**
  * The models the organization chose for these tests, its default first:

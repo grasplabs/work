@@ -259,9 +259,8 @@ const notLetters = /(?<!\p{N})[.,]|[.,](?!\p{N})|[^\p{L}\p{N}.,]+/gu;
  * model that quotes it writes it as it should be. So the two are compared
  * with everything left out that is no letter or digit: the quote's letters
  * must stand in the answer, in a row. Nothing looser: a rule that lets one
- * word differ also lets "delete" stand for "open" and 40 for 14. How many
- * notes are still left out is what core's `interview.notes_dropped` shows,
- * and a looser rule waits for that number.
+ * word differ also lets "delete" stand for "open" and 40 for 14. A looser
+ * rule waits for a count of how many notes are still left out.
  */
 const heardIn = (answer: string, quote: string): boolean => {
   const wanted = plainWords(quote).replace(notLetters, "");

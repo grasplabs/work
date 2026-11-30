@@ -11,9 +11,7 @@ import {
 } from "@grasp-os/shared/interview-hear";
 import type { HearFields } from "@grasp-os/shared/interview-hear";
 import {
-  factTags,
   interviewApiPath,
-  interviewPhases,
   interviewProgressSchema,
   participationNotice,
 } from "@grasp-os/shared/interview-links";
@@ -24,7 +22,6 @@ import type {
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import type {
   InterviewVoiceRequest,
-  VoiceAnswered,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 import { interviewKindSchema } from "@grasp-os/shared/onboarding";
@@ -467,8 +464,6 @@ export const hearRecording = async ({
 const voiceJoiningShape = {
   location: z.enum(["eu-residency", "us"]),
   context: z.string(),
-  // An older core sends none: the agent's placeholders stand.
-  variables: z.record(z.string(), z.string()).default({}),
   pass: z.string().min(1),
 };
 const voiceJoinSchema = z.union([
@@ -482,30 +477,6 @@ const voiceJoinSchema = z.union([
   }),
 ]) satisfies z.ZodType<VoiceSessionJoin>;
 
-const voiceAnsweredSchema = z.object({
-  noted: z.int().min(0),
-  turn: z
-    .object({
-      facts: z.array(
-        z.object({
-          tag: z.enum(factTags),
-          text: z.string(),
-          record: z.string(),
-          quote: z.string(),
-        })
-      ),
-      changes: z.array(
-        z.object({
-          id: z.string(),
-          text: z.string().nullable(),
-          record: z.string().nullable(),
-        })
-      ),
-      phase: z.enum(interviewPhases),
-    })
-    .nullable(),
-}) satisfies z.ZodType<VoiceAnswered>;
-
 /**
  * Opens the interview's live conversation, through core
  * (`/api/interview/voice`): what the page starts it with (a conversation
@@ -515,12 +486,6 @@ export const openVoice = async (
   request: Extract<InterviewVoiceRequest, { action: "open" }>
 ): Promise<VoiceSessionJoin | Refused> =>
   await posted(interviewVoicePath, request, voiceJoinSchema);
-
-/** Has core write down what was said in the conversation since `noted` of their answers, or what they put right in the read-back. */
-export const answerVoice = async (
-  request: Extract<InterviewVoiceRequest, { action: "answer" }>
-): Promise<VoiceAnswered | Refused> =>
-  await posted(interviewVoicePath, request, voiceAnsweredSchema);
 
 /** Tells core the page left the conversation: also as the page is left, so it outlives the page. */
 export const closeVoice = async (

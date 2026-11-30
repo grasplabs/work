@@ -7816,14 +7816,6 @@ msgstr "Erster Tag"
 msgid "First run {when}"
 msgstr "Erster Lauf {when}"
 
-#: src/interview/words.ts
-msgid "First what your team handles overall, then who takes care of what. {name}, in a few words, what does your team do?"
-msgstr "Erst, was dein Team insgesamt macht, dann, wer sich um was kümmert. {name}, was macht dein Team, in ein paar Worten?"
-
-#: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Erst deine Arbeit im Überblick, dann gehen wir auf einen Teil genauer ein. {name}, was machst du hier, in ein, zwei Sätzen?"
-
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Zuerst zeige ich dir ganz kurz, wie alles funktioniert. Du kannst einfach mit mir reden, genau wie mit einer Kollegin oder einem Kollegen."
@@ -17359,10 +17351,6 @@ msgstr "Kundenservice"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Gerne – füge deinen Schlüssel ein, ich prüfe, ob er funktioniert."
 
-#: src/interview/words.ts
-msgid "Sure, let’s go on in English."
-msgstr "Gern, machen wir auf Deutsch weiter."
-
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Gesperrt"
@@ -20322,14 +20310,6 @@ msgstr "Wochenrückblick"
 msgid "Weekly reporter"
 msgstr "Wochenreporter"
 
-#: src/interview/words.ts
-msgid "Welcome back. {question}"
-msgstr "Willkommen zurück. {question}"
-
-#: src/interview/words.ts
-msgid "Welcome back. Ready to continue?"
-msgstr "Willkommen zurück. Wollen wir weitermachen?"
-
 #: src/activity/audit-words.ts
 msgid "Went back to an earlier version"
 msgstr "Zu einer früheren Version zurückgekehrt"
@@ -20817,10 +20797,6 @@ msgstr "Was Sie gewählt haben"
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Was Sie jedes Mal bekommen"
-
-#: src/interview/words.ts
-msgid "What you said could not be written down yet. It is kept. Try again in a moment."
-msgstr "Was du gesagt hast, konnte noch nicht aufgeschrieben werden. Es ist gespeichert. Versuch es gleich noch einmal."
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

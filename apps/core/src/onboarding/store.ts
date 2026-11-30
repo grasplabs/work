@@ -193,7 +193,7 @@ import {
   checkedDifferences,
   settledWorks,
   usage,
-  voiceHolds,
+  voiceConversations,
   voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
@@ -794,12 +794,6 @@ export const adminWho = "admin:";
  * for them, in the same daily table.
  */
 const heardKey = (who: string): string => `${who}:heard`;
-
-/**
- * The least a conversation counts when the next one opens before it was
- * closed: a page that never says it left can't open them for nothing.
- */
-const unclosedHoldSeconds = 120;
 
 /** What one interview turn knows of who it is with, from the store (`turnContext`). */
 /** What the drawing gets from one interview: only what its person agreed to. */
@@ -1505,7 +1499,7 @@ export class Onboarding extends DurableObject<Env> {
       return false;
     }
     this.#db.delete(voiceUse).run();
-    this.#db.delete(voiceHolds).run();
+    this.#db.delete(voiceConversations).run();
     return true;
   }
 
@@ -5181,12 +5175,11 @@ export class Onboarding extends DurableObject<Env> {
   /**
    * Holds `seconds` for a live conversation (voice.ts) against `who`'s
    * listening today, in one write, only when all of them fit `budget`:
-   * conversations opened side by side each find what the others held. One
-   * is held for `who` at a time: the one before, never closed (a page
-   * reloaded, a line dropped), is settled first at how long it was open
-   * (`#settleHold`). `hold` names the conversation, as its pass does: only
-   * its own close or failed start gives it back. The day they are held on;
-   * null, holding nothing new, when they don't fit.
+   * conversations opened side by side each find what the others held.
+   * `hold` names the conversation, as its pass does. What it held stays
+   * held until ElevenLabs reports how long it ran (`settleListening`), or
+   * the day is over: a page saying it left gives nothing back. The day
+   * they are held on; null, holding nothing, when they don't fit.
    */
   reserveListening(
     who: string,
@@ -5196,13 +5189,15 @@ export class Onboarding extends DurableObject<Env> {
     now: string = new Date().toISOString()
   ): string | null {
     return this.ctx.storage.transactionSync(() => {
-      this.#settleHold(who, now, unclosedHoldSeconds);
       if (this.voiceSaid(who, now) + seconds > budget) {
         return null;
       }
       const day = now.slice(0, 10);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
-      this.#db.delete(voiceHolds).where(lt(voiceHolds.day, day)).run();
+      this.#db
+        .delete(voiceConversations)
+        .where(lt(voiceConversations.day, day))
+        .run();
       this.#db
         .insert(voiceUse)
         .values({ who, day, seconds })
@@ -5212,86 +5207,115 @@ export class Onboarding extends DurableObject<Env> {
         })
         .run();
       this.#db
-        .insert(voiceHolds)
-        .values({ who, day, seconds, at: now, hold })
+        .insert(voiceConversations)
+        .values({ hold, who, day, seconds, at: now })
         .run();
       return day;
     });
   }
 
   /**
-   * Gives back all of what `reserveListening` just held for the
-   * conversation `hold` that never opened: ElevenLabs refused it, so
-   * nothing was listened to. Nothing when another conversation holds since.
+   * Names the conversation `hold` by its ID at ElevenLabs, once it opened
+   * there: what it is asked how long it ran by. Once: a name it has stands.
+   */
+  conversationOpened(who: string, hold: string, conversation: string): void {
+    this.#db
+      .update(voiceConversations)
+      .set({ conversation })
+      .where(
+        and(
+          eq(voiceConversations.hold, hold),
+          eq(voiceConversations.who, who),
+          isNull(voiceConversations.conversation)
+        )
+      )
+      .run();
+  }
+
+  /**
+   * Gives back all of what `reserveListening` held for the conversation
+   * `hold` that never opened: ElevenLabs refused it, so nothing was
+   * listened to.
    */
   releaseListening(who: string, hold: string): void {
+    this.settleListening(who, hold, 0);
+  }
+
+  /**
+   * The conversations held for `who` today that ElevenLabs named, so it can
+   * be asked how long each ran (voice.ts); only `hold`, when named.
+   */
+  heldConversations(
+    who: string,
+    hold?: string,
+    now: string = new Date().toISOString()
+  ): { hold: string; conversation: string }[] {
+    return this.#db
+      .select({
+        hold: voiceConversations.hold,
+        conversation: voiceConversations.conversation,
+      })
+      .from(voiceConversations)
+      .where(
+        and(
+          eq(voiceConversations.who, who),
+          eq(voiceConversations.day, now.slice(0, 10)),
+          isNotNull(voiceConversations.conversation),
+          hold === undefined ? undefined : eq(voiceConversations.hold, hold)
+        )
+      )
+      .all()
+      .flatMap(({ hold: named, conversation }) =>
+        conversation === null ? [] : [{ hold: named, conversation }]
+      );
+  }
+
+  /**
+   * Who the link `secretMark` listens as, whatever its state, as a close
+   * is taken: null when no link has that mark.
+   */
+  listenerOnLink(secretMark: string): string | null {
+    const [code] = this.#db
+      .select({ person: linkCodes.person })
+      .from(linkCodes)
+      .where(eq(linkCodes.mark, secretMark))
+      .all();
+    return code === undefined ? null : heardKey(`${linkWho}${code.person}`);
+  }
+
+  /**
+   * Settles the conversation `hold` of `who` at `used` seconds, as
+   * ElevenLabs reported it ran: what was held for it and it didn't use is
+   * given back on the day it was held. Once: the hold goes in the same
+   * statement that finds it, so settling it again, side by side or later,
+   * gives nothing more back.
+   */
+  settleListening(who: string, hold: string, used: number): void {
     this.ctx.storage.transactionSync(() => {
       const [held] = this.#db
-        .select()
-        .from(voiceHolds)
-        .where(and(eq(voiceHolds.who, who), eq(voiceHolds.hold, hold)))
+        .delete(voiceConversations)
+        .where(
+          and(
+            eq(voiceConversations.hold, hold),
+            eq(voiceConversations.who, who)
+          )
+        )
+        .returning()
         .all();
-      if (held !== undefined) {
-        this.#giveBack(held, held.seconds);
+      if (held === undefined) {
+        return;
+      }
+      const back =
+        held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
+      if (back > 0) {
+        this.#db
+          .update(voiceUse)
+          .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
+          .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
+          .run();
       }
     });
   }
-
-  /**
-   * Settles the conversation `hold` open on the link `secretMark`, as the
-   * page closes it: what was held for it and it didn't use is given back, so a
-   * pause, a language switched or a short talk costs what it lasted, never
-   * the whole of what an interview may. Once: closing it again gives
-   * nothing more back, and so does an older conversation's close once
-   * another opened. Whatever the link's state, as a close is taken.
-   */
-  settleListeningOnLink(
-    secretMark: string,
-    hold: string,
-    now: string = new Date().toISOString()
-  ): void {
-    this.ctx.storage.transactionSync(() => {
-      const [code] = this.#db
-        .select({ person: linkCodes.person })
-        .from(linkCodes)
-        .where(eq(linkCodes.mark, secretMark))
-        .all();
-      if (code !== undefined) {
-        this.#settleHold(heardKey(`${linkWho}${code.person}`), now, 0, hold);
-      }
-    });
-  }
-
-  /**
-   * Settles `who`'s open conversation at how long it was open by `now`,
-   * at least `least` seconds and at most what was held, and gives the
-   * rest back on the day it was held; only the conversation `only`, when
-   * named.
-   */
-  #settleHold(who: string, now: string, least: number, only?: string): void {
-    const [hold] = this.#db
-      .select()
-      .from(voiceHolds)
-      .where(eq(voiceHolds.who, who))
-      .all();
-    if (hold === undefined || (only !== undefined && hold.hold !== only)) {
-      return;
-    }
-    const open = Math.ceil((Date.parse(now) - Date.parse(hold.at)) / 1000);
-    const used = Math.min(hold.seconds, Math.max(least, open, 0));
-    this.#giveBack(hold, hold.seconds - used);
-  }
-
-  /** Takes `seconds` off what `hold` held on its day, and lets the hold go. */
-  #giveBack(hold: typeof voiceHolds.$inferSelect, seconds: number): void {
-    this.#db
-      .update(voiceUse)
-      .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${seconds})` })
-      .where(and(eq(voiceUse.who, hold.who), eq(voiceUse.day, hold.day)))
-      .run();
-    this.#db.delete(voiceHolds).where(eq(voiceHolds.who, hold.who)).run();
-  }
-
   /**
    * Counts a recording written down for `who` (hear.ts): its seconds,
    * against the same budget as live transcription's, and in the
@@ -5339,31 +5363,6 @@ export class Onboarding extends DurableObject<Env> {
       .from(usage)
       .orderBy(asc(usage.day), asc(usage.purpose), asc(usage.model))
       .all();
-  }
-
-  /**
-   * Notes what one turn of an interview ran on: the text that spoke, its
-   * interviewer and language, kept with the interview of the link's
-   * person. The turn checked the link and the account first
-   * (`turnContext`).
-   */
-  turnRan(
-    secretMark: string,
-    ran: Omit<typeof interviewSettings.$inferInsert, "person">
-  ): void {
-    const [code] = this.#db
-      .select({ person: linkCodes.person })
-      .from(linkCodes)
-      .where(eq(linkCodes.mark, secretMark))
-      .all();
-    if (code === undefined) {
-      return;
-    }
-    this.#db
-      .insert(interviewSettings)
-      .values({ person: code.person, ...ran })
-      .onConflictDoUpdate({ target: interviewSettings.person, set: ran })
-      .run();
   }
 
   /** Where the agreements stand, as staff last said; none before they did. */

@@ -209,17 +209,13 @@ const platformProvider = (
  * switch them off here, but they see where that data goes.
  */
 const platformUses = (env: Env): AiPlatformUse[] => {
-  const { transcription, speech, interview, agent } = platformAi;
+  const { transcription, speech, agent } = platformAi;
   return [
     {
       feature: "transcription",
       provider: platformProvider(env, transcription.provider),
     },
     { feature: "speech", provider: platformProvider(env, speech.provider) },
-    {
-      feature: "interview",
-      provider: platformProvider(env, interview.provider),
-    },
     // An interview's live conversation: its audio goes from the browser
     // to the provider directly.
     {

@@ -240,7 +240,7 @@ const linkResponse = async (
     return await interviewResponse(request, env, requestId);
   }
   if (pathname === interviewVoicePath) {
-    return await interviewVoiceResponse(request, env, requestId, ctx);
+    return await interviewVoiceResponse(request, env, requestId);
   }
   if (pathname === speechPath) {
     return await speechResponse(request, env, requestId);
