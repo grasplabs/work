@@ -1,22 +1,9 @@
 import type { LiveVersion } from "@grasp-os/shared/drafts";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { drizzle } from "drizzle-orm/d1";
 
-import {
-  appKind,
-  commitDraft,
-  draftDefinition,
-  nextVersion,
-} from "../src/apps.ts";
-import {
-  draftOf,
-  draftRevised,
-  emptyDraftStatements,
-  filesOf,
-  rebasedOnto,
-} from "../src/drafts.ts";
-import { kinds, restoreVersion } from "../src/publish.ts";
+import { appKind } from "../src/apps.ts";
+import { draftOf, draftRevised } from "../src/drafts.ts";
+import { kinds, publish, restoreVersion } from "../src/publish.ts";
 
 /**
  * Makes App `app`'s committed `version` the one live, for `by`, one of its
@@ -48,9 +35,7 @@ export const makeLive = async (
 
 /**
  * Version `version` of App `app` restored from History as its draft by
- * `by`, and published as a builder goes back to it: committed as the next
- * version and made live, as publish.ts does but for its check, which a
- * test's App code needn't pass (it is no lint's).
+ * `by`, and published, as a builder goes back to it (publish.ts).
  */
 export const restoredAndPublished = async (
   env: Env,
@@ -59,37 +44,13 @@ export const restoredAndPublished = async (
   version: number
 ): Promise<LiveVersion> => {
   const { revision } = await draftOf(env, appKind, app);
-  await restoreVersion(env, appKind, by, app, version, revision);
-  const id = appIdSchema.parse(app);
-  const draft = await rebasedOnto(
+  const restored = await restoreVersion(
     env,
     appKind,
-    id,
-    await draftOf(env, appKind, id),
-    await appKind.liveBase(env, id)
+    by,
+    app,
+    version,
+    revision
   );
-  const defined = await draftDefinition(env, id, draft);
-  const { version: made } = await commitDraft(env, by, id, {
-    parent: draft.base,
-    version: await nextVersion(env, id),
-    files: await filesOf(env, appKind, id, draft),
-    definition: defined?.definition ?? null,
-    again: false,
-  });
-  const subject = { kind: "app", id } as const;
-  const at = new Date();
-  // Live with the draft emptied over it, in the one batch, as a publish.
-  const label = await kinds.app.activate(env, by, id, {
-    version: made,
-    basedOn: await kinds.app.currentVersion(env, id),
-    alongside: async (live) =>
-      await emptyDraftStatements(
-        drizzle(env.DB),
-        subject,
-        { revision: draft.revision, base: made, by, at },
-        live
-      ),
-  });
-  draftRevised(env, subject);
-  return { subject, version: made, label };
+  return await publish(env, appKind, by, app, restored.revision);
 };

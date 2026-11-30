@@ -431,6 +431,11 @@ export interface AppRelease {
   sealedAt: string;
   /** When an admin revoked it; null while it may run. */
   revokedAt: string | null;
+  /**
+   * The App's other versions holding the same code and definition whose
+   * releases may still run, newest first: revoking this one revokes them.
+   */
+  alike: number[];
   /** Its legal holds, oldest first. */
   holds: AppReleaseHold[];
 }

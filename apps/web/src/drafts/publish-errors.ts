@@ -46,6 +46,7 @@ const refusals: Readonly<Record<string, MessageDescriptor>> = {
   "version.tests_failed": msg`The App's tests fail, so nothing was shared. Fix them, then share.`,
   "version.tests_unavailable": msg`The App's tests can't run on this deployment, so nothing was shared.`,
   "version.revoked": msg`An admin revoked this version, so it can't be shared again.`,
+  "version.content_revoked": msg`This is the same code as a version an admin revoked, so it can't be shared.`,
   "version.store_bound_elsewhere": msg`The App's data is bound to another App, so nothing was shared.`,
   "migration.required": msg`This changes the App's data in a way that needs a migration in code. Ask Grasp to write one, then share.`,
   "migration.pending": msg`The App's data is still being changed for an earlier version. Try again in a moment.`,

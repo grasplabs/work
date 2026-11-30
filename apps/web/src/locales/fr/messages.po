@@ -1246,6 +1246,10 @@ msgstr "{openCount, plural, =0 {Rien ne vous attend} =1 {Une seule chose pour vo
 msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
 msgstr "{origin} · {methods} sous {paths} · envoyé dans {header} · ajouté le {added}"
 
+#: src/apps/release-controls.tsx
+msgid "{others} hold the same code, also live or able to run, and are revoked with it."
+msgstr "{others} contiennent le même code, en ligne ou prêtes à fonctionner, et sont révoquées avec elle."
+
 #: src/onboarding/interviews-progress.tsx
 msgid "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
 msgstr "{outCount, plural, one {Le lien disponible, sous forme de liste} other {Les # liens disponibles, sous forme de liste}}"
@@ -18609,6 +18613,10 @@ msgstr "C’est correct"
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Voici le consentement tel que Grasp le formule aujourd’hui. Le journal d’audit conserve un hachage du texte exact qui a été affiché."
 
+#: src/drafts/publish-errors.ts
+msgid "This is the same code as a version an admin revoked, so it can't be shared."
+msgstr "C’est le même code qu’une version révoquée par un administrateur : il ne peut donc pas être partagé."
+
 #: src/frame/ai-key-banner.tsx
 msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "Il s'agit généralement d'une panne de leur côté ; Grasp continue de réessayer."
@@ -19083,6 +19091,7 @@ msgstr "Essayer"
 #: src/connections/connect-dialog.tsx
 #: src/connections/part-not-loaded.tsx
 #: src/connections/sync-places.tsx
+#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/setting-up.tsx
@@ -19571,6 +19580,10 @@ msgstr "Version"
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "Version {live} is live."
 msgstr "La version {live} est en ligne."
+
+#: src/drafts/draft-history.tsx
+msgid "version {version}"
+msgstr "version {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skills-page.tsx

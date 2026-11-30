@@ -353,10 +353,14 @@ const useCheckpoints = (subject: Subject, revision: number) => {
     key: string;
     read: CheckpointsRead | "failed";
   }>();
-  const [reading, setReading] = useState(false);
-  // An older page that couldn't be read: the pages read stay, and Show
-  // more reads it again.
-  const [olderFailed, setOlderFailed] = useState(false);
+  // Each of the subject it is of (`key`): an older page being read; one
+  // that couldn't be read, which Show more reads again; and the newest
+  // page that couldn't be read again, the checkpoints read before kept,
+  // which Try again reads (`tried`).
+  const [reading, setReading] = useState<string>();
+  const [olderFailed, setOlderFailed] = useState<string>();
+  const [newestFailed, setNewestFailed] = useState<string>();
+  const [tried, setTried] = useState(0);
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
@@ -371,9 +375,16 @@ const useCheckpoints = (subject: Subject, revision: number) => {
         return;
       }
       if (!found.ok) {
-        setRead({ key, read: "failed" });
+        setNewestFailed(key);
+        setRead((held) =>
+          held?.key === key && typeof held.read === "object"
+            ? held
+            : { key, read: "failed" }
+        );
         return;
       }
+      setNewestFailed(undefined);
+      setOlderFailed(undefined);
       const { page, people } = found.value;
       setRead((held) => ({
         key,
@@ -392,23 +403,23 @@ const useCheckpoints = (subject: Subject, revision: number) => {
     return () => {
       current = false;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` says when to read again
-  }, [core, kind, id, key, revision]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` and `tried` say when to read again
+  }, [core, kind, id, key, revision, tried]);
   const shown = read?.key === key ? read.read : undefined;
   const readOlder = async (): Promise<void> => {
     const oldest =
       typeof shown === "object" ? shown.checkpoints.at(-1)?.number : undefined;
     // One older page at a time: a second ask would read the same one.
-    if (oldest === undefined || reading) {
+    if (oldest === undefined || reading === key) {
       return;
     }
-    setReading(true);
+    setReading(key);
     const found = await settled(
       core,
       async (session) => await session.drafts.checkpoints({ kind, id }, oldest)
     );
-    setReading(false);
-    setOlderFailed(!found.ok);
+    setReading(undefined);
+    setOlderFailed(found.ok ? undefined : key);
     if (!found.ok) {
       return;
     }
@@ -435,7 +446,16 @@ const useCheckpoints = (subject: Subject, revision: number) => {
       };
     });
   };
-  return { read: shown, reading, olderFailed, readOlder };
+  return {
+    read: shown,
+    reading: reading === key,
+    olderFailed: olderFailed === key,
+    newestFailed: newestFailed === key,
+    readOlder,
+    again: () => {
+      setTried((count) => count + 1);
+    },
+  };
 };
 
 /** One checkpoint: who, when and what; restored (an App's, seen) from here. */
@@ -523,10 +543,8 @@ const DraftCheckpoints = ({
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
-  const { read, reading, olderFailed, readOlder } = useCheckpoints(
-    subject,
-    draft.revision
-  );
+  const { read, reading, olderFailed, newestFailed, readOlder, again } =
+    useCheckpoints(subject, draft.revision);
   const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
   const { busy, failure, change } = useDraftChange(
@@ -579,8 +597,18 @@ const DraftCheckpoints = ({
       />
       <ErrorText>{failure}</ErrorText>
       {read === undefined ? <LoadingLines lines={2} /> : null}
-      {read === "failed" ? (
-        <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+      {newestFailed ? (
+        <>
+          <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+          <Button
+            onClick={again}
+            size="sm"
+            style={styles.older}
+            variant="outline"
+          >
+            {t`Try again`}
+          </Button>
+        </>
       ) : null}
       {checkpoints.length === 0 ? null : (
         <Card padding="none">
@@ -636,7 +664,12 @@ const DraftCheckpoints = ({
 const Unpublished = ({ subject }: { subject: Subject }) => {
   const { draft, reread } = useDraft(subject, 0);
   return draft === undefined ? null : (
-    <DraftCheckpoints draft={draft} onChanged={reread} />
+    // Its own list, what it shows included, for each subject.
+    <DraftCheckpoints
+      key={`${subject.kind}:${subject.id}`}
+      draft={draft}
+      onChanged={reread}
+    />
   );
 };
 
@@ -1021,6 +1054,11 @@ const VersionsView = ({
       {asked === null || subject.kind !== "app" ? null : (
         <ReleaseDialog
           action={asked}
+          alike={(releases.get(asked.version)?.alike ?? []).map(
+            (version) =>
+              versions.find((each) => each.version === version)?.label ??
+              i18n._(msg`version ${version}`)
+          )}
           app={subject.id}
           label={
             versions.find(({ version }) => version === asked.version)?.label ??
@@ -1182,6 +1220,10 @@ const Published = (of: VersionsOf) => {
       }}
       onRelease={(release) => {
         keep([release]);
+        // Others holding the same code were revoked with it: read again.
+        if ((releases.get(release.version)?.alike.length ?? 0) > 0) {
+          setTried(tried + 1);
+        }
       }}
       people={people}
       releases={releases}

@@ -315,21 +315,13 @@ export const releaseHold = async (
   }
 };
 
-/**
- * Revokes release `key`, as an admin of the organization: it runs no
- * more, from the next load and the next authorization of a call already
- * running (`version.revoked`), and it is kept, bytes and all. Audited
- * once, with its manifest hash and why. Its App's open pages are told
- * to look again (access-revocations.ts), so a live query of a build of it
- * ends now, not at the App's next change.
- */
-export const revokeRelease = async (
+/** Revokes release `key` alone for `by`, an admin, with `reason`. */
+const revokeOne = async (
   env: Env,
   by: Admin,
   key: ReleaseKey,
   reason: string
 ): Promise<void> => {
-  requireMemberAdmin(by);
   const hash = await sealedHash(env, key);
   const db = drizzle(env.DB);
   const event = createAuditEvent(
@@ -359,6 +351,42 @@ export const revokeRelease = async (
   if (revoked.length === 0) {
     // Revoked already, or `by` is no longer an admin: only that refuses.
     await requireStillAdmin(env, by);
+  }
+};
+
+/**
+ * Revokes release `key`, as an admin of the organization: it runs no
+ * more, from the next load and the next authorization of a call already
+ * running (`version.revoked`), and it is kept, bytes and all. Audited
+ * once, with its manifest hash and why. Its App's open pages are told
+ * to look again (access-revocations.ts), so a live query of a build of it
+ * ends now, not at the App's next change. The releases of the App's other
+ * versions holding the same code and definition are revoked with it, each
+ * audited the same.
+ */
+export const revokeRelease = async (
+  env: Env,
+  by: Admin,
+  key: ReleaseKey,
+  reason: string
+): Promise<void> => {
+  requireMemberAdmin(by);
+  // With it, every other version of the App holding the same code and
+  // definition, the live one included: a version restored and published
+  // is the same code, which revoking the one it came from stops too.
+  const alike = await drizzle(env.DB).all<{ version: number }>(
+    sql`SELECT other.version AS version FROM app_versions AS this
+      JOIN app_versions AS other ON other.app_id = this.app_id
+        AND other.tree = this.tree
+        AND other.definition_hash IS this.definition_hash
+      JOIN sdk_release_manifests AS manifest ON manifest.app_id = other.app_id
+        AND manifest.version = other.version
+      WHERE this.app_id = ${key.app} AND this.version = ${key.version}
+        AND other.version != this.version AND manifest.revoked_at IS NULL`
+  );
+  for (const version of [key.version, ...alike.map((row) => row.version)]) {
+    // oxlint-disable-next-line no-await-in-loop -- each audited on its own
+    await revokeOne(env, by, { app: key.app, version }, reason);
   }
 };
 

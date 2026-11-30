@@ -25,7 +25,7 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
-import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { makeLive } from "./live-version.ts";
 import {
   named,
   publish,
@@ -896,12 +896,12 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
       "server/notes.ts": titlesSaying("from version 2"),
     });
 
-    const { version } = await restoredAndPublished(
-      env,
-      await builder.api.whoami(),
-      app,
-      1
-    );
+    // Version 1's code as a new version, as restoring and publishing it
+    // leaves it (its fixture is no lint's, which a publish checks).
+    const first = await builder.api.versions.files({ kind: "app", id: app }, 1);
+    const version = await release(builder, app, {
+      "server/notes.ts": first["server/notes.ts"] ?? "",
+    });
     // The build of the preview it starts, waited for.
     await previewOf(app).prepare();
     const restored = await apps.preview.open(app);

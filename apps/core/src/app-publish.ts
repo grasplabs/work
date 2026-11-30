@@ -154,7 +154,7 @@ const buildRelease = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   try {
-    // Nothing revoked comes back as a new version, however it was written.
+    // The exact code of a revoked version isn't published again.
     await requireContentUnrevoked(env, app, version);
     const files = await versionFiles(env, app, version);
     const manifestHash = await sealed(env, by, app, version);

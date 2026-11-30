@@ -10,6 +10,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
@@ -17,14 +18,15 @@ import { z } from "zod";
 
 import { appSteps } from "./app-publish.ts";
 import { appKind, requireUnrevoked } from "./apps.ts";
+import { auditedBatch } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { drafts } from "./db/core/schema.ts";
 import type { DraftFiles } from "./draft-store.ts";
 import {
   changesAnything,
   draftOf,
   draftRevised,
   emptyDraftStatements,
-  emptyDraft,
   filesOf,
   rebaseDraft,
   rebasedOnto,
@@ -302,6 +304,59 @@ const publishInObject = async (
   return { subject, version, label };
 };
 
+/**
+ * Publishes App `subject`'s draft at `revision`, which changes nothing over
+ * `version`, for `by`: claimed first, emptied over `version` as this
+ * publish's own checkpoint only while still at `revision`, so of two
+ * publishes of it at once one alone builds `version` (`activate`, which
+ * builds a version never built) and makes it live over `basedOn`. The other
+ * is answered as made once `version` is live, else `draft.conflict`. A
+ * build that fails leaves the draft as it was, over `version`.
+ */
+const publishedAsIs = async (
+  env: Env,
+  by: Identity,
+  subject: Subject,
+  {
+    revision,
+    version,
+    basedOn,
+  }: { revision: number; version: number; basedOn: number | null }
+): Promise<LiveVersion> => {
+  const db = drizzle(env.DB);
+  const at = new Date();
+  const [first, ...rest]: BatchItem<"sqlite">[] = await emptyDraftStatements(
+    db,
+    subject,
+    { revision, base: version, by, at },
+    sql`1`
+  );
+  if (first !== undefined) {
+    await auditedBatch(env, db, [first, ...rest]);
+  }
+  const row = await db
+    .select({ by: drafts.updatedBy, at: drafts.updatedAt })
+    .from(drafts)
+    .where(
+      and(
+        eq(drafts.subjectKind, subject.kind),
+        eq(drafts.subjectId, subject.id)
+      )
+    )
+    .get();
+  const claimed = row?.by === by.userId && row.at.getTime() === at.getTime();
+  if (!claimed && (await appKind.currentVersion(env, subject.id)) !== version) {
+    throw draftErrors.create("draft.conflict");
+  }
+  const label = await kinds.app.activate(env, by, subject.id, {
+    version,
+    basedOn: claimed ? basedOn : version,
+    alongside: nothing,
+  });
+  draftRevised(env, subject);
+  return { subject, version, label };
+};
+
 /** `publish` for a draft in core's database (drafts.ts). */
 const publishCentral = async (
   env: Env,
@@ -322,41 +377,23 @@ const publishCentral = async (
   // live, or restored from before one) is published as it reads, over the
   // version live: never a dead end, nothing of it lost.
   const draft = await rebasedOnto(env, kind, id, read, liveBase);
-  // Nothing live yet, and a draft that changes nothing over the version it
-  // is over (an App made from a blueprint, its first version committed
-  // and built, never live): publishing makes that version live as it is.
-  // Whenever a version is live, publishing nothing is refused below.
-  if (basedOn === null && liveBase !== null && !changesAnything(read)) {
-    const label = await kinds[kind.kind].activate(env, by, id, {
-      version: liveBase,
-      basedOn,
-      alongside: nothing,
-    });
-    draftRevised(env, subject);
-    return { subject, version: liveBase, label };
-  }
   const outdated =
     !changesAnything(draft) &&
     (await outdatedLive(env, kind.kind, id, basedOn));
   if (!changesAnything(draft) && !outdated) {
-    if (!changesAnything(read)) {
-      throw draftErrors.create("draft.empty");
-    }
-    // What it holds is live already, or, nothing live yet, the version it
-    // is published over (`liveBase`, which it then makes live as it is):
-    // nothing is left to commit, and its changes over the older version go.
-    await emptyDraft(env, kind, id, { revision, base: liveBase, by });
+    // Nothing to commit: what it holds is live already, or, nothing live
+    // yet, the version its draft is over (an App made from a blueprint),
+    // made live as it is. Over a live version, a draft that changes
+    // nothing publishes nothing.
     const version = basedOn ?? liveBase;
-    if (version === null) {
+    if (version === null || (basedOn !== null && !changesAnything(read))) {
       throw draftErrors.create("draft.empty");
     }
-    const label = await kinds[kind.kind].activate(env, by, id, {
+    return await publishedAsIs(env, by, subject, {
+      revision,
       version,
       basedOn,
-      alongside: nothing,
     });
-    draftRevised(env, subject);
-    return { subject, version, label };
   }
   const files = await filesOf(env, kind, id, draft);
   const version = await kinds[kind.kind].build(env, by, id, {

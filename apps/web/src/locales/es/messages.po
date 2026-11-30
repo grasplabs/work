@@ -1246,6 +1246,10 @@ msgstr "{openCount, plural, =0 {Nada te espera} =1 {Solo una cosa para ti} other
 msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
 msgstr "{origin} · {methods} en {paths} · enviado en {header} · añadido el {added}"
 
+#: src/apps/release-controls.tsx
+msgid "{others} hold the same code, also live or able to run, and are revoked with it."
+msgstr "{others} tienen el mismo código, también en marcha o listas para funcionar, y se revocan con ella."
+
 #: src/onboarding/interviews-progress.tsx
 msgid "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
 msgstr "{outCount, plural, one {El enlace disponible, como lista} other {Los # enlaces disponibles, como lista}}"
@@ -18609,6 +18613,10 @@ msgstr "Esto es correcto"
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Este es el consentimiento tal como lo redacta Grasp ahora. El registro de auditoría guarda un hash del texto exacto que se mostró."
 
+#: src/drafts/publish-errors.ts
+msgid "This is the same code as a version an admin revoked, so it can't be shared."
+msgstr "Es el mismo código que una versión que un administrador revocó, así que no se puede compartir."
+
 #: src/frame/ai-key-banner.tsx
 msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "Suele ser una caída por su parte; Grasp sigue reintentando."
@@ -19083,6 +19091,7 @@ msgstr "Intentar"
 #: src/connections/connect-dialog.tsx
 #: src/connections/part-not-loaded.tsx
 #: src/connections/sync-places.tsx
+#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/setting-up.tsx
@@ -19571,6 +19580,10 @@ msgstr "Versión"
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "Version {live} is live."
 msgstr "La versión {live} está activa."
+
+#: src/drafts/draft-history.tsx
+msgid "version {version}"
+msgstr "versión {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skills-page.tsx

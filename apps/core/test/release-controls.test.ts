@@ -84,6 +84,7 @@ describe("an App's releases over /rpc", () => {
         manifestHash: second.manifestHash,
         sealedAt: revoked.sealedAt,
         revokedAt: "",
+        alike: [],
         holds: [],
       },
       revokedAtIsSet: true,
@@ -96,6 +97,7 @@ describe("an App's releases over /rpc", () => {
           manifestHash: first.manifestHash,
           sealedAt: listed[1]?.sealedAt,
           revokedAt: null,
+          alike: [],
           holds: [],
         },
       ],
@@ -110,6 +112,47 @@ describe("an App's releases over /rpc", () => {
             reason: "Leaks data",
           },
         },
+      ],
+    });
+  });
+
+  it("are revoked with every other version holding the same code, the live one included, each audited", async () => {
+    const fixture = await sealedTwice();
+    const { app, owner, first } = fixture;
+    // Version 1's code again, as restoring it and publishing leaves it.
+    await commitDefined(env, owner, app, notesFiles);
+    const third = await seal(fixture, 3);
+    const admin = await signedInApi(idp, "admin");
+    const { releases } = admin.api.apps;
+    const before = await releases.list(app);
+
+    await releases.revoke(app, 1, { reason: "Leaks data" });
+    const after = await releases.list(app);
+    const logged = await loggedAbout(app);
+
+    expect({
+      alike: before.map(({ version, alike }) => [version, alike]),
+      revoked: after.map(({ version, revokedAt }) => [
+        version,
+        revokedAt !== null,
+      ]),
+      loads: await failure(async () => await loadRelease(env, app, 3)),
+      logged: logged.map(({ detail }) => [detail.version, detail.manifestHash]),
+    }).toStrictEqual({
+      alike: [
+        [3, [1]],
+        [2, []],
+        [1, [3]],
+      ],
+      revoked: [
+        [3, true],
+        [2, false],
+        [1, true],
+      ],
+      loads: "version.revoked",
+      logged: [
+        [1, first.manifestHash],
+        [3, third.manifestHash],
       ],
     });
   });

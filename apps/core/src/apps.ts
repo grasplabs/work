@@ -77,10 +77,10 @@ import {
 } from "./audit-outbox.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import {
-  appOrigins,
   appVersions,
   apps,
   auditOutbox,
+  drafts,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
@@ -1372,9 +1372,9 @@ export const requireUnrevoked = async (
 };
 
 /**
- * That `version` of `app` holds nothing a version whose release an admin
- * revoked holds, its files and its definition alike, as SQL: held as the
- * version goes live, in the statement that makes it live, so a revocation
+ * That `version` of `app` doesn't hold exactly what a version whose
+ * release an admin revoked holds, its files and its definition alike, as
+ * SQL: held in the statement that makes the version live, so a revocation
  * landing at any time before refuses it.
  */
 const contentUnrevokedSql = (app: AppId, version: number) =>
@@ -1390,11 +1390,14 @@ const contentUnrevokedSql = (app: AppId, version: number) =>
       AND manifest.revoked_at IS NOT NULL)`;
 
 /**
- * Refuses `version` of `app` when it holds what a version whose release an
- * admin revoked holds (`version.revoked`, `contentUnrevokedSql`): revoked
- * code never goes live again as a new version, from a checkpoint
- * restored, a version restored or written anew. Checked before its build
- * for a clear refusal, and held again as it goes live.
+ * Refuses `version` of `app` when it holds exactly what a version whose
+ * release an admin revoked holds, its files and its definition alike
+ * (`version.content_revoked`, `contentUnrevokedSql`): the exact revoked
+ * code isn't published again as a new version, from a checkpoint or a
+ * version restored. Code changed in the least is another version's: a
+ * guard against bringing the same back by accident, not a review of it.
+ * Checked before its build for a clear refusal, and held again as it goes
+ * live.
  */
 export const requireContentUnrevoked = async (
   env: Env,
@@ -1407,7 +1410,7 @@ export const requireContentUnrevoked = async (
     .where(and(eq(apps.id, app), sql`NOT ${contentUnrevokedSql(app, version)}`))
     .get();
   if (row !== undefined) {
-    throw versionErrors.create("version.revoked");
+    throw versionErrors.create("version.content_revoked");
   }
 };
 
@@ -1777,38 +1780,33 @@ export const activateVersion = async (
 };
 
 /**
- * App `app`'s live version, or while none is live its latest that was
- * built and passed, or its first while no build failed it; for an App made
- * from a blueprint its first whatever its build did, the blueprint's code,
- * so a failed first publish leaves it as it was, to fix or publish again:
- * what a
- * draft with no changes is over, and the only base a draft is published
- * over (publish.ts). Never simply the latest: a draft whose publish failed
- * leaves its version behind, which a discard must not bring back, and one
- * a publish is still building isn't for another to make live.
+ * The version App `app`'s draft is over while it changes nothing, and the
+ * only one it is published over (drafts.ts, publish.ts): the live version;
+ * while none is live, the base its draft stores, which only an act on the
+ * draft moves (a write, a restore, a discard, a publish going live), never
+ * a build; and a draft never written yet is over the version the App was
+ * made with, its first (an App made from a blueprint), if any.
  */
 const liveBase = async (env: Env, app: string): Promise<number | null> => {
   const { id, currentVersion } = await findApp(env, app);
   if (currentVersion !== null) {
     return currentVersion;
   }
-  const latest = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const draft = await db
+    .select({ base: drafts.base })
+    .from(drafts)
+    .where(and(eq(drafts.subjectKind, "app"), eq(drafts.subjectId, id)))
+    .get();
+  if (draft !== undefined) {
+    return draft.base;
+  }
+  const made = await db
     .select({ version: appVersions.version })
     .from(appVersions)
-    .where(
-      and(
-        eq(appVersions.appId, id),
-        // Built and passed, or the first version while no build failed it,
-        // or, of an App made from a blueprint (`app_origins`), the first
-        // whatever its build did: the code it starts from. Never a later
-        // one a publish is still building, nor one a failed publish left.
-        sql`(${appVersions.status} = 'published' OR (${appVersions.parent} IS NULL AND (${appVersions.status} IS NULL OR EXISTS (SELECT 1 FROM ${appOrigins} WHERE ${appOrigins.appId} = ${id}))))`
-      )
-    )
-    .orderBy(desc(appVersions.version))
-    .limit(1)
+    .where(and(eq(appVersions.appId, id), eq(appVersions.version, 1)))
     .get();
-  return latest?.version ?? null;
+  return made?.version ?? null;
 };
 
 /**

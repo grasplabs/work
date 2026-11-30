@@ -91,6 +91,7 @@ const fakeVersions = () => {
         manifestHash: "a".repeat(64),
         sealedAt: `2026-10-0${number}T09:05:00.000Z`,
         revokedAt: null,
+        alike: [],
         holds: [],
       },
     ])
@@ -389,6 +390,26 @@ describe("An App's releases, revoked or held, for its admins", () => {
       "See this version",
       "Place a legal hold",
     ]);
+  });
+
+  it("says which other versions hold the same code, revoked with it", async () => {
+    const { session } = fakeVersions();
+    const { list } = session.apps.releases;
+    session.apps.releases.list = async () => {
+      const read = await list();
+      return read.map((release) =>
+        release.version === 2 ? { ...release, alike: [1] } : release
+      );
+    };
+    await shown(session, person("admin"));
+    await menuOf(2);
+    await press(menuItem("Revoke this version"));
+
+    expect(
+      document
+        .querySelector('[role="dialog"]')
+        ?.textContent?.includes("1 hold the same code")
+    ).toBeTruthy();
   });
 
   it("places a named legal hold with why, then lifts it", async () => {

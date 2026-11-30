@@ -131,7 +131,8 @@ export interface DraftKind {
   currentVersion: (env: Env, id: string) => Promise<number | null>;
   /**
    * The version a draft with no changes is over, and the only one a draft
-   * is published over: the live one, or what stands in for it.
+   * is published over: the live one, or, while none is live, the base the
+   * draft stores, which only an act on the draft moves, never a build.
    */
   liveBase: (env: Env, id: string) => Promise<number | null>;
   /** The files of `version` of subject `id`, exactly as published. */

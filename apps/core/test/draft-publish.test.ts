@@ -1,4 +1,5 @@
 import { definitionText } from "@grasp-os/runtime/definition";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
@@ -6,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
+import { draftOf, readDraft, saveDraft } from "../src/drafts.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -83,7 +84,8 @@ const writeDraft = async (
     appKind,
 
     app,
-    await readDraft(env, { kind: "app", id: app }),
+    // As its writers read it (`draftOf`), over the base it stores.
+    await draftOf(env, appKind, app),
     {
       changes: { ...files },
       unchanged: [],
@@ -428,6 +430,167 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       made: 2,
       desk: deskSaying("Fixed")["src/routes/index.tsx"],
     });
+  });
+
+  it("never puts a draft over a version another publish is building, and publishes it as its own", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const revision = await writeDraft(builder, app, deskSaying("Approve"));
+    // Another builder's publish of it committed version 1, and builds it.
+    await commitApp(builder.api, app, deskSaying("Approve"));
+    const before = await builder.api.drafts.get(subject);
+
+    const made = await builder.api.drafts.publish(subject, revision);
+    const events = await allEvents();
+
+    expect({
+      base: before.base,
+      changed: before.changed,
+      made: made.version,
+      discarded: events.filter(
+        ({ action, target }) =>
+          action === "draft.discarded" && target?.id === app
+      ).length,
+    }).toStrictEqual({
+      base: null,
+      changed: ["src/routes/index.tsx"],
+      made: 2,
+      discarded: 0,
+    });
+  });
+
+  it("keeps the draft and its preview as they were when another publish's build fails", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await writeDraft(builder, app, deskSaying("Approve"));
+    const files = await builder.api.drafts.files(subject);
+    await commitApp(builder.api, app, deskSaying("Approve"));
+    // Its build failed.
+    await env.DB.prepare(
+      "UPDATE app_versions SET status = 'failed' WHERE app_id = ? AND version = 1"
+    )
+      .bind(app)
+      .run();
+
+    expect({
+      files: await builder.api.drafts.files(subject),
+      preview: await outcome(builder.api.apps.preview.open(app)),
+    }).toStrictEqual({ files, preview: "ok" });
+  });
+
+  it("keeps a blueprint App on its first version once the built-in it came from is removed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await fromBlueprint(builder);
+    const subject = { kind: "app", id: app } as const;
+    const files = await builder.api.drafts.files(subject);
+    // As removing the built-in detaches its copies.
+    await env.DB.prepare("DELETE FROM app_origins WHERE app_id = ?")
+      .bind(app)
+      .run();
+    const after = await builder.api.drafts.files(subject);
+    const { revision } = await builder.api.drafts.get(subject);
+    const made = await builder.api.drafts.publish(subject, revision);
+
+    expect({ files: after, made: made.version }).toStrictEqual({
+      files,
+      made: 1,
+    });
+  });
+
+  it("discards back to the base the draft stores, never onto a version a publish built and never made live", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await appOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const revision = await writeDraft(builder, app, deskSaying("Approve"));
+    // Built, and never made live: its publish stopped as it went live.
+    await commitApp(builder.api, app, deskSaying("Approve"));
+    await env.DB.prepare(
+      "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = 1"
+    )
+      .bind(app)
+      .run();
+
+    await builder.api.drafts.discard(subject, revision);
+    const after = await builder.api.drafts.get(subject);
+
+    expect({
+      base: after.base,
+      changed: after.changed,
+      publish: await outcome(
+        builder.api.drafts.publish(subject, after.revision)
+      ),
+      live: await liveOf(builder, app),
+    }).toStrictEqual({
+      base: null,
+      changed: [],
+      publish: "draft.empty",
+      live: null,
+    });
+  });
+
+  it("keeps a discarded draft on its base when another publish's build passes after", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await fromBlueprint(builder);
+    const subject = { kind: "app", id: app } as const;
+    const files = await builder.api.drafts.files(subject);
+    const revision = await writeDraft(builder, app, deskSaying("Sign"));
+    // Another builder's publish of it committed version 2, and builds it.
+    await commitApp(builder.api, app, deskSaying("Sign"));
+    await builder.api.drafts.discard(subject, revision);
+    await env.DB.prepare(
+      "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = 2"
+    )
+      .bind(app)
+      .run();
+    const after = await builder.api.drafts.get(subject);
+
+    expect({
+      base: after.base,
+      files: await builder.api.drafts.files(subject),
+    }).toStrictEqual({ base: 1, files });
+  });
+
+  it("builds a blueprint App's first version once for two publishes of it at once, answering both as made", async () => {
+    const [builder, other] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "builder"),
+    ]);
+    const app = await fromBlueprint(builder);
+    await builder.api.apps.members.add(app, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+    const subject = { kind: "app", id: app } as const;
+    const { revision } = await builder.api.drafts.get(subject);
+
+    const outcomes = await Promise.all(
+      [builder, other].map(
+        async (person) =>
+          await person.api.drafts.publish(subject, revision).then(
+            ({ version }) => version,
+            (error: unknown) => draftErrors.codeOf(error)
+          )
+      )
+    );
+    const events = await allEvents();
+
+    expect({
+      made: outcomes.filter((each) => each === 1).length,
+      others: outcomes.filter((each) => each !== 1),
+      built: events.filter(
+        ({ action, target, detail }) =>
+          action === "app.version.built" &&
+          target?.id === app &&
+          detail.version === 1
+      ).length,
+      live: await liveOf(builder, app),
+    }).toMatchObject({ built: 1, live: 1 });
+    expect(
+      outcomes.every((each) => each === 1 || each === "draft.conflict")
+    ).toBeTruthy();
   });
 
   it("publishes nothing over a revision the draft moved past", async () => {
@@ -776,7 +939,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     );
 
     expect({ refused, live: await liveOf(builder, app) }).toStrictEqual({
-      refused: "version.revoked",
+      refused: "version.content_revoked",
       live: 3,
     });
   });
