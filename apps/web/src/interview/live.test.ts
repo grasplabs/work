@@ -328,7 +328,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     await corrected.options.clientTools?.[partFunction]?.({ part: "readback" });
     corrected.options.onMessage?.(lineOf("agent", summaryLine));
     corrected.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
-    corrected.options.onMessage?.(lineOf("agent", summaryLine));
+    corrected.options.onMessage?.(
+      lineOf("agent", "Got it, monthly. Is that right now?")
+    );
     corrected.options.onDisconnect?.({ reason: "agent" });
     expect({
       unanswered: unanswered.ends,

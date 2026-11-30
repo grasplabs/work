@@ -580,10 +580,14 @@ export const joinAgent = async (
           return;
         }
         begun = true;
+        const asks = message.trim().endsWith("?");
         if (
-          turns >= summaryAfterTurns &&
-          message.trim().length >= summaryLineChars &&
-          message.trim().endsWith("?")
+          asks &&
+          // Once he summed up, any question of his asks whether it is right now (a short "Is that
+          // right now?" after they put something right too): only their answer to it is the end.
+          (summaryAt !== null ||
+            (turns >= summaryAfterTurns &&
+              message.trim().length >= summaryLineChars))
         ) {
           summaryAt = turns;
         }
