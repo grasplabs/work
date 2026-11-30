@@ -7,7 +7,12 @@ import type { LoginSignIn } from "@grasp-os/runtime/connector";
 import { log } from "@grasp-os/shared/log";
 
 import type { Outbound } from "./company-network.ts";
-import { idTokenClaims, readCapped, valueAt } from "./oauth-client.ts";
+import {
+  expirySkewMs,
+  idTokenClaims,
+  readCapped,
+  valueAt,
+} from "./oauth-client.ts";
 import type { Credential } from "./providers.ts";
 
 // A connector's sign-in with a call (`auth.login`, runtime's sign-in.ts):
@@ -15,7 +20,8 @@ import type { Credential } from "./providers.ts";
 // declares, the connection's way out (`send`: through the company network
 // for a connection reached through it), and reads the session from the
 // answer. Connector code never runs here, never sees the fields, and never
-// sees this answer. Threat model on GRA-2306, section 6:
+// sees this answer (GRA-2326). The threat model on GRA-2306, section 6
+// (LG1 to LG9), and connect's test/session-login.test.ts (SL1 to SL8):
 //
 // - LG1: the POST goes only to the record's URL, its host filled with the
 //   connection's own, on a host the session goes to (the manifest checks
@@ -28,7 +34,7 @@ import type { Credential } from "./providers.ts";
 //   path and every other attribute ignored: it goes, as that cookie alone,
 //   to the hosts the connector's credential goes to, and nowhere else.
 // - LG6: a session lasts what the answer says, or what its JWT's `exp`
-//   says, held between `minSessionMs` and `maxSessionMs`: an expiry only
+//   says, used for `minSessionMs` to `maxSessionMs`: an expiry only
 //   says when connect logs in again, never that the token is trusted, and
 //   a 401 ends a session whatever it says (egress.ts).
 // - LG7: neither the request nor the answer is logged: only the status.
@@ -40,6 +46,12 @@ const maxSessionMs = 24 * 60 * 60 * 1000;
  * 401 ends it, so a short or past expiry never has every call log in.
  */
 export const minSessionMs = 2 * 60 * 1000;
+/**
+ * The earliest a session is stored to expire: `minSessionMs` from its
+ * login, plus the time before expiry at which connect logs in again
+ * (`expirySkewMs`), so it is used that long.
+ */
+const minExpiryMs = minSessionMs + expirySkewMs;
 /** How long the login may take: well within a renewal's lease (tokens.ts). */
 const loginTimeoutMs = 10_000;
 /** Longest session connect takes. */
@@ -164,7 +176,7 @@ const expiryOf = (
   } else if (typeof exp === "number" && Number.isFinite(exp)) {
     lasts = exp * 1000 - now;
   }
-  return now + Math.min(Math.max(lasts, minSessionMs), maxSessionMs);
+  return now + Math.min(Math.max(lasts, minExpiryMs), maxSessionMs);
 };
 
 /**

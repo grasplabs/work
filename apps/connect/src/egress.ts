@@ -43,7 +43,7 @@ import { sessionAfterRefusal, sessionSince } from "./tokens.ts";
 // logged in for again once, however many calls it refused, unless it was
 // logged in for moments before, and a read is sent again with the new
 // one; never a write, which may have done something first (threat model
-// LG9), so a write goes with the newest session there is.
+// LG9). Every request goes with the newest session there is.
 // Redirects aren't followed, except one from a route that names the hosts
 // it may lead to (a download), which the handler follows itself,
 // once, without the token or anything of the connector's request. A
@@ -441,11 +441,12 @@ const reachedHost = (
  * The vendor's answer to a request of `call`, whose credential is a
  * session login's (`session` its generation), sent by `send`; each
  * session it went with is added to `credentials`, for `answerHeaders`.
- * A write goes with the session another request of the call logged in
- * for, if one did: refused with the old one, it isn't sent again. A
- * session the vendor refuses is logged in for again, and a read sent
+ * Every request goes with the newest session, the one another request
+ * logged in for since the call began, if one did. A session the vendor
+ * refuses (a 401) is logged in for again, and a read (GET or HEAD) sent
  * again with the new one, once. A write isn't: it may have done
- * something before it was refused (threat model LG9).
+ * something before it was refused (threat model LG9), so it gets the
+ * 401, and the next request goes with the new session.
  */
 const sentWithSession = async (
   env: Env,
@@ -454,24 +455,22 @@ const sentWithSession = async (
   send: (sent: EgressProps["credential"]) => Promise<Response | undefined>,
   credentials: EgressProps["credential"][]
 ): Promise<Response | undefined> => {
-  const reads = method === "GET" || method === "HEAD";
-  const latest = reads
-    ? undefined
-    : await sessionSince(env, connectionId, session);
+  const latest = await sessionSince(env, connectionId, session);
+  const used = latest ?? { credential, generation: session };
   if (latest !== undefined) {
-    credentials.push(latest);
+    credentials.push(latest.credential);
   }
-  const response = await send(latest ?? credential);
-  if (response?.status !== 401 || !reads) {
+  const response = await send(used.credential);
+  if (response?.status !== 401) {
     return response;
   }
-  const renewed = await sessionAfterRefusal(env, connectionId, session);
-  if (renewed === undefined) {
+  const renewed = await sessionAfterRefusal(env, connectionId, used.generation);
+  if (renewed === undefined || !(method === "GET" || method === "HEAD")) {
     return response;
   }
   await response.body?.cancel();
-  credentials.push(renewed);
-  return await send(renewed);
+  credentials.push(renewed.credential);
+  return await send(renewed.credential);
 };
 
 /**

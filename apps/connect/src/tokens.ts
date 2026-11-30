@@ -21,7 +21,12 @@ import {
   tokenRevocations,
 } from "./db/schema.ts";
 import { ownerErased } from "./erased-people.ts";
-import { isInvalidGrant, refreshTokens, revokeToken } from "./oauth-client.ts";
+import {
+  expirySkewMs,
+  isInvalidGrant,
+  refreshTokens,
+  revokeToken,
+} from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke, revocable } from "./owed-revokes.ts";
 import {
@@ -97,8 +102,6 @@ export const apiKeyExpiresAt = Date.UTC(9999, 11, 31);
 /** A connection's tokens are sealed for that connection only. */
 const sealContext = (connectionId: string): string => `token:${connectionId}`;
 
-/** An access token this close to expiry is refreshed first. */
-const expirySkewMs = 60_000;
 /**
  * How long one refresh holds its lease: past the token request's own
  * timeout, so a lease only lapses when its holder is gone.
@@ -827,12 +830,21 @@ const refreshed = async (
     renew: async (row) => await refreshUnderLease(context, row),
   });
 
-/** How long a login that couldn't be made pauses its connection, unless it said. */
-const loginBackoffSeconds = 60;
+/**
+ * The shortest and the longest a login that couldn't be made pauses its
+ * connection (`logInUnderLease`), unless the vendor asked for longer.
+ */
+const loginBackoffSeconds = { min: 60, max: 60 * 60 };
 
 /** A session login's connection's current session, and which it is. */
 interface Session {
   session: string;
+  generation: number;
+}
+
+/** A session as a call's requests carry it, and which it is (egress.ts). */
+export interface SessionCredential {
+  credential: Credential & { secret: string };
   generation: number;
 }
 
@@ -868,9 +880,10 @@ const sessionOf = async (vault: Vault, row: TokenRow): Promise<Session> => {
  * kept. A login the vendor refuses (threat model LG5) marks the
  * connection for a person to give its fields again, and its fields go, so
  * nothing logs in with them again; one it couldn't answer pauses the
- * connection for as long as it asked, or `loginBackoffSeconds`, so no call
- * logs in until then. `undefined` when it lost to a change meanwhile. The
- * lease is let go whatever goes wrong.
+ * connection, so no call logs in until then: for as long as the session
+ * has been gone since its last login, within `loginBackoffSeconds`, or as
+ * long as the vendor asked if that is longer. `undefined` when it lost to
+ * a change meanwhile. The lease is let go whatever goes wrong.
  */
 const logInUnderLease = async (
   { env, vault, provider }: LoginContext,
@@ -900,10 +913,20 @@ const logInUnderLease = async (
         }
         throw connectErrors.create("connect.connection_inactive");
       }
+      // A wrong password the vendor doesn't answer as refused (a page, a
+      // redirect) keeps the fields, so each try waits as long again as it
+      // has been since the last login that worked, a minute to an hour:
+      // the tries thin out, to one an hour at most, and don't lock the
+      // account at the vendor. `updatedAt` moves only when a login is kept.
+      const since = Math.ceil((Date.now() - row.updatedAt.getTime()) / 1000);
+      const backoff = Math.min(
+        Math.max(since, loginBackoffSeconds.min),
+        loginBackoffSeconds.max
+      );
       const seconds = await pauseFor(
         env.DB,
         row.connectionId,
-        answer.retryAfterSeconds ?? loginBackoffSeconds
+        Math.max(answer.retryAfterSeconds ?? 0, backoff)
       );
       throw connectErrors.create("connect.rate_limited", {
         retryAfterSeconds: seconds,
@@ -971,7 +994,7 @@ export const sessionAfterRefusal = async (
   env: Env,
   connectionId: string,
   generation: number
-): Promise<(Credential & { secret: string }) | undefined> => {
+): Promise<SessionCredential | undefined> => {
   try {
     const active = await activeConnection(env, connectionId);
     const { provider, vault } = active;
@@ -979,12 +1002,18 @@ export const sessionAfterRefusal = async (
       return undefined;
     }
     const context = { env, vault, provider };
-    const { session } = await leased(env.DB, connectionId, provider.connector, {
+    const renewed = await leased(env.DB, connectionId, provider.connector, {
       done: (row) => row.generation !== generation,
       read: async (row) => await sessionOf(vault, row),
       renew: async (row) => await logInUnderLease(context, row, "refused"),
     });
-    return { ...provider.credential(session), secret: session };
+    return {
+      credential: {
+        ...provider.credential(renewed.session),
+        secret: renewed.session,
+      },
+      generation: renewed.generation,
+    };
   } catch (error) {
     log.warn("login.renewal_failed", {
       connection: connectionId,
@@ -995,24 +1024,28 @@ export const sessionAfterRefusal = async (
 };
 
 /**
- * The session a call of session login's connection `connectionId` that
- * was given its session of `generation` sends a write with: the one
- * another request logged in for since, if one did, since a write refused
- * with the old one isn't sent again (egress.ts); else `undefined`, and
- * the call's own goes.
+ * The session a request of a call of session login's connection
+ * `connectionId` that was given its session of `generation` goes with:
+ * the one another request logged in for since, if one did, so a read
+ * isn't refused the old one first, and a write, never sent again once
+ * refused, isn't refused it at all (egress.ts); else `undefined`, and the
+ * call's own goes.
  */
 export const sessionSince = async (
   env: Env,
   connectionId: string,
   generation: number
-): Promise<(Credential & { secret: string }) | undefined> => {
+): Promise<SessionCredential | undefined> => {
   try {
     const { provider, row, vault } = await activeConnection(env, connectionId);
     if (provider.kind !== "login" || row.generation === generation) {
       return undefined;
     }
     const { session } = await openLogin(vault, row);
-    return { ...provider.credential(session), secret: session };
+    return {
+      credential: { ...provider.credential(session), secret: session },
+      generation: row.generation,
+    };
   } catch {
     return undefined;
   }

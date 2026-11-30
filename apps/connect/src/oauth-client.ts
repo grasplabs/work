@@ -204,6 +204,12 @@ const grantedScope = (
     : undefined;
 };
 
+/**
+ * An access token, or a login's session, this close to expiry is renewed
+ * first (tokens.ts `isFresh`).
+ */
+export const expirySkewMs = 60_000;
+
 /** Longest account ID, name or address taken from an app's lookup. */
 export const maxAccountField = 256;
 

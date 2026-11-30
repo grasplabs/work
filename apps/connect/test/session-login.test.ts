@@ -22,8 +22,8 @@ import { fakeProviders } from "./oauth-provider.ts";
 import { callTool } from "./tool-calls.ts";
 
 // A connector's sign-in with a call (`auth.login`, GRA-2326), attacks
-// first. Threat model on GRA-2306, section 6 (LG1 to LG9), and how each
-// can fail, or be made to:
+// first. From the threat model on GRA-2306, section 6 (LG1 to LG9), how
+// each can fail, or be made to:
 //
 // SL1  The session reaches a host it isn't for: a second host of the
 //      connector's, or one a cookie's Domain names.
@@ -56,6 +56,8 @@ interface Vendor {
   login?: () => Response;
   /** How the orders answer instead, when a test says so. */
   orders?: () => Response;
+  /** How the files host answers instead, when a test says so. */
+  files?: () => Response;
   /** What its login's answer says of how long the session lasts. */
   expiresIn?: number | string;
   /** The session its next login answers with. */
@@ -129,7 +131,7 @@ const internet = fakeInternet(async (request, url) => {
     return await cookieLoginAnswer(request);
   }
   if (url.hostname === sampleLoginFilesHost) {
-    return json({ items: [] });
+    return vendor.files?.() ?? json({ items: [] });
   }
   if (!vendor.sessions.has(sessionOf(request))) {
     return json({ message: "Session expired" }, 401);
@@ -201,6 +203,28 @@ const age = async (id: string): Promise<void> => {
     .where(eq(connectionTokens.connectionId, id));
 };
 
+/**
+ * Moves the connection's row as `seconds` passing would after a login
+ * that worked `since` seconds before, its session run out and any pause
+ * over: how a test turns the clock.
+ */
+const loggedInAgo = async (id: string, since: number): Promise<void> => {
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({
+      updatedAt: new Date(Date.now() - since * 1000),
+      accessExpiresAt: new Date(0),
+      pausedUntil: null,
+    })
+    .where(eq(connectionTokens.connectionId, id));
+};
+
+/** The whole minutes the connection is paused for from now. */
+const pausedMinutes = async (id: string): Promise<number> => {
+  const row = await tokenRow(id);
+  return Math.round(((row?.pausedUntil?.getTime() ?? 0) - Date.now()) / 60_000);
+};
+
 /** Makes the connection's session run out, as time would. */
 const expire = async (id: string): Promise<void> => {
   await drizzle(env.DB)
@@ -268,6 +292,7 @@ describe("a connector's sign-in with a call", () => {
     vendor.issued.length = 0;
     vendor.login = undefined;
     vendor.orders = undefined;
+    vendor.files = undefined;
     vendor.expiresIn = 3600;
     vendor.next = () => `session-${crypto.randomUUID()}`;
   });
@@ -344,6 +369,29 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
+  it("SL1: logs in for no 401 from a host the session doesn't go to, and keeps the fields", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    vendor.files = () => json({ message: "Unauthorized" }, 401);
+    await age(id);
+    const files = await outcome(call(id, person, "files.list"));
+    const listed = await outcome(call(id, person, "orders.list"));
+
+    expect({
+      files: files === "ok",
+      listed,
+      logins: vendor.logins.length,
+      status: await statusOf(id),
+      kept: (await tokenRow(id)) !== undefined,
+    }).toStrictEqual({
+      files: false,
+      listed: "ok",
+      logins: 1,
+      status: "active",
+      kept: true,
+    });
+  });
+
   it("SL2: keeps the login, a rotated cookie and an echoed session from connector code, which can't make the login itself", async () => {
     const person = someone("admin");
     const id = await connect(person);
@@ -402,6 +450,28 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
+  it("SL3: connects nothing with a session too long, or one holding a line break, to go in a header", async () => {
+    const results: string[] = [];
+    for (const session of ["s".repeat(4097), "session\r\nx-evil: 1"]) {
+      vendor.next = () => session;
+      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+      results.push(await outcome(connect(someone("admin"))));
+    }
+
+    expect({
+      results,
+      logins: vendor.logins.length,
+      calls: internet.sent.filter(({ path }) => path !== sampleLoginPath),
+    }).toStrictEqual({
+      results: [
+        "connection.provider_unavailable",
+        "connection.provider_unavailable",
+      ],
+      logins: 2,
+      calls: [],
+    });
+  });
+
   it("SL4: follows no redirect from the login, and connects nothing", async () => {
     vendor.login = () =>
       new Response(null, {
@@ -424,6 +494,33 @@ describe("a connector's sign-in with a call", () => {
           detail: { reason: "connection.provider_unavailable" },
         },
       ],
+    });
+  });
+
+  it("connects a login only as a shared connection, by an admin", async () => {
+    const asked = async (
+      person: ConnectionPerson,
+      scope: "personal" | "shared"
+    ) =>
+      await outcome(
+        exports.default.connectWithKey({
+          person,
+          provider: "sample-login",
+          scope,
+          fields: { userName: `erp-${crypto.randomUUID()}`, password },
+        })
+      );
+
+    expect({
+      personal: await asked(someone("admin"), "personal"),
+      member: await asked(someone(), "personal"),
+      memberShared: await asked(someone(), "shared"),
+      logins: vendor.logins.length,
+    }).toStrictEqual({
+      personal: "connection.invalid",
+      member: "connection.invalid",
+      memberShared: "role.forbidden",
+      logins: 0,
     });
   });
 
@@ -470,6 +567,7 @@ describe("a connector's sign-in with a call", () => {
       ({ method }) => method === "GET"
     ).length;
     await outcome(call(id, person, "orders.create", { title: "x" }));
+    await outcome(call(id, person, "orders.list"));
 
     expect({
       readSent,
@@ -529,6 +627,64 @@ describe("a connector's sign-in with a call", () => {
       logins: vendor.logins.length,
     }).toStrictEqual({
       copied: { id: "order-2", title: "Second" },
+      sessions: [first, second, second],
+      logins: 2,
+    });
+  });
+
+  it("SL6: logs in again when a write is refused its session, never sends the write again, and sends the next call with the new session", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    const [first = ""] = vendor.sessions;
+    await age(id);
+    vendor.sessions.clear();
+    const written = await outcome(
+      call(id, person, "orders.create", { title: "x" })
+    );
+    const listed = await call(id, person, "orders.list");
+    const [second = ""] = vendor.sessions;
+
+    expect({
+      written: written === "ok",
+      listed: output(listed),
+      sent: internet.sent
+        .filter(({ path }) => path !== sampleLoginPath)
+        .map(({ method }) => method),
+      sessions: sentSessions(),
+      logins: vendor.logins.length,
+      events: await reasonsOf(),
+    }).toStrictEqual({
+      written: false,
+      listed: { items: orders, next: null },
+      sent: ["POST", "GET"],
+      sessions: [first, second],
+      logins: 2,
+      events: [
+        ["connection.connect", undefined],
+        ["connection.session_renewed", "refused"],
+      ],
+    });
+  });
+
+  it("SL6: sends a call's later reads once, with the session an earlier one logged in for", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    const [first = ""] = vendor.sessions;
+    await age(id);
+    vendor.sessions.clear();
+    const read = await call(id, person, "orders.get", { id: "order-1" });
+    const [second = ""] = vendor.sessions;
+
+    expect({
+      read: output(read),
+      sent: internet.sent
+        .filter(({ path }) => path !== sampleLoginPath)
+        .map(({ path }) => path),
+      sessions: sentSessions(),
+      logins: vendor.logins.length,
+    }).toStrictEqual({
+      read: orders[0],
+      sent: ["/api/orders", "/api/orders", "/api/orders/order-1"],
       sessions: [first, second, second],
       logins: 2,
     });
@@ -623,6 +779,48 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
+  it("SL6: waits ever longer, up to an hour, between logins answered with no session, and keeps the fields", async () => {
+    const person = someone("admin");
+    const id = await connect(person);
+    // A wrong password this vendor answers with its sign-in page again.
+    vendor.login = () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://api.sample-login.test/login" },
+      });
+    await loggedInAgo(id, 10);
+    await outcome(call(id, person, "orders.list"));
+    const soon = await pausedMinutes(id);
+    // Each try comes once the pause before it is over, with no login
+    // that worked in between.
+    const minutes: number[] = [];
+    let since = 3 * 60;
+    for (let tries = 0; tries < 7; tries += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await loggedInAgo(id, since);
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await outcome(call(id, person, "orders.list"));
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      const paused = await pausedMinutes(id);
+      minutes.push(paused);
+      since += paused * 60;
+    }
+
+    expect({
+      soon,
+      minutes,
+      logins: vendor.logins.length,
+      status: await statusOf(id),
+      kept: (await tokenRow(id)) !== undefined,
+    }).toStrictEqual({
+      soon: 1,
+      minutes: [3, 6, 12, 24, 48, 60, 60],
+      logins: 9,
+      status: "active",
+      kept: true,
+    });
+  });
+
   it("SL7: keeps a session as long as the answer says, or its JWT, within two minutes and a day, and logs in again once it runs out", async () => {
     const person = someone("admin");
     const lasts = async (): Promise<number> => {
@@ -637,6 +835,8 @@ describe("a connector's sign-in with a call", () => {
     const written = await lasts();
     vendor.expiresIn = 5;
     const short = await lasts();
+    vendor.expiresIn = 0;
+    const none0 = await lasts();
     vendor.expiresIn = undefined;
     vendor.next = () => jwtUntil(Math.floor(Date.now() / 1000) + 3600);
     const hourJwt = await lasts();
@@ -653,7 +853,7 @@ describe("a connector's sign-in with a call", () => {
     const events = await actionsOf();
 
     expect({
-      minutes: { stated, written, short, hourJwt, farJwt, none },
+      minutes: { stated, written, short, none0, hourJwt, farJwt, none },
       logins: vendor.logins.length,
       renewed: events
         .filter(({ action }) => action === "connection.session_renewed")
@@ -662,12 +862,15 @@ describe("a connector's sign-in with a call", () => {
       minutes: {
         stated: 10,
         written: 15,
-        short: 2,
+        // Two minutes used, and the minute before expiry at which connect
+        // logs in again.
+        short: 3,
+        none0: 3,
         hourJwt: 60,
         farJwt: 24 * 60,
         none: 24 * 60,
       },
-      logins: 8,
+      logins: 9,
       renewed: [{ provider: "sample-login", reason: "expired" }],
     });
   });

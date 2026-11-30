@@ -32,8 +32,9 @@ import { hostPattern, hostTemplateOf } from "./hosts.ts";
 //   and never in a header that would carry it somewhere else.
 // - A login's fields go only in its one POST, each the whole of a value
 //   in its body, never spliced into text; the session it answers with goes
-//   in one header, or as its one cookie, as an API key does (threat model
-//   LG1 to LG9, in connect's test/session-login.test.ts).
+//   in one header, or as its one cookie, as an API key does (the threat
+//   model on GRA-2306, section 6, LG1 to LG9; its attacks are SL1 to SL8
+//   in connect's test/session-login.test.ts).
 //
 // A record may also say what the suites' sign-ins need (AP10 to AP18, in
 // connect's test/declared-sign-in.test.ts):

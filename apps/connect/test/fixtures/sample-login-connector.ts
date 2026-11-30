@@ -6,8 +6,8 @@
  * second host, which the session doesn't go to. `orders.headers` reads what
  * an answer's headers hold, and `orders.probe` posts to the login itself,
  * as connector code that looks for a session would; `orders.create` is a
- * write, which a refused session never sends again, and
- * `orders.copies.create` reads before it writes.
+ * write, which a refused session never sends again; `orders.get` reads
+ * twice, and `orders.copies.create` reads before it writes.
  */
 import { auth, defineConnector, page, tool, v } from "@grasp-os/sdk/connector";
 
@@ -52,6 +52,25 @@ export default defineConnector({
           returns: Orders,
         });
         return { items: answer.items, next: null };
+      },
+    }),
+    "orders.get": tool({
+      description: "Reads an order, once it has read the orders",
+      readOnly: true,
+      reach: "own",
+      routes: [
+        `GET ${sampleLoginApiHost}/orders/{id}`,
+        `GET ${sampleLoginApiHost}/orders`,
+      ],
+      args: { id: v.string().segment() },
+      returns: Order,
+      handler: async ({ id }, api) => {
+        await api.get(`${sampleLoginApiHost}/orders`, { returns: Orders });
+        const { items } = await api.get(`${sampleLoginApiHost}/orders/{id}`, {
+          path: { id },
+          returns: Orders,
+        });
+        return items[0] ?? { id, title: "" };
       },
     }),
     "orders.create": tool({
