@@ -14,7 +14,7 @@ const oldName = /\bgrasp\s+(?:os|work)\b/giu;
  * starts its next line with its marker (`*`, `//` or `#`).
  */
 const oldNameInSource =
-  /\bgrasp(?:[^\S\n]*\n[^\S\n]*(?:\*|\/\/|#))?\s+(?:os|work)\b/giu;
+  /\bgrasp(?:[^\S\n]*\n[^\S\n]*(?:\*|\/\/|#)[^\S\n]+|\s+)(?:os|work)\b/giu;
 
 /** Whether a match is an old name: "Work" lowercased is a verb. */
 const isOldName = (found: string): boolean => !/\swork$/u.test(found);

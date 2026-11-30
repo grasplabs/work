@@ -171,6 +171,7 @@ describe("the product's old name", () => {
     "/**\n * Grasp\n * operates.\n */",
     // A marker with nothing after it, then the next line.
     "// Grasp\n//\n// OS is the tool.",
+    "// Grasp\n//\nOS.run();",
     "# let Grasp\n# work on it",
   ])("is not found across unrelated lines of source: %j", (text) => {
     expect(findOldProductNames(text, { source: true })).toStrictEqual([]);
