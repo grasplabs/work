@@ -1179,6 +1179,8 @@ const thoughtOf = (
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
 interface Ending {
   cutOff: boolean;
+  /** The reply cut off thought first: a lower level of thinking leaves it more room. */
+  thought: boolean;
   /** No AI provider to call: the way to connect one, never an error. */
   providerMissing: boolean;
   /** The provider refuses the key, said to one of the organization's admins. */
@@ -1197,7 +1199,17 @@ const AnswerEnding = ({
   <>
     {ending.cutOff ? (
       <Text as="p" color="muted" size="sm">
-        <Trans>The answer was cut off at the model&apos;s limit.</Trans>
+        {ending.thought ? (
+          <Trans>
+            The model used up its output limit before it finished. Ask it to
+            continue, or choose a lower level under “How hard it thinks”.
+          </Trans>
+        ) : (
+          <Trans>
+            The model used up its output limit before it finished. Ask it to
+            continue.
+          </Trans>
+        )}
       </Text>
     ) : null}
     {ending.providerMissing ? <ConnectAiProvider /> : null}
@@ -1320,6 +1332,7 @@ const answerStateOf = (
   const providerMissing = failed && needsProvider.has(last?.failure);
   const ending: Ending = {
     cutOff: end === "cut_off",
+    thought: last?.reasoning !== undefined,
     providerMissing,
     // The organization's admins get the way to check or replace the key; anyone else, who to ask.
     keyFailedForAdmin:

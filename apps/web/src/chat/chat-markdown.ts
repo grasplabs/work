@@ -41,7 +41,13 @@ const endNote = (
       return i18n._(msg`Stopped.`);
     }
     case "cut_off": {
-      return i18n._(msg`The answer was cut off at the model's limit.`);
+      return reply.reasoning === undefined
+        ? i18n._(
+            msg`The model used up its output limit before it finished. Ask it to continue.`
+          )
+        : i18n._(
+            msg`The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”.`
+          );
     }
     case "failed": {
       return failureMessage(reply.failure, i18n);
