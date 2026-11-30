@@ -31,7 +31,7 @@ import { platformSpeech, speechModelOf, speechOf } from "../speech.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
-import { spokenOf } from "./spoken-lines.ts";
+import { shownWordsOf, spokenOf } from "./spoken-lines.ts";
 import { adminWho, onboardingStore } from "./store.ts";
 import type { Took } from "./store.ts";
 
@@ -363,7 +363,7 @@ const say = async ({
   // An interview's page reads its lines as a stream: a line is made
   // whole, then sent as that stream's one piece and its words.
   const streamed = asked.stream && audience === "interview";
-  const spoken = spokenOf(asked.text);
+  const spoken = spokenOf(asked.text, asked.language);
   const key: SpokenKey = {
     text: asked.text,
     spoken,
@@ -394,7 +394,7 @@ const say = async ({
   const answer: SpeechAnswer = {
     audio: toBase64(said.audio),
     mime: said.mime,
-    words: said.words,
+    words: shownWordsOf(said.words, asked.language),
   };
   const body = JSON.stringify(answer);
   await Promise.all([

@@ -3074,7 +3074,7 @@ msgstr "En meer."
 
 #: src/interview/guide.tsx
 msgid "And over here on the right, you’ll find the transcript. You can read everything back, tweak a word, or remove anything you’d rather leave out."
-msgstr "En hier aan de rechterkant vind je het transcript. Daar kun je alles rustig teruglezen, iets aanpassen of weghalen als je dat wilt."
+msgstr "En hier rechts zie je het transcript. Daar lees je alles terug, en je kunt iets aanpassen of weghalen als je dat wilt."
 
 #: src/onboarding/people-add.tsx
 msgid "anna@company.com, tom@company.com"
