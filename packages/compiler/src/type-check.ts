@@ -415,11 +415,11 @@ const sharedFolder = (paths: readonly string[]): string => {
  */
 const tooHeavy = (checked: readonly string[]): Diagnostic[] => {
   const folder = sharedFolder(checked);
-  const files = `${checked.length.toLocaleString("en-US")} ${checked.length === 1 ? "file" : "files"}`;
-  const what =
-    folder === ""
-      ? `the App's ${files} and what they import`
-      : `${folder} (${files} and what they import)`;
+  const files =
+    checked.length === 1
+      ? "1 file and what it imports"
+      : `${checked.length.toLocaleString("en-US")} files and what they import`;
+  const what = folder === "" ? `the App's ${files}` : `${folder} (${files})`;
   return [
     {
       rule: "limits",

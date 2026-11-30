@@ -13,17 +13,19 @@ import {
   ANSWER_MS,
   DEADLINE_MS,
   answerTime,
+  endlessCheck,
+  explodingTypes,
   onPrem,
   page,
   probing,
-  recursiveTypes,
 } from "./builds-harness.ts";
 
 // The App compiler on-prem: it runs on the sandbox host this project
 // starts (src/platform-sandbox.ts), never in core's own process, whose
-// Loader here throws if a build reaches for it. A type built to recurse
-// holds TypeScript's checker for good: the supervisor ends it at its
-// deadline, and core answers meanwhile. Gone with App workflows: a save
+// Loader here throws if a build reaches for it. A type built to explode
+// stops the check at its memory ceiling, as on Cloudflare; a check that
+// never ends (`endlessCheck`) the supervisor ends at its deadline, and core
+// answers meanwhile. Gone with App workflows: a save
 // compiling its pages and its workflows at once, in the App's part of
 // the builders' share; a build waiting for its part is "builds once a
 // place held a moment … comes free" in builds-asks.test.ts.
@@ -110,11 +112,26 @@ describe("the App compiler on-prem", () => {
     );
   });
 
-  it("stops a page whose types recurse without end at its deadline, and core answers meanwhile", async () => {
+  it("says a page whose types explode is past the App's limit, as it does on Cloudflare", async () => {
+    const built = await buildPages(onPrem, page(explodingTypes), "app-test");
+
+    expect(
+      built.ok
+        ? []
+        : built.diagnostics.map(({ rule, message }) => [rule, message])
+    ).toStrictEqual([
+      [
+        "limits",
+        expect.stringContaining("needs more memory than one check may use"),
+      ],
+    ]);
+  });
+
+  it("stops a page whose type check never ends at its deadline, and core answers meanwhile", async () => {
     const started = Date.now();
     const building = buildPages(
-      { ...onPrem, SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
-      page(recursiveTypes),
+      { ...endlessCheck, SANDBOX_DEADLINE_MS: String(DEADLINE_MS) },
+      page(`// never checked ${crypto.randomUUID()}`),
       "app-test"
     );
     // Asked while the checker spins on the sandbox host.
@@ -139,7 +156,7 @@ describe("the App compiler on-prem", () => {
     // stop.
     let kept = 0;
     const counting = {
-      ...onPrem,
+      ...endlessCheck,
       // Stopped at the deadline here rather than the 30 s a build may
       // take otherwise: a limit all the same.
       SANDBOX_DEADLINE_MS: String(DEADLINE_MS),
@@ -154,7 +171,7 @@ describe("the App compiler on-prem", () => {
         },
       },
     };
-    const files = page(`${recursiveTypes}\n// viewed`);
+    const files = page(`// viewed ${crypto.randomUUID()}`);
     // Three views at once, then one more once they're done.
     const views = await Promise.all(
       [1, 2, 3].map(async () => await buildPages(counting, files, "app-test"))
@@ -203,8 +220,8 @@ describe("the App compiler on-prem", () => {
   });
 
   it("builds the same page again once the sandbox stopped it at its deadline, as that stop isn't cached", async () => {
-    const files = page(`${recursiveTypes}\n// again`);
-    const stopped = { ...onPrem, SANDBOX_DEADLINE_MS: "1500" };
+    const files = page(`// again ${crypto.randomUUID()}`);
+    const stopped = { ...endlessCheck, SANDBOX_DEADLINE_MS: "1500" };
     const first = await buildPages(stopped, files, "app-test");
     const started = Date.now();
     const second = await buildPages(stopped, files, "app-test");
