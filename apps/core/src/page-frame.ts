@@ -932,34 +932,50 @@ const isTwinOf = async (
 };
 
 /**
+ * The twin of kit file `file` (`kitFileBrotli`), only for one of this
+ * release's, null when the release has none; undefined for one not this
+ * release's, and when the static assets failed to answer (the listing or
+ * the twin), which the next request asks again. It never throws: a twin
+ * only saves bytes, and never stops the plain file being served.
+ */
+const releaseKitTwin = async (
+  assets: Fetcher,
+  file: string
+): Promise<ArrayBuffer | null | undefined> => {
+  try {
+    // Only this release's files have a twin. Asked first, it also keeps
+    // `kitTwinChecked` to this release's few files: any name of 64 hex
+    // digits would otherwise add an entry for the isolate's life.
+    const release = await releaseKitFiles(assets);
+    return release.has(file) ? await kitFileBrotli(assets, file) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * This release's kit file `file` as the release compressed it with
- * Brotli (`kitFileBrotli`): undefined for one not this release's, which
- * has no twin, for a twin that isn't its bytes compressed or is missing
- * (`kitTwinChecked`), and when the static assets failed to answer, which
- * the next request asks again. Checked as `releaseKitFile` checks the
- * file: the static assets serve it as their platform decides, and a twin
- * decoded or altered on the way would be cached for a year as code no
- * browser can read.
+ * Brotli (`releaseKitTwin`): undefined when there is none to serve, for a
+ * twin that isn't its bytes compressed or is missing (`kitTwinChecked`).
+ * Checked as `releaseKitFile` checks the file: the static assets serve it
+ * as their platform decides, and a twin decoded or altered on the way
+ * would be cached for a year as code no browser can read.
  */
 const releaseKitFileBrotli = async (
   assets: Fetcher,
   file: string
 ): Promise<ArrayBuffer | undefined> => {
-  const checked = kitTwinChecked.get(file);
-  if (checked === false) {
+  if (kitTwinChecked.get(file) === false) {
     return undefined;
   }
-  // Only this release's files have a twin. Asked first, it also keeps
-  // `kitTwinChecked` to this release's few files: any name of 64 hex
-  // digits would otherwise add an entry for the isolate's life.
-  const release = await releaseKitFiles(assets);
-  if (!release.has(file)) {
-    return undefined;
-  }
-  const compressed = await kitFileBrotli(assets, file);
+  const compressed = await releaseKitTwin(assets, file);
   if (compressed === undefined) {
     return undefined;
   }
+  // Concurrent first requests for a file each check it, and log a bad
+  // one: a decompression and a hash of about 2 ms at most, less than a
+  // request sharing another's work waits (shared-runs.ts polls from 5 ms).
+  const checked = kitTwinChecked.get(file);
   if (checked === undefined) {
     const twin = compressed !== null && (await isTwinOf(compressed, file));
     kitTwinChecked.set(file, twin);
@@ -968,7 +984,7 @@ const releaseKitFileBrotli = async (
       return undefined;
     }
   }
-  return compressed ?? undefined;
+  return checked === false ? undefined : (compressed ?? undefined);
 };
 
 /**

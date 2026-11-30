@@ -443,6 +443,65 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     });
   });
 
+  it("serves this release's file as it is while its listing fails to answer, its twin once it does, to concurrent first requests alike", async () => {
+    const code = "export const listedLater = 1;\n";
+    const file = await sha256Hex(code);
+    const listing = JSON.stringify({
+      version: "later",
+      files: { "kit~later": file },
+      lazy: [],
+    });
+    const twin = brotliCompressSync(code);
+    // The release's static assets, whose listings fail to answer at first.
+    let listingFails = true;
+    const assets: Fetcher = {
+      fetch: async (input) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input)
+        );
+        if (pathname.endsWith(".json")) {
+          return await Promise.resolve(
+            listingFails
+              ? new Response("Unavailable", { status: 503 })
+              : assetAnswer(listing, "application/json")
+          );
+        }
+        return await Promise.resolve(
+          pathname.endsWith(".js.br")
+            ? assetAnswer(twin, "application/octet-stream")
+            : assetAnswer(code, "text/javascript; charset=utf-8")
+        );
+      },
+      connect: (address, options) => env.ASSETS.connect(address, options),
+    };
+    const served = async () => {
+      const response = await kitFileResponse(
+        { ...env, ASSETS: assets },
+        new Request(`https://core${pageKitPath}/${file}.js`, {
+          headers: { "accept-encoding": "br" },
+        })
+      );
+      const bytes = new Uint8Array((await response?.arrayBuffer()) ?? []);
+      const encoding = response?.headers.get("content-encoding") ?? null;
+      return {
+        status: response?.status,
+        encoding,
+        code:
+          encoding === "br"
+            ? new TextDecoder().decode(unbrotli(bytes, frameObjectMaxBytes))
+            : new TextDecoder().decode(bytes),
+      };
+    };
+    const whileFailing = await Promise.all([served(), served()]);
+    listingFails = false;
+    const answered = await Promise.all([served(), served()]);
+
+    expect({ whileFailing, answered }).toStrictEqual({
+      whileFailing: [0, 1].map(() => ({ status: 200, encoding: null, code })),
+      answered: [0, 1].map(() => ({ status: 200, encoding: "br", code })),
+    });
+  });
+
   it("keeps a build's kit files alone, nothing else its code holds", async () => {
     const loaded = `export const loaded = "${crypto.randomUUID()}";\n`;
     const besides = `export const besides = "${crypto.randomUUID()}";\n`;
