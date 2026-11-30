@@ -353,7 +353,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       code: JSON.stringify(line).includes(said),
     }).toStrictEqual({
       outcome: "passed",
-      check: "full",
+      // From the state the App's first gate left (app-gate.ts).
+      check: "incremental",
       untimed: [],
       values: true,
       code: false,
