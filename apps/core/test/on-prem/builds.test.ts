@@ -1,4 +1,3 @@
-import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { wholeEntry } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
@@ -60,14 +59,7 @@ describe("a build task's CPU on-prem", () => {
     const answer = await runBuilder(
       watched,
       "app:cpu-test",
-      {
-        lockfileVersion: 2,
-        registry: npmRegistryOrigin,
-        requested: {},
-        direct: {},
-        entries: ["missing"],
-        packages: {},
-      },
+      { direct: {}, entries: ["missing"], packages: {} },
       [],
       "worker",
       { missing: [wholeEntry] }

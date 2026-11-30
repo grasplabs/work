@@ -1,4 +1,9 @@
-import { appCodeKind, sourceCode } from "@grasp-os/compiler";
+import {
+  appCodeKind,
+  platformPackages,
+  platformTarballs,
+  sourceCode,
+} from "@grasp-os/compiler";
 import type { PackageTarget } from "@grasp-os/compiler";
 import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
@@ -11,7 +16,9 @@ import {
   packageLimits,
 } from "@grasp-os/shared/packages";
 import type {
+  BuildLock,
   GraspLock,
+  KitSharedFiles,
   PackageImports,
   PackageTarball,
 } from "@grasp-os/shared/packages";
@@ -29,11 +36,11 @@ import { SandboxUnavailableError, sessionHost } from "../sandboxed.ts";
 import { approvedLock, auditTargetOf, latestApproval } from "./approvals.ts";
 import { cleanScanMaxAgeMs } from "./rescan.ts";
 
-/** What building an approved graph reads from core's env. */
+/** What building an approved graph, or the platform's packages, reads from core's env. */
 export type PackageBuildEnv = PlatformEnv &
   CacheEnv &
   OutboxEnv &
-  Pick<Env, "DB" | "CONNECT">;
+  Pick<Env, "DB" | "CONNECT" | "ASSETS">;
 
 // Building an approved graph: its tarballs fetched through connect and
 // checked against the lock's integrity here, then bundled into one module
@@ -85,16 +92,18 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
 /**
  * What the package builder answers for building `lock` from `tarballs`
  * for `target`, each entry down to what the App's code takes of it
- * (`imports`), for `whose` (`app:<id>`, its sub-owner on the sandbox
- * host): the modules, or why not; checked by its caller.
+ * (`imports`), a page's taking the files the kit holds (`shared`) from
+ * the kit, for `whose` (`app:<id>`, its sub-owner on the sandbox host):
+ * the modules, or why not; checked by its caller.
  */
 export const runBuilder = async (
   env: PlatformEnv,
   whose: string,
-  lock: GraspLock,
+  lock: BuildLock,
   tarballs: PackageTarball[],
   target: PackageTarget,
-  imports: PackageImports
+  imports: PackageImports,
+  shared: KitSharedFiles = {}
 ): Promise<unknown> => {
   const { inCore, run } = platformRunner(env, whose);
   if (inCore) {
@@ -103,6 +112,7 @@ export const runBuilder = async (
       tarballs,
       target,
       imports,
+      shared,
     ]);
   }
   // On the sandbox host neither the tarballs nor the modules fit one of a
@@ -126,6 +136,7 @@ export const runBuilder = async (
     write,
     target,
     imports,
+    shared,
   ]);
   const parsed = packageBuildAnswerSchema.safeParse(answer);
   if (!parsed.success || !parsed.data.ok) {
@@ -156,48 +167,30 @@ interface Bundled {
 }
 
 /**
- * Each entry of `lock` built into one ES module for `target`, down to
- * what the App's code takes of it (`imports`), from tarballs checked
- * against the lock's integrity, in the package builder's isolate for
- * `subject`.
+ * Each entry of `lock` built into one ES module from `tarballs`, as
+ * `runBuilder` builds it for `whose`, the answer checked like any input.
  */
-const bundle = async (
+const builtFrom = async (
   env: PackageBuildEnv,
-  subject: DependencySubject,
-  lock: GraspLock,
+  whose: string,
+  lock: BuildLock,
+  tarballs: PackageTarball[],
   target: PackageTarget,
   imports: PackageImports
 ): Promise<Bundled> => {
-  const locked = Object.values(lock.packages);
-  const tarballs: PackageTarball[] = [];
-  let archived = 0;
-  for (const { name, version, integrity } of locked) {
-    // One at a time: connect reads each whole.
-    // oxlint-disable-next-line no-await-in-loop
-    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
-    // oxlint-disable-next-line no-await-in-loop
-    if ((await sha512Integrity(tarball)) !== integrity) {
-      throw packageErrors.create("package.integrity_mismatch", {
-        package: `${name}@${version}`,
-      });
-    }
-    archived += tarball.byteLength;
-    if (archived > packageLimits.archiveBytes) {
-      throw packageErrors.create("package.quota", {
-        limit: packageLimits.archiveBytes,
-      });
-    }
-    tarballs.push({ key: `${name}@${version}`, tarball });
-  }
+  // A page's build takes the files the kit holds from the kit.
+  const { shared } =
+    target === "browser" ? await platformPackages(env.ASSETS) : { shared: {} };
   let answer: unknown;
   try {
     answer = await runBuilder(
       env,
-      `${subject.type}:${subject.id}`,
+      whose,
       lock,
       tarballs,
       target,
-      imports
+      imports,
+      shared
     );
   } catch (error) {
     if (!(error instanceof PlatformBoundError)) {
@@ -236,6 +229,50 @@ const bundle = async (
     throw new Error("The package builder left out an entry.");
   }
   return { modules, refused, commonJs };
+};
+
+/**
+ * Each entry of `lock` built into one ES module for `target`, down to
+ * what the App's code takes of it (`imports`), from tarballs checked
+ * against the lock's integrity, in the package builder's isolate for
+ * `subject`.
+ */
+const bundle = async (
+  env: PackageBuildEnv,
+  subject: DependencySubject,
+  lock: GraspLock,
+  target: PackageTarget,
+  imports: PackageImports
+): Promise<Bundled> => {
+  const locked = Object.values(lock.packages);
+  const tarballs: PackageTarball[] = [];
+  let archived = 0;
+  for (const { name, version, integrity } of locked) {
+    // One at a time: connect reads each whole.
+    // oxlint-disable-next-line no-await-in-loop
+    const tarball = await env.CONNECT.npmTarball({ name, version, integrity });
+    // oxlint-disable-next-line no-await-in-loop
+    if ((await sha512Integrity(tarball)) !== integrity) {
+      throw packageErrors.create("package.integrity_mismatch", {
+        package: `${name}@${version}`,
+      });
+    }
+    archived += tarball.byteLength;
+    if (archived > packageLimits.archiveBytes) {
+      throw packageErrors.create("package.quota", {
+        limit: packageLimits.archiveBytes,
+      });
+    }
+    tarballs.push({ key: `${name}@${version}`, tarball });
+  }
+  return await builtFrom(
+    env,
+    `${subject.type}:${subject.id}`,
+    lock,
+    tarballs,
+    target,
+    imports
+  );
 };
 
 /** A cached build's text, read back as it was written. */
@@ -346,14 +383,56 @@ const compiledFor: Record<PackageTarget, (path: string) => boolean> = {
 };
 
 /**
+ * What a page build of `files` takes of the release's platform packages
+ * (the compiler's `PlatformPackages`), each entry built down to that from
+ * the release's own tarballs, for `app`, the bytes cached by release and
+ * what is taken; none when the files take none of them. No approval
+ * stands behind them, and none is checked or audited: they are the
+ * release's own code, as the kit is.
+ */
+const platformPackageModules = async (
+  env: PackageBuildEnv,
+  app: string,
+  files: readonly (readonly [string, string])[]
+): Promise<Bundled | undefined> => {
+  const { lock } = await platformPackages(env.ASSETS);
+  const imports = packageImportsOf(files, lock.entries);
+  if (Object.keys(imports).length === 0) {
+    return undefined;
+  }
+  // The release is part of every key (`cacheKeyOf`), and with it the
+  // tarballs, the builder and the kit's files.
+  const { text } = await throughCache(
+    env,
+    await cacheKeyOf("platform-package-modules", [imports]),
+    async () => ({
+      text: JSON.stringify(
+        await builtFrom(
+          env,
+          `app:${app}`,
+          lock,
+          await platformTarballs(env.ASSETS, lock),
+          "browser",
+          imports
+        )
+      ),
+      cache: true,
+    })
+  );
+  return bundledSchema.parse(JSON.parse(text));
+};
+
+/**
  * What an App's page (`browser`) or server (`worker`) build of `files` is
- * handed of its approved packages (the compiler's `packageModulesFile`):
- * its current approval's graph, each entry bundled for `target` down to
- * what the files take of it (`packageImportsOf`), the bytes cached by
- * graph, target and that; none while it has no approval. Each build
- * checks the approval and its last clean scan's age again, and is
- * audited for the App. A graph revoked since is no approval: the next build refuses
- * what imports it, as not approved.
+ * handed of its packages (the compiler's `packageModulesFile`): its
+ * current approval's graph, each entry bundled for `target` down to what
+ * the files take of it (`packageImportsOf`), the bytes cached by graph,
+ * target and that; and for a page build the platform packages its pages
+ * take (`platformPackageModules`), which come before an approved entry of
+ * the same name, as the kit's own modules do; none while it has neither.
+ * Each build checks the approval and its last clean scan's age again, and
+ * is audited for the App. A graph revoked since is no approval: the next
+ * build refuses what imports it, as not approved.
  */
 export const appPackageModules = async (
   env: PackageBuildEnv,
@@ -362,24 +441,46 @@ export const appPackageModules = async (
   files: Readonly<Record<string, string>>
 ): Promise<string | undefined> => {
   const subject: DependencySubject = { type: "app", id: app };
+  const compiled = Object.entries(files).filter(([path]) =>
+    compiledFor[target](path)
+  );
   const graphHash = await latestApproval(env, subject);
-  if (graphHash === undefined) {
+  const approved =
+    graphHash === undefined
+      ? undefined
+      : await buildPackages(
+          env,
+          { type: "system" },
+          subject,
+          graphHash,
+          target,
+          (entries) => packageImportsOf(compiled, entries),
+          true
+        );
+  const platform =
+    target === "browser"
+      ? await platformPackageModules(env, app, compiled)
+      : undefined;
+  if (approved === undefined && platform === undefined) {
     return undefined;
   }
-  const { modules, refused, commonJs } = await buildPackages(
-    env,
-    { type: "system" },
-    subject,
-    graphHash,
-    target,
-    (entries) =>
-      packageImportsOf(
-        Object.entries(files).filter(([path]) => compiledFor[target](path)),
-        entries
-      ),
-    true
+  const own = new Set(
+    Object.keys({ ...platform?.modules, ...platform?.refused })
   );
+  const unless = <T>(record: Record<string, T> = {}): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(record).filter(([entry]) => !own.has(entry))
+    );
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
-  return JSON.stringify({ graphHash, modules, refused, commonJs });
+  return JSON.stringify({
+    graphHash,
+    modules: { ...unless(approved?.modules), ...platform?.modules },
+    refused: { ...unless(approved?.refused), ...platform?.refused },
+    commonJs: [
+      ...(approved?.commonJs ?? []).filter((entry) => !own.has(entry)),
+      ...(platform?.commonJs ?? []),
+    ],
+    platform: [...own],
+  });
 };

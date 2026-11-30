@@ -419,6 +419,30 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
+/**
+ * What a build reads of a lock (`GraspLock`): the entries it builds and
+ * the edges it resolves imports by. An approved graph's lock is one; so
+ * is the release's own of what every App's pages may import (core's
+ * `platformPackages`).
+ */
+export interface BuildLock {
+  readonly direct: GraspLock["direct"];
+  readonly entries: GraspLock["entries"];
+  readonly packages: Readonly<
+    Record<string, Pick<LockedPackage, "name" | "dependencies">>
+  >;
+}
+
+/**
+ * The files of a package the kit's own code holds, by the package's
+ * `name@version`, each as a path within it: a page's build of that
+ * package takes each of them from the kit's module of the package's name,
+ * which exports what each exports as `"<path>#<name>"`, never a copy of
+ * its own. So a page has one copy of that code, and of what it keeps (a
+ * React context, say), whether the kit or the App's code draws with it.
+ */
+export type KitSharedFiles = Readonly<Record<string, readonly string[]>>;
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;

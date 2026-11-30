@@ -54,8 +54,6 @@ import {
   rewriteAppCodeImports,
   rewriteCodeImports,
   generatedWorkflowCode,
-  iconsModuleCode,
-  pageIconsModule,
   rewriteImports,
   rewritePackageImports,
   pageTypeImportError,
@@ -89,7 +87,6 @@ import {
 import {
   appModuleName,
   bundledPackagesOf,
-  iconFactory,
   packageEntriesOf,
   kitModuleName,
   packageModulesByName,
@@ -327,7 +324,6 @@ const compileFile = (
   const imported: ModuleImports = {
     app: new Set(),
     kit: new Set(),
-    icons: new Set(),
   };
   try {
     const code = rewriteImports(
@@ -432,7 +428,6 @@ const transformSource = (
       code: result.code,
       app: [...result.imported.app],
       kit: [...result.imported.kit],
-      icons: [...result.imported.icons],
       // The references' and the route tree's classes are the host's.
       candidates:
         path === pageReferences.path || path === routeTreePath
@@ -547,7 +542,7 @@ const buildCss = async (
 
 /**
  * What a page's type check resolves an App file's imports to by name:
- * the kit's modules, its icons, the JSX runtime the compile names, and
+ * the kit's modules, the platform packages, the JSX runtime the compile names, and
  * the server module's types the data model names (`pageDataModel`). Nothing
  * else of the kit, however a file names it (type-check.ts); a page's own
  * import of the server module is refused at its compile (imports.ts).
@@ -555,7 +550,7 @@ const buildCss = async (
 const pagesTarget = pageTarget(
   new Set([
     ...kit.imports,
-    "lucide-react",
+    ...kit.packages,
     "react/jsx-runtime",
     // The server code the references' types read imports these: types
     // alone in a page, whose own imports of them its compile refuses.
@@ -573,7 +568,7 @@ const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
  * gate, beside its compile and import checks.
  */
 /**
- * Adds each approved package's module (`packages`) to a pages build's
+ * Adds each package's module (`packages`) to a pages build's
  * `modules` and `imports`, pointed at the kit's React: what a page
  * imports of it loads from the build's own directory. Answers what
  * doesn't point.
@@ -587,7 +582,6 @@ const addPackageModules = (
     const imported: ModuleImports = {
       app: new Set(),
       kit: new Set(),
-      icons: new Set(),
     };
     try {
       modules[name] = rewritePackageImports(code, kit, imported);
@@ -597,32 +591,6 @@ const addPackageModules = (
       return [problem("imports", messageOf(error))];
     }
   });
-
-/**
- * Adds the build's icons module (`pageIcons`) to its `modules` and
- * `imports`, holding every icon the modules its route tree (`entry`)
- * reaches import, when they import any: one module for every page, made
- * afresh by every build, as the route tree is. A file no page reaches
- * draws nothing, so its icons stay out.
- */
-const addIconsModule = (
-  entry: string,
-  modules: Record<string, string>,
-  imports: Map<string, ModuleImports>
-): void => {
-  const icons = closureOf(
-    [entry],
-    (name) => imports.get(name)?.app ?? []
-  ).flatMap((name) => [...(imports.get(name)?.icons ?? [])]);
-  if (icons.length > 0) {
-    modules[pageIconsModule] = iconsModuleCode(icons, kit);
-    imports.set(pageIconsModule, {
-      app: new Set(),
-      kit: new Set([kitModuleName(iconFactory)]),
-      icons: new Set(),
-    });
-  }
-};
 
 /**
  * Each approved package entry as a module of no declared types, for a
@@ -777,7 +745,6 @@ export const buildPagesIncrementally = async (
     imports.set(name, {
       app: new Set(record.app),
       kit: new Set(record.kit),
-      icons: new Set(record.icons),
     });
     candidates.push(...record.candidates);
     if (record.calls.length > 0) {
@@ -866,7 +833,6 @@ export const buildPagesIncrementally = async (
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
   const entry = appModuleName(routeTreePath);
-  addIconsModule(entry, modules, imports);
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );

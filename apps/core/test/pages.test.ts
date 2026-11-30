@@ -1,9 +1,8 @@
 import {
-  appModuleName,
   kitFileCode,
   kitFiles,
   kitModuleName,
-  pageIcons,
+  packageModuleName,
 } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
@@ -219,12 +218,11 @@ describe("page builds", { timeout: 60_000 }, () => {
     expect(built.css).toContain("--primary:");
   });
 
-  it("names only the kit modules the App needs, and holds the icons its pages draw in one module of its own", async () => {
+  it("names only the kit modules the App needs, and takes its icons from one module built of what its files import, drawn with the kit's own icon code", async () => {
     const built = await buildPages(
       env,
       {
         ...sampleApp,
-        // No route reaches it: its icon stays out.
         "src/components/unused.tsx":
           'import { HouseIcon } from "lucide-react";\nexport const Unused = () => <HouseIcon />;\n',
       },
@@ -233,22 +231,25 @@ describe("page builds", { timeout: 60_000 }, () => {
     if (!built.ok) {
       throw new Error(JSON.stringify(built.diagnostics, null, 2));
     }
-    const icons = built.modules[appModuleName(pageIcons.path)] ?? "";
+    const icons = built.modules[packageModuleName("lucide-react")] ?? "";
+    const [imports, exports] = parse(icons);
 
     expect({
       dialog: kitModulesOf(built).includes(
         kitModuleName("@grasp-os/app-kit/components/dialog")
       ),
-      icons: [...icons.matchAll(/"name":"(?<icon>[a-z-]+)"/gu)].map(
-        (match) => match.groups?.icon
-      ),
-      exported: [...icons.matchAll(/i\d+ as (?<name>\w+)/gu)].map(
-        (match) => match.groups?.name
-      ),
+      // What the App's files import, as a bundler takes it of the package.
+      exported: exports
+        .flatMap((each) => (each.type === "reexport-all" ? [] : [each.name]))
+        .toSorted((a, b) => (a < b ? -1 : 1)),
+      // Made by the kit's code of it, never a copy: one of each.
+      from: [...new Set(imports.map(({ specifier }) => specifier))],
+      kit: kitModulesOf(built).includes(kitModuleName("lucide-react")),
     }).toStrictEqual({
       dialog: false,
-      icons: ["inbox", "mail"],
-      exported: ["InboxIcon", "MailIcon"],
+      exported: ["HouseIcon", "InboxIcon", "MailIcon"],
+      from: [kitModuleName("lucide-react")],
+      kit: true,
     });
   });
 
@@ -270,13 +271,13 @@ describe("page builds", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       entry: "app~src~routeTree.gen.js",
       modules: [
-        appModuleName(pageIcons.path),
         "app~src~components~greeting.js",
         "app~src~components~icons.js",
         "app~src~routeTree.gen.js",
         "app~src~routes~__root.js",
         "app~src~routes~inbox.js",
         "app~src~routes~index.js",
+        packageModuleName("lucide-react"),
       ],
     });
   });
@@ -537,14 +538,11 @@ export const Route = createFileRoute("/counter")({ component: Counter });
 import { Dialog } from "@base-ui/react/dialog";
 import { Nope } from "@grasp-os/app-kit/components/nope";
 import { secret } from "../../outside";
-import { InboxIcon, NotAnIcon } from "lucide-react";
-import * as icons from "lucide-react";
-export * from "lucide-react";
 
 const remote = import("https://example.com/remote.js");
 
 function Desk() {
-  return <p>{leftPad(Dialog, Nope, secret, remote, InboxIcon, NotAnIcon, icons)}</p>;
+  return <p>{leftPad(Dialog, Nope, secret, remote)}</p>;
 }
 export const Route = createFileRoute("/")({ component: Desk });
 `,
@@ -568,18 +566,60 @@ export const Route = createFileRoute("/")({ component: Desk });
         'src/routes/index.tsx:3 imports: "@grasp-os/app-kit/components/nope" is outside the kit'
       ),
       'src/routes/index.tsx:4 imports: "../../outside" is not a file in this App.',
-      'src/routes/index.tsx:5 imports: "NotAnIcon" is not a lucide-react icon.',
       expect.stringContaining(
-        "src/routes/index.tsx:6 imports: import or export icons from lucide-react by name"
-      ),
-      expect.stringContaining(
-        "src/routes/index.tsx:7 imports: import or export icons from lucide-react by name"
-      ),
-      expect.stringContaining(
-        'src/routes/index.tsx:9 imports: "https://example.com/remote.js" is outside the kit'
+        'src/routes/index.tsx:6 imports: "https://example.com/remote.js" is outside the kit'
       ),
     ]);
   });
+
+  it.each([
+    [
+      "a name it doesn't export",
+      'import { InboxIcon, NotAnIcon } from "lucide-react";\nexport const icons = [InboxIcon, NotAnIcon];\n',
+      'src/routes/index.tsx:2 imports: "lucide-react" doesn\'t export "NotAnIcon": import only what it exports, and check the name\'s spelling and case.',
+    ],
+    [
+      "all of it, to look an icon up by its name",
+      'import * as icons from "lucide-react";\nexport const icon = (name: string) => Reflect.get(icons, name);\n',
+      expect.stringMatching(
+        /^src\/routes\/index\.tsx:2 imports: "lucide-react" can't run in a page\. The package builder said: .*import only the names the code uses/u
+      ),
+    ],
+    [
+      "its map of every icon",
+      'import { icons } from "lucide-react";\nexport const icon = (name: string) => Reflect.get(icons, name);\n',
+      expect.stringMatching(
+        /^src\/routes\/index\.tsx:2 imports: "lucide-react" can't run in a page\. The package builder said: .*import only the names the code uses/u
+      ),
+    ],
+    [
+      "an entry of it the platform doesn't give",
+      'import { DynamicIcon } from "lucide-react/dynamic";\nexport const icon = DynamicIcon;\n',
+      expect.stringContaining(
+        'src/routes/index.tsx:2 imports: "lucide-react/dynamic" is outside the kit and the App\'s approved packages.'
+      ),
+    ],
+  ])(
+    "refuses an import of the icon set that takes %s, saying where",
+    async (_case, code, said) => {
+      const built = await buildPages(
+        env,
+        {
+          "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";\n${code}export const Route = createFileRoute("/")({ component: () => null });\n`,
+        },
+        "app-test"
+      );
+
+      expect(
+        built.ok
+          ? []
+          : built.diagnostics.map(
+              ({ file, line, rule, message }) =>
+                `${file}:${line} ${rule}: ${message}`
+            )
+      ).toStrictEqual([said]);
+    }
+  );
 
   it("takes a component's declaration file as types alone, never as a module", async () => {
     const built = await buildPages(

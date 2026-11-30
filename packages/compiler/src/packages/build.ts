@@ -30,6 +30,8 @@
  *   expression (`globMatches`); following an entry's re-exports reads
  *   each module once, stops at a cycle, and refuses a chain deeper than
  *   `maxReexportDepth`, as that entry's refusal.
+ * - Holding the builder's memory with its size: an entry's build reads at
+ *   most `maxModules` modules, and is that entry's refusal past it.
  * - Code left out that runs: a module counts as free of side effects
  *   only where the package.json nearest it says so (`sideEffectsByFolder`);
  *   one that can't be read, has no such field, or holds a pattern that
@@ -49,7 +51,8 @@ import {
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
-  GraspLock,
+  BuildLock,
+  KitSharedFiles,
   PackageBuildAnswer,
   PackageImports,
   PackageTarball,
@@ -659,6 +662,35 @@ const isLocated = (value: unknown): value is Located =>
 /** What a file is once the last build loaded it: still there, no longer held. */
 const loaded = new Uint8Array();
 
+/**
+ * The most modules one entry's build reads: far past what an App takes
+ * by name of any package measured (recharts whole is 575), and short of
+ * where esbuild's memory meets the isolate's (an icon set's 1,863
+ * modules, taken whole, took 132 MB). Past it the entry is refused, as
+ * taking more than a build holds: what a whole barrel package does
+ * (`import * as`), which is never what a page draws.
+ */
+const maxModules = 1000;
+
+/**
+ * What the kit's shared files (`KitSharedFiles`) are imported from in a
+ * page's build: the kit's module of the package's name, which the page
+ * build points at (imports.ts `rewritePackageImports`).
+ */
+const kitModulePrefix = "\0kit:";
+
+/**
+ * The module standing in for `file` of package `name`, which the kit
+ * holds (`KitSharedFiles`): each name it exports, from the kit's module
+ * of the package, which exports it as `"<file>#<name>"`.
+ */
+const sharedFile = (name: string, file: string, source: string): string => {
+  const names = parseModule(source)[1].flatMap((each) =>
+    each.type === "reexport-all" || each.typeOnly ? [] : [each.name]
+  );
+  return `export { ${names.map((each) => `${JSON.stringify(`${file}#${each}`)} as ${JSON.stringify(each)}`).join(", ")} } from ${JSON.stringify(`${kitModulePrefix}${name}`)};`;
+};
+
 /** How the lock's plugin resolves an import of `path` from `from`. */
 type Resolve = (
   path: string,
@@ -673,11 +705,13 @@ type Resolve = (
  * located by.
  */
 const lockPlugin = (
-  lock: GraspLock,
+  lock: BuildLock,
   packages: ReadonlyMap<string, Unpacked>,
   target: PackageTarget,
   /** Whether this build is the last to read the files: it lets each go once loaded. */
-  release: { readonly files: boolean }
+  release: { readonly files: boolean },
+  /** The files a page takes from the kit (`KitSharedFiles`), each as `<key>/<file>`. */
+  shared: ReadonlySet<string>
 ): {
   plugin: Plugin;
   resolve: Resolve;
@@ -937,6 +971,8 @@ const lockPlugin = (
   const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
+      // Each build of the entry counts its own (`maxModules`).
+      let modules = 0;
       on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
         path,
         external: true,
@@ -944,6 +980,11 @@ const lockPlugin = (
       on.onResolve(
         { filter: anything },
         ({ path, pluginData, kind, importer }) => {
+          // What a file the kit holds stands in by: the kit's own module,
+          // left for the page build to point at.
+          if (path.startsWith(kitModulePrefix)) {
+            return { path: path.slice(kitModulePrefix.length), external: true };
+          }
           const from = isLocated(pluginData) ? pluginData : undefined;
           const standIn =
             importer === "<stdin>" ? standIns.get(path) : undefined;
@@ -982,6 +1023,16 @@ const lockPlugin = (
             errors: [{ text: "A module was loaded without its package." }],
           };
         }
+        modules += 1;
+        if (modules > maxModules) {
+          return {
+            errors: [
+              {
+                text: `What the App takes of it reaches more than ${maxModules} of its modules, more than a build holds: import only the names the code uses, as import { a, b } from, never all of it (import * as, export *, import()).`,
+              },
+            ],
+          };
+        }
         // Only code was kept as it unpacked.
         const files = packages.get(pluginData.key)?.files;
         const bytes = files?.get(pluginData.file);
@@ -990,13 +1041,19 @@ const lockPlugin = (
             errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
         }
+        const name = lock.packages[pluginData.key]?.name;
+        const kept =
+          name !== undefined &&
+          shared.has(`${pluginData.key}/${pluginData.file}`)
+            ? sharedFile(name, pluginData.file, utf8.decode(bytes))
+            : bytes;
         // esbuild loads each file once a build, and holds what it loaded.
         if (release.files) {
           files.set(pluginData.file, loaded);
         }
         // Its imports are resolved from where it is.
         return {
-          contents: bytes,
+          contents: kept,
           loader: pluginData.file.endsWith(".json") ? "json" : "js",
           pluginData,
         };
@@ -1270,8 +1327,8 @@ const commonJsFacade = (entry: string, names: readonly string[]): string => {
  * of icon sets name thousands). A name the entry surely doesn't export is
  * left out: the compiler refuses an import of it, where the App's code
  * imports it. One that is ambiguous, or that this can't follow for sure,
- * is re-exported from the entry, for the bundler to resolve. With no name left, it imports the
- * entry for what it does as it loads.
+ * is re-exported from the entry, for the bundler to resolve. Taking no
+ * name, it imports the entry for what it does as it loads.
  */
 const moduleFacade = (
   entry: string,
@@ -1295,7 +1352,12 @@ const moduleFacade = (
         : `export { ${quoted(name)} } from ${quoted(entry)};`,
     ];
   });
-  return lines.length === 0 ? `import ${quoted(entry)};` : lines.join("\n");
+  if (lines.length > 0) {
+    return lines.join("\n");
+  }
+  // Names it surely doesn't have alone: nothing to build, as the
+  // compiler refuses each where it is imported.
+  return names.length === 0 ? `import ${quoted(entry)};` : "export {};";
 };
 
 /**
@@ -1387,13 +1449,15 @@ const messagesOf = (error: unknown): Message[] | undefined => {
  * self-contained ES module, down to what it takes of it (`imports`), from
  * the tarballs core checked against it, each taken as it is unpacked:
  * none is held once its code is, so give each only as it is asked for. An
- * entry it doesn't import is an empty module.
+ * entry it doesn't import is an empty module. For a page, the files the
+ * kit holds (`shared`) are taken from the kit.
  */
 export const buildLock = async (
-  lock: GraspLock,
+  lock: BuildLock,
   tarballs: Iterable<PackageTarball> | AsyncIterable<PackageTarball>,
   target: PackageTarget,
   imports: PackageImports,
+  shared: KitSharedFiles,
   wasmModule: WebAssembly.Module
 ): Promise<PackageBuildAnswer> => {
   started ??= initialize({ wasmModule, worker: false });
@@ -1416,6 +1480,14 @@ export const buildLock = async (
   }
   const takenOf = (entry: string): readonly string[] | undefined =>
     Object.hasOwn(imports, entry) ? imports[entry] : undefined;
+  // The kit is a page's alone.
+  const kitHolds = new Set(
+    target === "browser"
+      ? Object.entries(shared).flatMap(([key, files]) =>
+          files.map((file) => `${key}/${file}`)
+        )
+      : []
+  );
   const lastBuilt = lock.entries.findLast(
     (entry) => takenOf(entry) !== undefined
   );
@@ -1437,7 +1509,8 @@ export const buildLock = async (
       lock,
       packages,
       target,
-      release
+      release,
+      kitHolds
     );
     const bundled = async (from: Start) =>
       await build({

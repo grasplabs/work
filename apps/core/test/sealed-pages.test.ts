@@ -1,4 +1,4 @@
-import { appModuleName, pageIcons } from "@grasp-os/compiler";
+import { packageModuleName } from "@grasp-os/compiler";
 import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -234,20 +234,18 @@ export const Route = createFileRoute("/")({ component: Desk });
 );
 
 /**
- * Seals the pages of `app`'s version 1 (`withIcon`) again as the release
- * before icons were a module of the build (`pageIcons`) sealed them: its
- * icon a kit file of its own, named by its icon, made with the kit's
- * `createLucideIcon`, which its page imports by default. That file is none
- * of this release's: core serves it from where it keeps a build's kit
- * files. Answers the file's code.
+ * Seals the pages of `app`'s version 1 (`withIcon`) again as an older
+ * release sealed them: its icon a kit file of its own, named by its icon,
+ * made with the kit's `createLucideIcon`, which its page imports by
+ * default. That file is none of this release's: core serves it from where
+ * it keeps a build's kit files. Answers the file's code.
  */
 const sealWithIconFiles = async (app: AppId): Promise<string> => {
   const sealed = await sealedPage(env, app, 1);
-  const icons = appModuleName(pageIcons.path);
-  const { [icons]: iconsCode = "", ...modules } = sealed.code.modules;
+  const icons = packageModuleName("lucide-react");
+  const { [icons]: _icons, ...modules } = sealed.code.modules;
   const { [icons]: address, ...addresses } = sealed.code.addresses;
-  const data = /[=]c\((?<data>\{.*\})\);export/u.exec(iconsCode)?.groups?.data;
-  const iconFile = `import{createLucideIcon as e}from"kit~base.js";var t=${data ?? ""};t.node;var n=e(t);export{t as __iconData,n as default};`;
+  const iconFile = `import{"dist/esm/createLucideIcon.mjs#default" as e}from"kit~base.js";var t={name:"inbox",size:24,node:[["path",{d:"M2 12h6l2 3h4l2-3h6"}]],aliases:[]};var n=e(t);export{t as __iconData,n as default};`;
   const file = await sha256Hex(iconFile);
   const code = {
     ...sealed.code,
@@ -255,7 +253,7 @@ const sealWithIconFiles = async (app: AppId): Promise<string> => {
       Object.entries(modules).map(([name, text]) => [
         name,
         text.replace(
-          `import{InboxIcon as InboxIcon}from"./${address ?? ""}.js"`,
+          `import{InboxIcon}from"./${address ?? ""}.js"`,
           'import InboxIcon from"lucide-react~icons~inbox.js"'
         ),
       ])
@@ -719,9 +717,12 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
 
     expect({
       // Its icon's file, served from where core kept it as the page
-      // opened, and no icons module of this release's.
+      // opened, and no module of this release's built of the icon set.
       icon: frame?.modules["lucide-react~icons~inbox.js"],
-      icons: Object.hasOwn(frame?.modules ?? {}, appModuleName(pageIcons.path)),
+      icons: Object.hasOwn(
+        frame?.modules ?? {},
+        packageModuleName("lucide-react")
+      ),
       // Every module it loads links, the icon's too.
       page: frame === null ? null : await evaluateFrame(frame),
       again: await failure(

@@ -1,8 +1,6 @@
 import {
-  appModuleName,
-  compilerVersion,
   kitModuleName,
-  pageIcons,
+  packageModuleName,
   pageRuntime,
 } from "@grasp-os/compiler";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
@@ -13,8 +11,8 @@ import type { Role } from "@grasp-os/shared/roles";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { appHost } from "../src/durable-objects.ts";
 import {
@@ -231,22 +229,21 @@ const sweptAt = async (ahead: number): Promise<void> => {
   }
 };
 
-/**
- * The first `count` of lucide-react's icons the release's kit knows, by
- * the name a page imports each by (`InboxIcon`).
- */
-const iconNames = async (count: number): Promise<string[]> => {
-  const response = await env.ASSETS.fetch(
-    `https://assets/_compiler/${compilerVersion}/kit.json`
-  );
-  const { icons } = z
-    .object({ icons: z.record(z.string(), z.string()) })
-    .parse(await response.json());
-  return Object.keys(icons)
-    .filter((name) => name.endsWith("Icon") && !name.startsWith("Lucide"))
-    .toSorted()
-    .slice(0, count);
-};
+/** Icons of lucide-react's a page may draw, by the name it imports each by. */
+const iconNames = [
+  "ArchiveIcon",
+  "BellIcon",
+  "CalendarIcon",
+  "CameraIcon",
+  "CloudIcon",
+  "FlagIcon",
+  "HeartIcon",
+  "InboxIcon",
+  "MailIcon",
+  "MapIcon",
+  "StarIcon",
+  "TrashIcon",
+];
 
 /** A page that draws each of `icons`. */
 const iconsPage = (icons: readonly string[]): string =>
@@ -376,7 +373,7 @@ describe("pages", { timeout: 60_000 }, () => {
     const small = await loadFrame(
       await builder.api.pages.open(await sampleApp(builder))
     );
-    const icons = await iconNames(400);
+    const icons = iconNames;
     const { id: drawn } = await builder.api.apps.create({ name: "Icons" });
     await release(builder, drawn, { "src/routes/index.tsx": iconsPage(icons) });
     const bundle = await builder.api.pages.open(drawn);
@@ -390,11 +387,8 @@ describe("pages", { timeout: 60_000 }, () => {
     const { origin } = new URL(large.page.entry);
     expect({
       // Every icon in one module of the build's own, none a file.
-      icons: [
-        ...(large.modules[appModuleName(pageIcons.path)] ?? "").matchAll(
-          /i\d+ as \w+/gu
-        ),
-      ].length,
+      icons: parse(large.modules[packageModuleName("lucide-react")] ?? "")[1]
+        .length,
       served: files.every((address) => allowsScript(large, address)),
       // The same sources as a page of one button, and far under what
       // proxies (4 KB) and Node (16 KB) take of a header.
@@ -404,7 +398,7 @@ describe("pages", { timeout: 60_000 }, () => {
         ?.filter((source) => source.startsWith(`${origin}${pageKitPath}`)),
       bounded: header.length < 1024,
     }).toStrictEqual({
-      icons: 400,
+      icons: iconNames.length,
       served: true,
       scripts: small.policy.get("script-src")?.length,
       kit: [`${origin}${pageKitPath}/`],

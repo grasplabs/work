@@ -20,7 +20,8 @@ import {
 } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 import {
   EXIT_CRASHED,
@@ -36,6 +37,7 @@ import type {
   Diagnostic as TscDiagnostic,
 } from "@tsrs/wasm/core";
 import { parse as parseImports } from "es-module-lexer/js";
+import { packTar } from "modern-tar";
 import { rolldown } from "rolldown";
 import type { Plugin as RolldownPlugin } from "rolldown";
 import { dts } from "rolldown-plugin-dts";
@@ -60,8 +62,8 @@ import { compileReact } from "./src/compile.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
-  iconFactory,
   kitFilePath,
+  platformTarballPath,
   kitModule,
   typesModule,
   kitModuleName,
@@ -75,7 +77,7 @@ import {
   pageSdk,
   sdkRoot,
 } from "./src/kit.ts";
-import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
+import type { Kit, KitFiles, KitModules, PlatformPackages } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
 import { compilerOptions, kitTypesOf, serverLibs } from "./src/type-check.ts";
 import type { KitTypesIndex } from "./src/type-check.ts";
@@ -111,8 +113,19 @@ const require = createRequire(path.join(root, "package.json"));
 
 /** The modules of React and React DOM the kit provides, by specifier. */
 const reactSpecifiers = kitPeers;
-/** What App code may import besides `@grasp-os/app-kit` and lucide-react icons. */
+/** What App code may import of React. */
 const reactImports = ["react", "react/jsx-runtime"];
+
+/**
+ * The npm packages the kit's components draw with that every App's
+ * pages may import too, without an approval: too large for the kit to
+ * ship whole, so core builds what an App's pages take of each with the
+ * package builder, as it builds an approved package, from the copy the
+ * kit is built with (`PlatformPackages`). The kit's module of each one's
+ * name is what the kit holds of it (`sharedModules`), which those builds
+ * take that code from.
+ */
+const platformPackages = ["lucide-react"];
 
 // A package.json, as far as the build reads it.
 const manifestSchema = z.object({
@@ -327,60 +340,191 @@ const sdkEntries = (extra: readonly string[] = []): Entry[] =>
     id: kitSourceOf(specifier),
   }));
 
+/** Where the kit's module of a platform package is built from (`sharedModules`). */
+const sharedModulePrefix = "\0kit-shared:";
+
+/** The kit's module of each platform package, as an entry of the kit. */
+const sharedEntries = (): Entry[] =>
+  platformPackages.map((specifier) => ({
+    specifier,
+    id: `${sharedModulePrefix}${specifier}`,
+  }));
+
 /**
- * lucide-react's icons: each export name App code imports one by, the
- * name of its icon, and each icon's data (`Kit.iconData`), as its own
- * module has it. Its index re-exports every icon module, one line each:
- * `export { default as A, default as B } from './icons/a.mjs';`. Icons
- * are no modules of the kit's: a page's are a module of its build
- * (`pageIcons`), made from their data.
+ * The kit's module of each platform package (`platformPackages`): what
+ * the kit holds of it, each file's exports as `"<file>#<name>"`
+ * (`KitSharedFiles`), for an App's build of the package to take instead
+ * of a copy. Empty until `held` has its code (`sharedOf`), between the
+ * kit's two builds (`buildKitModules`).
  */
-const lucideIcons = async (): Promise<Pick<Kit, "icons" | "iconData">> => {
-  const dir = realpathSync(path.join(modules, "lucide-react"));
-  const index = path.join(dir, manifestOf(dir).module ?? "");
-  const lines = readText(index).matchAll(
-    /^export \{ (?<names>[^}]+) \} from '\.\/icons\/(?<file>[\w-]+)\.mjs';$/gmu
+const sharedModules = (held: ReadonlyMap<string, string>): Plugin => ({
+  name: "kit-shared",
+  resolveId: (id) => (id.startsWith(sharedModulePrefix) ? id : null),
+  load: (id) =>
+    id.startsWith(sharedModulePrefix)
+      ? (held.get(id.slice(sharedModulePrefix.length)) ?? "export {};")
+      : null,
+});
+
+/** A package.json, as far as a platform package's lock reads it. */
+const packageSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+});
+
+/** A platform package's folder, as the kit is built with it. */
+const platformDir = (name: string): string =>
+  realpathSync(path.join(modules, name));
+
+/** A platform package's `name@version`, as its lock and tarball name it. */
+const platformKey = (name: string): string => {
+  const { version } = packageSchema.parse(
+    JSON.parse(readText(path.join(platformDir(name), "package.json")))
   );
-  const icons: Kit["icons"] = {};
-  const files = new Set<string>();
-  for (const [, names = "", file = ""] of lines) {
-    files.add(file);
-    for (const name of names.split(", ")) {
-      icons[name.split(" as ").at(-1) ?? name] = file;
-    }
-  }
-  if (files.size === 0) {
-    throw new Error(`No icons found in ${index}`);
-  }
-  const iconData: Kit["iconData"] = {};
-  const iconSchema = z.object({
-    __iconData: z.looseObject({ name: z.string() }),
-  });
-  for (const file of files) {
-    const url = pathToFileURL(
-      path.join(path.dirname(index), "icons", `${file}.mjs`)
-    );
-    // oxlint-disable-next-line no-await-in-loop -- each loads in a moment, from disk
-    const { __iconData: data } = iconSchema.parse(await import(url.href));
-    iconData[file] = JSON.stringify(data);
-  }
-  return { icons, iconData };
+  return `${name}@${version}`;
 };
 
 /**
- * The kit's module of lucide-react (`iconFactory`): its `createLucideIcon`
- * alone, which draws every icon from its data, as the kit's components'
- * do, with the one `LucideProvider` context they share.
+ * What the kit holds of each platform package among `chunks`: the files
+ * of it in the kit's file that holds the package's own module, as the
+ * kit's first build places every module (`claimed`), each whose exports
+ * can be listed, by `name@version`; their code, which re-exports what
+ * each exports as `"<file>#<name>"`, goes in `held`. Fails when a file
+ * of the package that another of its files imports, its shared code, is
+ * in another of the kit's files: an App's build of the package would
+ * then hold a copy of its own, and of what it keeps.
  */
-const iconFactoryId = "\0kit-icon-factory";
+const sharedOf = (
+  chunks: readonly KitChunk[],
+  claimed: ReadonlyMap<string, string>,
+  held: Map<string, string>
+): Record<string, string[]> => {
+  const holds: Record<string, string[]> = {};
+  for (const chunk of chunks) {
+    for (const { specifier, id } of chunk.members) {
+      if (!id.startsWith(sharedModulePrefix)) {
+        continue;
+      }
+      const dir = `${platformDir(specifier)}/`;
+      const files = [...claimed].filter(([file]) => file.startsWith(dir));
+      const imported = new Set(
+        files.flatMap(([file]) =>
+          parseImports(readText(file))[0].flatMap(({ specifier: from }) =>
+            from?.startsWith(".") === true
+              ? [path.resolve(path.dirname(file), from)]
+              : []
+          )
+        )
+      );
+      const elsewhere = files.filter(
+        ([file, holder]) => holder !== chunk.name && imported.has(file)
+      );
+      if (elsewhere.length > 0) {
+        throw new Error(
+          `${specifier}'s shared code (${elsewhere.map(([file]) => path.relative(dir, file)).join(", ")}) is in another of the kit's files than its own module, ${chunk.name}: list ${specifier} with the components that reach it first (kitChunks).`
+        );
+      }
+      const lines: string[] = [];
+      const listed: string[] = [];
+      for (const [file, holder] of files.toSorted(([a], [b]) =>
+        a < b ? -1 : 1
+      )) {
+        const [, exported] = parseImports(readText(file));
+        const names = exported.flatMap((each) =>
+          each.type === "reexport-all" ? [] : [each.name]
+        );
+        if (
+          holder === chunk.name &&
+          names.length > 0 &&
+          names.length === exported.length
+        ) {
+          const relative = path.relative(dir, file).split(path.sep).join("/");
+          listed.push(relative);
+          lines.push(
+            `export { ${names.map((name) => `${JSON.stringify(name)} as ${JSON.stringify(`${relative}#${name}`)}`).join(", ")} } from ${JSON.stringify(file)};`
+          );
+        }
+      }
+      held.set(specifier, lines.join("\n"));
+      holds[platformKey(specifier)] = listed;
+    }
+  }
+  return holds;
+};
 
-const iconFactoryModule: Plugin = {
-  name: "kit-icon-factory",
-  resolveId: (id) => (id === iconFactoryId ? id : null),
-  load: (id) =>
-    id === iconFactoryId
-      ? 'export { createLucideIcon } from "lucide-react";'
-      : null,
+/**
+ * A platform package's tarball as npm packs one (its files under
+ * `package/`), of the files a build reads (its JavaScript and JSON, as
+ * the package builder holds them), from the copy the kit is built with.
+ */
+const platformTarball = async (name: string): Promise<Uint8Array> => {
+  const dir = platformDir(name);
+  const files = readdirSync(dir, { recursive: true, encoding: "utf-8" })
+    .filter(
+      (file) =>
+        /\.(?:js|mjs|cjs|json)$/u.test(file) &&
+        statSync(path.join(dir, file)).isFile()
+    )
+    .toSorted();
+  const tar = await packTar(
+    files.map((file) => {
+      const body = readFileSync(path.join(dir, file));
+      return {
+        header: {
+          name: `package/${file.split(path.sep).join("/")}`,
+          size: body.byteLength,
+          // The same files make the same bytes, and the same release.
+          mtime: new Date(0),
+        },
+        body,
+      };
+    })
+  );
+  return gzipSync(tar, { level: 9 });
+};
+
+/**
+ * The platform packages as a release ships them (`PlatformPackages`):
+ * what a build reads of their lock, and each one's tarball by its path in
+ * the release. A platform package depends on nothing but what the kit
+ * gives a page (React): a dependency would be a package nobody approved.
+ */
+const platformRelease = async (
+  holds: Record<string, string[]>
+): Promise<{
+  manifest: PlatformPackages;
+  tarballs: Record<string, Uint8Array>;
+}> => {
+  const packages: Record<
+    string,
+    { name: string; dependencies: Record<string, string> }
+  > = {};
+  const direct: Record<string, string> = {};
+  const tarballs: Record<string, Uint8Array> = {};
+  for (const name of platformPackages) {
+    const manifest = packageSchema.parse(
+      JSON.parse(readText(path.join(platformDir(name), "package.json")))
+    );
+    const dependencies = Object.keys(manifest.dependencies ?? {});
+    if (dependencies.length > 0) {
+      throw new Error(
+        `${name} depends on ${dependencies.join(", ")}: a platform package depends on nothing but the kit's React.`
+      );
+    }
+    const key = platformKey(name);
+    packages[key] = { name, dependencies: {} };
+    direct[name] = manifest.version;
+    // oxlint-disable-next-line no-await-in-loop -- one package at a time, from disk
+    tarballs[platformTarballPath(key)] = await platformTarball(name);
+  }
+  return {
+    manifest: {
+      lock: { direct, entries: [...platformPackages], packages },
+      shared: holds,
+    },
+    tarballs,
+  };
 };
 
 /**
@@ -703,8 +847,7 @@ const component = (name: string): string =>
  * loads the files of the entries it imports, and of the files those
  * import. Every entry is listed (the build fails on one that isn't); code
  * only `import()` reaches (a code block's languages) is a file of its
- * own, loaded only when asked for. Icons are no entries: a page's are a
- * module of its own build (`pageIcons`).
+ * own, loaded only when asked for.
  *
  * A file per entry and per piece of code two entries share made a page
  * of a dozen components load about a hundred files; one file for the kit
@@ -738,8 +881,9 @@ const kitChunks: Readonly<Record<string, readonly string[]>> = {
   runtime: [pageRuntime, routerSpecifier, pageSdk],
   base: [
     "@grasp-os/app-kit/lib/utils",
-    // What draws a page's icons (`pageIcons`), and the kit's own.
-    iconFactory,
+    // What the kit holds of each platform package, with the components
+    // that reach its shared code first (`sharedOf`).
+    ...platformPackages,
     "@grasp-os/app-kit/hooks/use-mobile",
     "@grasp-os/app-kit/hooks/use-settled",
     ...[
@@ -991,12 +1135,14 @@ interface KitBuild {
   sources: Record<string, string[]>;
   /** Each entry's module and every module it reaches, at once or on demand, by the entry's flat name. */
   reaches: Record<string, string[]>;
+  /** What it holds of each platform package (`sharedOf`). */
+  holds: Record<string, string[]>;
 }
 
 /**
- * The kit's modules: React, `@grasp-os/app-kit` and what draws lucide-react's
- * icons, built together so they share one React and one copy of every
- * dependency, into the files `kitChunks` says. Files are named flat
+ * The kit's modules: React, `@grasp-os/app-kit` and what it holds of
+ * the platform packages, built together so they share one React and one
+ * copy of every dependency, into the files `kitChunks` says. Files are named flat
  * (`kit~base.js`, `kit~….js` for what only `import()` reaches), and import
  * each other by that name instead of by relative path; an entry is the
  * name of the file that holds it.
@@ -1008,6 +1154,7 @@ const buildKitModules = async (
   const preview = profile === "preview";
   const chunks = kitChunksOf(entries);
   const reaches = new Map<string, Set<string>>();
+  const held = new Map<string, string>();
   const config = (codeSplitting?: CodeSplitting): InlineConfig => ({
     configFile: false,
     root,
@@ -1022,7 +1169,7 @@ const buildKitModules = async (
       reactFamily(preview ? "development" : "production"),
       reactCompiler,
       withoutDomAtLoad,
-      iconFactoryModule,
+      sharedModules(held),
       kitChunking(chunks, reaches),
     ],
     build: {
@@ -1061,6 +1208,9 @@ const buildKitModules = async (
     },
   });
   const claimed = claimsOf(chunks, chunksOf(await build(config())));
+  // What the kit holds of each platform package, as the first build
+  // placed it: its module's code for the second (`sharedModules`).
+  const holds = sharedOf(chunks, claimed, held);
   // Each module where `claimsOf` put it, and nothing pulled after it:
   // what only `import()` reaches is left to the bundler, a file of its own.
   const shipped = config({
@@ -1099,6 +1249,7 @@ const buildKitModules = async (
     lazy: Object.keys(built.code).filter((file) => !loaded.has(file)),
     sources: built.sources,
     reaches: reached,
+    holds,
   };
 };
 
@@ -2389,13 +2540,12 @@ const buildAppCompiler = async (
     id: realpathSync(fileURLToPath(import.meta.resolve(routerSpecifier))),
   };
   const charts = chartsEntry();
-  const iconEntry = { specifier: iconFactory, id: iconFactoryId };
   const kitBuild = await buildKitModules([
     ...react,
     router,
     charts,
     ...components,
-    iconEntry,
+    ...sharedEntries(),
     ...sdkEntries(),
   ]);
   // The preview kit (spec 19.2.1): the same entries, React's development
@@ -2406,11 +2556,21 @@ const buildAppCompiler = async (
       router,
       charts,
       ...components,
-      iconEntry,
+      ...sharedEntries(),
       ...sdkEntries([previewRefresh, previewRuntime]),
     ],
     "preview"
   );
+  // One App build of a platform package serves its preview and its
+  // published pages, so both kits must hold the same of it.
+  if (
+    JSON.stringify(previewKitBuild.holds) !== JSON.stringify(kitBuild.holds)
+  ) {
+    throw new Error(
+      "The kit and the preview kit hold different files of the platform packages."
+    );
+  }
+  const platform = await platformRelease(kitBuild.holds);
   const imports = [
     ...reactImports,
     routerSpecifier,
@@ -2424,7 +2584,7 @@ const buildAppCompiler = async (
   // and an App's server code against the SDK's server side.
   const typed = [
     ...imports,
-    "lucide-react",
+    ...platformPackages,
     ...generatedWorkflowSdkImports,
     // An App's server code is type-checked against what it and its
     // generated modules import (app-code.ts).
@@ -2437,7 +2597,7 @@ const buildAppCompiler = async (
   const typeSources = collectTypes(typed);
   const kit: Kit = {
     imports,
-    ...(await lucideIcons()),
+    packages: platformPackages,
     stylesheets,
     moduleCandidates: candidatesByEntry(kitBuild.reaches),
     moduleImports: kitBuild.imports,
@@ -2469,6 +2629,7 @@ const buildAppCompiler = async (
   const oxc = await oxcWasm();
   const kitFiles = filesOf(kitBuild);
   const kitPreviewFiles = filesOf(previewKitBuild);
+  const platformJson = JSON.stringify(platform.manifest);
   // The run hosts', App tests' and JSON workflows' isolates share one set:
   // each imports only its own entry of it (imports.ts).
   const workflowSdkModules = modulesOf(
@@ -2480,7 +2641,7 @@ const buildAppCompiler = async (
   const serverSdkModules = modulesOf(await buildSdkModules(serverSdkImports));
   // Everything a build depends on: the compiler, what it knows of the kit,
   // and the kit's and the SDK's modules the App's modules import.
-  const version = createHash("sha256")
+  const hash = createHash("sha256")
     .update(compiler)
     .update(kitJson)
     .update(kitFiles.version)
@@ -2496,8 +2657,11 @@ const buildAppCompiler = async (
     .update(typesIndex)
     .update(tsrsBytes)
     .update(tsrsNotice)
-    .digest("hex")
-    .slice(0, 16);
+    .update(platformJson);
+  for (const tarball of Object.values(platform.tarballs)) {
+    hash.update(tarball);
+  }
+  const version = hash.digest("hex").slice(0, 16);
   writeRelease(assets, version, {
     [compilerAssets.source]: compiler,
     [compilerAssets.ultracite]: ultracite,
@@ -2509,6 +2673,8 @@ const buildAppCompiler = async (
     [compilerAssets.workflowSdkModules]: JSON.stringify(workflowSdkModules),
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.packageBuilder]: packageBuilder,
+    [compilerAssets.platformPackages]: platformJson,
+    ...platform.tarballs,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesBlob,

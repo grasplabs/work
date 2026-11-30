@@ -9,6 +9,7 @@
  * (`compilerAssets`), read when a build starts an isolate; core itself
  * imports only the version.
  */
+import type { PackageTarball } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { isolateBase, withNode } from "@grasp-os/shared/runtime";
 import { inTurn, sharedRun } from "@grasp-os/shared/shared-runs";
@@ -17,8 +18,14 @@ import type { SharedRun, Turns } from "@grasp-os/shared/shared-runs";
 import { version } from "#version";
 
 import type TypeChecker from "./checker.ts";
-import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
-import type { KitFiles, KitModules } from "./kit.ts";
+import {
+  compilerAssets,
+  kitFilePath,
+  kitModule,
+  platformTarballPath,
+  typesModule,
+} from "./kit.ts";
+import type { KitFiles, KitModules, PlatformPackages } from "./kit.ts";
 import type PackageBuilder from "./packages/worker.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
@@ -28,7 +35,7 @@ export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
 export type { TypeCheckRequest } from "./type-check.ts";
-export type { KitFiles, KitModules } from "./kit.ts";
+export type { KitFiles, KitModules, PlatformPackages } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
 export type {
   ExpressionScopeTypes,
@@ -79,7 +86,6 @@ export {
   packageModuleName,
   packageModulePrefix,
   packageModulesFile,
-  pageIcons,
   previewRuntime,
   pageRuntime,
   serverRunner,
@@ -277,6 +283,58 @@ const readFiles = async (assets: Fetcher, file: string): Promise<KitFiles> =>
     }
     return parsed;
   });
+
+const isPlatformPackages = (value: unknown): value is PlatformPackages =>
+  typeof value === "object" &&
+  value !== null &&
+  "lock" in value &&
+  typeof value.lock === "object" &&
+  value.lock !== null &&
+  "packages" in value.lock &&
+  "shared" in value;
+
+/** The release's platform packages, kept (`reader`): every page build reads them. */
+const platformRead = reader<PlatformPackages>(true);
+
+/**
+ * The npm packages every App's pages may import without an approval, as
+ * this release ships them (`PlatformPackages`), read once per isolate.
+ */
+export const platformPackages = async (
+  assets: Fetcher
+): Promise<PlatformPackages> =>
+  await platformRead(assets, compilerAssets.platformPackages, async () => {
+    const parsed: unknown = JSON.parse(
+      await readCompilerFile(assets, compilerAssets.platformPackages, "json")
+    );
+    if (!isPlatformPackages(parsed)) {
+      throw new Error(
+        `${compilerAssets.platformPackages} is not in the expected shape.`
+      );
+    }
+    return parsed;
+  });
+
+/**
+ * The tarball of each of `lock`'s packages, as this release ships it
+ * (`platformTarballPath`): read for the build that asks, never kept.
+ */
+export const platformTarballs = async (
+  assets: Fetcher,
+  lock: PlatformPackages["lock"]
+): Promise<PackageTarball[]> =>
+  await Promise.all(
+    Object.keys(lock.packages).map(async (key) => ({
+      key,
+      tarball: new Uint8Array(
+        await readCompilerBytes(
+          assets,
+          platformTarballPath(key),
+          "octet-stream"
+        )
+      ),
+    }))
+  );
 
 /** The kit's files, which every App's modules import: one set per release. */
 export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>

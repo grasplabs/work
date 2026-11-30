@@ -12,7 +12,8 @@ import type { ChunkRead } from "@grasp-os/shared/chunks";
  * compile WebAssembly from bytes, and doesn't need to.
  */
 import type {
-  GraspLock,
+  BuildLock,
+  KitSharedFiles,
   PackageBuildAnswer,
   PackageImports,
   PackageTarball,
@@ -47,16 +48,28 @@ const taken = function* taken<T>(items: T[]): Generator<T> {
 };
 
 export default class PackageBuilder extends WorkerEntrypoint {
-  /** Builds each entry of `lock` the App imports from `tarballs`, down to what it takes of it (build.ts). */
+  /**
+   * Builds each entry of `lock` the App imports from `tarballs`, down to
+   * what it takes of it, a page's taking the files the kit holds from the
+   * kit (build.ts).
+   */
   // RPC exposes prototype methods only, so these can't be static.
   async build(
-    lock: GraspLock,
+    lock: BuildLock,
     tarballs: PackageTarball[],
     target: PackageTarget,
-    imports: PackageImports
+    imports: PackageImports,
+    shared: KitSharedFiles
   ): Promise<PackageBuildAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    return await buildLock(lock, taken(tarballs), target, imports, esbuildWasm);
+    return await buildLock(
+      lock,
+      taken(tarballs),
+      target,
+      imports,
+      shared,
+      esbuildWasm
+    );
   }
 
   /**
@@ -66,12 +79,13 @@ export default class PackageBuilder extends WorkerEntrypoint {
    * the answer's modules are then empty.
    */
   async buildRead(
-    lock: GraspLock,
+    lock: BuildLock,
     headers: TarballHeader[],
     read: ChunkRead,
     write: WriteChunk,
     target: PackageTarget,
-    imports: PackageImports
+    imports: PackageImports,
+    shared: KitSharedFiles
   ): Promise<PackageBuildAnswer> {
     // Before a tarball is read: the isolate is checked as it is called.
     assertNoBindings(this.env, this.ctx.props, "The package builder");
@@ -88,6 +102,7 @@ export default class PackageBuilder extends WorkerEntrypoint {
       tarballs(),
       target,
       imports,
+      shared,
       esbuildWasm
     );
     if (!answer.ok) {

@@ -34,7 +34,7 @@ import {
  * Part of every key: a change to what a record holds or means, or to how
  * its key is formed, misses every one.
  */
-export const incrementSchema = "i4";
+export const incrementSchema = "i5";
 
 /** A module's transform, as a build keeps it. */
 export interface ModuleRecord {
@@ -43,8 +43,6 @@ export interface ModuleRecord {
   /** The App's modules and the kit's it imports, by flat name. */
   app: string[];
   kit: string[];
-  /** lucide-react's icons it imports, by export name (imports.ts `ModuleImports`). */
-  icons: string[];
   /** Its Tailwind class candidates (candidates.ts). */
   candidates: string[];
   /** The App's functions it calls, `api.deals.list` as `deals.list` (index-uses.ts). */
@@ -228,8 +226,6 @@ export const moduleRecordOf = (
   isStrings(value.app) &&
   "kit" in value &&
   isStrings(value.kit) &&
-  "icons" in value &&
-  isStrings(value.icons) &&
   "candidates" in value &&
   isStrings(value.candidates) &&
   "classes" in value &&
@@ -239,7 +235,6 @@ export const moduleRecordOf = (
         code: value.code,
         app: value.app,
         kit: value.kit,
-        icons: value.icons,
         candidates: value.candidates,
         // One kept before it was recorded calls nothing that's known.
         calls: "calls" in value && isStrings(value.calls) ? value.calls : [],

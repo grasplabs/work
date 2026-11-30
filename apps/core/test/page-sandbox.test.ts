@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/compiler";
 import type { PlatformCode, Diagnostic } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
+import { parse } from "es-module-lexer/js";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildPages } from "../src/pages.ts";
@@ -66,7 +67,7 @@ describe("page sandbox", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("refuses names every object has as icons", async () => {
+  it("refuses names every object has as names the icon set exports", async () => {
     await expect(
       summaries(
         page(
@@ -74,7 +75,7 @@ describe("page sandbox", { timeout: 60_000 }, () => {
         )
       )
     ).resolves.toStrictEqual([
-      'src/routes/index.tsx:1 imports: "toString", "constructor" is not a lucide-react icon.',
+      'src/routes/index.tsx:1 imports: "lucide-react" doesn\'t export "toString": import only what it exports, and check the name\'s spelling and case.',
     ]);
   });
 
@@ -99,19 +100,20 @@ describe("page sandbox", { timeout: 60_000 }, () => {
       "an import of a string name with quotes and a semicolon",
       'import { "InboxIcon\\";import \\"evil" as Inbox } from "lucide-react";\nvoid Inbox;',
     ],
-  ])("refuses icons under %s, writing nothing of it", async (_case, code) => {
-    const built = await buildPages(env, page(code), "app-test");
-    const written = built.ok ? Object.values(built.modules).join("\n") : "";
-    expect({
-      ok: built.ok,
-      evil: written.includes("evil"),
-      refused: built.ok
-        ? []
-        : built.diagnostics
-            .filter(({ severity }) => severity === "error")
-            .map(({ rule }) => rule),
-    }).toStrictEqual({ ok: false, evil: false, refused: ["imports"] });
-  });
+  ])(
+    "takes icons under %s as a name, importing nothing it holds",
+    async (_case, code) => {
+      const built = await buildPages(env, page(code), "app-test");
+      const imported = built.ok
+        ? Object.values(built.modules).flatMap((module) =>
+            parse(module)[0].map(({ specifier }) => specifier ?? "")
+          )
+        : [];
+      expect(
+        imported.some((specifier) => specifier.includes("evil"))
+      ).toBeFalsy();
+    }
+  );
 
   it("says import() belongs at the top of the file", async () => {
     await expect(

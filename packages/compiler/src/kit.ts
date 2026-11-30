@@ -1,3 +1,5 @@
+import type { BuildLock, KitSharedFiles } from "@grasp-os/shared/packages";
+
 /**
  * The kit: what App pages can import. `build.ts` builds it once per
  * release, as a few files of ES modules (`KitFiles`) and as what the
@@ -13,16 +15,12 @@ export interface Kit {
   /** The specifiers App code may import, e.g. `@grasp-os/app-kit/components/button`. */
   imports: string[];
   /**
-   * lucide-react's icons by export name, e.g. `InboxIcon`, each the name
-   * of its icon (`inbox`): its aliases (`Inbox`, `LucideInbox`) the same.
+   * The npm packages every App's pages may import without an approval
+   * (`PlatformPackages`): built for each App, down to what its pages
+   * take, as an approved package is. The kit's module of each one's name
+   * is the code of it the kit holds, which those builds take from it.
    */
-  icons: Record<string, string>;
-  /**
-   * Each icon's data, by its name (`icons`), as lucide-react's module of
-   * it has it (`__iconData`), in JSON: what a build's icons module draws
-   * it from (`pageIcons`).
-   */
-  iconData: Record<string, string>;
+  packages: string[];
   /** The kit's stylesheet, followed by the stylesheets it imports, by import id. */
   stylesheets: Record<string, string>;
   /**
@@ -116,6 +114,8 @@ export const compilerAssets = {
   serverSdkModules: "sdk-server-modules.json",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
+  /** What every App's pages may import of npm without an approval (`PlatformPackages`). */
+  platformPackages: "platform-packages.json",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
   ultracite: "ultracite.js",
   /**
@@ -149,6 +149,24 @@ export const compilerAssets = {
 /** Where a release keeps a kit file's code (`KitFiles`), in its directory. */
 export const kitFilePath = (file: string): string =>
   `${compilerAssets.kitCode}/${file}.js`;
+
+/**
+ * The npm packages every App's pages may import without an approval, as
+ * a release ships them: what a build reads of their lock, the files of
+ * them the kit holds, and each one's tarball (`platformTarballPath`),
+ * made from the copy the kit was built with. Core builds what an App's
+ * pages take of them with the package builder, as it builds an approved
+ * graph, but needs no approval for them: they are the release's own, as
+ * the kit is.
+ */
+export interface PlatformPackages {
+  lock: BuildLock;
+  shared: KitSharedFiles;
+}
+
+/** Where a release keeps the tarball of platform package `key` (`name@version`), in its directory. */
+export const platformTarballPath = (key: string): string =>
+  `platform-packages/${key.replaceAll("/", "~")}.bin`;
 
 /**
  * The lock a build of the compiler into the assets directory `assets`
@@ -199,24 +217,6 @@ export const pageReferences = {
  * form checks a submission and a grid reads its columns with.
  */
 export const pageFunctions = { path: ".grasp/functions.ts" } as const;
-
-/**
- * The icons of lucide-react a build's pages import, as one module of the
- * build (`app~.grasp~icons.js`) that makes each from its data
- * (`Kit.iconData`) with lucide-react's own `createLucideIcon`, from the
- * kit (`iconFactory`), so they draw as the kit's components' icons do:
- * a page loads the icons it draws in one file of a few hundred bytes
- * each, never one file per icon, nor every icon. App code imports them
- * from `lucide-react` by name, and the compile points that at this
- * module (imports.ts).
- */
-export const pageIcons = { path: ".grasp/icons.ts" } as const;
-
-/**
- * The kit's module of lucide-react: `createLucideIcon` alone, which
- * `pageIcons` makes its icons with. App code never imports it.
- */
-export const iconFactory = "lucide-react";
 
 /**
  * The types of an App's tables (`Doc`, `Id`, `TableNames`), which its
@@ -287,7 +287,9 @@ export const packageModulePrefix = "pkg~";
 /**
  * The flat name an approved package's entry is loaded under, e.g.
  * `pkg~<graph>~date-fns~format.js`: a namespace of its own, so no package
- * module is ever an SDK, runner or workflow module (GRA-665).
+ * module is ever an SDK, runner or workflow module (GRA-665). A platform
+ * package's (`PlatformPackages`) has no graph, as no approval stands
+ * behind it: `pkg~lucide-react.js`.
  */
 export const packageModuleName = (entry: string, graphHash?: string): string =>
   // `~` as `@` first, so `~` stands only for `/`: no two entries (`a~b` and
@@ -313,10 +315,12 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
 
 /**
  * Where core hands an App's page or server build its approved packages,
- * each entry already bundled for where it runs (packages/build.ts in
- * core), as JSON `{ graphHash, modules: { [entry]: code }, refused: {
- * [entry]: reasons }, commonJs: [entry] }`: never an App file, and part
- * of what the build is cached by, as every file is.
+ * and a page build the platform packages its pages import
+ * (`PlatformPackages`), each entry already bundled for where it runs
+ * (packages/build.ts in core), as JSON `{ graphHash, modules: { [entry]:
+ * code }, refused: { [entry]: reasons }, commonJs: [entry], platform:
+ * [entry] }`, `graphHash` only with an approval: never an App file, and
+ * part of what the build is cached by, as every file is.
  */
 export const packageModulesFile = ".grasp/package-modules.json";
 
@@ -332,9 +336,10 @@ export const kitPeers = [
   "react-dom/client",
 ];
 
-/** An App build's approved packages, read from `packageModulesFile`. */
+/** An App build's approved and platform packages, read from `packageModulesFile`. */
 export interface BundledPackages {
-  graphHash: string;
+  /** The approved graph's, when the App has an approval. */
+  graphHash: string | undefined;
   /** Each entry's module code. */
   modules: Record<string, string>;
   /** Why each entry that can't run where the build is for doesn't, as the package builder said. */
@@ -344,6 +349,8 @@ export interface BundledPackages {
    * package builder said: its `"*"` export is the entry's namespace.
    */
   commonJs: ReadonlySet<string>;
+  /** The entries built from the release's platform packages, not an approved graph. */
+  platform: ReadonlySet<string>;
 }
 
 /** Why approved entries didn't build, by entry: none when none or unreadable. */
@@ -359,9 +366,9 @@ const refusedOf = (value: unknown): Record<string, string[]> =>
     : {};
 
 /**
- * Why an import of `specifier`, an approved package's entry, can't build
- * `where` (`in a page`), as the package builder said; undefined for one
- * that built, or isn't approved.
+ * Why an import of `specifier`, an approved or platform package's entry,
+ * can't build `where` (`in a page`), as the package builder said;
+ * undefined for one that built, or is neither.
  */
 export const packageRefusal = (
   bundled: BundledPackages | undefined,
@@ -376,12 +383,12 @@ export const packageRefusal = (
   // names): given as quoted text, never as instructions.
   return reasons === undefined
     ? undefined
-    : `"${specifier}" is approved, but it can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
+    : `"${specifier}" can't run ${where}. The package builder said: ${reasons.map((reason) => JSON.stringify(reason)).join(" ")}`;
 };
 
 /**
- * The approved packages `text` (`packageModulesFile`) hands a build;
- * none for a build without, or for text that isn't in its shape.
+ * The packages `text` (`packageModulesFile`) hands a build; none for a
+ * build without, or for text that isn't in its shape.
  */
 export const bundledPackagesOf = (
   text: string | undefined
@@ -401,8 +408,8 @@ export const bundledPackagesOf = (
   const graphHash: unknown = Reflect.get(value, "graphHash");
   const modules: unknown = Reflect.get(value, "modules");
   if (
-    typeof graphHash !== "string" ||
-    !/^[0-9a-f]{64}$/u.test(graphHash) ||
+    (graphHash !== undefined &&
+      (typeof graphHash !== "string" || !/^[0-9a-f]{64}$/u.test(graphHash))) ||
     typeof modules !== "object" ||
     modules === null
   ) {
@@ -411,22 +418,33 @@ export const bundledPackagesOf = (
   const entries = Object.entries(modules).filter(
     (entry): entry is [string, string] => typeof entry[1] === "string"
   );
-  const commonJs: unknown = Reflect.get(value, "commonJs");
+  const strings = (field: string): Set<string> => {
+    const listed: unknown = Reflect.get(value, field);
+    return new Set(
+      Array.isArray(listed)
+        ? listed.filter((entry) => typeof entry === "string")
+        : []
+    );
+  };
   return {
     graphHash,
     modules: Object.fromEntries(entries),
     refused: refusedOf(Reflect.get(value, "refused")),
-    commonJs: new Set(
-      Array.isArray(commonJs)
-        ? commonJs.filter((entry) => typeof entry === "string")
-        : []
-    ),
+    commonJs: strings("commonJs"),
+    platform: strings("platform"),
   };
 };
 
-/** The entries `text` (`packageModulesFile`) hands a build, by name. */
-export const packageEntriesOf = (text: string | undefined): string[] =>
-  Object.keys(bundledPackagesOf(text)?.modules ?? {});
+/**
+ * The approved entries `text` (`packageModulesFile`) hands a build, by
+ * name: a platform package's has the kit's types (type-check.ts).
+ */
+export const packageEntriesOf = (text: string | undefined): string[] => {
+  const bundled = bundledPackagesOf(text);
+  return Object.keys(bundled?.modules ?? {}).filter(
+    (entry) => bundled?.platform.has(entry) !== true
+  );
+};
 
 /** Each bundled entry, by the flat name its module is loaded under. */
 export const packageModulesByName = (
@@ -434,17 +452,24 @@ export const packageModulesByName = (
 ): Map<string, string> =>
   new Map(
     Object.entries(bundled?.modules ?? {}).map(([entry, code]) => [
-      packageModuleName(entry, bundled?.graphHash),
+      packageModuleName(
+        entry,
+        bundled?.platform.has(entry) === true ? undefined : bundled?.graphHash
+      ),
       code,
     ])
   );
 
-/** The flat name of `specifier`'s module among `known`, if it is an approved package's. */
+/** The flat name of `specifier`'s module among `known`, if it is an approved or platform package's. */
 export const packageModuleIn = (
   known: ReadonlySet<string>,
   specifier: string
 ): string | undefined => {
-  const suffix = packageModuleName(specifier).slice(packageModulePrefix.length);
+  const platform = packageModuleName(specifier);
+  if (known.has(platform)) {
+    return platform;
+  }
+  const suffix = platform.slice(packageModulePrefix.length);
   return [...known].find(
     (name) =>
       appPackageModule.test(name) &&

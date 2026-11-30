@@ -6,15 +6,12 @@ import { appCodeImport, pageImportError, typeImportError } from "./app-code.ts";
 import { isTypeOnlyFile, routeTreePath } from "./inputs.ts";
 import {
   appModuleName,
-  iconFactory,
   kitModuleName,
   kitPeers,
-  ownEntry,
   packageModuleIn,
   packageModulePrefix,
   packageRefusal,
   pageDataModel,
-  pageIcons,
   pageReferences,
   pageRootNames,
   routerSpecifier,
@@ -23,7 +20,6 @@ import {
 import type { BundledPackages, Kit } from "./kit.ts";
 import type { Transformed } from "./oxc.ts";
 import { child, children, parsed } from "./syntax.ts";
-import type { Node } from "./syntax.ts";
 
 /** An import in a source file, as written. */
 export interface ImportSite {
@@ -265,89 +261,6 @@ const pointedAt = (
   return statement === undefined ? module : { statement };
 };
 
-/** Why an import of icons can't be read: it names none of them. */
-const iconsByName =
-  "import or export icons from lucide-react by name, e.g. { InboxIcon }.";
-
-/**
- * A name a statement takes or gives, which the icons' statements are
- * written with: only ever an identifier, whose name holds nothing but an
- * identifier's characters. A string name (`export { A as "b" }`) is
- * refused: written back, its text could read as code.
- */
-const identifierOf = (node: Node | undefined): string => {
-  const name = node?.type === "Identifier" ? node.name : undefined;
-  if (typeof name !== "string") {
-    throw new TypeError(
-      "Icons from lucide-react are imported and exported under plain names, never strings: { InboxIcon }, or { InboxIcon as Inbox }."
-    );
-  }
-  return name;
-};
-
-/** The module of a build that holds the icons its pages import (`pageIcons`). */
-export const pageIconsModule = appModuleName(pageIcons.path);
-
-/**
- * An import or re-export of lucide-react icons by name (`statement`, as
- * oxc's transform printed it), as the same from the build's icons module
- * (`pageIconsModule`), each icon handed to `use`: `import { InboxIcon as
- * Inbox } from "lucide-react"` imports `InboxIcon as Inbox` from it.
- * Read with oxc's parser.
- */
-const iconStatement = (
-  statement: string,
-  use: (icon: string) => void
-): string => {
-  const [read] = children(parsed("icons.js", statement)?.program, "body");
-  if (read === undefined) {
-    throw new TypeError(iconsByName);
-  }
-  const named = children(read, "specifiers").map((each) => {
-    if (each.type === "ExportSpecifier") {
-      const local = identifierOf(child(each, "local"));
-      use(local);
-      return `${local} as ${identifierOf(child(each, "exported"))}`;
-    }
-    if (each.type !== "ImportSpecifier") {
-      throw new TypeError(iconsByName);
-    }
-    const imported = identifierOf(child(each, "imported"));
-    use(imported);
-    return `${imported} as ${identifierOf(child(each, "local"))}`;
-  });
-  if (named.length === 0) {
-    return "";
-  }
-  const keyword = read.type === "ExportNamedDeclaration" ? "export" : "import";
-  return `${keyword}{${named.join(",")}}from${JSON.stringify(pageIconsModule)}`;
-};
-
-/**
- * The code of a build's icons module (`pageIcons`): each of `names` (an
- * icon's export names, as App code imports them) made from its icon's
- * data with the kit's `createLucideIcon`, once per icon, whatever names
- * it goes by. In order, so the same icons are the same bytes.
- */
-export const iconsModuleCode = (names: Iterable<string>, kit: Kit): string => {
-  const byIcon = new Map<string, string[]>();
-  for (const name of [...new Set(names)].toSorted()) {
-    const icon = ownEntry(kit.icons, name);
-    if (icon === undefined || ownEntry(kit.iconData, icon) === undefined) {
-      throw new Error(`"${name}" is not a lucide-react icon.`);
-    }
-    byIcon.set(icon, [...(byIcon.get(icon) ?? []), name]);
-  }
-  const icons = [...byIcon].toSorted(([a], [b]) => (a < b ? -1 : 1));
-  return [
-    `import{createLucideIcon as c}from${JSON.stringify(kitModuleName(iconFactory))};`,
-    ...icons.map(
-      ([icon, exported], index) =>
-        `const i${index}=c(${kit.iconData[icon] ?? ""});export{${exported.map((name) => `i${index} as ${name}`).join(",")}};`
-    ),
-  ].join("\n");
-};
-
 /** How an import may name an App file: as written, or without its extension. */
 const importSuffixes = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
@@ -380,7 +293,7 @@ export const resolveRelative = (
 const packagesOf = (kit: Kit): string =>
   [
     ...new Set(
-      [...kit.imports, "lucide-react"].map((specifier) =>
+      [...kit.imports, ...kit.packages].map((specifier) =>
         specifier
           .split("/")
           .slice(0, specifier.startsWith("@") ? 2 : 1)
@@ -388,20 +301,6 @@ const packagesOf = (kit: Kit): string =>
       )
     ),
   ].join(", ");
-
-/** Why an import of lucide-react isn't allowed, or undefined when it is. */
-const iconError = (
-  names: string[] | undefined,
-  kit: Kit
-): string | undefined => {
-  if (names === undefined) {
-    return "import or export icons from lucide-react by name, e.g. { InboxIcon }.";
-  }
-  const unknown = names.filter((name) => !Object.hasOwn(kit.icons, name));
-  return unknown.length === 0
-    ? undefined
-    : `${unknown.map((name) => `"${name}"`).join(", ")} is not a lucide-react icon.`;
-};
 
 /**
  * How a type import may name an App file, as TypeScript resolves one:
@@ -473,7 +372,7 @@ export const typeFileError = (
  * Why a type-only import in a page, component or declaration file isn't
  * allowed, or undefined when it is: held to what its values may import,
  * but for the names they may take (a type of the SDK root's beyond
- * `{ v }`, any lucide-react name). An allowlist, so no path reaches what
+ * `{ v }`, a platform package's types). An allowlist, so no path reaches what
  * the kit doesn't list: nothing under node_modules, nothing absolute,
  * only the build's own files and the kit's modules by name.
  */
@@ -520,7 +419,7 @@ export const pageTypeImportError = (
       ? undefined
       : `"${specifier}" holds the types of the App's tables, generated from server/schema.ts, which this App doesn't have yet.`;
   }
-  return specifier === "lucide-react" ||
+  return kit.packages.includes(specifier) ||
     kit.imports.includes(specifier) ||
     packageModuleIn(files, specifier) !== undefined
     ? undefined
@@ -589,9 +488,6 @@ export const importError = (
       ? undefined
       : `"${specifier}" holds the references the host generates from the App's server code (grasp.config.ts, server/), which this App doesn't have yet.`;
   }
-  if (specifier === "lucide-react") {
-    return iconError(names, kit);
-  }
   if (
     specifier === sdkRoot &&
     (names === undefined || names.some((name) => !pageRootNames.has(name)))
@@ -616,8 +512,6 @@ export interface ModuleImports {
   app: Set<string>;
   /** The kit's modules. */
   kit: Set<string>;
-  /** lucide-react's icons, by export name, from the build's icons module (`pageIconsModule`). */
-  icons: Set<string>;
 }
 
 /** What the React Compiler's output imports, besides what App code may. */
@@ -625,10 +519,9 @@ const compilerRuntime = "react/compiler-runtime";
 
 /**
  * Points a compiled module's imports (`code`, `file`'s) at flat module
- * names: App files by path, kit modules by specifier, and lucide-react's
- * icons at the build's icons module (`pageIconsModule`), so a page loads
- * only the icons it uses, in one file. It adds the modules it points at,
- * and the icons, to `imported`.
+ * names: App files by path, kit modules by specifier, and packages at the
+ * modules core built of them. It adds the modules it points at to
+ * `imported`.
  *
  * It reads compiled code, so it also sees the imports the React Compiler
  * and the JSX transform added, which the check of the source can't: a
@@ -649,13 +542,6 @@ export const rewriteImports = (
   const kitModule = (module: string): string => {
     imported.kit.add(module);
     return module;
-  };
-  const icon = (name: string): void => {
-    if (ownEntry(kit.icons, name) === undefined) {
-      throw new Error(`"${name}" is not a lucide-react icon.`);
-    }
-    imported.icons.add(name);
-    imported.app.add(pageIconsModule);
   };
   const moduleFor = (specifier: string | undefined): string => {
     if (specifier === undefined) {
@@ -697,23 +583,17 @@ export const rewriteImports = (
     return module;
   };
   return pointImports(code, (site) =>
-    site.type === "static" && site.specifier === "lucide-react"
-      ? {
-          statement: iconStatement(
-            code.slice(site.importStart, site.importEnd),
-            icon
-          ),
-        }
-      : pointedAt(code, site, moduleFor(site.specifier), bundled)
+    pointedAt(code, site, moduleFor(site.specifier), bundled)
   );
 };
 
 /**
- * Points an approved package's page module (`code`, bundled in core's
- * package builder with the kit's React left out) at the kit: React and
- * React DOM are the kit's own modules, never a copy of the package's, and
- * it imports nothing else. Adds the kit modules it points at to
- * `imported`.
+ * Points a package's page module (`code`, bundled in core's package
+ * builder with the kit's React and the files the kit holds left out) at
+ * the kit: React and React DOM are the kit's own modules, and a platform
+ * package's files the kit holds its module of that package, never a copy
+ * of the package's, and it imports nothing else. Adds the kit modules it
+ * points at to `imported`.
  */
 export const rewritePackageImports = (
   code: string,
@@ -721,16 +601,16 @@ export const rewritePackageImports = (
   imported: ModuleImports
 ): string =>
   pointImports(code, ({ specifier }) => {
-    // React's alone, as the package builder leaves only those out: any
-    // other of the kit's modules (its `createLucideIcon` as
-    // `lucide-react`) is no package's whole.
+    // Only those the package builder leaves out: any other of the kit's
+    // modules is no package's.
     const module =
-      specifier !== undefined && kitPeers.includes(specifier)
+      specifier !== undefined &&
+      (kitPeers.includes(specifier) || kit.packages.includes(specifier))
         ? kitModuleName(specifier)
         : undefined;
     if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
       throw new Error(
-        `An approved package imports ${String(specifier)}, which neither it nor the kit has.`
+        `A package imports ${String(specifier)}, which neither it nor the kit has.`
       );
     }
     imported.kit.add(module);
