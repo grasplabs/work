@@ -83,7 +83,7 @@ describe("Platform's Readiness", () => {
       },
       blocking: 2,
       release:
-        "No release is imported yet. CI publishes one for every merge to main, and the admin imports it within a minute or two.",
+        "No release is imported yet. CI publishes a release for most merges to main, a few minutes after the merge, and the admin imports it at once; a merge main moves past before it's published goes out in the next release.",
     });
   });
 

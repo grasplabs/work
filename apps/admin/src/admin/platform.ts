@@ -19,6 +19,10 @@ export type PlatformNeed =
   | { kind: "drift"; drift: "drifted" | "split" | "off_pin" }
   | { kind: "unreachable" };
 
+/** Whether `row`'s last deploy failed and waits for staff: never one the pass deploys again by itself. */
+const failedForStaff = ({ lastDeploy, rollout }: GridRow): boolean =>
+  lastDeploy?.status === "failed" && rollout.retried !== lastDeploy.releaseId;
+
 export const needsOf = (row: GridRow, live?: LiveStatus): PlatformNeed[] => {
   if (row.status === "offboarded") {
     return [];
@@ -33,7 +37,7 @@ export const needsOf = (row: GridRow, live?: LiveStatus): PlatformNeed[] => {
     needs.push({ kind: "stopped" });
   } else if (row.setup?.state === "unread") {
     needs.push({ kind: "setup_unread" });
-  } else if (row.lastDeploy?.status === "failed") {
+  } else if (row.lastDeploy !== null && failedForStaff(row)) {
     needs.push({ kind: "failed", releaseId: row.lastDeploy.releaseId });
   }
   const drift = live?.drift;

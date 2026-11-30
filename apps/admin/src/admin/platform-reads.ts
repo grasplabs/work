@@ -10,6 +10,8 @@ import { and, desc, inArray, ne } from "drizzle-orm";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents } from "../db/schema.ts";
+import { importFailures } from "../releases/queries.ts";
+import type { ImportFailure } from "../releases/queries.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import { channelsProgress } from "../rollout/progress.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
@@ -94,13 +96,17 @@ export interface PlatformData {
   history: PromotionEvent[];
   /** What staff did, the latest first (`staffEvents`). */
   events: StaffEvent[];
+  /** Releases that didn't import and are tried again, the newest failure first. */
+  importFailures: ImportFailure[];
 }
 
+/** What the Platform page reads. */
 export const platformData = async (envOf: Env): Promise<PlatformData> => {
   const db = adminDatabase(envOf.DB);
-  const [{ channels, history }, events] = await Promise.all([
+  const [{ channels, history }, events, failures] = await Promise.all([
     channelsProgress(envOf),
     staffEvents(db),
+    importFailures(db),
   ]);
-  return { channels, history, events };
+  return { channels, history, events, importFailures: failures };
 };

@@ -45,6 +45,7 @@ import {
   ne,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
 import { adminDatabase, auditIfChanged } from "../db/act.ts";
@@ -133,13 +134,13 @@ export interface ClientRow extends Organization {
 }
 
 /**
- * Active placed clients following `channel` with an id after `after`, a
- * page of them in id order: what the pass and the pages read.
+ * Active placed clients that `where` picks, up to `limit` of them in id
+ * order: what the pass and the pages read.
  */
-const clientPage = async (
+const clientRows = async (
   db: AdminDatabase,
-  channel: Channel,
-  after: string | null,
+  where: SQL | undefined,
+  limit: number,
   desired: SharedByWorker | null
 ): Promise<ClientRow[]> => {
   const rows = await db
@@ -148,15 +149,9 @@ const clientPage = async (
     .innerJoin(clientPlacements, eq(clientPlacements.clientId, clients.id))
     .leftJoin(clientProvisions, eq(clientProvisions.clientId, clients.id))
     .leftJoin(clientDeploys, eq(clientDeploys.clientId, clients.id))
-    .where(
-      and(
-        eq(clients.status, "active"),
-        eq(clients.channel, channel),
-        after === null ? undefined : gt(clients.id, after)
-      )
-    )
+    .where(and(eq(clients.status, "active"), where))
     .orderBy(asc(clients.id))
-    .limit(pageSize);
+    .limit(limit);
   return rows.map((row) => ({
     id: row.id,
     channel: row.channel,
@@ -185,6 +180,38 @@ const clientPage = async (
         ? null
         : { runId: row.deployRunId, startedAt: row.deployStartedAt },
   }));
+};
+
+/** Active placed clients following `channel` with an id after `after`, a page of them in id order. */
+const clientPage = async (
+  db: AdminDatabase,
+  channel: Channel,
+  after: string | null,
+  desired: SharedByWorker | null
+): Promise<ClientRow[]> =>
+  await clientRows(
+    db,
+    and(
+      eq(clients.channel, channel),
+      after === null ? undefined : gt(clients.id, after)
+    ),
+    pageSize,
+    desired
+  );
+
+/** Active placed client `clientId` as the pass reads it; null when it isn't one. */
+export const clientRowOf = async (
+  db: AdminDatabase,
+  clientId: string,
+  desired: SharedByWorker | null
+): Promise<ClientRow | null> => {
+  const [row = null] = await clientRows(
+    db,
+    eq(clients.id, clientId),
+    1,
+    desired
+  );
+  return row;
 };
 
 /**

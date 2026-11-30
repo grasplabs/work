@@ -27,7 +27,6 @@ import {
 } from "@grasp-os/ui/components/collapsible";
 import {
   Item,
-  ItemActions,
   ItemContent,
   ItemDescription,
   ItemGroup,
@@ -45,6 +44,7 @@ import {
 } from "@grasp-os/ui/components/progress";
 import { Section, SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Separator } from "@grasp-os/ui/components/separator";
+import { Text } from "@grasp-os/ui/components/text";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -56,19 +56,26 @@ import { releaseTitle } from "../releases/version.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
-import type { ChannelProgress, ClientProgress } from "../rollout/progress.ts";
+import type {
+  ChannelProgress,
+  ClientProgress,
+  RolloutProgress,
+} from "../rollout/progress.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
 import { ChangeDialog } from "./change-dialog.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { fetchChannels } from "./platform-data.ts";
 import { clientStateWords } from "./platform-parts.tsx";
+import { clientWords, rolloutWords } from "./rollout-words.ts";
 import { actorWords } from "./setup-history.ts";
 import { Failure } from "./setup-parts.tsx";
 import { formatList, plural } from "./words.ts";
 
 const styles = stylex.create({
-  // A company's state: in the destructive colour once its deploy failed,
+  // A rollout's lines, close together under the channel's heading.
+  rollout: { display: "flex", flexDirection: "column", gap: space["1"] },
+  // An organization's state: in the destructive colour once its deploy failed,
   // quiet while it waits or is pinned.
   stateFailed: { color: colors.destructive },
   stateQuiet: { color: colors.mutedForeground },
@@ -89,6 +96,8 @@ const styles = stylex.create({
     gap: space["3"],
     minWidth: 0,
   },
+  // The count keeps its words whole on a phone; where they stand gives way.
+  standsCount: { flexShrink: 0, whiteSpace: "nowrap" },
   standsWords: {
     flexGrow: 1,
     minWidth: 0,
@@ -104,10 +113,10 @@ const styles = stylex.create({
 const emptyWords = (channel: ChannelProgress["channel"]): string =>
   channel === "edge"
     ? "No release yet: Edge takes each new release as the admin imports it."
-    : `No release yet. Promote a release to ${channelWords[channel]} first: its companies wait until then.`;
+    : `No release yet. Promote a release to ${channelWords[channel]} first: its organizations wait until then.`;
 
 /** One company of a channel, a row to its Setup: where it stands, and why. */
-const ClientLine = ({ client }: { client: ClientProgress }) => (
+const ClientLine = ({ client, now }: { client: ClientProgress; now: Date }) => (
   <Item asChild size="sm">
     <RouterLink
       params={{ clientId: client.id }}
@@ -115,27 +124,18 @@ const ClientLine = ({ client }: { client: ClientProgress }) => (
     >
       <ItemContent>
         <ItemTitle>{client.name}</ItemTitle>
+        <ItemDescription>
+          <span
+            {...stylex.props(
+              (client.state === "failed" || client.state === "set_aside") &&
+                styles.stateFailed
+            )}
+          >
+            {/* Plain words: its code is on its own page and in the audit log. */}
+            {clientWords(client, now)}
+          </span>
+        </ItemDescription>
       </ItemContent>
-      <ItemActions>
-        <span
-          {...stylex.props(
-            client.state === "failed" && styles.stateFailed,
-            (client.state === "waiting" ||
-              client.state === "window" ||
-              client.state === "pinned") &&
-              styles.stateQuiet
-          )}
-        >
-          {clientStateWords[client.state]}
-          {client.windowOpensAt === null
-            ? null
-            : `: opens ${formatTime(client.windowOpensAt)} UTC`}
-          {client.pinnedReleaseId === null
-            ? null
-            : ` ${client.pinnedReleaseId}`}
-          {client.error === null ? null : ` ${client.error}`}
-        </span>
-      </ItemActions>
     </RouterLink>
   </Item>
 );
@@ -332,6 +332,7 @@ const Resume = ({ channel }: { channel: ChannelProgress }) => {
 /** The states of a channel's companies that say something is still to happen, the most pressing first. */
 const openStates = [
   "failed",
+  "set_aside",
   "deploying",
   "waiting",
   "window",
@@ -364,6 +365,7 @@ export const openWords = (
  * for. Kept on the page while folded: found by its search.
  */
 const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
+  const now = channel.readAt;
   const { clients } = channel;
   const moving = clients.some(
     ({ state }) =>
@@ -373,7 +375,9 @@ const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
     <Collapsible defaultOpen={moving}>
       <CollapsibleTrigger>
         <span {...stylex.props(styles.stands)}>
-          <span>{`${clients.length} ${plural(clients.length, "organization", "organizations")}`}</span>
+          <span {...stylex.props(styles.standsCount)}>
+            {`${clients.length} ${plural(clients.length, "organization", "organizations")}`}
+          </span>
           <span {...stylex.props(visuallyHidden)}>: </span>
           <span
             {...stylex.props(
@@ -388,7 +392,7 @@ const ChannelClients = ({ channel }: { channel: ChannelProgress }) => {
       <CollapsibleContent>
         <ItemGroup separated>
           {clients.map((client) => (
-            <ClientLine client={client} key={client.id} />
+            <ClientLine client={client} key={client.id} now={now} />
           ))}
         </ItemGroup>
       </CollapsibleContent>
@@ -418,6 +422,62 @@ const ReleaseLine = ({ channel }: { channel: ChannelProgress }) => {
 };
 
 /**
+ * A rollout under way, in a few lines: halted when it is; how many have
+ * it and how the rest stand; who started it; how long a deploy usually
+ * takes; and who it leaves out for now, on a line of its own.
+ */
+const RolloutLines = ({
+  rollout,
+  readAt,
+}: {
+  rollout: RolloutProgress;
+  readAt: Date;
+}) => {
+  const { headline, counts, started, usual, leftOut } = rolloutWords(
+    rollout,
+    readAt
+  );
+  return (
+    <div {...stylex.props(styles.rollout)}>
+      {headline === "" ? null : (
+        <Text size="sm" weight="medium">
+          {headline}
+        </Text>
+      )}
+      <Text size="sm">{counts}</Text>
+      <Text color="muted" size="sm">
+        {started}
+      </Text>
+      {usual === "" ? null : (
+        <Text color="muted" size="sm">
+          {usual}
+        </Text>
+      )}
+      {leftOut === "" ? null : <Text size="sm">{leftOut}</Text>}
+    </div>
+  );
+};
+
+/** How a channel stands, when that's more than going: halted, rolling out or done. */
+const ChannelBadge = ({ channel }: { channel: ChannelProgress }) => {
+  if (channel.halted) {
+    return <Badge variant="destructive">Halted</Badge>;
+  }
+  if (channel.rollout?.status === "running") {
+    return (
+      <Badge dot variant="info">
+        Rolling out
+      </Badge>
+    );
+  }
+  return channel.rollout?.status === "done" ? (
+    <Badge dot variant="success">
+      Done
+    </Badge>
+  ) : null;
+};
+
+/**
  * One channel: its name, its release and what staff can do with it on
  * one line, how many of its companies run that release, and its companies
  * folded under that.
@@ -436,13 +496,7 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
     <Section aria-labelledby={heading}>
       <SectionHeader
         actions={actions}
-        badge={
-          channel.halted ? (
-            <Badge variant="destructive">
-              Halted: nothing new starts until Resume
-            </Badge>
-          ) : undefined
-        }
+        badge={<ChannelBadge channel={channel} />}
         description={<ReleaseLine channel={channel} />}
         headingLevel={3}
         id={heading}
@@ -450,8 +504,11 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
         title={name}
         variant="group"
       />
+      {channel.rollout === null || channel.rollout.status === "done" ? null : (
+        <RolloutLines readAt={channel.readAt} rollout={channel.rollout} />
+      )}
       {channel.clients.length === 0 ? (
-        <PartNote>No company follows it.</PartNote>
+        <PartNote>No organization follows it.</PartNote>
       ) : (
         <div {...stylex.props(styles.channel)}>
           {channel.releaseId === null || channel.following === 0 ? null : (
@@ -465,7 +522,7 @@ const ChannelPart = ({ channel }: { channel: ChannelProgress }) => {
               value={channel.upToDate}
               variant={channel.halted ? "destructive" : "default"}
             >
-              <MeterLabel>Companies up to date</MeterLabel>
+              <MeterLabel>Organizations up to date</MeterLabel>
               <MeterValue>
                 {(_, value) =>
                   `${String(value)} of ${String(channel.following)}`
@@ -546,7 +603,7 @@ export const Channels = ({
   channels: readonly ChannelProgress[];
 }) => (
   <PagePart
-    description="Every company follows one. Edge takes each release as the admin imports it; staff promote it to Beta, then to Stable."
+    description="Every organization follows one. Edge takes each release as the admin imports it; staff promote it to Beta, then to Stable."
     id={id}
     title="Channels"
   >

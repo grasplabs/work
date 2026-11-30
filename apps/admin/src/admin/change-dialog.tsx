@@ -35,6 +35,7 @@ import type { Change } from "../rollout/change.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
+import { usualSentence } from "./rollout-words.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -92,15 +93,43 @@ export const changeWords = (
   };
 };
 
+/** Those a move of a channel leaves out until someone retries them, in a sentence; empty for none. */
+const passedOverWords = (setAside: number, failed: number): string => {
+  const parts = [
+    setAside === 0
+      ? ""
+      : `${setAside} ${plural(setAside, "was", "were")} set aside after platform faults`,
+    failed === 0
+      ? ""
+      : `${failed} failed and ${plural(failed, "needs", "need")} a retry`,
+  ].filter((part) => part !== "");
+  return parts.length === 0
+    ? ""
+    : `${parts.join(" and ")}: ${setAside + failed === 1 ? "it doesn't" : "they don't"} get it until someone retries ${setAside + failed === 1 ? "it" : "them"}.`;
+};
+
 /** What `preview` does to whom, in a sentence or two. */
 export const doesWords = (preview: ChangePreview): string => {
   const { change, reach, releaseId } = preview;
   const name = nameOf(preview);
   if (change.action === "channel.promote") {
     const channel = channelWords[change.channel];
-    return reach === 0
-      ? `No organization follows ${channel} now: nothing is deployed until one does.`
-      : `${reach} ${plural(reach, "organization", "organizations")} on ${channel} ${reach === 1 ? "gets" : "get"} ${change.releaseId}, a few at a time: one first, then more as each one succeeds. Organizations pinned to a release stay where they are.`;
+    if (reach === 0) {
+      return `No organization follows ${channel} now: nothing is deployed until one does.`;
+    }
+    const { estimate } = preview;
+    const windows = estimate?.windows ?? 0;
+    return [
+      `${reach} ${plural(reach, "organization", "organizations")} on ${channel} ${reach === 1 ? "gets" : "get"} ${change.releaseId}, a few at a time: one first, then more as each one succeeds.`,
+      usualSentence(estimate?.usual ?? null),
+      windows === 0
+        ? ""
+        : `${windows} ${plural(windows, "waits for its", "wait for their")} maintenance window and ${plural(windows, "gets", "get")} it once it opens.`,
+      passedOverWords(estimate?.setAside ?? 0, estimate?.failed ?? 0),
+      "Organizations pinned to a release stay where they are.",
+    ]
+      .filter((sentence) => sentence !== "")
+      .join(" ");
   }
   if (change.action === "client.pin") {
     return change.releaseId === null

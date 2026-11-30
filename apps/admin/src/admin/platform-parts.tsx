@@ -18,6 +18,7 @@ export const clientStateWords: Record<ClientProgress["state"], string> = {
   deploying: "Deploying",
   waiting: "Waiting",
   window: "Waiting for its window",
+  set_aside: "Set aside",
   failed: "Failed",
   pinned: "Pinned",
   no_release: "No release yet",

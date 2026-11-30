@@ -2,10 +2,13 @@
 import "@tanstack/react-start/server-only";
 import { commitsSince, releaseManifestSchema } from "@grasp-os/shared/release";
 import type { ReleaseCommit, ReleaseManifest } from "@grasp-os/shared/release";
+import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
-import { releases } from "../db/schema.ts";
+import { alerts, releaseImportFailures, releases } from "../db/schema.ts";
+import { importRefusals, importRefusalWords } from "./import-refusals.ts";
 
 /** How many releases the list shows: the newest. */
 export const RELEASE_LIST_LIMIT = 100;
@@ -188,4 +191,74 @@ export const getRelease = async (
       ),
     })),
   };
+};
+
+/** A release that didn't import, as the pages show it. */
+export interface ImportFailure {
+  releaseId: string;
+  /** When its last try failed. */
+  failedAt: Date;
+  /** When it's tried again. */
+  nextAttemptAt: Date;
+  /** Why, in plain words, as its alert said it (src/alerts/message.ts); its last try's failure when unknown. */
+  why: string;
+}
+
+/** What a release's import alert recorded of why it failed. */
+const importAlertSchema = z.object({
+  kind: z.literal("import_failed"),
+  code: z.enum(importRefusals).optional(),
+  message: z.string(),
+});
+
+/**
+ * Every release that didn't import and is tried again, the newest failure
+ * first, each with why, as its alert told it: only those whose alert says
+ * it fails (not one whose first try is under way, nor one that recovered),
+ * and none older than a release that imported since, which made it moot.
+ * Home's banner counts these, and Platform and the releases page list them.
+ */
+export const importFailures = async (
+  db: AdminDatabase
+): Promise<ImportFailure[]> => {
+  const failing = await db
+    .select({
+      releaseId: releaseImportFailures.releaseId,
+      failedAt: releaseImportFailures.failedAt,
+      nextAttemptAt: releaseImportFailures.nextAttemptAt,
+      event: alerts.event,
+    })
+    .from(releaseImportFailures)
+    .innerJoin(
+      alerts,
+      sql`${alerts.key} = 'import:' || ${releaseImportFailures.releaseId} AND ${alerts.failing} = 1`
+    )
+    .orderBy(desc(releaseImportFailures.failedAt));
+  const imported = await db.select({ id: releases.id }).from(releases);
+  let newest: string | null = null;
+  for (const { id } of imported) {
+    if (newest === null || compareReleaseIds(id, newest) > 0) {
+      newest = id;
+    }
+  }
+  const rows = failing.filter(
+    ({ releaseId }) =>
+      newest === null || compareReleaseIds(releaseId, newest) > 0
+  );
+  return rows.map(({ event, ...row }) => {
+    let parsed: z.infer<typeof importAlertSchema> | null = null;
+    try {
+      const read = importAlertSchema.safeParse(JSON.parse(event ?? "null"));
+      parsed = read.success ? read.data : null;
+    } catch {
+      parsed = null;
+    }
+    let why = "Its last try failed; the reason wasn't recorded.";
+    if (parsed?.code !== undefined) {
+      ({ why } = importRefusalWords[parsed.code]);
+    } else if (parsed !== null) {
+      why = `It failed with this error: ${parsed.message}`;
+    }
+    return { ...row, why };
+  });
 };

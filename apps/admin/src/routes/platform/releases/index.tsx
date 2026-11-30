@@ -66,13 +66,33 @@ const ReleaseRow = ({
  * each a row to its own page with the channels it has been on.
  */
 const ReleasesPage = () => {
-  const { releases, older, channelsOn } = Route.useLoaderData();
+  const { releases, older, channelsOn, failures } = Route.useLoaderData();
   return (
     <PlatformPage
-      description="Every merge to main publishes a release; the admin imports it and puts it on Edge by itself. Promote it to Beta, then Stable, from Platform. Every release is kept for good, its bundle too."
+      description="CI publishes a release for most merges to main; the admin imports it and puts it on Edge by itself. Promote it to Beta, then Stable, from Platform. Every release is kept for good, its bundle too."
       parents={[platformCrumb]}
       title="Releases"
     >
+      {failures.length === 0 ? null : (
+        <PagePart
+          description="CI published these, and the admin couldn't import them yet: no channel gets them until it does."
+          id="not-imported"
+          title="Didn't import"
+        >
+          <ItemGroup aria-labelledby="not-imported" separated>
+            {failures.map((failure) => (
+              <Item key={failure.releaseId} size="sm">
+                <ItemContent>
+                  <ItemTitle>{failure.releaseId}</ItemTitle>
+                  <ItemDescription>
+                    {`${failure.why} Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
+            ))}
+          </ItemGroup>
+        </PagePart>
+      )}
       <PagePart
         description={
           older === null
@@ -84,8 +104,8 @@ const ReleasesPage = () => {
       >
         {releases.length === 0 ? (
           <EmptyPart>
-            No releases yet. Every merge to main publishes one, and the admin
-            imports it within a minute or two.
+            No releases yet. CI publishes a release for most merges to main, a
+            few minutes after the merge, and the admin imports it at once.
           </EmptyPart>
         ) : (
           <ItemGroup aria-labelledby="every-release" separated>

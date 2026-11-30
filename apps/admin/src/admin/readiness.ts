@@ -29,6 +29,7 @@ import {
   storeSecret,
 } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { importFailures } from "../releases/queries.ts";
 
 /**
  * How a check stands:
@@ -60,6 +61,8 @@ export interface Readiness {
   checks: ReadinessCheck[];
   /** The required lines that aren't ready. */
   blocking: number;
+  /** Releases that didn't import and are tried again: told on Home's banner too. */
+  importFailures: number;
 }
 
 /** A step that ends at Deploy platform, for a var in apps/admin/wrangler.jsonc. */
@@ -155,7 +158,7 @@ const releaseCheck = (
         required: true,
         status: "blocked",
         words:
-          "No release is imported yet. CI publishes one for every merge to main, and the admin imports it within a minute or two.",
+          "No release is imported yet. CI publishes a release for most merges to main, a few minutes after the merge, and the admin imports it at once; a merge main moves past before it's published goes out in the next release.",
         link: "releases",
       }
     : {
@@ -355,8 +358,9 @@ const composioCheck = async (
 /** The checklist, as this admin stands now. */
 const readinessOf = async (envOf: Env): Promise<Readiness> => {
   const db = adminDatabase(envOf.DB);
-  const [[imported], newestId, missing] = await Promise.all([
+  const [[imported], failed, newestId, missing] = await Promise.all([
     db.select({ n: count() }).from(releases),
+    importFailures(db),
     newestRelease(envOf),
     missingSecrets(envOf, requiredSecrets),
   ]);
@@ -378,6 +382,7 @@ const readinessOf = async (envOf: Env): Promise<Readiness> => {
     blocking: checks.filter(
       ({ required, status }) => required && status !== "ready"
     ).length,
+    importFailures: failed.length,
   };
 };
 

@@ -305,15 +305,13 @@ const byOrder = (a: Organization, b: Organization): number =>
   Number(a.group === "late") - Number(b.group === "late") || bySize(a, b);
 
 /**
- * Whether `organization` waits for a deploy and may start one in this
- * pass, at `now`: one whose last deploy failed for the platform's fault
- * is tried again.
+ * Whether `organization` waits for a deploy, its window aside: one whose
+ * last deploy failed for the platform's fault is tried again.
  */
-const isWaiting = (
+const isDueOutside = (
   organization: Organization,
   releases: ChannelReleases,
-  skip: ReadonlySet<string>,
-  now: Date
+  skip: ReadonlySet<string>
 ): boolean => {
   const state = stateOf(organization, releases);
   return (
@@ -321,17 +319,46 @@ const isWaiting = (
     (state === "waiting" ||
       (state === "failed" &&
         isPlatformFault(organization.deploy?.error ?? null) &&
-        !isSetAside(organization))) &&
-    isAdmissible(organization, targetOf(organization, releases), now)
+        !isSetAside(organization)))
   );
 };
 
 /**
- * `rollout`'s organizations to start at `now`, in order: those following
- * its channel that run another release, none of their runs out, and that
- * didn't fail on it themselves.
+ * Whether `organization` waits for a deploy and may start one in this
+ * pass, at `now`: due (`isDueOutside`), and its window lets it.
  */
-const queueOf = (
+const isWaiting = (
+  organization: Organization,
+  releases: ChannelReleases,
+  skip: ReadonlySet<string>,
+  now: Date
+): boolean =>
+  isDueOutside(organization, releases, skip) &&
+  isAdmissible(organization, targetOf(organization, releases), now);
+
+/**
+ * Whether `rollout` takes `organization`, its window aside: it follows
+ * its channel and runs another release, none of its runs out, and it
+ * didn't fail on it itself (one that failed for another rollout is tried
+ * again).
+ */
+const inQueue = (
+  organization: Organization,
+  rollout: Rollout,
+  skip: ReadonlySet<string>
+): boolean =>
+  follows(organization, rollout.channel) &&
+  organization.running !== rollout.releaseId &&
+  organization.deploy?.status !== "deploying" &&
+  !failedOn(organization, rollout) &&
+  !isSetAside(organization) &&
+  !skip.has(organization.id);
+
+/**
+ * `rollout`'s organizations to start at `now`, in order: those it takes
+ * (`inQueue`) whose window lets them.
+ */
+export const queueOf = (
   rollout: Rollout,
   organizations: readonly Organization[],
   skip: ReadonlySet<string>,
@@ -340,12 +367,7 @@ const queueOf = (
   organizations
     .filter(
       (organization) =>
-        follows(organization, rollout.channel) &&
-        organization.running !== rollout.releaseId &&
-        organization.deploy?.status !== "deploying" &&
-        !failedOn(organization, rollout) &&
-        !isSetAside(organization) &&
-        !skip.has(organization.id) &&
+        inQueue(organization, rollout, skip) &&
         isAdmissible(organization, rollout.releaseId, now)
     )
     .toSorted(byOrder);
@@ -364,6 +386,87 @@ const isOutsideRollouts = (
   organization.pinnedReleaseId !== null ||
   organization.running === targetOf(organization, releases) ||
   current.get(organization.channel)?.status === "done";
+
+/** Each channel's current rollout, as `rollouts` lists them. */
+export const currentOf = (
+  rollouts: readonly Rollout[]
+): Map<Channel, Rollout> =>
+  new Map(rollouts.map((rollout) => [rollout.channel, rollout]));
+
+/**
+ * The release the pass starts a run of for `organization` once its window
+ * and a slot let it: its running rollout's when that takes it, else its
+ * target when it waits outside any rollout; null when no pass starts one.
+ */
+const dueRelease = (
+  organization: Organization,
+  releases: ChannelReleases,
+  current: ReadonlyMap<Channel, Rollout>
+): string | null => {
+  const none = new Set<string>();
+  const rollout = current.get(organization.channel);
+  if (rollout?.status === "running" && inQueue(organization, rollout, none)) {
+    return rollout.releaseId;
+  }
+  return isDueOutside(organization, releases, none) &&
+    isOutsideRollouts(organization, releases, current)
+    ? targetOf(organization, releases)
+    : null;
+};
+
+/**
+ * Where an organization stands for the pass at a moment: the one
+ * classification the status rows and their counts read, built from the
+ * pass's own predicates, so a row never says what the pass won't do.
+ * - `deploying`: a run of it is out.
+ * - `waiting`: the pass starts it once a slot lets it.
+ * - `window`: the pass would, but its maintenance window is closed.
+ * - `held`: it waits, but no pass starts it now: its channel's rollout is
+ *   halted (or it has none yet). A platform fault's retry waits here too.
+ * - `failed`: its deploy of its target failed for the release, and the
+ *   pass leaves it to staff.
+ * - `set_aside`: after platform faults, until staff resume or retry it.
+ * - `up_to_date`, `no_release`: nothing to do.
+ */
+export type Standing =
+  | "deploying"
+  | "waiting"
+  | "window"
+  | "held"
+  | "failed"
+  | "set_aside"
+  | "up_to_date"
+  | "no_release";
+
+/** Where `organization` stands for the pass at `now`, its channels' rollouts `current` (`Standing`). */
+export const standingOf = (
+  organization: Organization,
+  releases: ChannelReleases,
+  current: ReadonlyMap<Channel, Rollout>,
+  now: Date
+): Standing => {
+  const state = stateOf(organization, releases);
+  if (
+    state === "deploying" ||
+    state === "no_release" ||
+    state === "up_to_date"
+  ) {
+    return state;
+  }
+  const due = dueRelease(organization, releases, current);
+  if (due !== null) {
+    return isAdmissible(organization, due, now) ? "waiting" : "window";
+  }
+  if (isSetAside(organization)) {
+    return "set_aside";
+  }
+  // A platform fault is never the release's: it waits for the pass, held
+  // with the rest of its halted rollout, not for staff.
+  return state === "failed" &&
+    !isPlatformFault(organization.deploy?.error ?? null)
+    ? "failed"
+    : "held";
+};
 
 /**
  * How many more runs the budget lets start beside `inFlight`, every run
@@ -387,9 +490,7 @@ const budgetRoom = (budget: Budget, inFlight: number): number => {
 export const planPass = (facts: PassFacts): PassPlan => {
   const { organizations, releases, budget, now } = facts;
   const skip = facts.skip ?? new Set<string>();
-  const current = new Map(
-    facts.rollouts.map((rollout) => [rollout.channel, rollout])
-  );
+  const current = currentOf(facts.rollouts);
   const counts = new Map<string, RolloutCounts>();
   const halt: string[] = [];
   const done: string[] = [];

@@ -922,11 +922,8 @@ export const deployOutsideWindow = async (
   // On its release already, it may still need a deploy: the shared
   // secrets it was given are behind Secrets Store's (a rotation, a leaked
   // secret revoked), which can't wait a week for its window.
-  if (
-    running.length === 1 &&
-    running[0]?.releaseId === releaseId &&
-    !(await secretsBehindOf(env, db, clientId))
-  ) {
+  const onRelease = running.length === 1 && running[0]?.releaseId === releaseId;
+  if (onRelease && !(await secretsBehindOf(env, db, clientId))) {
     throw new RolloutError("up_to_date", `${clientId} runs ${releaseId}`);
   }
   await actIfChanged(
@@ -953,6 +950,26 @@ export const deployOutsideWindow = async (
           )
         )
       ),
-    { action: "client.outside_window", clientId, target: releaseId }
+    { action: "client.outside_window", clientId, target: releaseId },
+    // On Stable, it changes when Stable's organization runs what: told.
+    client.channel === "stable"
+      ? [
+          noticeAlert(
+            db,
+            {
+              kind: "stable_change",
+              changeId: crypto.randomUUID(),
+              change: {
+                action: "client.outside_window",
+                clientId,
+                releaseId,
+                redeploy: onRelease,
+              },
+              by: staff.email,
+            },
+            now
+          ),
+        ]
+      : []
   );
 };
