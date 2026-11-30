@@ -64,6 +64,19 @@ export const checkpoints = sqliteTable(
      * nothing older, and nothing older is kept.
      */
     published: integer({ mode: "boolean" }).notNull().default(false),
+    /**
+     * Whether it is the draft as it was before a publish made elsewhere set
+     * some of its changes aside (`setAside`): kept past every publish, so
+     * the person loses nothing, until they discard it or the draft is
+     * erased.
+     */
+    kept: integer({ mode: "boolean" }).notNull().default(false),
+    /**
+     * The paths (and `definition`, for the data model) a publish made
+     * elsewhere changed as this draft did, whose live content the draft
+     * took in place of its own (draft-store.ts, the fence); null for none.
+     */
+    setAside: text("set_aside", { mode: "json" }).$type<string[]>(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     /**
      * The key of the change that kept it, and the SHA-256 of what that

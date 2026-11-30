@@ -256,12 +256,11 @@ const publishedAsIs = async (
   version: number
 ): Promise<LiveVersion> => {
   const { subject, live, object } = drafted;
+  // One key for every try: a try whose answer was lost is answered as the
+  // claim it made, never a second one.
+  const key = crypto.randomUUID();
   const claimed = await callDraft(
-    async () =>
-      await object().claim(live, whoOf(by), {
-        over: revision,
-        key: crypto.randomUUID(),
-      })
+    async () => await object().claim(live, whoOf(by), { over: revision, key })
   );
   const steps = kinds[subject.kind];
   if (!claimed && (await steps.currentVersion(env, subject.id)) !== version) {

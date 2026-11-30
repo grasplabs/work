@@ -60,6 +60,8 @@ const point = (
   restoredFrom: null,
   discarded: false,
   published: false,
+  kept: false,
+  setAside: [],
   createdAt: "2026-11-09T10:00:00.000Z",
   touched: [],
   changes: 1,
@@ -440,6 +442,21 @@ describe("An App's History", () => {
       restore: 2,
       undo: undefined,
     });
+  });
+
+  it("lists no checkpoint that changes nothing against the one before it, a copy of it", async () => {
+    // A chat that made the App kept the draft as it was: a copy.
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["src/routes/index.tsx"],
+      history: [point(5, { chatId: "chat-ann", touched: [] }), ...points],
+    });
+    await shown(session, person("user-owner", "builder"));
+
+    expect(titles("draft-unpublished")).toStrictEqual([
+      "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.tsNow",
+      "Ben edited it · src/routes/index.tsx",
+    ]);
   });
 
   it("lists a change after a discard as the draft now, the checkpoints before the discard after it", async () => {

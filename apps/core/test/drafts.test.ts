@@ -1,3 +1,4 @@
+import { definitionText } from "@grasp-os/runtime/definition";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
@@ -19,8 +20,8 @@ import { appPreview } from "../src/durable-objects.ts";
 import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";
 import type { FilesGate } from "./agent-builds-harness.ts";
-import { testApp } from "./app-definitions.ts";
-import type { TestApp } from "./app-definitions.ts";
+import { changesOf, testApp, withFiles } from "./app-definitions.ts";
+import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { agentWriting, chatWriting } from "./draft-writers.ts";
@@ -397,11 +398,11 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         chatId: chat.chatId,
         callId: "call-turn-1",
       },
-      // Its three writes' contents kept until the next discard or publish
-      // drops those no checkpoint holds (draft-store.ts).
+      // Its three writes amend one checkpoint: what each wrote over goes
+      // as it is written over, nothing else holding it (draft-store.ts).
       afterFirst: {
         checkpoints: 1,
-        blobs: 3,
+        blobs: 1,
       },
       restored: {
         number: 5,
@@ -708,6 +709,160 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       kept: { checkpoints: 1, blobs: 1 },
       // The chat still among those that worked on it.
       worked: [expect.objectContaining({ kind: "app", id: app })],
+    });
+  });
+
+  it("keeps what went live where a publish made elsewhere changed a file the draft changed too, the draft as it was kept to restore", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "src/routes/index.tsx": desk("Mine"),
+      "notes.md": "Notes\n",
+    });
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const files = await builder.api.drafts.files(subject);
+    const { changed } = await builder.api.drafts.get(subject);
+    const points = await builder.api.drafts.checkpoints(subject);
+    const { listed } = listedCheckpoints(points);
+    const kept = listed.find((point) => point.kept);
+    const [carried] = points;
+    await builder.api.drafts.restore(
+      subject,
+      kept?.number ?? 0,
+      await revisionOf(app)
+    );
+    const restored = await builder.api.drafts.files(subject);
+
+    expect({
+      page: files["src/routes/index.tsx"]?.includes("Theirs"),
+      changed,
+      setAside: carried?.setAside,
+      listed: listed.map((point) => ({
+        published: point.published,
+        kept: point.kept,
+      })),
+      restored: restored["src/routes/index.tsx"]?.includes("Mine"),
+    }).toStrictEqual({
+      // What went live stays; the draft's own other change is carried.
+      page: true,
+      changed: ["notes.md"],
+      setAside: ["src/routes/index.tsx"],
+      listed: [
+        { published: true, kept: false },
+        { published: false, kept: true },
+      ],
+      // Nothing lost: the draft as it was, restored.
+      restored: true,
+    });
+  });
+
+  it("keeps the data model that went live where a publish made elsewhere changed it as the draft did", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const withField = (field: string): TestApp =>
+      testApp(
+        {
+          name: "Desk",
+          tables: {
+            notes: {
+              fields: {
+                title: "v.string().min(1).max(200)",
+                [field]: "v.boolean().optional()",
+              },
+              access: { read: "appMembers", write: "appMembers" },
+            },
+          },
+        },
+        deskFiles("Released").files
+      );
+    const drafted = await appDraftedAt(env, app);
+    await writeToObject(drafted, await builder.api.whoami(), {
+      revision: await revisionOf(app),
+      changes: {},
+      definition: definitionText(withField("due").definition),
+      detail: {},
+    });
+    const { version } = await commitApp(builder.api, app, withField("done"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const draft = await draftOf(env, app);
+    const [carried] = await builder.api.drafts.checkpoints({
+      kind: "app",
+      id: app,
+    });
+
+    expect({
+      definition: draft.definition,
+      setAside: carried?.setAside,
+    }).toStrictEqual({ definition: null, setAside: ["definition"] });
+  });
+
+  it("keeps a file a publish made elsewhere edited, which the draft deleted, and one it deleted, which the draft edited", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const by = await builder.api.whoami();
+    const notes = (text: string) =>
+      withFiles(deskFiles("Released"), { "notes.md": text });
+    /** Commits `source` and makes it live, as a publish made elsewhere. */
+    const liveElsewhere = async (source: TestSource): Promise<void> => {
+      const { version } = await commitApp(builder.api, app, source);
+      await makeLive(env, by, app, version);
+    };
+    await liveElsewhere(notes("One\n"));
+    // The draft deletes it; the publish edits it.
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": null,
+    });
+    await liveElsewhere(notes("Two\n"));
+    const edited = await builder.api.drafts.files(subject);
+    // The draft edits it; the publish deletes it.
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Mine\n",
+    });
+    await liveElsewhere(changesOf(deskFiles("Released"), { "notes.md": null }));
+    const deleted = await builder.api.drafts.files(subject);
+    const [carried] = await builder.api.drafts.checkpoints(subject);
+
+    expect({
+      edited: edited["notes.md"],
+      deleted: deleted["notes.md"],
+      setAside: carried?.setAside,
+    }).toStrictEqual({
+      edited: "Two\n",
+      deleted: undefined,
+      setAside: ["notes.md"],
+    });
+  });
+
+  it("keeps at most a hundred checkpoints since the last publish, and only the contents they hold", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const drafted = await appDraftedAt(env, app);
+    const by = await builder.api.whoami();
+    for (let at = 0; at < 105; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await writeToObject(drafted, by, {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        revision: await revisionOf(app),
+        changes: { "notes.md": `Note ${at}\n` },
+        detail: {},
+      });
+    }
+
+    const points = await builder.api.drafts.checkpoints(subject);
+
+    expect({
+      kept: await keptRows(app),
+      newest: points[0]?.touched,
+    }).toStrictEqual({
+      // The newest hundred, the oldest five let go with their contents.
+      kept: { checkpoints: 100, blobs: 100 },
+      newest: ["notes.md"],
     });
   });
 

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5a338914-0611-4156-aaa4-bd44c3297405",
+  "id": "882c3722-341e-40a6-b4e4-0fa4e420e99c",
   "prevId": "77fec8ab-ed79-413a-a001-77b3d32ddec7",
   "tables": {
     "audit_outbox": {
@@ -248,6 +248,21 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "kept": {
+          "name": "kept",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "set_aside": {
+          "name": "set_aside",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

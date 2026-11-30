@@ -133,7 +133,7 @@ describe("a workflow's draft in its own object", () => {
     });
   });
 
-  it("carries the draft onto a version a Worker of the release before made live, a roll back of its own too, as the system's, nothing lost", async () => {
+  it("keeps what a Worker of the release before made live, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
@@ -151,13 +151,27 @@ describe("a workflow's draft in its own object", () => {
 
     const drafted = await workflowDrafted(env, ada, workflow.id);
     const draft = await draftOfObject(drafted);
-    const [carried] = await checkpointsOfObject(drafted);
+    const points = await checkpointsOfObject(drafted);
+    const [carried] = points;
+    const kept = points.find((point) => point.kept);
     const { source } = await workflowDraft(env, ada, workflow.id);
     const events = await allEvents(drafted.subject);
+    // The draft as it was, kept: restored, nothing lost.
+    await restoreInObject(
+      await workflowDrafted(env, ada, workflow.id),
+      ada,
+      { checkpoint: kept?.number ?? 0 },
+      draft.revision
+    );
+    const restored = await workflowDraft(env, ada, workflow.id);
 
     expect({
       draft: { base: draft.base, changed: draft.changed },
-      carried: { base: carried?.base, personId: carried?.personId },
+      carried: {
+        base: carried?.base,
+        personId: carried?.personId,
+        setAside: carried?.setAside,
+      },
       source,
       saved: events
         .filter(
@@ -166,12 +180,16 @@ describe("a workflow's draft in its own object", () => {
             target?.id === workflow.id &&
             detail.base === 1
         )
-        .map(({ actor }) => actor.type),
+        .map(({ actor, detail }) => [actor.type, detail.setAside]),
+      restored: restored.source,
     }).toStrictEqual({
-      draft: { base: 1, changed: ["workflow.json"] },
-      carried: { base: 1, personId: null },
-      source: mine,
-      saved: ["system"],
+      // Its definition went back as the draft changed it: what is live
+      // stays, the draft's own set aside.
+      draft: { base: 1, changed: [] },
+      carried: { base: 1, personId: null, setAside: ["workflow.json"] },
+      source: greetingOf(undefined, "v1"),
+      saved: [["system", "workflow.json"]],
+      restored: mine,
     });
   });
 
@@ -976,6 +994,22 @@ describe("a workflow's draft in its own object", () => {
         rowsOf(workflow.id, "blobs"),
       ])
     ).resolves.toStrictEqual([0, 0, 0]);
+  });
+
+  it("reads a draft never written for a caller of the release before, which names no version the workflow was made with", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    // Its first call keeps the draft's row, over nothing.
+    await draftOfObject(drafted);
+    const { madeWith: _none, ...before } = drafted.live;
+
+    const read = await draftWatch(env, drafted.subject).draft(before);
+
+    expect({ base: read.base, revision: read.revision }).toStrictEqual({
+      base: null,
+      revision: 0,
+    });
   });
 
   it("takes the central draft a release before kept of it with its workflow", async () => {

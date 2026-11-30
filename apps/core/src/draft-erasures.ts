@@ -31,7 +31,7 @@ interface Erasable {
     env: Env,
     limit: number
   ) => Promise<{ id: string; goneAt: Date | null; triedAt: Date | null }[]>;
-  /** Notes that the clock tried subject `id` now, and failed. */
+  /** Notes that the clock tries subject `id` now. */
   tried: (env: Env, id: string) => Promise<void>;
 }
 
@@ -151,12 +151,14 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
     // oxlint-disable-next-line no-await-in-loop -- one kind at a time
     const owed = await erasable[kind].owed(env, draftErasuresPerSweep);
     for (const { id, goneAt, triedAt } of owed) {
+      // Noted as tried first: one whose erasure hangs past the clock's
+      // time goes to the back of the line all the same.
+      // oxlint-disable-next-line no-await-in-loop -- one object at a time
+      await erasable[kind].tried(env, id);
       try {
         // oxlint-disable-next-line no-await-in-loop -- one object at a time
         await eraseDraft(env, kind, id);
       } catch (error) {
-        // oxlint-disable-next-line no-await-in-loop -- one object at a time
-        await erasable[kind].tried(env, id);
         const fields = { kind, id, ...errorFields(error) };
         if (
           triedAt !== null &&

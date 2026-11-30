@@ -7,6 +7,9 @@ CREATE TABLE `chats` (
 --> statement-breakpoint
 ALTER TABLE `checkpoints` ADD `discard` integer DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `checkpoints` ADD `published` integer DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE `checkpoints` ADD `kept` integer DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE `checkpoints` ADD `set_aside` text;
+--> statement-breakpoint
 -- The checkpoints the store kept itself, the only ones with no change
 -- key, are each the fence moving the draft onto a version gone live: the
 -- draft as a publish left it.
