@@ -1137,6 +1137,14 @@ export const apps = sqliteTable(
       personId: string;
       actor: AuditActor;
     }>(),
+    /**
+     * When its draft's object was erased after its removal
+     * (draft-erasures.ts); null while that is owed, or for an App not
+     * removed.
+     */
+    draftErasedAt: timestamp("draft_erased_at"),
+    /** When the clock last tried and failed to erase it: the others go first. */
+    draftEraseTriedAt: timestamp("draft_erase_tried_at"),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -1674,6 +1682,20 @@ export const draftBlobs = sqliteTable(
     }),
   ]
 );
+
+/**
+ * RELEASE WINDOW (contract: the release that drops them): the central
+ * draft tables, which nothing reads since drafts live in their subject's
+ * object (draft-store.ts). A deleted workflow's or removed App's rows go
+ * with it until then, as a release before may have written them.
+ */
+export const centralDraftTables = [
+  drafts,
+  draftFiles,
+  draftCheckpoints,
+  draftCheckpointFiles,
+  draftBlobs,
+] as const;
 
 /**
  * The sealed release of an App version of spec 8's layout (spec 16;
@@ -4878,8 +4900,8 @@ export const workflowResources = sqliteTable(
     }>(),
     /**
      * When its draft's object was erased after its deletion
-     * (workflow-resources.ts, `eraseDeletedDrafts`); null while that is
-     * owed, or for a live workflow.
+     * (draft-erasures.ts); null while that is owed, or for a live
+     * workflow.
      */
     draftErasedAt: timestamp("draft_erased_at"),
     /** When the clock last tried and failed to erase it: the others go first. */

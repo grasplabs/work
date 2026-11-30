@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeFor } from "../src/alarms.ts";
+import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import type { DraftChange, Writer } from "../src/draft-store.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import type { Drafted } from "../src/object-drafts.ts";
@@ -28,7 +29,6 @@ import {
 import {
   createWorkflowResource,
   deleteWorkflowResource,
-  eraseDeletedDrafts,
   workflowKind,
 } from "../src/workflow-resources.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
@@ -133,7 +133,7 @@ describe("a workflow's draft in its own object", () => {
     });
   });
 
-  it("carries the draft onto a version a Worker of the release before made live, a roll back of its own too, as the system's, nothing lost", async () => {
+  it("keeps what a Worker of the release before made live, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
     await saved(ada, workflow.id, greetingOf(undefined, "v2"));
@@ -151,13 +151,27 @@ describe("a workflow's draft in its own object", () => {
 
     const drafted = await workflowDrafted(env, ada, workflow.id);
     const draft = await draftOfObject(drafted);
-    const [carried] = await checkpointsOfObject(drafted);
+    const points = await checkpointsOfObject(drafted);
+    const [carried] = points;
+    const kept = points.find((point) => point.kept);
     const { source } = await workflowDraft(env, ada, workflow.id);
     const events = await allEvents(drafted.subject);
+    // The draft as it was, kept: restored, nothing lost.
+    await restoreInObject(
+      await workflowDrafted(env, ada, workflow.id),
+      ada,
+      { checkpoint: kept?.number ?? 0 },
+      draft.revision
+    );
+    const restored = await workflowDraft(env, ada, workflow.id);
 
     expect({
       draft: { base: draft.base, changed: draft.changed },
-      carried: { base: carried?.base, personId: carried?.personId },
+      carried: {
+        base: carried?.base,
+        personId: carried?.personId,
+        setAside: carried?.setAside,
+      },
       source,
       saved: events
         .filter(
@@ -166,12 +180,16 @@ describe("a workflow's draft in its own object", () => {
             target?.id === workflow.id &&
             detail.base === 1
         )
-        .map(({ actor }) => actor.type),
+        .map(({ actor, detail }) => [actor.type, detail.setAside]),
+      restored: restored.source,
     }).toStrictEqual({
-      draft: { base: 1, changed: ["workflow.json"] },
-      carried: { base: 1, personId: null },
-      source: mine,
-      saved: ["system"],
+      // Its definition went back as the draft changed it: what is live
+      // stays, the draft's own set aside.
+      draft: { base: 1, changed: [] },
+      carried: { base: 1, personId: null, setAside: ["workflow.json"] },
+      source: greetingOf(undefined, "v1"),
+      saved: [["system", "workflow.json"]],
+      restored: mine,
     });
   });
 
@@ -593,9 +611,12 @@ describe("a workflow's draft in its own object", () => {
       changes: { "workflow.json": greetingOf(undefined, "First") },
       chat,
     });
-    await runInDurableObject(drafted.object(), (_object, state) => {
-      state.abort("Restarted by the test");
-    }).catch(() => {
+    await runInDurableObject(
+      draftWatch(env, drafted.subject),
+      (_object, state) => {
+        state.abort("Restarted by the test");
+      }
+    ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
     await writeToObject(drafted, ada, {
@@ -975,6 +996,44 @@ describe("a workflow's draft in its own object", () => {
     ).resolves.toStrictEqual([0, 0, 0]);
   });
 
+  it("reads a draft never written for a caller of the release before, which names no version the workflow was made with", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const drafted = await workflowDrafted(env, ada, workflow.id);
+    // Its first call keeps the draft's row, over nothing.
+    await draftOfObject(drafted);
+    const { madeWith: _none, ...before } = drafted.live;
+
+    const read = await draftWatch(env, drafted.subject).draft(before);
+
+    expect({ base: read.base, revision: read.revision }).toStrictEqual({
+      base: null,
+      revision: 0,
+    });
+  });
+
+  it("takes the central draft a release before kept of it with its workflow", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, NULL, 3, NULL, ?, ?)"
+      ).bind(workflow.id, Date.now(), ada.userId),
+      env.DB.prepare(
+        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', 'Secret default')"
+      ).bind(workflow.id),
+    ]);
+
+    await deleteWorkflowResource(env, ada, workflow.id);
+    const left = await env.DB.prepare(
+      "SELECT (SELECT count(*) FROM drafts WHERE subject_id = ?1) + (SELECT count(*) FROM draft_files WHERE subject_id = ?1) AS n"
+    )
+      .bind(workflow.id)
+      .first<{ n: number }>();
+
+    expect(left?.n).toBe(0);
+  });
+
   it("is erased by the clock when its erasure at the deletion failed", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
@@ -985,7 +1044,7 @@ describe("a workflow's draft in its own object", () => {
       workflow.id
     );
     const owed = await rowsOf(workflow.id, "checkpoints");
-    await eraseDeletedDrafts(env);
+    await eraseOwedDrafts(env);
     const erased = await env.DB.prepare(
       "SELECT draft_erased_at IS NOT NULL AS erased FROM workflow_resources WHERE id = ?"
     )
@@ -1011,23 +1070,6 @@ describe("a workflow's draft in its own object", () => {
     await expect(
       outcome(workflowDraft(lacking, ada, workflow.id))
     ).resolves.toBe("draft.unavailable");
-  });
-
-  it("leaves its revision where it is when a Worker of the release before tells it of one", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const { revision } = await saved(
-      ada,
-      workflow.id,
-      greetingOf(undefined, "Mine")
-    );
-    await draftWatch(env, { kind: "workflow", id: workflow.id }).revised(40);
-    const draft = await workflowDraft(env, ada, workflow.id);
-
-    expect({ revision: draft.revision, source: draft.source }).toStrictEqual({
-      revision,
-      source: greetingOf(undefined, "Mine"),
-    });
   });
 
   it("answers a publish whose batch landed but whose answer was lost as made, the draft emptied over it once", async () => {

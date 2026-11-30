@@ -20,9 +20,10 @@ import {
   appWebhookDeliveries,
   appWorkflowBindings,
   apps,
+  centralDraftTables,
   permissions,
 } from "./db/core/schema.ts";
-import { appPreview } from "./durable-objects.ts";
+import { eraseDraft } from "./draft-erasures.ts";
 import { withdrawnWith } from "./packages/approvals.ts";
 import { deletePreviewModules } from "./page-frame.ts";
 import { requireNotStaff } from "./sharing.ts";
@@ -113,6 +114,15 @@ const endedWith = (
 ) => {
   const gone = removedSql(appId);
   return [
+    // RELEASE WINDOW (contract: the release that drops these tables): a
+    // draft a Worker of a release before kept here goes with the App.
+    ...centralDraftTables.map((table) =>
+      db
+        .delete(table)
+        .where(
+          and(eq(table.subjectKind, "app"), eq(table.subjectId, appId), gone)
+        )
+    ),
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: revoker, revokedAt: now })
@@ -190,12 +200,17 @@ const afterRemoval = async (env: Env, appId: AppId): Promise<void> => {
   } catch (error) {
     log.warn("app.pictures_delete_failed", { appId, ...errorFields(error) });
   }
-  // Its preview's test data, which nobody builds any more, and what the
-  // preview kept (app-preview.ts).
+  // Its draft, its preview's test data, which nobody builds any more, and
+  // what the preview kept (app-preview.ts `discard`); the clock's when this
+  // fails (draft-erasures.ts).
   try {
-    await appPreview(env, appId).discard();
+    await eraseDraft(env, "app", appId);
   } catch (error) {
-    log.warn("app.preview_discard_failed", { appId, ...errorFields(error) });
+    log.warn("draft.unerased", {
+      kind: "app",
+      id: appId,
+      ...errorFields(error),
+    });
   }
   // Its preview's code, staged for its builders' frames (page-frame.ts).
   try {

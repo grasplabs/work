@@ -3,11 +3,11 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appKind } from "../src/apps.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
+import { saveDraft } from "../src/app-drafted.ts";
 import { newTeam } from "./admin-teams.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { revisionOf } from "./live-version.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -46,11 +46,9 @@ const writeDraft = async (
   const { id: chatId } = await startedChat(person, "App changes");
   const written = await saveDraft(
     env,
-    appKind,
-
     app,
-    await readDraft(env, { kind: "app", id: app }),
-    { changes, unchanged: [] },
+    await revisionOf(app),
+    { changes },
     await agentWriting(person, chatId)
   );
   return written.revision;

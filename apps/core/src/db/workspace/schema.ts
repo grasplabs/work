@@ -83,7 +83,7 @@ export const chats = sqliteTable(
     /**
      * Unused, dropped in a later release: the App a chat was bound to.
      * A chat's App or workflow is now the one it worked on, as the
-     * draft's checkpoints name it (`chatsWorkedOn` in drafts.ts).
+     * draft's checkpoints in its object name it (`chats`).
      */
     appId: text("app_id"),
     /**

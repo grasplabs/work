@@ -1,5 +1,5 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
-import { chatKeyOf } from "@grasp-os/shared/ids";
+import { appIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
 import type { AppId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -36,13 +36,28 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * Who follows an App's or workflow's draft (draft-watch.ts), named by its
- * subject: one per draft.
+ * A workflow's draft object (draft-watch.ts), named by its subject: its
+ * draft and the pages that follow it. One named for an App holds neither.
  */
 export const draftWatch = (
   env: Pick<Env, "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION">,
   { kind, id }: Subject
 ) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`${kind}:${id}`);
+
+/**
+ * The object whose pages follow `subject`'s draft (draft-followers.ts):
+ * an App's own (`appPreview`), a workflow's draft object.
+ */
+export const draftFollowed = (
+  env: Pick<
+    Env,
+    "APP_PREVIEWS" | "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION"
+  >,
+  subject: Subject
+): { fetch: (url: string, init: RequestInit) => Promise<Response> } =>
+  subject.kind === "app"
+    ? appPreview(env, appIdSchema.parse(subject.id))
+    : draftWatch(env, subject);
 
 /**
  * A chat's own object (chat-session.ts): its agent's turns, named by the

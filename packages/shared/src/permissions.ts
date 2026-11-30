@@ -284,7 +284,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
-  // Who follows an App's or workflow's draft (core's src/draft-watch.ts).
+  // A workflow's draft and the pages that follow it (core's src/draft-watch.ts).
   "DRAFT_WATCHES",
   "DURABLE_OBJECT_JURISDICTION",
   "EMAIL",

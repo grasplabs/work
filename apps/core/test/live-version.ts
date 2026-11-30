@@ -1,8 +1,10 @@
 import type { LiveVersion } from "@grasp-os/shared/drafts";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { env as testEnv } from "cloudflare:workers";
 
+import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
-import { draftOf, draftRevised } from "../src/drafts.ts";
 import { kinds, publish, restoreVersion } from "../src/publish.ts";
 
 /**
@@ -29,7 +31,9 @@ export const makeLive = async (
     basedOn,
     alongside: async () => await Promise.resolve([]),
   });
-  draftRevised(env, { kind: "app", id: app });
+  // The draft's object follows the version made live, as after a publish.
+  const drafted = await appDraftedAt(env, appIdSchema.parse(app));
+  await drafted.object().activated(drafted.live);
   return { subject: { kind: "app", id: app }, version, label };
 };
 
@@ -43,7 +47,7 @@ export const restoredAndPublished = async (
   app: string,
   version: number
 ): Promise<LiveVersion> => {
-  const { revision } = await draftOf(env, appKind, app);
+  const { revision } = await draftOf(env, app);
   const restored = await restoreVersion(
     env,
     appKind,
@@ -53,4 +57,10 @@ export const restoredAndPublished = async (
     revision
   );
   return await publish(env, appKind, by, app, restored.revision);
+};
+
+/** The revision App `app`'s draft is at now, as a write over it reads it. */
+export const revisionOf = async (app: string): Promise<number> => {
+  const { revision } = await draftOf(testEnv, app);
+  return revision;
 };

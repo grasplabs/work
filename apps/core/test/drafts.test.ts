@@ -1,25 +1,36 @@
+import { definitionText } from "@grasp-os/runtime/definition";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
+import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { appKind } from "../src/apps.ts";
+import {
+  appDrafted,
+  appDraftedAt,
+  draftOf,
+  saveDraft,
+} from "../src/app-drafted.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { testApp } from "./app-definitions.ts";
-import type { TestApp } from "./app-definitions.ts";
-import { release } from "./apps.ts";
+import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
+import { gatedFilesDuring } from "./agent-builds-harness.ts";
+import type { FilesGate } from "./agent-builds-harness.ts";
+import { changesOf, testApp, withFiles } from "./app-definitions.ts";
+import type { TestApp, TestSource } from "./app-definitions.ts";
+import { commitApp, release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { agentWriting, chatWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { loadFrame, modulePartsOf } from "./page-frames.ts";
 import type { Framed } from "./page-frames.ts";
 import { failure } from "./sealed-apps.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A draft is one per App, shared by every builder of the App and by the
@@ -120,14 +131,12 @@ const agentWrites = async (
   marker: string,
   revision?: number
 ): Promise<void> => {
-  const now = await readDraft(env, { kind: "app", id: app });
+  const now = await draftOf(env, app);
   await saveDraft(
     env,
-    appKind,
-
     app,
-    { ...now, base: 1, revision: revision ?? now.revision },
-    { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
+    { ...now, base: 1, revision: revision ?? now.revision }.revision,
+    { changes: { "src/routes/index.tsx": desk(marker) } },
     await chatWriting(person, chatId, { kind: "app", id: app }, turnId)
   );
   // The build of its preview the write starts (drafts.ts `preparePreview`),
@@ -137,24 +146,20 @@ const agentWrites = async (
 
 /** The revision `app`'s draft is at. */
 const revisionOf = async (app: AppId): Promise<number> => {
-  const { revision } = await readDraft(env, { kind: "app", id: app });
+  const { revision } = await draftOf(env, app);
   return revision;
 };
 
-/** How many rows of `app`'s checkpoints, their files and contents there are. */
+/** How many of `app`'s checkpoints and contents its object keeps. */
 const keptRows = async (app: AppId) =>
-  Object.fromEntries(
-    await Promise.all(
-      ["draft_checkpoints", "draft_checkpoint_files", "draft_blobs"].map(
-        async (table) => {
-          const row = await env.DB.prepare(
-            `SELECT count(*) AS n FROM ${table} WHERE subject_kind = 'app' AND subject_id = ?`
-          )
-            .bind(app)
-            .first<{ n: number }>();
-          return [table, row?.n ?? 0] as const;
-        }
-      )
+  await runInDurableObject(appPreview(env, app), (_object, state) =>
+    Object.fromEntries(
+      ["checkpoints", "blobs"].map((table) => [
+        table,
+        state.storage.sql
+          .exec<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)
+          .one().n,
+      ])
     )
   );
 
@@ -178,13 +183,13 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const theirs = { app, chatId: await chatOf(other) };
 
     await agentWrites(owner, mine, "turn-a1", "Mine");
-    const read = await readDraft(env, { kind: "app", id: app });
+    const read = await draftOf(env, app);
     await agentWrites(owner, mine, "turn-a2", "Mine again");
     // Their agent writes from what it read before: refused, nothing lost.
     const stale = await failure(async () => {
       await agentWrites(other, theirs, "turn-b1", "Theirs", read.revision);
     });
-    const afterStale = await readDraft(env, { kind: "app", id: app });
+    const afterStale = await draftOf(env, app);
     // It reads again, and writes over the draft as it is now.
     await agentWrites(other, theirs, "turn-b1", "Theirs");
     // Two writes from one read, at once: one lands, the other is refused.
@@ -204,8 +209,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     expect({
       stale,
       kept: afterStale.changes["src/routes/index.tsx"],
-      landed: both.filter((outcome) => outcome === "ok").length,
-      refused: both.filter((outcome) => outcome === "draft.conflict").length,
+      landed: both.filter((ended) => ended === "ok").length,
+      refused: both.filter((ended) => ended === "draft.conflict").length,
       revision: draft.revision,
       shared: seen,
       mine: mineWorked.map(({ id }) => id),
@@ -232,11 +237,9 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     ): Promise<void> => {
       await saveDraft(
         env,
-        appKind,
-
         app,
-        await readDraft(env, { kind: "app", id: app }),
-        { changes, unchanged: [] },
+        await revisionOf(app),
+        { changes },
         await agentWriting(builder, chatId, { turnId })
       );
     };
@@ -269,8 +272,9 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         {
           number: 3,
           touched: ["src/routes/about.tsx", "src/routes/index.tsx"],
-          // Its deletion of about.tsx is a change too.
-          changes: 2,
+          // about.tsx deleted again is no change over the base, which
+          // hasn't it: one change left.
+          changes: 1,
         },
         { number: 2, touched: ["src/routes/about.tsx"], changes: 2 },
         { number: 1, touched: ["src/routes/index.tsx"], changes: 1 },
@@ -293,13 +297,10 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- one turn after the other
       await saveDraft(
         env,
-        appKind,
-
         app,
         // oxlint-disable-next-line no-await-in-loop -- read as each turn writes
-        await readDraft(env, { kind: "app", id: app }),
-        { changes, unchanged: [] },
-        // oxlint-disable-next-line no-await-in-loop -- as each turn writes
+        await revisionOf(app),
+        { changes }, // oxlint-disable-next-line no-await-in-loop -- as each turn writes
         await agentWriting(builder, chatId, { turnId: `turn-${turn}` })
       );
     }
@@ -397,10 +398,11 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         chatId: chat.chatId,
         callId: "call-turn-1",
       },
+      // Its three writes amend one checkpoint: what each wrote over goes
+      // as it is written over, nothing else holding it (draft-store.ts).
       afterFirst: {
-        draft_checkpoints: 1,
-        draft_checkpoint_files: 1,
-        draft_blobs: 1,
+        checkpoints: 1,
+        blobs: 1,
       },
       restored: {
         number: 5,
@@ -518,7 +520,10 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         changed: discarded.changed,
         revision: discarded.revision,
       },
-      pointsKept: after.slice(1),
+      // The restore's, then the discard's own (an empty checkpoint), then
+      // every one before it, kept.
+      discardPoint: after[1]?.changes,
+      pointsKept: after.slice(2),
       stale,
       restored: restored.restoredFrom,
       back: { changed: back.changed, revision: back.revision },
@@ -533,11 +538,519 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     }).toStrictEqual({
       staleDiscard: "draft.conflict",
       discarded: { changed: [], revision: revision + 1 },
+      discardPoint: 0,
       pointsKept: before,
       stale: "draft.conflict",
       restored: 2,
       back: { changed: ["src/routes/index.tsx"], revision: revision + 2 },
       audited: [builder.userId],
+    });
+  });
+
+  it("lists in History the checkpoints from before a discard, each restoring its content, until a publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts } = builder.api;
+    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
+    await drafts.write(subject, await revisionOf(app), page("One"));
+    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.discard(subject, await revisionOf(app));
+    const listed = listedCheckpoints(await drafts.checkpoints(subject));
+    const [two, one] = listed.listed;
+    if (one === undefined || two === undefined) {
+      throw new Error("A checkpoint before the discard isn't listed");
+    }
+
+    await drafts.restore(subject, one.number, await revisionOf(app));
+    const restored = await drafts.files(subject);
+    const published = await drafts.publish(subject, await revisionOf(app));
+    const after = listedCheckpoints(await drafts.checkpoints(subject));
+
+    expect({
+      listed: listed.listed.map(({ changes, discarded }) => ({
+        changes,
+        discarded,
+      })),
+      // The first write's page, as the write formatted it.
+      restored: restored["src/routes/index.tsx"]?.includes("<main>One:"),
+      published: published.version,
+      after,
+    }).toStrictEqual({
+      listed: [
+        { changes: 1, discarded: false },
+        { changes: 1, discarded: false },
+      ],
+      restored: true,
+      published: 2,
+      after: { listed: [], complete: true },
+    });
+  });
+
+  it("reads one file alone, from the draft's changes or its base, and says which paths there are for one it hasn't", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Notes\n",
+      "src/routes/index.tsx": null,
+    });
+    const drafted = await appDraftedAt(env, app);
+    const whole = await builder.api.drafts.files(subject);
+    const revision = await revisionOf(app);
+
+    const [changed, based, deleted, missing] = await Promise.all(
+      ["notes.md", "server/notes.ts", "src/routes/index.tsx", "nope.ts"].map(
+        async (path) => await fileOfObject(drafted, path)
+      )
+    );
+
+    expect({ changed, based, deleted, missing }).toStrictEqual({
+      changed: {
+        revision,
+        content: "Notes\n",
+        changed: true,
+        paths: null,
+      },
+      based: {
+        revision,
+        content: whole["server/notes.ts"],
+        changed: false,
+        paths: null,
+      },
+      deleted: {
+        revision,
+        content: null,
+        changed: true,
+        paths: Object.keys(whole).toSorted(),
+      },
+      missing: {
+        revision,
+        content: null,
+        changed: false,
+        paths: Object.keys(whole).toSorted(),
+      },
+    });
+  });
+
+  it("lists in History, past a restore of the version it is over and a write back to its base, every change since the publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts, versions } = builder.api;
+    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
+    await drafts.write(subject, await revisionOf(app), page("One"));
+    await drafts.write(subject, await revisionOf(app), page("Two"));
+    // Back to the version live: the usual way to throw changes away.
+    await versions.restore(subject, 1, await revisionOf(app));
+    const afterRestore = listedCheckpoints(await drafts.checkpoints(subject));
+    await drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Notes\n",
+    });
+    // A write that takes the draft back to its base.
+    await drafts.write(subject, await revisionOf(app), { "notes.md": null });
+    const afterUndo = listedCheckpoints(await drafts.checkpoints(subject));
+    const { changed } = await drafts.get(subject);
+
+    expect({
+      afterRestore: afterRestore.listed.length,
+      afterUndo: afterUndo.listed.map(({ touched }) => touched),
+      changed,
+    }).toStrictEqual({
+      afterRestore: 2,
+      afterUndo: [
+        ["notes.md"],
+        ["src/routes/index.tsx"],
+        ["src/routes/index.tsx"],
+      ],
+      changed: [],
+    });
+  });
+
+  it("carries onto a version published elsewhere only what the draft itself changed, lists nothing published, and lets go of the checkpoints before it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const chatId = await chatOf(builder);
+    // The chat's agent's change, a file the other publish never touches.
+    await saveDraft(
+      env,
+      app,
+      await revisionOf(app),
+      { changes: { "notes.md": "Notes\n" } },
+      await chatWriting(builder, chatId, subject, "turn-1")
+    );
+    // Another publish, as a Worker of the release before makes one: a
+    // version whose page says something else, never this draft's.
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const draft = await builder.api.drafts.get(subject);
+    const files = await builder.api.drafts.files(subject);
+    const listed = listedCheckpoints(
+      await builder.api.drafts.checkpoints(subject)
+    );
+
+    expect({
+      draft: { base: draft.base, changed: draft.changed },
+      // Theirs as published: never changed back to the page before.
+      page: files["src/routes/index.tsx"]?.includes("Theirs"),
+      listed: listed.listed.map(({ published, changes }) => ({
+        published,
+        changes,
+      })),
+      kept: await keptRows(app),
+      worked: await builder.api.chats.worked(chatId),
+    }).toStrictEqual({
+      draft: { base: version, changed: ["notes.md"] },
+      page: true,
+      // The draft carried onto it, the draft now; nothing older.
+      listed: [{ published: true, changes: 1 }],
+      kept: { checkpoints: 1, blobs: 1 },
+      // The chat still among those that worked on it.
+      worked: [expect.objectContaining({ kind: "app", id: app })],
+    });
+  });
+
+  it("keeps what went live where a publish made elsewhere changed a file the draft changed too, the draft as it was kept to restore", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "src/routes/index.tsx": desk("Mine"),
+      "notes.md": "Notes\n",
+    });
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const files = await builder.api.drafts.files(subject);
+    const { changed } = await builder.api.drafts.get(subject);
+    const points = await builder.api.drafts.checkpoints(subject);
+    const { listed } = listedCheckpoints(points);
+    const kept = listed.find((point) => point.kept);
+    const [carried] = points;
+    await builder.api.drafts.restore(
+      subject,
+      kept?.number ?? 0,
+      await revisionOf(app)
+    );
+    const restored = await builder.api.drafts.files(subject);
+
+    expect({
+      page: files["src/routes/index.tsx"]?.includes("Theirs"),
+      changed,
+      setAside: carried?.setAside,
+      listed: listed.map((point) => ({
+        published: point.published,
+        kept: point.kept,
+      })),
+      restored: restored["src/routes/index.tsx"]?.includes("Mine"),
+    }).toStrictEqual({
+      // What went live stays; the draft's own other change is carried.
+      page: true,
+      changed: ["notes.md"],
+      setAside: ["src/routes/index.tsx"],
+      listed: [
+        { published: true, kept: false },
+        { published: false, kept: true },
+      ],
+      // Nothing lost: the draft as it was, restored.
+      restored: true,
+    });
+  });
+
+  it("keeps the data model that went live where a publish made elsewhere changed it as the draft did", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const withField = (field: string): TestApp =>
+      testApp(
+        {
+          name: "Desk",
+          tables: {
+            notes: {
+              fields: {
+                title: "v.string().min(1).max(200)",
+                [field]: "v.boolean().optional()",
+              },
+              access: { read: "appMembers", write: "appMembers" },
+            },
+          },
+        },
+        deskFiles("Released").files
+      );
+    const drafted = await appDraftedAt(env, app);
+    await writeToObject(drafted, await builder.api.whoami(), {
+      revision: await revisionOf(app),
+      changes: {},
+      definition: definitionText(withField("due").definition),
+      detail: {},
+    });
+    const { version } = await commitApp(builder.api, app, withField("done"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+
+    const draft = await draftOf(env, app);
+    const [carried] = await builder.api.drafts.checkpoints({
+      kind: "app",
+      id: app,
+    });
+
+    expect({
+      definition: draft.definition,
+      setAside: carried?.setAside,
+    }).toStrictEqual({ definition: null, setAside: ["definition"] });
+  });
+
+  it("keeps a file a publish made elsewhere edited, which the draft deleted, and one it deleted, which the draft edited", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const by = await builder.api.whoami();
+    const notes = (text: string) =>
+      withFiles(deskFiles("Released"), { "notes.md": text });
+    /** Commits `source` and makes it live, as a publish made elsewhere. */
+    const liveElsewhere = async (source: TestSource): Promise<void> => {
+      const { version } = await commitApp(builder.api, app, source);
+      await makeLive(env, by, app, version);
+    };
+    await liveElsewhere(notes("One\n"));
+    // The draft deletes it; the publish edits it.
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": null,
+    });
+    await liveElsewhere(notes("Two\n"));
+    const edited = await builder.api.drafts.files(subject);
+    // The draft edits it; the publish deletes it.
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Mine\n",
+    });
+    await liveElsewhere(changesOf(deskFiles("Released"), { "notes.md": null }));
+    const deleted = await builder.api.drafts.files(subject);
+    const [carried] = await builder.api.drafts.checkpoints(subject);
+
+    expect({
+      edited: edited["notes.md"],
+      deleted: deleted["notes.md"],
+      setAside: carried?.setAside,
+    }).toStrictEqual({
+      edited: "Two\n",
+      deleted: undefined,
+      setAside: ["notes.md"],
+    });
+  });
+
+  it("keeps at most a hundred checkpoints since the last publish, and only the contents they hold", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const drafted = await appDraftedAt(env, app);
+    const by = await builder.api.whoami();
+    for (let at = 0; at < 105; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await writeToObject(drafted, by, {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        revision: await revisionOf(app),
+        changes: { "notes.md": `Note ${at}\n` },
+        detail: {},
+      });
+    }
+
+    const points = await builder.api.drafts.checkpoints(subject);
+
+    expect({
+      kept: await keptRows(app),
+      newest: points[0]?.touched,
+    }).toStrictEqual({
+      // The newest hundred, the oldest five let go with their contents.
+      kept: { checkpoints: 100, blobs: 100 },
+      newest: ["notes.md"],
+    });
+  });
+
+  it("lists what a write after a discard changed against the discard, never against what was discarded", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts } = builder.api;
+    await drafts.write(subject, await revisionOf(app), { "a.md": "A\n" });
+    await drafts.discard(subject, await revisionOf(app));
+    await drafts.write(subject, await revisionOf(app), { "b.md": "B\n" });
+    const [onlyB] = await drafts.checkpoints(subject);
+    await drafts.discard(subject, await revisionOf(app));
+    // The same content as before the discard, written again.
+    await drafts.write(subject, await revisionOf(app), { "b.md": "B\n" });
+    const { listed } = listedCheckpoints(await drafts.checkpoints(subject));
+
+    expect({
+      onlyB: onlyB?.touched,
+      again: listed[0]?.touched,
+    }).toStrictEqual({ onlyB: ["b.md"], again: ["b.md"] });
+  });
+
+  it("reads the draft kept aside by a publish made elsewhere with the page that reaches that publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "src/routes/index.tsx": desk("Mine"),
+    });
+    const { version } = await commitApp(builder.api, app, deskFiles("Theirs"));
+    await makeLive(env, await builder.api.whoami(), app, version);
+    const drafted = await appDraftedAt(env, app);
+    const by = await builder.api.whoami();
+    // 49 more: the publish's checkpoint is the last of the first page.
+    for (let at = 0; at < 49; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await writeToObject(drafted, by, {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        revision: await revisionOf(app),
+        changes: { "notes.md": `Note ${at}\n` },
+        detail: {},
+      });
+    }
+
+    const page = await builder.api.drafts.checkpoints(subject);
+    const { listed, complete } = listedCheckpoints(page);
+
+    expect({
+      complete,
+      kept: listed.filter((point) => point.kept).length,
+    }).toStrictEqual({ complete: true, kept: 1 });
+  });
+
+  it("keeps the newest hundred chats of a workspace that worked on the draft", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const drafted = await appDraftedAt(env, app);
+    const workspaceId = personalWorkspaceId(builder.userId);
+    for (let at = 0; at <= 100; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await drafted.object().keepMade(
+        drafted.live,
+        {
+          personId: builder.userId,
+          actor: { type: "person", userId: builder.userId },
+          chat: {
+            workspaceId,
+            chatId: chatIdSchema.parse(`chat-${at}`),
+            turnId: null,
+            callId: null,
+          },
+          detail: {},
+        },
+        `made-${at}`
+      );
+    }
+
+    const chats = await drafted.object().chats(drafted.live, workspaceId);
+
+    expect({
+      count: chats.length,
+      newest: chats[0],
+      oldestGone: chats.includes("chat-0"),
+    }).toStrictEqual({ count: 100, newest: "chat-100", oldestGone: false });
+  });
+
+  it("lands a write let in just before an archive, as its last check allowed, and refuses the next at its check", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const by = await builder.api.whoami();
+    const { revision } = await draftOf(env, app);
+    // Checked last, then the App archived before the call reaches its
+    // object: the window decided on, which a write a moment earlier had.
+    const checked = await appDrafted(env, by, app, { writes: true });
+    await builder.api.apps.archive(app);
+
+    const late = await outcome(
+      writeToObject(checked, by, {
+        revision,
+        changes: { "notes.md": "Late\n" },
+        detail: {},
+      })
+    );
+    const next = await outcome(
+      saveDraft(
+        env,
+        app,
+        revision + 1,
+        { changes: { "notes.md": "Next\n" } },
+        {
+          by,
+          detail: {},
+        }
+      )
+    );
+    const { changes } = await draftOf(env, app);
+
+    expect({ late, next, changes }).toStrictEqual({
+      late: "ok",
+      next: "app.archived",
+      changes: { "notes.md": "Late\n" },
+    });
+  });
+
+  it("restores a version only for a builder still, checked again after the version's slow read", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await deskOf(owner);
+    const builder = await builderOf(owner, app);
+    const subject = { kind: "app", id: app } as const;
+    await owner.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Kept\n",
+    });
+    const revision = await revisionOf(app);
+    const gate: FilesGate = { reached: false, released: false };
+    let restored = "";
+    await gatedFilesDuring(
+      (key) => key.startsWith(`apps/${app}/trees/`),
+      gate,
+      async () => {
+        const restoring = outcome(
+          builder.api.versions.restore(subject, 1, revision)
+        );
+        await vi.waitFor(
+          () => {
+            expect(gate.reached).toBeTruthy();
+          },
+          { timeout: 15_000, interval: 20 }
+        );
+        await owner.api.apps.members.remove(app, {
+          type: "person",
+          id: builder.userId,
+        });
+        gate.released = true;
+        restored = await restoring;
+      }
+    );
+
+    const { changes } = await draftOf(env, app);
+
+    expect({ restored, changes }).toStrictEqual({
+      restored: "app.not_found",
+      changes: { "notes.md": "Kept\n" },
+    });
+  });
+
+  it("is erased with its App, and no write lands on it after", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Secret\n",
+    });
+    const { revision } = await draftOf(env, app);
+    await builder.api.apps.archive(app);
+    await builder.api.apps.remove(app);
+
+    const late = await outcome(
+      writeToObject(await appDraftedAt(env, app), await builder.api.whoami(), {
+        revision,
+        changes: { "notes.md": "Late\n" },
+        detail: {},
+      })
+    );
+
+    expect({ late, kept: await keptRows(app) }).toStrictEqual({
+      late: "draft.conflict",
+      kept: { checkpoints: 0, blobs: 0 },
     });
   });
 
@@ -592,42 +1105,36 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
-  it("commits nothing of a builder who stops building the App while they write, and records each write it commits as the writer's", async () => {
+  it("commits nothing of a builder taken off the App before their write is let in, and records each write it commits as the writer's", async () => {
     const owner = await signedInApi(idp, "builder");
     const app = await deskOf(owner);
     const builder = await builderOf(owner, app);
-    const chatId = await chatOf(builder);
-    const write = async (marker: string, admit?: () => Promise<void>) =>
+    const write = async (marker: string) =>
       await failure(async () => {
-        await saveDraft(
-          env,
-          appKind,
-
-          app,
-          await readDraft(env, { kind: "app", id: app }),
-          { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
-          await agentWriting(builder, chatId),
-          admit
+        await builder.api.drafts.write(
+          { kind: "app", id: app },
+          await revisionOf(app),
+          { "src/routes/index.tsx": desk(marker) }
         );
       });
 
     const kept = await write("Kept");
-    // Taken off the App's builders after the write was let in, before it
-    // commits.
-    const demoted = await write("Lost", async () => {
-      await owner.api.apps.members.add(app, {
-        type: "person",
-        id: builder.userId,
-        role: "user",
-      });
+    // Taken off the App's builders: checked last before each write is
+    // made (a write let in just before may still land, as it would a
+    // moment earlier).
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: builder.userId,
+      role: "user",
     });
-    const draft = await readDraft(env, { kind: "app", id: app });
+    const demoted = await write("Lost");
+    const draft = await draftOf(env, app);
     const events = await allEvents();
 
     expect({
       kept,
       demoted,
-      page: draft.changes["src/routes/index.tsx"],
+      page: draft.changes["src/routes/index.tsx"]?.includes("Kept"),
       revision: draft.revision,
       recorded: events
         .filter(
@@ -637,7 +1144,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     }).toMatchObject({
       kept: "ok",
       demoted: "role.forbidden",
-      page: desk("Kept"),
+      page: true,
       revision: 1,
       recorded: [
         { actor: { userId: builder.userId }, detail: { revision: 1 } },
@@ -687,18 +1194,18 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       personId: owner.userId,
     };
     const standing = await turnCheck(env, scope, "turn-1");
-
-    await owner.api.apps.archive(app);
-    await owner.api.apps.remove(app);
-    const removed = await turnCheck(env, scope, "turn-1");
-    const worked = await owner.api.chats.worked(chatId);
-    const listed = await owner.api.apps.list();
     // Both drafts at their revisions, in the order of their IDs, as the
     // check names them.
     const both = [app, other].toSorted();
     const bothAt = await Promise.all(
       both.map(async (id) => [id, await revisionOf(id)])
     );
+
+    await owner.api.apps.archive(app);
+    await owner.api.apps.remove(app);
+    const removed = await turnCheck(env, scope, "turn-1");
+    const worked = await owner.api.chats.worked(chatId);
+    const listed = await owner.api.apps.list();
 
     expect({
       standing: standing?.drafts,

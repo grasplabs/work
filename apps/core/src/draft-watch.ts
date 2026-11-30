@@ -1,96 +1,47 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { DurableObject } from "cloudflare:workers";
-import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
+import { DraftFollowers } from "./draft-followers.ts";
 import { DraftStore } from "./draft-store.ts";
 import type {
   DraftChange,
+  DraftFile,
   DraftFiles,
   DraftMeta,
+  DraftState,
   Live,
   Restored,
   Who,
   Writer,
 } from "./draft-store.ts";
-import {
-  acceptWatcher,
-  closeWatcher,
-  makeRoom,
-  personWatcherSchema,
-  sendFrame,
-  watchEnds,
-  watcherHandlers,
-  watchersOf,
-} from "./socket-watchers.ts";
+import { watcherHandlers } from "./socket-watchers.ts";
 import { workflowKind } from "./workflow-resources.ts";
 
-// A workflow's draft object, and who follows one App's or workflow's
-// draft (drafts.ts, drafts-rpc.ts): one object per subject, named
-// `kind:id`. A workflow's holds its draft itself (draft-store.ts), which
-// core calls having checked the caller (workflow-editor.ts); an App's
-// draft is still core's database's, and its object only tells its
-// followers. Each page that follows it is a
-// socket core's Worker opened to it (upstream.ts), which hibernates with
-// the object (socket-watchers.ts): a draft nobody writes costs nothing,
-// however many pages follow it. Every write tells it (`revised`), which
-// tells each, so every open page of the subject takes the write at once,
-// whoever made it. Core checks the caller builds the subject before it
-// follows, and again before each push reaches the page (drafts-rpc.ts).
-//
-// Each telling is numbered, and the latest kept: a socket opened after a
-// reset, or one opened late, names the last telling its page took and is
-// told the latest at once if it missed one, and never told one twice
-// (`told` is kept and read with nothing awaited between, so a telling
-// lands either before a socket is accepted, and is sent as it opens, or
-// after, and is sent to it live).
-//
-// A write never waits on its followers: the writer tells this object
-// without awaiting it (drafts.ts, `draftRevised`), and sending to a socket
-// never waits.
-//
-// Nobody fills it for the others: past `watchersPerPerson` of one person's
-// pages, their oldest stops following.
-
-/**
- * Most pages of one person's that follow one draft at once: a page past
- * it takes the place of their oldest.
- */
-const watchersPerPerson = 20;
-
-/** A follower's state, as its socket carries it through hibernation. */
-const followerSchema = personWatcherSchema;
-
-/**
- * A telling: its number, and the revision it told. What a follower's
- * socket is sent, and the latest one kept.
- */
-export const draftToldSchema = z.object({ seq: z.int(), revision: z.int() });
-
-type DraftTold = z.infer<typeof draftToldSchema>;
-
-/** Where the latest telling is kept. */
-const toldKey = "told";
+// A workflow's draft object, named `workflow:<id>`: it holds the
+// workflow's draft (draft-store.ts), which core calls having checked the
+// caller (workflow-editor.ts), and the pages that follow it
+// (draft-followers.ts), each told of every change the draft lands. An
+// App's draft and its followers are the App's own object's
+// (app-preview.ts).
 
 export class DraftWatch extends DurableObject<Env> {
   #draft: DraftStore | undefined;
+  readonly #followers = new DraftFollowers(this.ctx);
 
   /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
   #wake(): void {
     wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
 
-  /**
-   * The workflow's draft, opened at the first call that needs it: an
-   * App's object holds none.
-   */
+  /** The workflow's draft, opened at the first call that needs it. */
   #store(): DraftStore {
     const name = this.ctx.id.name ?? "";
     const kind = name.slice(0, name.indexOf(":"));
     const id = name.slice(name.indexOf(":") + 1);
     if (kind !== "workflow" || id === "") {
-      throw new Error("Only a workflow's draft object holds its draft.");
+      throw new Error("A draft object is a workflow's.");
     }
     if (this.#draft === undefined) {
       this.#draft = new DraftStore(
@@ -104,7 +55,7 @@ export class DraftWatch extends DurableObject<Env> {
             await workflowKind.versionDefinition(this.env, id, version),
         },
         (revision) => {
-          this.revised(revision);
+          this.#followers.tell(revision);
         },
         () => {
           this.#wake();
@@ -123,6 +74,26 @@ export class DraftWatch extends DurableObject<Env> {
 
   async files(live: Live): Promise<DraftFiles> {
     return await this.#store().files(live);
+  }
+
+  async file(live: Live, path: string): Promise<DraftFile> {
+    return await this.#store().file(live, path);
+  }
+
+  async state(live: Live): Promise<DraftState> {
+    return await this.#store().state(live);
+  }
+
+  async checkpointState(live: Live, number: number): Promise<DraftState> {
+    return await this.#store().checkpointState(live, number);
+  }
+
+  async claim(
+    live: Live,
+    by: Who,
+    claimed: { over: number; key: string }
+  ): Promise<boolean> {
+    return await this.#store().claim(live, by, claimed);
   }
 
   async write(
@@ -171,10 +142,7 @@ export class DraftWatch extends DurableObject<Env> {
    */
   async erase(): Promise<void> {
     await this.#store().erase();
-    this.ctx.storage.kv.delete(toldKey);
-    for (const { socket } of watchersOf(this.ctx, followerSchema)) {
-      closeWatcher(socket, watchEnds.gone, "The workflow is gone.");
-    }
+    this.#followers.end("The workflow is gone.");
   }
 
   /** Hands what the draft audited to the log, while any is left. */
@@ -182,53 +150,22 @@ export class DraftWatch extends DurableObject<Env> {
     await this.#store().drainAudit(loneNotesPerDrain);
   }
 
-  /** The latest telling, if there was one. */
-  #told(): DraftTold | undefined {
-    const told = draftToldSchema.safeParse(this.ctx.storage.kv.get(toldKey));
-    return told.success ? told.data : undefined;
-  }
-
   /**
-   * The draft was written (a chat's agent, a person's edit, a restore, a
-   * discard or a publish): every page that follows it hears
-   * of `revision`, the one it is at now. A workflow's own draft tells it
-   * after each change; core's Worker tells it of an App's, and a Worker
-   * of the release before of a workflow's too, whose pages then read the
-   * draft again and find it as it is here.
-   */
-  revised(revision: number): void {
-    const told = { seq: (this.#told()?.seq ?? 0) + 1, revision };
-    this.ctx.storage.kv.put(toldKey, told);
-    for (const { socket } of watchersOf(this.ctx, followerSchema)) {
-      sendFrame(socket, told);
-    }
-  }
-
-  /**
-   * A page of `person`'s follows the draft: core's Worker's socket, which
-   * names the last telling the page took (`after`, none for a page that
-   * just read the draft), and is told the latest at once if it is newer.
-   * Past `watchersPerPerson` of theirs, their oldest page stops following.
+   * A page of the person the request names follows the workflow's draft
+   * (draft-followers.ts): core's Worker's socket, once core checked they
+   * build it (drafts-rpc.ts).
    */
   override fetch(request: Request): Response {
-    const url = new URL(request.url);
-    const personId = url.searchParams.get("person");
-    const after = Number(url.searchParams.get("after") ?? "0");
-    if (
-      request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
-      personId === null ||
-      personId === "" ||
-      !Number.isSafeInteger(after)
-    ) {
-      return new Response(null, { status: 400 });
+    // RELEASE WINDOW (contract: the release after this one): an App's
+    // page a Worker of the release before still follows here is held,
+    // told nothing, so its follow neither fails, logging, nor ends to
+    // start again; nothing tells it, and what this object kept of the
+    // App's draft is never sent. An App's pages follow the App's own
+    // object (app-preview.ts).
+    if (!(this.ctx.id.name ?? "").startsWith("workflow:")) {
+      return this.#followers.follow(request, { told: false });
     }
-    makeRoom(watchersOf(this.ctx, followerSchema), personId, watchersPerPerson);
-    const { socket, response } = acceptWatcher(this.ctx, { personId });
-    const told = this.#told();
-    if (told !== undefined && told.seq > after) {
-      sendFrame(socket, told);
-    }
-    return response;
+    return this.#followers.follow(request);
   }
 
   // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler

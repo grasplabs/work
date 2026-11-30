@@ -19,6 +19,7 @@ import type {
   IndexUse,
 } from "@grasp-os/shared/data-model";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import type { Draft } from "@grasp-os/shared/drafts";
 import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -37,6 +38,7 @@ import {
   operationDetail,
   usesOf,
 } from "./app-definition.ts";
+import { draftOf } from "./app-drafted.ts";
 import { versionManifest } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
@@ -55,8 +57,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { draftRelease } from "./draft-runs.ts";
-import { draftOf, filesOf, nextLabel } from "./drafts.ts";
-import type { DraftState } from "./drafts.ts";
+import type { DraftState } from "./draft-store.ts";
+import { filesOf, nextLabel } from "./drafts.ts";
 import { buildAppCode, buildPages } from "./pages.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
 import { takesFile } from "./workflows/start-files.ts";
@@ -465,7 +467,7 @@ export const reviewChanges = async (
 ): Promise<AppReview> => {
   const found = await appFor(env, by, app, "builder");
   const { id, currentVersion } = found;
-  const draft = await draftOf(env, appKind, id);
+  const draft = await draftOf(env, id);
   const files = await filesOf(env, appKind, id, draft);
   const live = new Map(
     currentVersion === null
@@ -551,20 +553,19 @@ export const writeAppDraft = async (
   app: unknown,
   revision: number,
   input: unknown
-): Promise<string> => {
+): Promise<Draft> => {
   const found = await editableApp(env, by, app);
   const changes = appErrors.parse("app.invalid", fileChangesSchema, input);
-  const draft = await draftOf(env, appKind, found.id);
+  const draft = await draftOf(env, found.id);
   if (draft.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  await saveDraftChanges(
+  return await saveDraftChanges(
     env,
     { by, detail: { files: Object.keys(changes).length } },
     found,
     { draft, files: await filesOf(env, appKind, found.id, draft), changes }
   );
-  return found.id;
 };
 
 /**

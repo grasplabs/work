@@ -2136,6 +2136,13 @@
       "when": 1795975980621,
       "tag": "0304_draft_generations",
       "breakpoints": true
+    },
+    {
+      "idx": 305,
+      "version": "6",
+      "when": 1796016633043,
+      "tag": "0305_app_draft_erasures",
+      "breakpoints": true
     }
   ]
 }

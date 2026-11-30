@@ -1,6 +1,9 @@
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { addIntegration } from "../src/app-integrations.ts";
 import { removeApp } from "../src/app-removal.ts";
@@ -8,7 +11,10 @@ import { updateApp } from "../src/app-settings.ts";
 import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
+import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
+import { watchEnds } from "../src/socket-watchers.ts";
 import { published } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -100,6 +106,71 @@ const rowCount = async (sql: string, ...values: unknown[]) => {
     .bind(...values)
     .first<{ n: number }>();
   return row?.n ?? -1;
+};
+
+/**
+ * An archived App of `owner`'s, published, whose draft changes a file:
+ * what its object keeps, to erase as it goes.
+ */
+const draftedArchivedApp = async (owner: Person): Promise<string> => {
+  const { id: app } = await owner.api.apps.create({ name: `Desk ${unique()}` });
+  await published(app);
+  const subject = { kind: "app", id: app } as const;
+  const { revision } = await owner.api.drafts.get(subject);
+  await owner.api.drafts.write(subject, revision, { "notes.md": "Secret\n" });
+  await owner.api.apps.archive(app);
+  return app;
+};
+
+/** How many checkpoints App `app`'s object keeps of its draft. */
+const keptCheckpoints = async (app: string): Promise<number> =>
+  await runInDurableObject(
+    appPreview(env, appIdSchema.parse(app)),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ n: number }>("SELECT count(*) AS n FROM checkpoints")
+        .one().n
+  );
+
+/** Whether App `app`'s draft is recorded erased: 1, or 0 while owed. */
+const draftErased = async (app: string): Promise<number> =>
+  await rowCount(
+    "SELECT count(*) AS n FROM apps WHERE id = ? AND draft_erased_at IS NOT NULL",
+    app
+  );
+
+/** Core's env with every App's object refusing `discard`, as one out of reach. */
+const discardFailing = (): Env => ({
+  ...env,
+  APP_PREVIEWS: new Proxy(env.APP_PREVIEWS, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "getByName" && typeof value === "function") {
+        return (key: string): unknown =>
+          new Proxy(Reflect.apply(value, target, [key]), {
+            get: (stub, called): unknown =>
+              called === "discard"
+                ? async () => {
+                    await Promise.resolve();
+                    throw new Error("Network connection lost.");
+                  }
+                : Reflect.get(stub, called),
+          });
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  }),
+});
+
+/** The env an object of core's was made with. */
+const envOf = (instance: object): object => {
+  const objectEnv: unknown = Reflect.get(instance, "env");
+  if (typeof objectEnv !== "object" || objectEnv === null) {
+    throw new TypeError("The object has no env");
+  }
+  return objectEnv;
 };
 
 /** `target`'s `key`, a method bound to it. */
@@ -301,6 +372,10 @@ describe("removing an App", slow, () => {
       ),
       // Its version's picture goes with it.
       pictures: [picturesBefore, await pictures()],
+      draftErased: await rowCount(
+        "SELECT count(*) AS n FROM apps WHERE id = ? AND draft_erased_at IS NOT NULL",
+        app
+      ),
     }).toStrictEqual({
       removed: [app],
       get: "app.not_found",
@@ -312,6 +387,208 @@ describe("removing an App", slow, () => {
       store: 1,
       keyed: 1,
       pictures: [1, 0],
+      draftErased: 1,
+    });
+  });
+
+  it("takes the central draft a release before kept of it", async () => {
+    const owner = await personApi("builder");
+    const app = await archivedApp(owner);
+    // As a Worker of a release before kept it, before the draft moved
+    // into the App's object.
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('app', ?, 1, 7, NULL, ?, ?)"
+      ).bind(app, Date.now(), owner.userId),
+      env.DB.prepare(
+        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('app', ?, 'notes.md', 'Secret')"
+      ).bind(app),
+    ]);
+
+    await owner.api.apps.remove(app);
+
+    expect({
+      drafts: await rowCount(
+        "SELECT count(*) AS n FROM drafts WHERE subject_kind = 'app' AND subject_id = ?",
+        app
+      ),
+      files: await rowCount(
+        "SELECT count(*) AS n FROM draft_files WHERE subject_kind = 'app' AND subject_id = ?",
+        app
+      ),
+    }).toStrictEqual({ drafts: 0, files: 0 });
+  });
+
+  it("ends the pages that follow its draft as gone", async () => {
+    const owner = await personApi("builder");
+    const app = await archivedApp(owner);
+    const response = await appPreview(env, appIdSchema.parse(app)).fetch(
+      `https://draft-followers/?${new URLSearchParams({ person: owner.userId, after: "0" }).toString()}`,
+      { headers: { Upgrade: "websocket" } }
+    );
+    const socket = response.webSocket;
+    if (socket === null) {
+      throw new Error("No socket");
+    }
+    const closed = Promise.withResolvers<number>();
+    socket.addEventListener("close", (event) => {
+      closed.resolve(event.code);
+    });
+    socket.accept();
+
+    await owner.api.apps.remove(app);
+
+    await expect(closed.promise).resolves.toBe(watchEnds.gone);
+  });
+
+  it("logs an erasure owed a day as an error only once the clock tried it before, however long ago the App went", async () => {
+    const owner = await personApi("builder");
+    const app = await draftedArchivedApp(owner);
+    await removeApp(discardFailing(), acting(owner, "builder"), app);
+    // Two days on, as for an App removed long before.
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const errors = vi.spyOn(console, "error");
+    const warnings = vi.spyOn(console, "warn");
+    onTestFinished(() => {
+      vi.useRealTimers();
+      errors.mockRestore();
+      warnings.mockRestore();
+    });
+    const said = (spied: typeof errors, event: string) =>
+      spied.mock.calls.some(([fields]: unknown[]) => {
+        const parsed = z
+          .object({ event: z.string(), id: z.string() })
+          .safeParse(fields);
+        return parsed.data?.event === event && parsed.data.id === app;
+      });
+
+    await eraseOwedDrafts(discardFailing());
+    const first = {
+      overdue: said(errors, "draft.erasure_overdue"),
+      unerased: said(warnings, "draft.unerased"),
+    };
+    await eraseOwedDrafts(discardFailing());
+
+    expect({
+      first,
+      second: said(errors, "draft.erasure_overdue"),
+    }).toStrictEqual({
+      first: { overdue: false, unerased: true },
+      second: true,
+    });
+  });
+
+  it("erases its draft by the clock once an erasure that got part of the way failed", async () => {
+    const owner = await personApi("builder");
+    const app = await draftedArchivedApp(owner);
+    const stub = appPreview(env, appIdSchema.parse(app));
+    // Its object's storage out of reach: the removal's erasure fails part
+    // way, its draft erased, the preview's seals not.
+    const files: unknown = await runInDurableObject(stub, (instance) => {
+      const objectEnv = envOf(instance);
+      const was: unknown = Reflect.get(objectEnv, "FILES");
+      Reflect.set(objectEnv, "FILES", {
+        list: async () => {
+          await Promise.resolve();
+          throw new Error("R2 is unavailable.");
+        },
+      });
+      return was;
+    });
+    await owner.api.apps.remove(app);
+    const owed = {
+      kept: await keptCheckpoints(app),
+      erased: await draftErased(app),
+    };
+    await runInDurableObject(stub, (instance) => {
+      Reflect.set(envOf(instance), "FILES", files);
+    });
+
+    await eraseOwedDrafts(env);
+
+    expect({
+      owed,
+      after: {
+        kept: await keptCheckpoints(app),
+        erased: await draftErased(app),
+      },
+    }).toStrictEqual({
+      owed: { kept: 0, erased: 0 },
+      after: { kept: 0, erased: 1 },
+    });
+  });
+
+  it("records its draft erased by the clock when the record failed after the erasure", async () => {
+    const owner = await personApi("builder");
+    const app = await draftedArchivedApp(owner);
+    await owner.api.apps.remove(app);
+    await env.DB.prepare("UPDATE apps SET draft_erased_at = NULL WHERE id = ?")
+      .bind(app)
+      .run();
+    // The record of an erasure that landed refused.
+    const recordRefused: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          if (name === "prepare" && typeof value === "function") {
+            return (query: string): unknown => {
+              if (
+                query.includes("draft_erased_at") &&
+                query.startsWith("update")
+              ) {
+                throw new Error("D1 is away.");
+              }
+              return Reflect.apply(value, target, [query]);
+            };
+          }
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+
+    const failed = await outcome(eraseDraft(recordRefused, "app", app));
+    const owed = {
+      kept: await keptCheckpoints(app),
+      erased: await draftErased(app),
+    };
+    await eraseOwedDrafts(env);
+
+    expect({
+      failed,
+      owed,
+      erased: await draftErased(app),
+    }).toStrictEqual({
+      failed: "Error: D1 is away.",
+      owed: { kept: 0, erased: 0 },
+      erased: 1,
+    });
+  });
+
+  it("erases its draft in its object, by the clock when that failed as it was removed", async () => {
+    const owner = await personApi("builder");
+    const app = await draftedArchivedApp(owner);
+    // Its object out of reach as the App goes.
+    await removeApp(discardFailing(), acting(owner, "builder"), app);
+    const owed = {
+      kept: await keptCheckpoints(app),
+      erased: await draftErased(app),
+    };
+    await eraseOwedDrafts(env);
+
+    expect({
+      owed,
+      after: {
+        kept: await keptCheckpoints(app),
+        erased: await draftErased(app),
+      },
+    }).toStrictEqual({
+      owed: { kept: 1, erased: 0 },
+      after: { kept: 0, erased: 1 },
     });
   });
 
