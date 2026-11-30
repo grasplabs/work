@@ -145,6 +145,26 @@ export const stopFunction = "stop_for_now";
  * goes on in writing, and the page goes on typed once that line is said.
  */
 export const typeFunction = "type_instead";
+/**
+ * Asking out loud to type instead, in the languages of the interview: a wish ("I want", "ik wil",
+ * "lieber") with typing or writing in the same sentence, or typing "instead". The page's own ear for
+ * it, beside the agent's tool, so a spoken "I wanna type instead" always switches (Ruben,
+ * 2026-11-30).
+ */
+const typeAsks = [
+  /\b(?:want|wanna|would like|'d like|prefer|rather|can i|could i|let me|may i)\b.*\b(?:to type|type instead|type from now|type my|typing)\b/iu,
+  /\b(?:rather|just) type\b/iu,
+  /\btype (?:it )?instead\b/iu,
+  /\b(?:wil|wilde|liever|mag ik|kan ik|zou)\b.*\b(?:typen|tikken)\b/iu,
+  /\b(?:möchte|will|lieber|kann ich|darf ich)\b.*\btippen\b/iu,
+  /\b(?:quiero|prefiero|preferiría|puedo)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
+  /\b(?:veux|voudrais|préfère|préférerais|peux)\b.*\btaper\b/iu,
+];
+
+/** Whether what they said asks to type instead of talk. */
+export const asksToType = (said: string): boolean =>
+  typeAsks.some((ask) => ask.test(said));
+
 /** However his line goes, how long after the call the page goes on typed, at most, in ms. */
 const typeAtMostMs = 6000;
 /**
@@ -499,6 +519,17 @@ export const joinAgent = async (
             return;
           }
           heardThem();
+          // They asked out loud to type from now on: once his answer is said, it goes on typed,
+          // whether or not his agent has the tool for it.
+          if (
+            !textOnly &&
+            ending === null &&
+            !typeAsked &&
+            asksToType(message)
+          ) {
+            typeAsked = true;
+            toType = window.setTimeout(goTyped, typeAtMostMs);
+          }
           if (typed !== null && message.trim() === typed) {
             // What they typed, heard back: it stands already.
             typed = null;

@@ -10,6 +10,7 @@ import {
 } from "vite-plus/test";
 
 import {
+  asksToType,
   joinAgent,
   notThemFunction,
   stopFunction,
@@ -348,6 +349,26 @@ describe("the live interview with the ElevenLabs agent", () => {
     await quiet.options.clientTools?.[typeFunction]?.({});
     await vi.advanceTimersByTimeAsync(6500);
     expect(quiet.ends).toStrictEqual(["typeInstead"]);
+  });
+
+  it("goes on typed once his answer is said, when they asked out loud to type, tool or not", async () => {
+    const asked = await joined();
+    asked.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    asked.options.onMessage?.(
+      lineOf("user", "I wanna type instead, I'm tired of talking.")
+    );
+    asked.options.onMessage?.(lineOf("agent", "Of course, type away."));
+    asked.options.onModeChange?.({ mode: "speaking" });
+    asked.options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(asked.ends).toStrictEqual(["typeInstead"]);
+    expect(
+      [
+        "Ik wil liever typen.",
+        "I want that type of report.",
+        "I'd like to write better reports.",
+      ].map(asksToType)
+    ).toStrictEqual([true, false, false]);
   });
 
   it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {
