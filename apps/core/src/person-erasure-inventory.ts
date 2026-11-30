@@ -267,7 +267,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.agent_apps": { erased: "workspace" },
   "core.agent_reach": { company: "settings an admin changed" },
   "core.agent_wakes": { erased: "workspace" },
-  "core.agent_places": { company: "settings an admin changed" },
   "core.agent_tool_classes": { company: "settings an admin changed" },
   "core.app_requests": { company: "Apps they asked Grasp for" },
   // Who else asked for an app after the first to ask: the same record as
@@ -869,7 +868,6 @@ export const reviewedPersonColumns: Readonly<
   "core.agents": ["changed_by", "made_by", "owner_id"],
   "core.agent_documents": ["added_by"],
   "core.agent_apps": ["changed_by"],
-  "core.agent_places": ["changed_by"],
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],

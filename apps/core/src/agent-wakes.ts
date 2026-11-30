@@ -269,7 +269,6 @@ export const setAgentWakePaused = async (
         // Paused, it has no next time; on again, its schedule's next one,
         // never the ones it slept through.
         nextAt: paused ? null : (nextOf(row, now) ?? null),
-        retryAt: null,
         changedBy: identity.userId,
         changedAt: now,
       })

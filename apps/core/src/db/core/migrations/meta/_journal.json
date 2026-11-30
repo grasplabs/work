@@ -2143,6 +2143,20 @@
       "when": 1796016633043,
       "tag": "0305_app_draft_erasures",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "6",
+      "when": 1796047363088,
+      "tag": "0306_agent_places_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "6",
+      "when": 1796047364193,
+      "tag": "0307_agent_instructions_dropped",
+      "breakpoints": true
     }
   ]
 }

@@ -3962,11 +3962,9 @@ export const brainSyncDisconnects = sqliteTable(
  * agent, by the ID its permissions, audit events and instruction file name.
  * `face` is the figure it is drawn with; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
- * instruction-files.ts; the database's `instructions` column, nullable and
- * unnamed here, is dropped in a later release: expand, then contract);
- * `modelRole` the role it asks the gateway for, or null for the model a
- * chat would use anyway; `state` whether it answers. No row for the
- * first agent, the organization's: as Grasp ships it.
+ * instruction-files.ts); `modelRole` the role it asks the gateway for, or
+ * null for the model a chat would use anyway; `state` whether it answers.
+ * No row for the first agent, the organization's: as Grasp ships it.
  */
 export const agents = sqliteTable(
   "agents",
@@ -4078,28 +4076,6 @@ export const agentWakes = sqliteTable(
       .where(sql`${table.nextAt} IS NOT NULL`),
     wholeChat("agent_wakes"),
   ]
-);
-
-/**
- * The places an agent works in that an admin changed (agent-reach.ts):
- * one row per agent and chat platform, by its adapter's name. `who`
- * narrows who reaches the agent there (`asAgent`: as for the agent as a
- * whole); `acts` says whether it does things there or only answers. The
- * organization's own agent keeps `stephen_places`. No row: as the agent,
- * and it acts.
- */
-export const agentPlaces = sqliteTable(
-  "agent_places",
-  {
-    agentId: text("agent_id").notNull(),
-    place: text().notNull(),
-    who: text({ enum: ["asAgent", "nobody", "everyone", "teams"] }).notNull(),
-    teams: text().notNull().default("[]"),
-    acts: integer({ mode: "boolean" }).notNull(),
-    changedBy: text("changed_by").notNull(),
-    changedAt: timestamp("changed_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.agentId, table.place] })]
 );
 
 /**
