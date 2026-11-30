@@ -378,6 +378,8 @@ export const folderIds = {
   inDeletedItemsByLongId: folderId("OldInvoices"),
   /** A folder of the person's own, right under the root. */
   projects: folderId("Projects"),
+  /** A folder right under the root that Graph answers without a name. */
+  unnamed: folderId("Unnamed"),
   /** A folder of the person's own named "Deleted Items", in the Inbox. */
   deletedItemsInInbox: folderId("InboxDeleted"),
   /** Eight folders deep under the Inbox: the deepest the walk places. */
@@ -402,15 +404,17 @@ export const foreignFolderId =
 
 /**
  * The mailbox's folders: each by its ID, and its well-known name if it has
- * one, with the name Outlook shows and the folder it is in.
+ * one, with the name Outlook shows (none, if Graph answers without one)
+ * and the folder it is in.
  */
 const folders: readonly {
   name?: string;
   id: string;
-  displayName: string;
+  displayName?: string;
   parentFolderId: string | null;
 }[] = [
   { id: folderIds.mailbox, displayName: "", parentFolderId: null },
+  { id: folderIds.unnamed, parentFolderId: folderIds.root },
   {
     name: "msgfolderroot",
     id: folderIds.root,
@@ -513,20 +517,14 @@ export const mailFolder = (id: string) => {
   if (found === undefined) {
     return null;
   }
-  // Deleted Items read by its well-known name gives its parent in the long
-  // form, and read by its ID in the short one: forms differ across answers.
-  const parentFolderId =
-    found.name === "deleteditems" &&
-    found.parentFolderId !== null &&
-    id.trim().toLowerCase() === found.name
-      ? longFolderId(found.parentFolderId)
-      : found.parentFolderId;
   return {
     "@odata.context":
       "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName,parentFolderId)/$entity",
     id: id === longFolderId(found.id) ? id : found.id,
-    displayName: found.displayName,
-    parentFolderId,
+    ...(found.displayName === undefined
+      ? {}
+      : { displayName: found.displayName }),
+    parentFolderId: found.parentFolderId,
   };
 };
 

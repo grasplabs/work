@@ -707,8 +707,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       folderIds.junkEmail,
       // By the other form of their IDs, as a message's parentFolderId may
       // hold it: Graph answers in the form asked by, so only their name
-      // right under the root tells them. Deleted Items' parent is in
-      // another form here than in its well-known lookup.
+      // right under the root tells them.
       long(folderIds.deletedItems),
       long(folderIds.junkEmail),
       // A folder deleted in Outlook, and one in Junk Email, in either form.
@@ -723,6 +722,9 @@ describe("the Microsoft 365 connector's mail tools", () => {
       folderIds.deletions,
       folderIds.recoverableItems,
       folderIds.mailbox,
+      // Right under the root, answered without a name: it can't be told
+      // from Deleted Items or Junk Email.
+      folderIds.unnamed,
       // The root itself, where an email is hidden from the person.
       "msgfolderroot",
       folderIds.root,

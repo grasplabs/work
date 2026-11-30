@@ -137,11 +137,13 @@ const requireKeeps = async (
   inMailbox: string,
   destination: MailFolder
 ): Promise<void> => {
-  const [root, ...deleting] = await Promise.all(
-    ["msgfolderroot", "deleteditems", "junkemail"].map(
-      async (name) => await folderOf(api, inMailbox, name, false)
-    )
-  );
+  const known = async (name: string) =>
+    await folderOf(api, inMailbox, name, false);
+  const [root, ...deleting] = await Promise.all([
+    known("msgfolderroot"),
+    known("deleteditems"),
+    known("junkemail"),
+  ]);
   const ids = new Set(deleting.map(({ id }) => id));
   const names = new Set(deleting.map(nameOf));
   let folder = destination;
@@ -152,13 +154,15 @@ const requireKeeps = async (
     // Only a folder right under the root is ever taken. Graph may give one
     // folder's ID in more than one form, so there Deleted Items and Junk
     // Email, both right under the root, are told by name too: no two
-    // folders in one parent share a name. A parent named in another form
-    // than the root's fails closed.
+    // folders in one parent share a name; one answered without a name
+    // can't be told, so it is refused. A parent named in another form than
+    // the root's fails closed.
     if (
       typeof folder.parentFolderId === "string" &&
-      folder.parentFolderId === root?.id
+      folder.parentFolderId === root.id
     ) {
-      if (names.has(nameOf(folder))) {
+      const name = nameOf(folder);
+      if (name === "" || names.has(name)) {
         throw keepsNothing();
       }
       return;
