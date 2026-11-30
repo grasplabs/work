@@ -415,6 +415,8 @@ const versionToPublish = (
   draft: Draft | undefined
 ): number | undefined =>
   draft !== undefined &&
+  // Only an App's: one made from a blueprint has a version never live.
+  draft.subject.kind === "app" &&
   !hasChanges(draft) &&
   live === null &&
   draft.base !== null
@@ -459,14 +461,14 @@ const usePublishing = (
     setFailure(undefined);
     const before = live;
     const published = await settled(core, async (session) => {
+      // Its first version as it is: core makes it live, nothing being
+      // live yet and the draft changing nothing over it.
       if (version !== undefined) {
-        const rolled = await session.versions.rollback(
+        const made = await session.drafts.publish(
           subject,
-          version,
-          draft?.revision ?? 0,
-          null
+          draft?.revision ?? 0
         );
-        return rolled.version;
+        return made.version;
       }
       if (review !== undefined) {
         const made = await session.drafts.publish(subject, review.revision);

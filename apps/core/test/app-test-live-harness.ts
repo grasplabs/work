@@ -5,12 +5,12 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { Release } from "../src/app-releases.ts";
-import { appKind, createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { rollback } from "../src/publish.ts";
 import { appOf } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { person } from "./sealed-apps.ts";
 
@@ -128,7 +128,7 @@ export const failuresOf = async (
   on: Env = env
 ): Promise<unknown> => {
   try {
-    await rollback(on, appKind, owner, app, 1);
+    await makeLive(on, owner, app, 1);
   } catch (error) {
     if (isExpectedError(error) && error.code === "version.tests_failed") {
       return error.details?.failures;

@@ -353,7 +353,13 @@ describe("blueprints", { timeout: 60_000 }, () => {
     // The same code and none of the data: the new App starts empty, and
     // shared with nobody.
     const theirs = await maker.api.apps.list();
-    await maker.api.versions.rollback({ kind: "app", id: app.id }, 1);
+    // Its first version goes live as it is, publishing the draft that
+    // changes nothing over it.
+    const { revision } = await maker.api.drafts.get({
+      kind: "app",
+      id: app.id,
+    });
+    await maker.api.drafts.publish({ kind: "app", id: app.id }, revision);
     // The source's version 1, as its draft saved it.
     const sourceFiles = await owner.api.versions.files(
       { kind: "app", id: source },

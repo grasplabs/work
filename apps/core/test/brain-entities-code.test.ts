@@ -19,7 +19,7 @@ import { z } from "zod";
 import { outsideApiOrigin } from "../../connect/test/outside-api-fake.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appFor, appKind } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import {
@@ -41,7 +41,6 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { httpCatalogContract } from "../src/release-contracts.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
@@ -68,6 +67,7 @@ import { httpApiReceivedUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { askedModel, jsonWorkflowAppsOf } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
+import { makeLive } from "./live-version.ts";
 import { runQuarterHourTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -258,7 +258,7 @@ export const ask = action({
 const appOf = async (owner: Member, admin: Member, teams?: string[]) => {
   const fixture: Fixture = await appWith(entitiesApp(), "Accounts", owner);
   const release: Release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   const permissionId = await granted(
     owner,
     admin,

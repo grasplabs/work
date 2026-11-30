@@ -4,13 +4,12 @@ import type { StoreFields } from "@grasp-os/shared/stores";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { appKind } from "../src/apps.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
-import { rollback } from "../src/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { commit } from "./notes-stores.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
@@ -182,7 +181,7 @@ export const migrated = async (
   const fixture: Fixture = await appWith(start, "Notes", owner);
   const first = await seal(fixture);
   if (firstCurrent) {
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
   }
   const store = await openStore(env, fixture.store);
   const fromSchema = first.manifest.schemaHash;

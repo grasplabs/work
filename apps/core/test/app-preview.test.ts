@@ -25,6 +25,7 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, release } from "./apps.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   named,
   publish,
@@ -577,7 +578,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       }
     );
     // Nothing was told of the draft yet, so the page heard nothing as it
-    // followed: whatever it hears is the rollback's.
+    // followed: whatever it hears is the version going live.
     const toldBefore = await runInDurableObject(
       draftWatch(env, { kind: "app", id: app }),
       (_instance, state) => state.storage.kv.get("told")
@@ -585,7 +586,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const before = await builder.api.drafts.get({ kind: "app", id: app });
 
     // Back to the first: the draft, changing nothing, is over it then.
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     const after = await builder.api.drafts.get({ kind: "app", id: app });
     // The build of the preview it starts, waited for.
     await previewOf(app).prepare();
@@ -887,7 +888,7 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
     });
   });
 
-  it("shows the version rolled back to, never the newer one, and in place of a draft over it that doesn't build", async () => {
+  it("shows an older version restored and published, never the one it replaced, and in place of a draft over it that doesn't build", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -895,22 +896,27 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
       "server/notes.ts": titlesSaying("from version 2"),
     });
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    // Version 1's code as a new version, as restoring and publishing it
+    // leaves it (its fixture is no lint's, which a publish checks).
+    const first = await builder.api.versions.files({ kind: "app", id: app }, 1);
+    const version = await release(builder, app, {
+      "server/notes.ts": first["server/notes.ts"] ?? "",
+    });
     // The build of the preview it starts, waited for.
     await previewOf(app).prepare();
-    const rolledBack = await apps.preview.open(app);
-    const rolledBackTitles = await titlesOf(builder, app);
+    const restored = await apps.preview.open(app);
+    const restoredTitles = await titlesOf(builder, app);
     await writeDraft(builder, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });
     const broken = await apps.preview.open(app);
 
     expect({
-      rolledBack: { callsAt: callsAt(rolledBack), titles: rolledBackTitles },
+      restored: { callsAt: callsAt(restored), titles: restoredTitles },
       broken: { fallback: broken.fallback, callsAt: callsAt(broken) },
     }).toStrictEqual({
-      rolledBack: { callsAt: { appVersion: 1 }, titles: [] },
-      broken: { fallback: true, callsAt: { appVersion: 1 } },
+      restored: { callsAt: { appVersion: version }, titles: [] },
+      broken: { fallback: true, callsAt: { appVersion: version } },
     });
   });
 
@@ -1231,7 +1237,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("shows the version live now for a draft that changes nothing when a roll back moved it with no write of the draft", async () => {
+  it("shows the version live now for a draft that changes nothing when a version went live with no write of the draft", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1239,9 +1245,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { version } = await commitApp(builder.api, app, {
       "server/notes.ts": titlesSaying("from version 2"),
     });
-    // Version 2 goes live with the draft as it was, as a roll back to the
-    // version an empty draft is over leaves it, told as it tells it
-    // (publish.ts `draftRevised`): the draft's revision stays.
+    // Version 2 goes live with the draft as it was, as publishing a draft
+    // that changes nothing over a version never live leaves it, told as it
+    // tells it (publish.ts `draftRevised`): the draft's revision stays.
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"

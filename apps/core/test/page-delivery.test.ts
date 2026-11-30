@@ -23,6 +23,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   appModulesOf,
   kitAddressesOf,
@@ -241,7 +242,7 @@ const release = async (
   files: TestSource
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   return version;
 };
 

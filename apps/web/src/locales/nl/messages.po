@@ -1246,6 +1246,10 @@ msgstr "{openCount, plural, =0 {Niets wacht op jou} =1 {Nog maar één ding voor
 msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
 msgstr "{origin} · {methods} onder {paths} · verstuurd in {header} · toegevoegd op {added}"
 
+#: src/apps/release-controls.tsx
+msgid "{others} hold the same code, also live or able to run, and are revoked with it."
+msgstr "{others} bevatten dezelfde code, ook live of klaar om te draaien, en worden mee ingetrokken."
+
 #: src/onboarding/interviews-progress.tsx
 msgid "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
 msgstr "{outCount, plural, one {De beschikbare link, als lijst} other {De # beschikbare links, als lijst}}"
@@ -1903,14 +1907,6 @@ msgstr "Een koppeling die werkt heeft de plaats ervan ingenomen, dus deze kan nu
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "Een kopie van alles wat het Brain alleen voor jou bewaart: je eigen bronnen en wat het daaruit onthoudt. Alleen jij kunt hem maken en downloaden, en hij wordt verwijderd als je gegevens worden gewist."
-
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead."
-msgstr "Een gegevensmigratie heeft de records van deze App sinds deze versie verder gezet, dus die kan niet opnieuw gedeeld worden. Deel in plaats daarvan een nieuwe versie."
-
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: {versions}."
-msgstr "Een gegevensmigratie heeft de records van deze App sinds deze versie verder gezet, dus die kan niet opnieuw gedeeld worden. Versies die er nog bij passen: {versions}."
 
 #: src/apps/field-kinds.tsx
 msgid "A day and time"
@@ -4498,7 +4494,6 @@ msgctxt "a list of changes"
 msgid "Changes"
 msgstr "Wijzigingen"
 
-#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Wijzigingen die alleen jij ziet"
@@ -4659,6 +4654,10 @@ msgstr "Controleren of Grasp bereikbaar is"
 #: src/workflows/workflow-flow.tsx
 msgid "Checking…"
 msgstr "Bezig met controleren…"
+
+#: src/drafts/draft-history.tsx
+msgid "Checkpoints"
+msgstr "Checkpoints"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checks"
@@ -6264,6 +6263,18 @@ msgstr "Werkte niet"
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes"
+msgstr "Alle niet-gepubliceerde wijzigingen verwijderen"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes?"
+msgstr "Alle niet-gepubliceerde wijzigingen verwijderen?"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard changes"
+msgstr "Wijzigingen verwijderen"
 
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -8049,10 +8060,6 @@ msgstr "Geef een naam van hoogstens 80 tekens."
 msgid "Give it a name."
 msgstr "Geef het een naam."
 
-#: src/drafts/draft-history.tsx
-msgid "Give it to your team"
-msgstr "Aan je team geven"
-
 #: src/agents/agent-templates.ts
 msgid "Give people a correct answer quickly, so they don't have to search or ask around."
 msgstr "Geef mensen snel een juist antwoord, zodat ze niet hoeven te zoeken of rond te vragen."
@@ -8068,14 +8075,6 @@ msgstr "Geef het team één pagina over wat er deze week is gebeurd en waarover 
 #: src/settings/event-sources.tsx
 msgid "Give this to the sender"
 msgstr "Geef dit aan de afzender"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version"
-msgstr "Je team deze versie geven"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version?"
-msgstr "Je team deze versie geven?"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -9631,10 +9630,6 @@ msgstr "De volgende start wordt geweigerd tot een beheerder {alias} opnieuw goed
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
 msgstr "De pagina's en servercode mogen bestanden die mensen kunnen lezen doorgeven aan de workflows die eraan gekoppeld zijn."
-
-#: src/drafts/draft-history.tsx
-msgid "Its pages and workflows run on it from now on. Grasp checks and builds it first."
-msgstr "Zijn pagina's en workflows draaien er vanaf nu op. Grasp controleert en bouwt hem eerst."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its runs have written no file you may see."
@@ -16207,6 +16202,7 @@ msgstr "Minder tonen"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/connect-steps.tsx
 #: src/onboarding/place-picker.tsx
@@ -17704,6 +17700,10 @@ msgstr "De gegevens van de App bleven veranderen tijdens het delen. Probeer het 
 msgid "The App's data stays as it is."
 msgstr "De gegevens van de App blijven zoals ze zijn."
 
+#: src/drafts/publish-errors.ts
+msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+msgstr "De gegevens van de App hebben deze wijzigingen overgenomen, maar ze konden niet live gaan. Publiceer je wijzigingen zo opnieuw om het af te ronden."
+
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
 msgstr "De actieve versie van de app bewaart geen gegevens."
@@ -17807,10 +17807,6 @@ msgstr "De wijziging komt in het concept van de app, dat vastlegt wat de live ve
 #: src/drafts/publish-errors.ts
 msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
 msgstr "De wijziging van de gegevens van de App kan niet worden toegepast: een record bevat al een waarde die een nieuw veld niet accepteert. Een beheerder kan het record zien in de instellingen van de App."
-
-#: src/drafts/draft-history.tsx
-msgid "The changes only you see are dropped, and you go on from this version."
-msgstr "De wijzigingen die alleen jij ziet vervallen, en je gaat verder vanaf deze versie."
 
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
@@ -18617,6 +18613,10 @@ msgstr "Dit klopt"
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Dit is de toestemming zoals Grasp die nu formuleert. Het auditlog bewaart een hash van de exacte tekst die werd getoond."
 
+#: src/drafts/publish-errors.ts
+msgid "This is the same code as a version an admin revoked, so it can't be shared."
+msgstr "Dit is dezelfde code als een versie die een beheerder heeft ingetrokken, dus je kunt hem niet delen."
+
 #: src/frame/ai-key-banner.tsx
 msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "Meestal is dat een storing aan hun kant; Grasp blijft het proberen."
@@ -19091,6 +19091,7 @@ msgstr "Proberen"
 #: src/connections/connect-dialog.tsx
 #: src/connections/part-not-loaded.tsx
 #: src/connections/sync-places.tsx
+#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/setting-up.tsx
@@ -19273,21 +19274,9 @@ msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Ongedaan maken"
 
-#: src/drafts/draft-history.tsx
-msgid "Undo changes"
-msgstr "Wijzigingen ongedaan maken"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo the changes only you see?"
-msgstr "De wijzigingen die alleen jij ziet ongedaan maken?"
-
 #: src/frame/ui-words.tsx
 msgid "Undone"
 msgstr "Ongedaan gemaakt"
-
-#: src/drafts/draft-history.tsx
-msgid "Undone changes"
-msgstr "Ongedaan gemaakte wijzigingen"
 
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"
@@ -19591,6 +19580,10 @@ msgstr "Versie"
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "Version {live} is live."
 msgstr "Versie {live} is live."
+
+#: src/drafts/draft-history.tsx
+msgid "version {version}"
+msgstr "versie {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skills-page.tsx

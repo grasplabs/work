@@ -23,6 +23,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { routed, signedInApi } from "./sign-in.ts";
@@ -360,7 +361,7 @@ export const appsOf = (idp: Idp) => {
     const admin = await personApi("admin");
     const { id } = await builder.api.apps.create({ name: "Notes" });
     const { version } = await commitApp(builder.api, id, files);
-    await builder.api.versions.rollback({ kind: "app", id }, version);
+    await makeLive(env, await builder.api.whoami(), id, version);
     return {
       app: id,
       release: await loadRelease(env, id, version),

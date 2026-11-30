@@ -61,8 +61,8 @@ import { sourcedTypesOf } from "./workflows/event-waits.ts";
 //   one binding of the workflow, its alias's declaration as the admin
 //   reviewed it (its kind, contract key and fingerprint), and serves every
 //   version that declares it exactly so: one row per binding, never
-//   copied, so a revocation holds for every version, a roll back
-//   included. A version that declares a binding anew, or otherwise, needs
+//   copied, so a revocation holds for every version, an older one
+//   restored and published included. A version that declares a binding anew, or otherwise, needs
 //   an approval of its own, and its starts are refused until then. A
 //   start requires the approval it froze still active as it is admitted.
 // - A target that can't serve its contract, now or later: one function

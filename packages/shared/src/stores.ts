@@ -536,7 +536,7 @@ export const migrationErrors = defineErrorFamily({
   "migration.failed":
     "This version's migration failed on a record, so nothing was published. Fix the migration and publish again.",
   "migration.not_current":
-    "This version's schema isn't the one its store holds: a version runs on its store only once it is published. If a publish of another version stopped before it finished, publishing that version again finishes it.",
+    "This version's schema isn't the one its store holds: a version runs on its store only once it is published. If a publish of another version stopped before it finished, publishing those changes again finishes it.",
 });
 
 /**

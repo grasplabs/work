@@ -8,6 +8,7 @@ import { addSource } from "../src/brain-next.ts";
 import { codeStep } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import type { signedInApi } from "./sign-in.ts";
 
 // A Notes App, live, for the tests of what a chat writes to an App once it
@@ -96,7 +97,7 @@ export const liveNotes = async (
 ) => {
   const { id: app } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, app, notesFiles);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   return { app, release: await loadRelease(env, app, version) };
 };
 

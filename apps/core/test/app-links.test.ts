@@ -13,6 +13,7 @@ import type { TestSource } from "./app-definitions.ts";
 import { commitApp, ordinaryData } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { notesFiles, notesSpec } from "./notes-client-app.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -61,7 +62,7 @@ const released = async (
   files: TestSource
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   return version;
 };
 

@@ -6,10 +6,9 @@ import { msg } from "@lingui/core/macro";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { formatList } from "../format.ts";
 
 // What the page says when core refuses to publish the draft of an App or
-// a workflow (share-with-team.tsx) or to go back to an earlier version
+// a workflow (share-with-team.tsx), or to restore or discard it
 // (draft-history.tsx, Undo in share-with-team.tsx). Core's own messages
 // are English and written for the API; these are the page's, in every
 // locale, and say what to do next. A refusal the page doesn't know keeps
@@ -42,10 +41,12 @@ const refusals: Readonly<Record<string, MessageDescriptor>> = {
   "app.draft_failed": msg`It doesn't pass its checks. Fix the problems, then share.`,
   "workflow.definition_invalid": msg`It doesn't pass its checks. Fix the problems, then share.`,
   "app.archived": msg`This App is archived. Restore it to share it.`,
+  "app.publish_unfinished": msg`The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it.`,
   "page.build_failed": msg`The App's pages don't build. Fix the problems, then share.`,
   "version.tests_failed": msg`The App's tests fail, so nothing was shared. Fix them, then share.`,
   "version.tests_unavailable": msg`The App's tests can't run on this deployment, so nothing was shared.`,
   "version.revoked": msg`An admin revoked this version, so it can't be shared again.`,
+  "version.content_revoked": msg`This is the same code as a version an admin revoked, so it can't be shared.`,
   "version.store_bound_elsewhere": msg`The App's data is bound to another App, so nothing was shared.`,
   "migration.required": msg`This changes the App's data in a way that needs a migration in code. Ask Grasp to write one, then share.`,
   "migration.pending": msg`The App's data is still being changed for an earlier version. Try again in a moment.`,
@@ -65,32 +66,11 @@ const fixturesFailedText = (error: unknown): string => {
   );
 };
 
-/** What the page says of a roll back a data migration rules out. */
-const rollbackIncompatibleText = (error: unknown): string => {
-  // Named by their labels, as people know versions; core gives those.
-  const named = detailOf(error, "labels");
-  const labels = Array.isArray(named)
-    ? named.filter((label): label is string => typeof label === "string")
-    : [];
-  if (labels.length === 0) {
-    return i18n._(
-      msg`A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead.`
-    );
-  }
-  const versions = formatList(labels);
-  return i18n._(
-    msg`A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: ${versions}.`
-  );
-};
-
-/** Why publishing (or rolling back) didn't go through, as the page says it. */
+/** Why publishing didn't go through, as the page says it. */
 export const publishFailureText = (error: unknown): string => {
   const code = codeOf(error);
   if (code === "version.migration_fixtures_failed") {
     return fixturesFailedText(error);
-  }
-  if (code === "migration.rollback_incompatible") {
-    return rollbackIncompatibleText(error);
   }
   if (code !== undefined && draftSealFailures.has(code)) {
     return i18n._(

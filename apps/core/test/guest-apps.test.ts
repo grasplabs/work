@@ -14,6 +14,7 @@ import { loadRelease } from "../src/app-releases.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -307,7 +308,7 @@ const desk = async (builder?: Person) => {
   const owner = builder ?? (await signedInApi(idp, "builder"));
   const { id } = await owner.api.apps.create({ name: `Desk ${unique()}` });
   const { version } = await commitApp(owner.api, id, deskFiles);
-  await owner.api.versions.rollback({ kind: "app", id }, version);
+  await makeLive(env, await owner.api.whoami(), id, version);
   const release = await loadRelease(env, id, version);
   return { builder: owner, app: id, release };
 };

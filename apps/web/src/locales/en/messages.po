@@ -1246,6 +1246,10 @@ msgstr "{openCount, plural, =0 {Nothing needs you} =1 {Just one thing for you} o
 msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
 msgstr "{origin} · {methods} under {paths} · sent in {header} · added {added}"
 
+#: src/apps/release-controls.tsx
+msgid "{others} hold the same code, also live or able to run, and are revoked with it."
+msgstr "{others} hold the same code, also live or able to run, and are revoked with it."
+
 #: src/onboarding/interviews-progress.tsx
 msgid "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
 msgstr "{outCount, plural, one {The link that is out, as a list} other {The # links that are out, as a list}}"
@@ -1903,14 +1907,6 @@ msgstr "A connection that works has taken its place, so this one can be disconne
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
-
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead."
-msgstr "A data migration moved this App's records on since this version, so it can't be shared again. Share a new version instead."
-
-#: src/drafts/publish-errors.ts
-msgid "A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: {versions}."
-msgstr "A data migration moved this App's records on since this version, so it can't be shared again. Versions that still fit them: {versions}."
 
 #: src/apps/field-kinds.tsx
 msgid "A day and time"
@@ -4498,7 +4494,6 @@ msgctxt "a list of changes"
 msgid "Changes"
 msgstr "Changes"
 
-#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Changes only you see"
@@ -4659,6 +4654,10 @@ msgstr "Checking whether Grasp can be reached"
 #: src/workflows/workflow-flow.tsx
 msgid "Checking…"
 msgstr "Checking…"
+
+#: src/drafts/draft-history.tsx
+msgid "Checkpoints"
+msgstr "Checkpoints"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checks"
@@ -6264,6 +6263,18 @@ msgstr "Didn't work"
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes"
+msgstr "Discard all unpublished changes"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard all unpublished changes?"
+msgstr "Discard all unpublished changes?"
+
+#: src/drafts/draft-history.tsx
+msgid "Discard changes"
+msgstr "Discard changes"
 
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -8049,10 +8060,6 @@ msgstr "Give it a name of at most 80 characters."
 msgid "Give it a name."
 msgstr "Give it a name."
 
-#: src/drafts/draft-history.tsx
-msgid "Give it to your team"
-msgstr "Give it to your team"
-
 #: src/agents/agent-templates.ts
 msgid "Give people a correct answer quickly, so they don't have to search or ask around."
 msgstr "Give people a correct answer quickly, so they don't have to search or ask around."
@@ -8068,14 +8075,6 @@ msgstr "Give the team one page on what happened this week and what needs a decis
 #: src/settings/event-sources.tsx
 msgid "Give this to the sender"
 msgstr "Give this to the sender"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version"
-msgstr "Give your team this version"
-
-#: src/drafts/draft-history.tsx
-msgid "Give your team this version?"
-msgstr "Give your team this version?"
 
 #: src/connections/revocations-by-hand.tsx
 msgid "Given up {date}"
@@ -9631,10 +9630,6 @@ msgstr "Its next start is refused until an admin approves {alias} again, and run
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
 msgstr "Its pages and server code may hand files people can read to the workflows it binds."
-
-#: src/drafts/draft-history.tsx
-msgid "Its pages and workflows run on it from now on. Grasp checks and builds it first."
-msgstr "Its pages and workflows run on it from now on. Grasp checks and builds it first."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its runs have written no file you may see."
@@ -16207,6 +16202,7 @@ msgstr "Show less"
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
+#: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/connect-steps.tsx
 #: src/onboarding/place-picker.tsx
@@ -17704,6 +17700,10 @@ msgstr "The App's data kept changing while this was shared. Try again in a momen
 msgid "The App's data stays as it is."
 msgstr "The App's data stays as it is."
 
+#: src/drafts/publish-errors.ts
+msgid "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+msgstr "The App's data took these changes, but they couldn't go live. Publish your changes again in a moment to finish it."
+
 #: src/apps/app-data.tsx
 msgid "The App's live version keeps no data."
 msgstr "The App's live version keeps no data."
@@ -17807,10 +17807,6 @@ msgstr "The change goes into the App's draft, which declares what the workflow's
 #: src/drafts/publish-errors.ts
 msgid "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
 msgstr "The change to the App's data can't be applied: a record already holds a value a new field doesn't accept. An admin can see the record in the App's settings."
-
-#: src/drafts/draft-history.tsx
-msgid "The changes only you see are dropped, and you go on from this version."
-msgstr "The changes only you see are dropped, and you go on from this version."
 
 #: src/apps/indexes-view.tsx
 msgid "The chat adds indexes as it writes the App’s queries."
@@ -18617,6 +18613,10 @@ msgstr "This is right"
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 
+#: src/drafts/publish-errors.ts
+msgid "This is the same code as a version an admin revoked, so it can't be shared."
+msgstr "This is the same code as a version an admin revoked, so it can't be shared."
+
 #: src/frame/ai-key-banner.tsx
 msgid "This is usually an outage on their side; Grasp keeps retrying."
 msgstr "This is usually an outage on their side; Grasp keeps retrying."
@@ -19091,6 +19091,7 @@ msgstr "Try"
 #: src/connections/connect-dialog.tsx
 #: src/connections/part-not-loaded.tsx
 #: src/connections/sync-places.tsx
+#: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/setting-up.tsx
@@ -19273,21 +19274,9 @@ msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Undo"
 
-#: src/drafts/draft-history.tsx
-msgid "Undo changes"
-msgstr "Undo changes"
-
-#: src/drafts/draft-history.tsx
-msgid "Undo the changes only you see?"
-msgstr "Undo the changes only you see?"
-
 #: src/frame/ui-words.tsx
 msgid "Undone"
 msgstr "Undone"
-
-#: src/drafts/draft-history.tsx
-msgid "Undone changes"
-msgstr "Undone changes"
 
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"
@@ -19591,6 +19580,10 @@ msgstr "Version"
 #: src/routes/_shell.workflows.$workflow.tsx
 msgid "Version {live} is live."
 msgstr "Version {live} is live."
+
+#: src/drafts/draft-history.tsx
+msgid "version {version}"
+msgstr "version {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skills-page.tsx

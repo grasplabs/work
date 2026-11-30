@@ -38,6 +38,7 @@ import {
   publishedWorkflow,
   startedBy,
 } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -159,7 +160,7 @@ const invoicesApp = async () => {
   });
   const created = await builder.api.apps.create({ name: "Invoices" });
   await commitApp(builder.api, created.id, billingFiles());
-  await builder.api.versions.rollback({ kind: "app", id: created.id }, 1);
+  await makeLive(env, await builder.api.whoami(), created.id, 1);
   const requested = await builder.api.permissions.request({
     subject: { type: "app", appId: created.id },
     object: { type: "connection", connectionId },

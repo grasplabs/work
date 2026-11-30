@@ -86,7 +86,7 @@ import type {
 //   in between, and every call after the mark is refused there, whatever
 //   core's inventory says.
 // - A store is deleted under a sealed release that may still run on it (a
-//   current version, a rollback target, a pinned run, an open
+//   current version, one of its last kept releases, a pinned run, an open
 //   page's lease): refused (`data.store_bound`) while any release its App
 //   keeps is bound to it (`sdk_resource_bindings`, whose rows retention
 //   deletes with their release), read in the statement that marks the
@@ -454,7 +454,7 @@ const managedBy = async (
 /**
  * That some sealed release is bound to store `id` (`sdk_resource_bindings`):
  * a retained version of its App, which may still run (as current, a
- * rollback target, a pinned run or an open page's lease).
+ * pinned run or an open page's lease), or is one of its last kept.
  * Retention deletes a release's bindings with it (release-retention.ts),
  * so a binding is there exactly while its release is kept.
  */

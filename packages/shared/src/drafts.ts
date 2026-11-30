@@ -62,7 +62,7 @@ export interface DraftCheck {
 /**
  * One checkpoint of a draft (`DraftsApi.checkpoints`): the draft as one
  * agent turn left it, as one person's edit left it, or as a restore,
- * discard, publish or roll back made it. The newest follows its turn's
+ * discard or publish made it. The newest follows its turn's
  * writes while the turn runs, then never changes; it is restored only as
  * a new one.
  */
@@ -96,12 +96,12 @@ export interface DraftCheckpoint {
   touched: string[];
   /**
    * How many paths it changes over its base: none for the draft as a
-   * publish or roll back left it, the version it is over.
+   * publish left it, the version it is over.
    */
   changes: number;
 }
 
-/** A version a publish or roll back made live (`DraftsApi.publish`). */
+/** A version a publish made live (`DraftsApi.publish`). */
 export interface LiveVersion {
   subject: Subject;
   version: number;
@@ -198,7 +198,7 @@ export type Version = AppVersion | WorkflowResourceVersion;
 
 /**
  * The versions of Apps and workflows (`versions`), for their builders:
- * list and compare them, and roll back to one.
+ * list and compare them, and restore one as the draft.
  */
 export interface VersionsApi {
   /** The subject's versions, newest first, a page at a time. */
@@ -220,20 +220,6 @@ export interface VersionsApi {
     version: number,
     revision: number
   ) => Promise<DraftCheckpoint>;
-  /**
-   * An App's: makes `version` live again, to roll back to it. The draft
-   * moves onto it, its unpublished changes discarded, only over
-   * `revision`, the draft's revision the person read (`draft.conflict`
-   * once it moved, or when it has changes and none was given); and only
-   * over `expected`, when given, the version they saw live. A workflow
-   * changes only by publishing (`draft.invalid`).
-   */
-  rollback: (
-    subject: Subject,
-    version: number,
-    revision?: number,
-    expected?: number | null
-  ) => Promise<LiveVersion>;
 }
 
 /** Why a call to a draft or a version was refused. */

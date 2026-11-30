@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind, appFor, versionFiles } from "../src/apps.ts";
+import { appFor, versionFiles } from "../src/apps.ts";
 import type { SourceRef } from "../src/brain-next.ts";
 import {
   answerDecision,
@@ -31,7 +31,6 @@ import { buildPages } from "../src/pages.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { rollback } from "../src/publish.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import {
   publishCatalogContract,
@@ -57,6 +56,7 @@ import {
   queryCall,
   startCommand,
 } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import {
   resumed,
   runInstance,
@@ -280,7 +280,7 @@ const publishedUnbound = async (fixture: Fixture): Promise<void> => {
     fixture.app,
     files()
   );
-  await rollback(env, appKind, fixture.owner, fixture.app, version);
+  await makeLive(env, fixture.owner, fixture.app, version);
 };
 
 /** An App bound, as `review`, to a workflow version waiting for a page's event. */
@@ -477,7 +477,7 @@ const answerOf = (result: FunctionResult): unknown =>
 const decisionInbox = async (looped = false) => {
   const { fixture, workflowId } = await boundApp(looped);
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   const [reviewer, starter, outsider] = await Promise.all([
     person("admin"),
     person("admin"),
@@ -1764,7 +1764,7 @@ describe(
         reviewed: { version: 1 },
       });
       const release = await seal(fixture);
-      await rollback(env, appKind, owner, app, 1);
+      await makeLive(env, owner, app, 1);
       const asked = await requestPermission(
         env,
         owner,

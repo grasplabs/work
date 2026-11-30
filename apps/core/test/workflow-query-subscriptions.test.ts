@@ -11,13 +11,12 @@ import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { appKind, appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { decisionOutcome, openDecision } from "../src/decisions/decisions.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
@@ -25,6 +24,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
 import { approvalDeclared } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, queryReference, seal } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -206,7 +206,7 @@ const followingRuns = async (
     builder.acting
   );
   await seal(fixture);
-  await rollback(env, appKind, builder.acting, fixture.app, 1);
+  await makeLive(env, builder.acting, fixture.app, 1);
   const asked = await requestPermission(
     env,
     builder.acting,
@@ -437,7 +437,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       builder.acting
     );
     await seal(fixture);
-    await rollback(env, appKind, builder.acting, fixture.app, 1);
+    await makeLive(env, builder.acting, fixture.app, 1);
     await env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
     )
@@ -544,7 +544,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       builder.acting
     );
     await seal(fixture);
-    await rollback(env, appKind, builder.acting, fixture.app, 1);
+    await makeLive(env, builder.acting, fixture.app, 1);
     await env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
     )

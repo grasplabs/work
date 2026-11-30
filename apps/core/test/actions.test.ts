@@ -31,7 +31,7 @@ import { keepsReceipt } from "../src/action-invocation.ts";
 import { functionRoles } from "../src/app-access.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { appKind, createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { callMaxNested } from "../src/call-limits.ts";
 import { openStore } from "../src/data-stores.ts";
@@ -51,11 +51,11 @@ import type {
   Runner,
   UseRefusal,
 } from "../src/function-host.ts";
-import { rollback } from "../src/publish.ts";
 import { hostedRelease } from "../src/release-runner.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, person as sealedPerson, seal } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
@@ -2708,7 +2708,7 @@ export const both = action({
         }
       )
     );
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     const release = await loadRelease(env, fixture.app, 1);
     const appId = appIdSchema.parse(fixture.app);
     // A member of the App in no team, who isn't one of its builders.

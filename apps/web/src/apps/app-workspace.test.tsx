@@ -104,7 +104,7 @@ const memberOf = (
   addedAt: "2026-10-20T08:00:00.000Z",
 });
 
-/** What a publish or roll back made live, as core answers it. */
+/** What a publish made live, as core answers it. */
 const liveOf = (made: App): LiveVersion => ({
   subject: { kind: "app", id: made.id },
   version: made.currentVersion ?? 0,
@@ -172,25 +172,6 @@ const fakeApps = ({
             label:
               version <= (app.currentVersion ?? 0) ? `26.11.${version}` : null,
           }),
-        // Rolling back to a version: `version` live, over the draft at
-        // `revision`, only over `expected`, the version the person saw live.
-        rollback: async (
-          { id }: Subject,
-          version: number,
-          revision?: number,
-          expected?: number | null
-        ): Promise<LiveVersion> => {
-          calls.push(
-            `rollback ${id} ${version} over ${revision} from ${expected}`
-          );
-          await Promise.resolve();
-          app = {
-            ...app,
-            currentVersion: version,
-            liveLabel: `26.11.${version}`,
-          };
-          return liveOf(app);
-        },
       },
       list: async (): Promise<ViewedApp[]> => await Promise.resolve([app]),
       restore: async (): Promise<App> => {
@@ -2364,7 +2345,10 @@ describe(AppWorkspace, () => {
       async () => await Promise.resolve(watching()),
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", [])),
-      undefined,
+      async (app, revision) => {
+        fake.calls.push(`publish ${app} at ${revision}`);
+        return await Promise.resolve(fake.published(1));
+      },
       async () => await Promise.resolve(changesOf({ revision: 0 }))
     );
     await settled();
@@ -2372,9 +2356,7 @@ describe(AppWorkspace, () => {
     await press(publishButton());
     await press(panelButton("Publish"));
 
-    expect(fake.calls).toStrictEqual([
-      "rollback invoice-desk 1 over 0 from null",
-    ]);
+    expect(fake.calls).toStrictEqual(["publish invoice-desk at 0"]);
   });
 
   it("says the check is still building when core says so, never a list of no problems, and checks again on Try again", async () => {
@@ -2840,9 +2822,9 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(button("Undo"));
-    const asked = says("Undo the changes only you see?");
+    const asked = says("Discard all unpublished changes?");
     const before = [...fake.calls];
-    await press(button("Undo changes"));
+    await press(button("Discard changes"));
 
     expect({ asked, before, calls: fake.calls }).toStrictEqual({
       asked: true,

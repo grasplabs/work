@@ -19,6 +19,7 @@ import { StoreHost } from "../src/store-host.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles as files } from "./notes-client-app.ts";
 import {
   personApi,
@@ -519,10 +520,7 @@ describe("the session client", { timeout: 120_000 }, () => {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// The second version.\n`,
       })
     );
-    await opened.builder.api.versions.rollback(
-      { kind: "app", id: opened.app },
-      version
-    );
+    await makeLive(env, await opened.builder.api.whoami(), opened.app, version);
     await revokeRelease(
       env,
       await sealedPerson("admin"),

@@ -35,6 +35,7 @@ import {
   webhookReceiverOrigin,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   openRpc,
@@ -177,7 +178,7 @@ const openNotes = async () => {
     personApi("admin"),
   ]);
   const { app, version } = await notesApp(builder);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   const { lease } = await builder.api.pages.open(app);
   const release = await loadRelease(env, app, version);
   return { builder, admin, app, lease, release };
@@ -680,7 +681,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       events: ["published", "changed"],
     });
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, first);
+    await makeLive(env, await builder.api.whoami(), app, first);
     const { version } = await commitApp(
       builder.api,
       app,
@@ -688,7 +689,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
         "notes.md": "Second\n",
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     await drainWebhookDeliveries(env);
     const payloads = await payloadsAt(url);
     const logged = await allEvents();
@@ -746,7 +747,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       throw new Error("Expected two webhooks");
     }
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     await drainWebhookDeliveries(env, { maxAttempts: 2 });
     const afterOne = await deliveriesOf(first.webhook.id);
     await Promise.all([dueNow(first.webhook.id), dueNow(second.webhook.id)]);
@@ -803,7 +804,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       .bind(inside, app, builder.userId, Date.now())
       .run();
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     await drainWebhookDeliveries(env, { maxAttempts: 1 });
     const logged = await allEvents();
 
@@ -1038,10 +1039,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     await open.builder.api.apps.archive(open.app);
     await open.builder.api.apps.remove(open.app);
     // One removed as the drain is about to send what it queued.
-    await other.api.versions.rollback(
-      { kind: "app", id: racing },
-      racingVersion
-    );
+    await makeLive(env, await other.api.whoami(), racing, racingVersion);
     await env.DB.prepare("UPDATE apps SET removed_at = ? WHERE id = ?")
       .bind(Date.now(), racing)
       .run();
@@ -1120,7 +1118,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       )
       .run();
 
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
     const [listed] = await builder.api.apps.webhooks.list(app);
     const { results } = await env.DB.prepare(
       "SELECT count(*) AS waiting FROM app_webhook_deliveries WHERE webhook_id = ? AND delivered_at IS NULL"

@@ -190,7 +190,7 @@ export class DraftWatch extends DurableObject<Env> {
 
   /**
    * The draft was written (a chat's agent, a person's edit, a restore, a
-   * discard, a publish or a roll back): every page that follows it hears
+   * discard or a publish): every page that follows it hears
    * of `revision`, the one it is at now. A workflow's own draft tells it
    * after each change; core's Worker tells it of an App's, and a Worker
    * of the release before of a workflow's too, whose pages then read the

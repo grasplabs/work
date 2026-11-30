@@ -511,7 +511,7 @@ export type BlueprintWorkflow = z.infer<typeof blueprintWorkflowSchema>;
  * An App's active permission on a connection or to start a workflow goes
  * back to requested when someone who couldn't grant
  * it (Grasp staff included) makes another version of the App current
- * (`drafts.publish`, `versions.rollback`), until an admin
+ * (`drafts.publish`), until an admin
  * grants it again.
  */
 export const permissionStatusSchema = z.enum([

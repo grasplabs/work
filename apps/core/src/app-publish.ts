@@ -23,6 +23,7 @@ import {
   isPublished,
   nextVersion,
   publishedSql,
+  requireContentUnrevoked,
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
@@ -33,15 +34,15 @@ import type { PublishSteps } from "./publish.ts";
 import { outlastedWait } from "./save-builds.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
-// publish and roll back (`appSteps`). Building a version seals its
+// publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (app-releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (app-tests.ts), and marks it `published` (`buildRelease`);
 // activating it makes it current (apps.ts, `activateVersion`), which
 // applies its schema to the store, its migrations with it, in one
-// transaction (app-schema.ts), each step audited. A version built already
-// is only made current: a rollback runs no tests again, and its schema is
-// applied as any other.
+// transaction (app-schema.ts), each step audited. Every publish builds a
+// new version, an older one restored from History included: its tests run
+// again, and its schema is applied as any other.
 //
 // Threat model: no path makes code current that didn't pass. How each way
 // it could fail is closed:
@@ -77,9 +78,9 @@ import { outlastedWait } from "./save-builds.ts";
 //   new access a version declares waits for an admin (permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
-//   App (data-stores.ts, `appStoreFor`), and a rollback to a published
-//   version seals nothing; one whose release went is sealed again on that
-//   same store, or on its replacement once an admin deleted it.
+//   App (data-stores.ts, `appStoreFor`); a version whose release went is
+//   sealed again on that same store, or on its replacement once an admin
+//   deleted it.
 
 /**
  * Seals `version` of `app` on the App's one store (data-stores.ts,
@@ -153,6 +154,8 @@ const buildRelease = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   try {
+    // The exact code of a revoked version isn't published again.
+    await requireContentUnrevoked(env, app, version);
     const files = await versionFiles(env, app, version);
     const manifestHash = await sealed(env, by, app, version);
     requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
@@ -236,9 +239,7 @@ const checkedFiles = async (
  * marked `failed` and never live, with no label; the draft keeps its
  * changes over its base.
  */
-export const appSteps: PublishSteps<
-  "version.published" | "version.rolled_back"
-> = {
+export const appSteps: PublishSteps = {
   check: async (env, _by, id, { draft, files }) => {
     const checked = await checkedFiles(
       env,
@@ -270,7 +271,7 @@ export const appSteps: PublishSteps<
     await buildRelease(env, by, app, version);
     return version;
   },
-  activate: async (env, by, id, { version, basedOn, action, alongside }) => {
+  activate: async (env, by, id, { version, basedOn, alongside }) => {
     const app = appIdSchema.parse(id);
     if (!(await isPublished(env, app, version))) {
       await findVersion(env, app, version);
@@ -282,7 +283,6 @@ export const appSteps: PublishSteps<
       app,
       version,
       basedOn,
-      action,
       alongside
     );
     if (live.liveLabel === null) {

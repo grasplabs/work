@@ -29,6 +29,7 @@ import { definedWith, redefined } from "./app-definitions.ts";
 import { commitApp, published, release, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdpWith } from "./idp.ts";
+import { restoredAndPublished } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -428,7 +429,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
-  it("renames a field a version that ran had, after a rollback to one without it too, by its stable ID", async () => {
+  it("renames a field a version that ran had, after an older one without it was restored and published, by its stable ID", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
@@ -438,7 +439,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     ]);
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
     // Version 2 ran with a nickname, which people may have filled in;
-    // then the App was rolled back to version 1, which has none.
+    // then version 1, which has none, was restored and published.
     await release(builder, app, notesFiles);
     await release(
       builder,
@@ -450,7 +451,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         type: "v.string().optional()",
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    await restoredAndPublished(env, await builder.api.whoami(), app, 1);
     // A builder's draft over version 2 still: the agent changes what they
     // began.
     await draftOver(builder, app, 2);
@@ -458,7 +459,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await chat.ask("Call the nickname a display name");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    // Its values, kept by the store since the rollback, follow its ID.
+    // Its values, kept by the store since, follow its ID.
     expect(returned(result?.text)).toMatchObject({
       ok: true,
       plan: { refused: [] },

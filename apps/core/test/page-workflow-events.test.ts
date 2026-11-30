@@ -16,7 +16,7 @@ import { z } from "zod";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { applyVersionSchema } from "../src/app-schema.ts";
-import { appKind, appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
@@ -24,7 +24,6 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -42,6 +41,7 @@ import {
   objectSchema,
   settles,
 } from "./json-workflow-apps.ts";
+import { makeLive } from "./live-version.ts";
 import { liveStatus } from "./runs.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -282,9 +282,7 @@ const invoicesApp = async (
     builder.acting
   );
   await seal(fixture);
-  const switched = await outcome(
-    rollback(env, appKind, builder.acting, fixture.app, 1)
-  );
+  const switched = await outcome(makeLive(env, builder.acting, fixture.app, 1));
   if (switched !== "ok") {
     if (!forcedCurrent) {
       throw new Error(`The switch was refused: ${switched}`);

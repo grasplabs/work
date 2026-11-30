@@ -28,8 +28,8 @@ import {
 //
 // - A version that removes a function a workflow calls, or changes what
 //   it takes or answers so the workflow's calls no longer fit, made
-//   current by a publish, a rollback or any older version made current:
-//   all go through `activateVersion` (apps.ts), which checks every bound
+//   current by a publish, an older version's restored and published
+//   included: all go through `activateVersion` (apps.ts), which checks every bound
 //   function of the version against the one current now
 //   (`requireBoundFunctionsServed`), by ID, and is refused, naming each
 //   workflow and function, before anything changes. A rename keeps the
@@ -185,9 +185,10 @@ export const requireBoundFunctionsServed = async (
     }
     // A rename moves a function to a new path. One onto the path of
     // another function with an ID, which `next` keeps elsewhere, moves
-    // the ID onto that function: the two IDs swap meaning. (A rollback
-    // past a rename takes the path back from a function `next` doesn't
-    // have; a path with no ID is no other function a workflow holds.)
+    // the ID onto that function: the two IDs swap meaning. (An older
+    // version restored past a rename takes the path back from a function
+    // `next` doesn't have; a path with no ID is no other function a
+    // workflow holds.)
     const other = before?.idAt.get(fn.path);
     const repointed =
       was.path !== fn.path &&

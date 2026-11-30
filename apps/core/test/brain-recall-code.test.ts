@@ -30,7 +30,7 @@ import { removeApp } from "../src/app-removal.ts";
 import { resetAppData } from "../src/app-schema.ts";
 import { updateApp } from "../src/app-settings.ts";
 import { setArchived } from "../src/app-status.ts";
-import { appKind, appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import {
@@ -59,7 +59,6 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
@@ -83,6 +82,7 @@ import {
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
+import { makeLive } from "./live-version.ts";
 import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
@@ -405,7 +405,7 @@ export const ask = action({
 const askOf = async (owner: Member, users: Member[], declared = true) => {
   const fixture: Fixture = await appWith(askApp(declared), "Ask", owner);
   const release: Release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   for (const user of users) {
     // oxlint-disable-next-line no-await-in-loop -- one at a time
     await env.DB.prepare(
@@ -1652,7 +1652,7 @@ describe("what code recalls, passed on", setUpTime, () => {
     // Bob's Notes, with no Brain, shared with Uma and Ben.
     const fixture: Fixture = await appWith(notesApp(), "Notes", bob);
     const release: Release = await seal(fixture);
-    await rollback(env, appKind, fixture.owner, fixture.app, 1);
+    await makeLive(env, fixture.owner, fixture.app, 1);
     const notes = { ...fixture, release };
     for (const member of [uma, ben]) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
@@ -1849,7 +1849,7 @@ const boundToTeams = async (
 const keepOf = async (owner: Member) => {
   const fixture: Fixture = await appWith(keepApp(), "Keep", owner);
   const release: Release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   return { ...fixture, release };
 };
 
