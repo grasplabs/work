@@ -30,7 +30,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
 // `env.build` in a chat's code: the chat's agent building Apps for its
@@ -589,6 +589,40 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       offered: false,
       tool: true,
       write: appErrors.create("app.not_found").message,
+    });
+  });
+
+  it("reads one file only as it reads the whole draft, for whom it lets in, and says which files there are for a path longer than any a draft has", async () => {
+    const theirs = await setUp([says("Hi.")], "user");
+    const { build: stranger } = await buildingApisIn(theirs.chat);
+    const { chat, builder, existing } = await setUp([says("Hi.")]);
+    const { build } = await buildingApisIn(chat);
+    const long = `${"folder/".repeat(40)}file.md`;
+    const notThere = await build.file(existing, long);
+    const { files } = await build.files(existing);
+    await builder.api.apps.archive(existing);
+    // Archived: read as the whole draft is, by the same check.
+    const archivedFiles = await outcome(build.files(existing));
+
+    expect({
+      stranger: [
+        await outcome(stranger.file(theirs.existing, "AGENTS.md")),
+        await outcome(stranger.files(theirs.existing)),
+      ],
+      long: {
+        length: long.length > 200,
+        content: notThere.content,
+        paths: notThere.paths,
+      },
+      archived: await outcome(build.file(existing, "AGENTS.md")),
+    }).toStrictEqual({
+      stranger: ["app.not_found", "app.not_found"],
+      long: {
+        length: true,
+        content: null,
+        paths: Object.keys(files).toSorted(),
+      },
+      archived: archivedFiles,
     });
   });
 

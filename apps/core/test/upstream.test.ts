@@ -119,6 +119,18 @@ describe("a page's watch of an object", () => {
     reopenJitter.draw = draw;
   });
 
+  it("is never opened on a workflow's draft object for an App, whose own object its pages follow", async () => {
+    const response = await draftWatch(env, {
+      kind: "app",
+      id: crypto.randomUUID(),
+    }).fetch(
+      `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
+      { headers: { Upgrade: "websocket" } }
+    );
+
+    expect(response.status).toBe(404);
+  });
+
   it("hands a frame the page couldn't take for a moment over again, once, and goes on live", async () => {
     const subject = newSubject();
     const taken: number[] = [];

@@ -23,13 +23,14 @@ interface Erasable {
   /** Records subject `id`'s draft erased, only while it is gone and owed. */
   erased: (env: Env, id: string) => Promise<void>;
   /**
-   * Up to `limit` gone subjects whose draft is owed: those the clock
-   * never tried first, then the one tried longest ago.
+   * Up to `limit` gone subjects whose draft is owed, with when each went
+   * and when the clock last tried it (null for never): those never tried
+   * first, then the one tried longest ago.
    */
   owed: (
     env: Env,
     limit: number
-  ) => Promise<{ id: string; goneAt: Date | null }[]>;
+  ) => Promise<{ id: string; goneAt: Date | null; triedAt: Date | null }[]>;
   /** Notes that the clock tried subject `id` now, and failed. */
   tried: (env: Env, id: string) => Promise<void>;
 }
@@ -55,7 +56,11 @@ const erasable: Record<SubjectKind, Erasable> = {
     },
     owed: async (env, limit) =>
       await drizzle(env.DB)
-        .select({ id: apps.id, goneAt: apps.removedAt })
+        .select({
+          id: apps.id,
+          goneAt: apps.removedAt,
+          triedAt: apps.draftEraseTriedAt,
+        })
         .from(apps)
         .where(and(isNotNull(apps.removedAt), isNull(apps.draftErasedAt)))
         .orderBy(asc(apps.draftEraseTriedAt), asc(apps.removedAt))
@@ -88,6 +93,7 @@ const erasable: Record<SubjectKind, Erasable> = {
         .select({
           id: workflowResources.id,
           goneAt: workflowResources.deletedAt,
+          triedAt: workflowResources.draftEraseTriedAt,
         })
         .from(workflowResources)
         .where(
@@ -136,13 +142,15 @@ export const eraseDraft = async (
  * (`eraseDraft`), a few of each kind at a time, those never tried by the
  * clock first, then the one tried longest ago, so a few that keep failing
  * never keep the rest waiting. Each failure is noted and logged, as an
- * error once it has been owed for a day.
+ * error once the subject has been gone a day and the clock tried it
+ * before: one gone long before this mechanism (an App removed before its
+ * draft had an object) is never an error at its first try.
  */
 export const eraseOwedDrafts = async (env: Env): Promise<void> => {
   for (const kind of ["app", "workflow"] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one kind at a time
     const owed = await erasable[kind].owed(env, draftErasuresPerSweep);
-    for (const { id, goneAt } of owed) {
+    for (const { id, goneAt, triedAt } of owed) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- one object at a time
         await eraseDraft(env, kind, id);
@@ -151,6 +159,7 @@ export const eraseOwedDrafts = async (env: Env): Promise<void> => {
         await erasable[kind].tried(env, id);
         const fields = { kind, id, ...errorFields(error) };
         if (
+          triedAt !== null &&
           goneAt !== null &&
           Date.now() - goneAt.getTime() > draftErasureOverdueMs
         ) {

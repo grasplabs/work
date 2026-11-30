@@ -179,7 +179,7 @@ export class AppPreview extends DurableObject<Env> {
    * (`build.gate`), unsampled, with the App's ID and revision and nothing
    * else of it: the write's own stages (its tidy, `tidyMs`, and `writeMs`,
    * from its start in core to the moment it landed), when its write noted
-   * them (`write`); how long telling its followers took (`pushMs`); every
+   * them (`write`); every
    * stage of the build that covered it (`preview.prepare`: reading the
    * draft, sealing its server code, compiling its pages, each type check,
    * staging; `buildMs`, its time here); and `ms`, from the landing until
@@ -190,7 +190,6 @@ export class AppPreview extends DurableObject<Env> {
     this.#written = undefined;
     const landed = Date.now();
     this.#followers.tell(revision);
-    const pushMs = Date.now() - landed;
     const built = await this.prepare();
     const {
       appId: _app,
@@ -208,7 +207,6 @@ export class AppPreview extends DurableObject<Env> {
       ...(write === undefined
         ? {}
         : { ...write.fields, writeMs: landed - write.startedAt }),
-      pushMs,
       // Nothing built for it: built already, or the build failed first.
       ...(built === undefined ? { outcome: "none" } : { ...stages, buildMs }),
       ms: Date.now() - landed,

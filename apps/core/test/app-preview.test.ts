@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -330,7 +330,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const timed = [
       "tidyMs",
       "writeMs",
-      "pushMs",
       "draftMs",
       "sealMs",
       "pagesCompileMs",
@@ -384,6 +383,32 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       expect({ saved, heard }).toStrictEqual({
         saved: written,
         heard: [written],
+      });
+    });
+  });
+
+  it("never tells a page what a workflow's draft object kept of an App's draft before it moved, and tells it the next write", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const subject = { kind: "app" as const, id: app };
+    // What the object that followed an App's draft before kept: a telling
+    // of a revision of the central draft, far past the object's own.
+    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+      state.storage.kv.put("told", { seq: 80, revision: 57 });
+    });
+    const heard: number[] = [];
+    await builder.api.drafts.watch(subject, (revision: number) => {
+      heard.push(revision);
+    });
+
+    const written = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Next"),
+    });
+
+    await vi.waitFor(() => {
+      expect({ heard, below: written < 57 }).toStrictEqual({
+        heard: [written],
+        below: true,
       });
     });
   });

@@ -10,7 +10,6 @@ import type {
   DefinitionOperation,
 } from "@grasp-os/runtime/definition";
 import type { WorkflowEventContract } from "@grasp-os/runtime/host";
-import { appLimits } from "@grasp-os/shared/app-limits";
 import { appErrors, fileChangesSchema } from "@grasp-os/shared/apps";
 import type {
   App,
@@ -647,8 +646,11 @@ const tidied = async (
   );
 };
 
-/** A path `file` reads: any the draft may have, generated ones included. */
-const filePathSchema = z.string().min(1).max(appLimits.pathLength);
+/**
+ * A path `file` reads: any text, generated paths included; one past what
+ * a draft's paths may be is simply not there.
+ */
+const filePathSchema = z.string().min(1);
 
 /** The draft revision a `write` must be over: the one its writer read. */
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });

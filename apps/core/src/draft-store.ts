@@ -455,11 +455,14 @@ export class DraftStore {
   async file(live: Live, path: string): Promise<DraftFile> {
     await this.#follow(live);
     for (let tried = 1; ; tried += 1) {
-      const { base: over, revision } = this.#meta();
+      const { base: over } = this.#meta();
       // oxlint-disable-next-line no-await-in-loop -- read again after a change meanwhile
       const tree = await this.#tree(over);
+      // Read with nothing awaited from here: the draft as it is now, over
+      // the base just read (as `files` reads it).
       const row = this.#row();
-      if (row?.base === over && row.revision === revision) {
+      if (row?.base === over) {
+        const { revision } = row;
         const changes = this.#head(row)?.files ?? {};
         const changed = Object.hasOwn(changes, path);
         const hash = changes[path];
