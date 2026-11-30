@@ -255,6 +255,23 @@ export const packageLimits = {
   unpackedBytes: 256 * 1024 * 1024,
   /** What a build holds of them, together: their JavaScript and JSON. */
   codeBytes: 40 * 1024 * 1024,
+  /**
+   * What one entry's build may load, in modules and in bytes of code,
+   * counted as esbuild asks for each: esbuild parses every module a build
+   * reaches, kept or not, in memory that grows with each module and each
+   * byte. Measured with the builder's own code, esbuild's memory at both
+   * limits (1,000 modules, 3 MB) is about 82 MB; at 1,000 modules of 0.5
+   * MB, 48 MB; at a few modules of 3 MB, 43 MB. Beside it the builder
+   * holds some 12 MB of heap and the graph's code: a build at both limits
+   * leaves some 14 MB of the isolate's 128 while its graph holds 20 MB of
+   * code, none when it holds all `codeBytes` allows. Every package measured that built
+   * taken whole still does: @mui/material (886 modules, 2.1 MB, 77.5 MB
+   * of memory), three (2 MB), recharts (1.8 MB), zod, date-fns,
+   * lodash-es. lucide-react taken whole (1,862 modules, 130 to 141 MB)
+   * did not, and is refused.
+   */
+  entryModules: 1000,
+  entryBytes: 3 * 1024 * 1024,
 } as const;
 
 /**

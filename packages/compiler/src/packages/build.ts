@@ -659,6 +659,13 @@ const isLocated = (value: unknown): value is Located =>
 /** What a file is once the last build loaded it: still there, no longer held. */
 const loaded = new Uint8Array();
 
+/**
+ * What the plugin stops a build with once it has loaded more modules or
+ * bytes than one entry's build may (`packageLimits`): the build is then
+ * refused for what the App takes of the entry (`tooLarge`).
+ */
+const pastLimits = "The build loads more than a build holds.";
+
 /** How the lock's plugin resolves an import of `path` from `from`. */
 type Resolve = (
   path: string,
@@ -937,6 +944,25 @@ const lockPlugin = (
   const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
+      // The modules this build loads, and their bytes, counted as esbuild
+      // asks for each, before it reads any: `setup` runs once a build.
+      const counted = new Set<string>();
+      let size = 0;
+      const past = (): boolean =>
+        counted.size > packageLimits.entryModules ||
+        size > packageLimits.entryBytes;
+      const count = (result: OnResolveResult): OnResolveResult => {
+        const at: unknown = result.pluginData;
+        if (result.namespace !== "pkg" || !isLocated(at)) {
+          return result;
+        }
+        const id = `${at.key}/${at.file}`;
+        if (!counted.has(id)) {
+          counted.add(id);
+          size += packages.get(at.key)?.files.get(at.file)?.byteLength ?? 0;
+        }
+        return past() ? { errors: [{ text: pastLimits }] } : result;
+      };
       on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
         path,
         external: true,
@@ -948,16 +974,16 @@ const lockPlugin = (
           const standIn =
             importer === "<stdin>" ? standIns.get(path) : undefined;
           if (standIn !== undefined) {
-            return locatedIn(standIn);
+            return count(locatedIn(standIn));
           }
           // The entry, or what the module standing in for it imports: the
           // App's own dependency.
           if (kind === "entry-point" || importer === "<stdin>") {
-            return resolve(path, undefined, kind);
+            return count(resolve(path, undefined, kind));
           }
           return from === undefined
             ? refused(`Nothing imports ${path}.`)
-            : resolve(path, from, kind);
+            : count(resolve(path, from, kind));
         }
       );
       // The kit's React, as CommonJS requires it: its named exports.
@@ -989,6 +1015,10 @@ const lockPlugin = (
           return {
             errors: [{ text: `${pluginData.key} has no ${pluginData.file}.` }],
           };
+        }
+        // Asked for before the build went past them: nothing more is read.
+        if (past()) {
+          return { errors: [{ text: pastLimits }] };
         }
         // esbuild loads each file once a build, and holds what it loaded.
         if (release.files) {
@@ -1270,8 +1300,10 @@ const commonJsFacade = (entry: string, names: readonly string[]): string => {
  * of icon sets name thousands). A name the entry surely doesn't export is
  * left out: the compiler refuses an import of it, where the App's code
  * imports it. One that is ambiguous, or that this can't follow for sure,
- * is re-exported from the entry, for the bundler to resolve. With no name left, it imports the
- * entry for what it does as it loads.
+ * is re-exported from the entry, for the bundler to resolve. Taking no
+ * name, it imports the entry for what it does as it loads; taking only
+ * names it surely lacks, nothing, so a misspelt name is refused as one
+ * rather than read with the whole entry.
  */
 const moduleFacade = (
   entry: string,
@@ -1295,7 +1327,10 @@ const moduleFacade = (
         : `export { ${quoted(name)} } from ${quoted(entry)};`,
     ];
   });
-  return lines.length === 0 ? `import ${quoted(entry)};` : lines.join("\n");
+  if (names.length === 0) {
+    return `import ${quoted(entry)};`;
+  }
+  return lines.join("\n");
 };
 
 /**
@@ -1354,6 +1389,19 @@ const startOf = (
       };
 };
 
+/**
+ * Why a build of `entry` stopped past `packageLimits`, by what the App
+ * takes of it (`names`): taken whole, it is to take names instead; taken
+ * by name, those names led to the whole entry (one it lacks, a barrel
+ * with side effects, CommonJS on the way, a name the entry defines).
+ */
+const tooLarge = (entry: string, names: readonly string[]): string => {
+  const limits = `more than ${packageLimits.entryModules} modules or ${megabytes(packageLimits.entryBytes)} of code, more than a build holds`;
+  return names.includes(wholeEntry)
+    ? `${entry}, taken whole, reaches ${limits}: import the names you use from it rather than the whole package (import { a, b } from, never import * as, export * or import()).`
+    : `The names taken from ${entry} can't all be traced to modules of their own, so the build reads the whole entry: ${limits}. Check that each name exists in it, or import from a subpath of the package.`;
+};
+
 /** esbuild, started once per isolate on the module it was loaded with. */
 let started: Promise<void> | undefined;
 
@@ -1367,7 +1415,7 @@ const isMessage = (item: unknown): item is Message =>
   "text" in item &&
   typeof item.text === "string";
 
-const refusalsOf = (messages: readonly Message[]): string[] =>
+const refusalsOf = (messages: readonly Pick<Message, "text">[]): string[] =>
   [...new Set(messages.map(({ text }) => text.slice(0, refusalLength)))].slice(
     0,
     maxRefusals
@@ -1474,7 +1522,8 @@ export const buildLock = async (
         if (
           !start.narrowed ||
           messages === undefined ||
-          !messages.every(({ location }) => location?.file === "<stdin>")
+          !messages.every(({ location }) => location?.file === "<stdin>") ||
+          messages.some(({ text }) => text === pastLimits)
         ) {
           throw error;
         }
@@ -1491,17 +1540,21 @@ export const buildLock = async (
         commonJs.push(entry);
       }
     } catch (error) {
-      // esbuild fails a build with its messages, and following the
-      // entry's re-exports with a refusal; anything else is thrown on.
-      if (error instanceof RefusedError) {
-        unbuilt[entry] = [error.message];
-        continue;
-      }
-      const messages = messagesOf(error);
+      // esbuild fails a build with its messages, among them the plugin's
+      // past the limits, and following the entry's re-exports with a
+      // refusal; anything else is thrown on.
+      const messages =
+        error instanceof RefusedError
+          ? [{ text: error.message }]
+          : messagesOf(error);
       if (messages === undefined) {
         throw error;
       }
-      unbuilt[entry] = refusalsOf(messages);
+      unbuilt[entry] = refusalsOf(
+        messages.some(({ text }) => text === pastLimits)
+          ? [{ text: tooLarge(entry, names) }]
+          : messages
+      );
     }
   }
   return { ok: true, modules, refused: unbuilt, commonJs };
