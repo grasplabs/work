@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeFor } from "../src/alarms.ts";
+import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import type { DraftChange, Writer } from "../src/draft-store.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import type { Drafted } from "../src/object-drafts.ts";
@@ -28,7 +29,6 @@ import {
 import {
   createWorkflowResource,
   deleteWorkflowResource,
-  eraseDeletedDrafts,
   workflowKind,
 } from "../src/workflow-resources.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
@@ -988,7 +988,7 @@ describe("a workflow's draft in its own object", () => {
       workflow.id
     );
     const owed = await rowsOf(workflow.id, "checkpoints");
-    await eraseDeletedDrafts(env);
+    await eraseOwedDrafts(env);
     const erased = await env.DB.prepare(
       "SELECT draft_erased_at IS NOT NULL AS erased FROM workflow_resources WHERE id = ?"
     )

@@ -82,8 +82,8 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { eraseDraft } from "./draft-erasures.ts";
 import type { DraftKind } from "./drafts.ts";
-import { callObject, draftWatch } from "./durable-objects.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import {
@@ -2383,83 +2383,6 @@ const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
   OR ${liveRunsSql(id)} > 0)`;
 
 /**
- * Erases deleted workflow `id`'s draft in its object (draft-store.ts),
- * which can hold a sensitive parameter's default: nothing reads it from
- * the moment the workflow is deleted (a deleted workflow is never
- * served), and it is gone once this is done, which it records. One that
- * fails is erased by the clock (`eraseDeletedDrafts`).
- */
-const eraseDraft = async (env: Env, id: string): Promise<void> => {
-  await callObject(async () => {
-    await draftWatch(env, { kind: "workflow", id }).erase();
-  });
-  await drizzle(env.DB)
-    .update(workflowResources)
-    .set({ draftErasedAt: new Date() })
-    .where(
-      and(
-        eq(workflowResources.id, id),
-        isNotNull(workflowResources.deletedAt),
-        isNull(workflowResources.draftErasedAt)
-      )
-    );
-};
-
-/** Most deleted workflows one sweep erases the draft of. */
-const draftErasuresPerSweep = 50;
-
-/** How long an erasure may stay owed before it is logged as an error. */
-const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
-
-/**
- * Erases the drafts of deleted workflows whose erasure at their deletion
- * failed (`eraseDraft`), a few at a time, those never tried by the clock
- * first, then the one tried longest ago, so a few that keep failing never
- * keep the rest waiting. Each failure is noted and logged, as an error
- * once it has been owed for a day.
- */
-export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
-  const owed = await drizzle(env.DB)
-    .select({
-      id: workflowResources.id,
-      deletedAt: workflowResources.deletedAt,
-    })
-    .from(workflowResources)
-    .where(
-      and(
-        isNotNull(workflowResources.deletedAt),
-        isNull(workflowResources.draftErasedAt)
-      )
-    )
-    .orderBy(
-      asc(workflowResources.draftEraseTriedAt),
-      asc(workflowResources.deletedAt)
-    )
-    .limit(draftErasuresPerSweep);
-  for (const { id, deletedAt } of owed) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one object at a time
-      await eraseDraft(env, id);
-    } catch (error) {
-      // oxlint-disable-next-line no-await-in-loop -- one object at a time
-      await drizzle(env.DB)
-        .update(workflowResources)
-        .set({ draftEraseTriedAt: new Date() })
-        .where(eq(workflowResources.id, id));
-      const fields = { workflowId: id, ...errorFields(error) };
-      if (
-        deletedAt !== null &&
-        Date.now() - deletedAt.getTime() > draftErasureOverdueMs
-      ) {
-        log.error("workflow.draft_erasure_overdue", fields);
-      } else {
-        log.warn("workflow.draft_unerased", fields);
-      }
-    }
-  }
-};
-
-/**
  * Deletes workflow `id` in one statement that requires the current version
  * of no other live workflow, no trigger, App binding or live run to hold
  * it: whether it was deleted.
@@ -2518,11 +2441,14 @@ const deletedOnce = async (
   if (deleted.length === 0) {
     return false;
   }
+  // Its draft, which can hold a sensitive default, erased; the clock's
+  // when this fails (draft-erasures.ts).
   try {
-    await eraseDraft(env, id);
+    await eraseDraft(env, "workflow", id);
   } catch (error) {
-    log.warn("workflow.draft_unerased", {
-      workflowId: id,
+    log.warn("draft.unerased", {
+      kind: "workflow",
+      id,
       ...errorFields(error),
     });
   }
