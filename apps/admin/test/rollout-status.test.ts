@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { rolloutWords } from "../src/admin/rollout-words.ts";
+import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
 import { getClientSetup } from "../src/clients/setup.ts";
 import {
   alerts,
@@ -312,6 +312,96 @@ describe("the rollout status screens", () => {
     });
   });
 
+  it("never says all done before the last in line has it: one whose window closes before its turn is timed from its next opening", async () => {
+    const release = await placedRelease("feat(core): a window that closes");
+    await releaseToEdge(env, [release]);
+    await promote(env, staff, { channel: "beta", releaseId: release });
+    await measured(release, [3, 3, 3, 3, 3]);
+    const ids = await waiting([1, 2]);
+    // Open every day from 11:00 to 12:02: open at noon, closed before the
+    // first deploy ends, so the second waits for tomorrow's.
+    for (const clientId of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      await setMaintenanceWindow(env, staff, {
+        clientId,
+        window: {
+          ...laterToday,
+          days: [...laterToday.days],
+          from: "11:00",
+          to: "12:02",
+        },
+      });
+    }
+    await promote(env, staff, { channel: "stable", releaseId: release });
+
+    const read = await stable();
+    const rollout = read?.rollout;
+
+    expect({
+      inLine: rollout?.inLine,
+      allDone: rollout?.allDone,
+      headline: rollout && rolloutWords(rollout, now).headline,
+    }).toStrictEqual({
+      inLine: 2,
+      allDone: {
+        kind: "range",
+        from: new Date("2026-12-01T11:03:00.000Z"),
+        to: new Date("2026-12-01T11:03:00.000Z"),
+      },
+      headline: "All done in about 23 hours.",
+    });
+  });
+
+  it("shows a retry after a platform fault whose window is closed as waiting for its window, counted with those, not in line", async () => {
+    const release = await placedRelease("feat(core): a fault, then a window");
+    await releaseToEdge(env, [release]);
+    await promote(env, staff, { channel: "beta", releaseId: release });
+    await measured(release, [3, 3, 3, 3, 3]);
+    const [faulted = "", other = ""] = await waiting([1, 2]);
+    await setMaintenanceWindow(env, staff, {
+      clientId: faulted,
+      window: { ...laterToday, days: [...laterToday.days] },
+    });
+    await promote(env, staff, { channel: "stable", releaseId: release });
+    await failedWith(
+      faulted,
+      release,
+      await stableRollout(),
+      "cloudflare_429_971"
+    );
+
+    const read = await stable();
+    const rollout = read?.rollout;
+    const row = read?.clients.find(({ id }) => id === faulted);
+
+    expect({
+      faulted: row && {
+        state: row.state,
+        place: row.place,
+        opensAt: row.windowOpensAt?.toISOString(),
+        retrying: row.retrying,
+        words: clientWords(row, now),
+      },
+      other: read?.clients.find(({ id }) => id === other)?.place,
+      counts: rollout && {
+        waiting: rollout.waiting,
+        windows: rollout.windows,
+        inLine: rollout.inLine,
+      },
+    }).toStrictEqual({
+      faulted: {
+        state: "window",
+        place: null,
+        opensAt: "2026-11-30T16:00:00.000Z",
+        retrying: "platform_fault",
+        words:
+          "Waiting for its window: opens 30 Nov 2026, 16:00 UTC · trying again after a platform fault",
+      },
+      other: 1,
+      counts: { waiting: 1, windows: 1, inLine: 1 },
+    });
+  });
+
   it("shows an organization whose deploy a platform fault stopped, which the pass tries again by itself, as waiting in line, and counts every organization once", async () => {
     const release = await placedRelease("feat(core): a fault on the way");
     await releaseToEdge(env, [release]);
@@ -348,7 +438,7 @@ describe("the rollout status screens", () => {
           rollout.setAside,
       following: rollout?.following,
     }).toStrictEqual({
-      faulted: { state: "waiting", place: 1, retrying: true },
+      faulted: { state: "waiting", place: 1, retrying: "platform_fault" },
       other: 2,
       sum: 2,
       following: 2,

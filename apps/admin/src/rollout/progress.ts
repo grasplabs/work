@@ -30,17 +30,22 @@ import {
   lastOf,
   measuredDeploys,
 } from "./arrival.ts";
-import type { Arrival, Durations, Fleet } from "./arrival.ts";
+import type {
+  Arrival,
+  Durations,
+  Fleet,
+  FleetOrganization,
+} from "./arrival.ts";
 import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import type { PromotionEvent } from "./channels.ts";
-import { promotableReleases, stateOf, targetOf } from "./desired.ts";
+import { promotableReleases, stateOf } from "./desired.ts";
 import type { ChannelReleases, ClientState, Promotion } from "./desired.ts";
 import { runSteps } from "./org-rollout.ts";
 import type { RunStep } from "./org-rollout.ts";
-import { isAdmissible, isPlatformFault, isSetAside, queueOf } from "./plan.ts";
-import type { Rollout } from "./plan.ts";
+import { currentOf, isPlatformFault, queueOf, standingOf } from "./plan.ts";
+import type { Rollout, Standing } from "./plan.ts";
 import { eachPage } from "./scheduler.ts";
 import type { ClientRow } from "./scheduler.ts";
 import { desiredShared } from "./shared-secrets.ts";
@@ -79,10 +84,11 @@ export interface ClientProgress {
   /** Why its last deploy failed, as a code; null unless it did. */
   error: string | null;
   /**
-   * Whether its last deploy failed for the platform's fault (a 429), which
-   * the pass tries again by itself: it waits, not failed.
+   * Why the pass tries it again by itself though its last deploy of its
+   * release failed: a platform fault (a 429), or it failed for an earlier
+   * rollout. It waits, not failed. Null otherwise.
    */
-  retrying: boolean;
+  retrying: "platform_fault" | "earlier_rollout" | null;
 }
 
 /** A channel's current rollout, as the status screens show it. */
@@ -94,6 +100,8 @@ export interface RolloutProgress {
   startedBy: string;
   done: number;
   following: number;
+  /** Of those deploying, how many put the release before back: they won't have it. */
+  restoring: number;
   deploying: number;
   waiting: number;
   /** Organizations that failed on it, waiting for staff to retry them. */
@@ -104,9 +112,9 @@ export interface RolloutProgress {
   nextWindowAt: Date | null;
   /** Organizations set aside after platform faults, waiting for staff. */
   setAside: number;
-  /** Organizations the estimate covers: deploying, or in line. */
+  /** Organizations the estimate covers: deploying (not putting the release before back), or in line. */
   inLine: number;
-  /** When those in line will likely all have it; null when none is. */
+  /** When those in line will likely all have it, every one of them; null when none is. */
   allDone: Arrival | null;
   /** A deploy of it running past its usual length, which the rest wait behind; null for none. */
   late: { name: string; since: Date } | null;
@@ -136,32 +144,34 @@ export interface ChannelProgress {
   readAt: Date;
 }
 
-/**
- * Whether `row`'s last deploy failed for the platform's fault, which the
- * pass tries again by itself, as it does (`isWaiting`, src/rollout/plan.ts):
- * it waits, not failed.
- */
-const retriesByItself = (state: ClientState, row: ClientRow): boolean =>
-  state === "failed" &&
-  isPlatformFault(row.deploy?.error ?? null) &&
-  !isSetAside(row);
-
-/** Where a client stands, as the page says it. */
-const shownState = (
-  state: ClientState,
-  row: ClientRow,
-  outsideWindow: boolean
+/** Where a client stands, as the page says it, from where it stands for the pass. */
+const shownOf = (
+  client: FleetOrganization,
+  standing: Standing
 ): ClientProgress["state"] => {
-  if (row.pinnedReleaseId !== null && state === "up_to_date") {
-    return "pinned";
-  }
-  if (isSetAside(row)) {
-    return "set_aside";
-  }
-  if (retriesByItself(state, row)) {
+  if (standing === "held") {
     return "waiting";
   }
-  return outsideWindow ? "window" : state;
+  return client.pinnedReleaseId !== null && standing === "up_to_date"
+    ? "pinned"
+    : standing;
+};
+
+/** Why the pass tries `client` again by itself, its last deploy of its release failed; null when it doesn't. */
+const retryOf = (
+  client: FleetOrganization,
+  releases: ChannelReleases,
+  standing: Standing
+): ClientProgress["retrying"] => {
+  if (
+    (standing !== "waiting" && standing !== "window") ||
+    stateOf(client, releases) !== "failed"
+  ) {
+    return null;
+  }
+  return isPlatformFault(client.deploy?.error ?? null)
+    ? "platform_fault"
+    : "earlier_rollout";
 };
 
 /** The order a channel's clients show in: the rollout's queue first. */
@@ -265,26 +275,55 @@ const measuredFacts = async (
   };
 };
 
-/** The whole fleet as one pass reads it at `now`: every channel's clients and rollout, and what the arrivals are measured on. */
+/** The fleet as the status screens read it: what the pass reads, each channel's clients, the steps of the runs out, and the estimate. */
+export interface FleetRead {
+  fleet: Fleet;
+  byChannel: ReadonlyMap<Channel, readonly FleetOrganization[]>;
+  current: ReadonlyMap<Channel, Rollout>;
+  durations: Durations | null;
+  arrivals: ReadonlyMap<string, Arrival>;
+  steps: ReadonlyMap<string, DeployStep>;
+}
+
+/** `fleet` as the status screens read it, deploys taking `durations`, its runs out at `steps`. Pure. */
+export const fleetReadOf = (
+  fleet: Fleet,
+  durations: Durations | null,
+  steps: ReadonlyMap<string, DeployStep>
+): FleetRead => ({
+  fleet,
+  byChannel: new Map(
+    channelIds.map((channel) => [
+      channel,
+      fleet.organizations.filter(
+        (organization) => organization.channel === channel
+      ),
+    ])
+  ),
+  current: currentOf(fleet.rollouts),
+  durations,
+  arrivals: fleetArrivals(fleet, durations),
+  steps,
+});
+
+/** The whole fleet as one pass reads it at `now`, and each channel's current rollout row. */
 const fleetOf = async (env: Env, db: AdminDatabase, now: Date) => {
   const releases = await channelReleases(db);
   const desired = await desiredShared(env);
-  const byChannel = new Map<Channel, ClientRow[]>();
-  const current = new Map<Channel, Rollout>();
+  const read: ClientRow[] = [];
+  const current: Rollout[] = [];
   const rows = new Map<Channel, Awaited<ReturnType<typeof currentRollout>>>();
   for (const channel of channelIds) {
-    const read: ClientRow[] = [];
     // oxlint-disable-next-line no-await-in-loop -- three channels
     await eachPage(db, channel, desired, (page) => {
       read.push(...page);
       return "next";
     });
-    byChannel.set(channel, read);
     // oxlint-disable-next-line no-await-in-loop -- three channels
     const row = await currentRollout(db, channel, releases[channel]);
     rows.set(channel, row);
     if (row !== null && row.status !== "superseded") {
-      current.set(channel, {
+      current.push({
         id: row.id,
         channel,
         releaseId: row.releaseId,
@@ -292,39 +331,25 @@ const fleetOf = async (env: Env, db: AdminDatabase, now: Date) => {
       });
     }
   }
+  const steps = await stepsOf(
+    db,
+    read.flatMap(({ id, deploy }) =>
+      deploy?.status === "deploying" ? [id] : []
+    )
+  );
   const measured = await measuredFacts(db, now);
   const fleet: Fleet = {
-    rollouts: [...current.values()],
-    organizations: [...byChannel.values()].flat(),
+    rollouts: current,
+    organizations: read.map((row) => ({
+      ...row,
+      restoring: steps.get(row.id) === "restore",
+    })),
     releases,
     blockedUntil: measured.blockedUntil,
     now,
   };
-  return {
-    releases,
-    byChannel,
-    current,
-    rows,
-    fleet,
-    durations: measured.durations,
-    arrivals: fleetArrivals(fleet, measured.durations),
-    now,
-  };
+  return { ...fleetReadOf(fleet, measured.durations, steps), rows };
 };
-
-type FleetRead = Awaited<ReturnType<typeof fleetOf>>;
-
-/** When `client`'s maintenance window opens, while it waits for it at `read.now`; else null. */
-const windowWaitOf = (
-  client: ClientRow,
-  state: ClientState,
-  { releases, now }: FleetRead
-): Date | null =>
-  state === "waiting" &&
-  client.window !== null &&
-  !isAdmissible(client, targetOf(client, releases), now)
-    ? (nextWindowOpening(client.window, now) ?? null)
-    : null;
 
 /** Why a client failed or was set aside, in plain words; null otherwise. */
 const reasonOf = (
@@ -336,70 +361,64 @@ const reasonOf = (
     : null;
 
 /**
- * When the client of `id` can expect its release, as its row says it:
- * while it waits in line or deploys, unknown while its rollout is halted,
- * none while its deploy puts the release before back.
+ * When `client` can expect its release, as its row says it: the
+ * estimate's time while the pass starts it once a slot lets it, or while
+ * its run is out (none while that run puts the release before back);
+ * unknown while it waits on a halted rollout.
  */
 const arrivalOfRow = (
   read: FleetRead,
-  id: string,
-  {
-    shown,
-    step,
-    halted,
-  }: {
-    shown: ClientProgress["state"];
-    step: DeployStep | null;
-    halted: boolean;
-  }
+  client: FleetOrganization,
+  standing: Standing,
+  halted: boolean
 ): Arrival | null => {
-  if (shown !== "waiting" && shown !== "deploying") {
-    return null;
+  if (standing === "held") {
+    return halted ? { kind: "unknown", why: "halted" } : null;
   }
-  if (halted) {
-    return { kind: "unknown", why: "halted" };
-  }
-  return step === "restore" ? null : (read.arrivals.get(id) ?? null);
+  return standing === "waiting" ||
+    (standing === "deploying" && !client.restoring)
+    ? (read.arrivals.get(client.id) ?? null)
+    : null;
 };
 
-/** Where one client of a channel stands, its place in line and when it can expect its release. */
+/** Where one client of a channel stands, its place in line and when it can expect its release: all from `standingOf`. */
 const rowOf = (
-  client: ClientRow,
+  client: FleetOrganization,
   {
     read,
     name,
     places,
     halted,
-    steps,
   }: {
     read: FleetRead;
     name: string;
     places: ReadonlyMap<string, number>;
     halted: boolean;
-    steps: ReadonlyMap<string, DeployStep>;
   }
 ): ClientProgress => {
-  const state = stateOf(client, read.releases);
-  const opensAt = windowWaitOf(client, state, read);
-  const shown = shownState(state, client, opensAt !== null);
+  const { releases, now } = read.fleet;
+  const standing = standingOf(client, releases, read.current, now);
+  const shown = shownOf(client, standing);
   const place = places.get(client.id) ?? null;
   const deploying = shown === "deploying";
-  const step = deploying ? (steps.get(client.id) ?? null) : null;
   const error = client.deploy?.error ?? null;
   return {
     id: client.id,
     name,
     state: shown,
-    windowOpensAt: opensAt,
+    windowOpensAt:
+      standing === "window" && client.window !== null
+        ? (nextWindowOpening(client.window, now) ?? null)
+        : null,
     place: place === null ? null : place + 1,
-    arrival: arrivalOfRow(read, client.id, { shown, step, halted }),
-    step,
+    arrival: arrivalOfRow(read, client, standing, halted),
+    step: deploying ? (read.steps.get(client.id) ?? null) : null,
     since: deploying ? (client.run?.startedAt ?? null) : null,
     reason: reasonOf(shown, error),
     running: client.running,
     pinnedReleaseId: client.pinnedReleaseId,
     error: shown === "failed" ? error : null,
-    retrying: retriesByItself(state, client),
+    retrying: retryOf(client, releases, standing),
   };
 };
 
@@ -407,48 +426,16 @@ const rowOf = (
 const placesOf = (queue: readonly { id: string }[]): Map<string, number> =>
   new Map(queue.map(({ id }, index) => [id, index]));
 
-/** `channel`'s rollout, its clients' rows read with `names`, in the rollout's order. */
-const channelRows = async (
-  db: AdminDatabase,
-  read: FleetRead,
-  channel: Channel,
-  names: ReadonlyMap<string, string>
-) => {
-  const clientsOf = read.byChannel.get(channel) ?? [];
-  const rollout = read.current.get(channel) ?? null;
-  const queue =
-    rollout?.status === "running"
-      ? queueOf(rollout, clientsOf, new Set(), read.now)
-      : [];
-  const halted = rollout?.status === "halted";
-  const steps = await stepsOf(
-    db,
-    clientsOf.flatMap(({ id, deploy }) =>
-      deploy?.status === "deploying" ? [id] : []
-    )
-  );
-  const places = placesOf(queue);
-  const rows = clientsOf.map((client) =>
-    rowOf(client, {
-      read,
-      name: names.get(client.id) ?? client.id,
-      places,
-      halted,
-      steps,
-    })
-  );
-  rows.sort(
-    (a, b) =>
-      stateOrder[a.state] - stateOrder[b.state] ||
-      (a.place ?? 0) - (b.place ?? 0) ||
-      a.name.localeCompare(b.name)
-  );
-  return { rows, rollout, halted };
-};
+/** Whether `row` is deploying and its run puts the release before back. */
+const isRestoring = ({ state, step }: ClientProgress): boolean =>
+  state === "deploying" && step === "restore";
 
-/** A channel's rollout as its line shows it, from its rows. */
+/** A covered row without a time: past what's estimated. */
+const unplanned: Arrival = { kind: "unknown", why: "horizon" };
+
+/** A channel's rollout as its line shows it, counted from its rows: each organization once, as its row stands. */
 const rolloutOf = (
-  row: NonNullable<Awaited<ReturnType<typeof currentRollout>>>,
+  started: { startedAt: Date; startedBy: string },
   rollout: Rollout,
   rows: readonly ClientProgress[]
 ): RolloutProgress => {
@@ -458,7 +445,9 @@ const rolloutOf = (
   const count = (state: ClientProgress["state"]) =>
     following.filter((each) => each.state === state).length;
   const inLine = following.filter(
-    ({ state }) => state === "deploying" || state === "waiting"
+    (row) =>
+      row.state === "waiting" ||
+      (row.state === "deploying" && !isRestoring(row))
   );
   const late = inLine.find(({ arrival }) => arrival?.kind === "late");
   const windowsAt = following.flatMap(({ windowOpensAt }) =>
@@ -466,11 +455,12 @@ const rolloutOf = (
   );
   return {
     status: rollout.status,
-    releaseId: row.releaseId,
-    startedAt: row.startedAt,
-    startedBy: row.startedBy,
+    releaseId: rollout.releaseId,
+    startedAt: started.startedAt,
+    startedBy: started.startedBy,
     done: count("up_to_date"),
     following: following.length,
+    restoring: following.filter((row) => isRestoring(row)).length,
     deploying: count("deploying"),
     waiting: count("waiting"),
     failed: count("failed"),
@@ -479,12 +469,11 @@ const rolloutOf = (
       windowsAt.length === 0 ? null : new Date(Math.min(...windowsAt)),
     setAside: count("set_aside"),
     inLine: inLine.length,
+    // Every one in line, or no time: one without a time is never left out.
     allDone:
       rollout.status === "halted"
         ? { kind: "unknown", why: "halted" }
-        : lastOf(
-            inLine.flatMap(({ arrival }) => (arrival === null ? [] : [arrival]))
-          ),
+        : lastOf(inLine.map(({ arrival }) => arrival ?? unplanned)),
     late:
       late === undefined || late.arrival?.kind !== "late"
         ? null
@@ -492,10 +481,56 @@ const rolloutOf = (
   };
 };
 
-/** One channel's progress, from the fleet's read. */
-const progressOf = async (
-  db: AdminDatabase,
+/**
+ * `channel` of `read` as its status screen shows it: its clients' rows in
+ * the rollout's order, named by `names`, and its current rollout counted
+ * from them, started as `started` says. Pure.
+ */
+export const channelView = (
   read: FleetRead,
+  channel: Channel,
+  names: ReadonlyMap<string, string>,
+  started: { startedAt: Date; startedBy: string } | null
+): {
+  rows: ClientProgress[];
+  rollout: RolloutProgress | null;
+  halted: boolean;
+} => {
+  const clientsOf = read.byChannel.get(channel) ?? [];
+  const rollout = read.current.get(channel) ?? null;
+  const queue =
+    rollout?.status === "running"
+      ? queueOf(rollout, clientsOf, new Set(), read.fleet.now)
+      : [];
+  const halted = rollout?.status === "halted";
+  const places = placesOf(queue);
+  const rows = clientsOf.map((client) =>
+    rowOf(client, {
+      read,
+      name: names.get(client.id) ?? client.id,
+      places,
+      halted,
+    })
+  );
+  rows.sort(
+    (a, b) =>
+      stateOrder[a.state] - stateOrder[b.state] ||
+      (a.place ?? 0) - (b.place ?? 0) ||
+      a.name.localeCompare(b.name)
+  );
+  return {
+    rows,
+    rollout:
+      rollout === null || started === null
+        ? null
+        : rolloutOf(started, rollout, rows),
+    halted,
+  };
+};
+
+/** One channel's progress, from the fleet's read. */
+const progressOf = (
+  read: Awaited<ReturnType<typeof fleetOf>>,
   channel: Channel,
   {
     names,
@@ -508,10 +543,10 @@ const progressOf = async (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
   }
-): Promise<ChannelProgress> => {
-  const { releases } = read;
-  const { rows, rollout, halted } = await channelRows(db, read, channel, names);
+): ChannelProgress => {
+  const { releases } = read.fleet;
   const row = read.rows.get(channel) ?? null;
+  const { rows, rollout, halted } = channelView(read, channel, names, row);
   const following = rows.filter(
     ({ pinnedReleaseId }) => pinnedReleaseId === null
   );
@@ -535,9 +570,8 @@ const progressOf = async (
       history,
       imported
     ).map((releaseId) => ({ releaseId, back: had(releaseId) })),
-    rollout:
-      row === null || rollout === null ? null : rolloutOf(row, rollout, rows),
-    readAt: read.now,
+    rollout,
+    readAt: read.fleet.now,
   };
 };
 
@@ -564,9 +598,7 @@ export const channelsProgress = async (
     imported,
     notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
   };
-  const channels = await Promise.all(
-    channelIds.map(async (channel) => await progressOf(db, read, channel, page))
-  );
+  const channels = channelIds.map((channel) => progressOf(read, channel, page));
   return {
     channels,
     history: await promotionHistory(db, { limit: historyShown }),
@@ -584,29 +616,12 @@ export const clientProgressOf = async (
   clientId: string,
   now: Date
 ): Promise<ClientProgress | null> => {
-  const db = adminDatabase(env.DB);
-  const read = await fleetOf(env, db, now);
-  const client = (read.byChannel.get(channel) ?? []).find(
-    ({ id }) => id === clientId
+  const read = await fleetOf(env, adminDatabase(env.DB), now);
+  return (
+    channelView(read, channel, new Map(), null).rows.find(
+      ({ id }) => id === clientId
+    ) ?? null
   );
-  if (client === undefined) {
-    return null;
-  }
-  const rollout = read.current.get(channel) ?? null;
-  const queue =
-    rollout?.status === "running"
-      ? queueOf(rollout, read.byChannel.get(channel) ?? [], new Set(), now)
-      : [];
-  return rowOf(client, {
-    read,
-    name: clientId,
-    places: placesOf(queue),
-    halted: rollout?.status === "halted",
-    steps: await stepsOf(
-      db,
-      client.deploy?.status === "deploying" ? [clientId] : []
-    ),
-  });
 };
 
 /**
@@ -620,9 +635,11 @@ export const moveEstimate = async (
   releaseId: string,
   now = new Date()
 ): Promise<MoveEstimate> => {
-  const db = adminDatabase(env.DB);
-  const read = await fleetOf(env, db, now);
-  const releases: ChannelReleases = { ...read.releases, [channel]: releaseId };
+  const read = await fleetOf(env, adminDatabase(env.DB), now);
+  const releases: ChannelReleases = {
+    ...read.fleet.releases,
+    [channel]: releaseId,
+  };
   const moved: Fleet = {
     ...read.fleet,
     releases,
@@ -632,21 +649,24 @@ export const moveEstimate = async (
     ],
   };
   const arrivals = fleetArrivals(moved, read.durations);
-  const following = (read.byChannel.get(channel) ?? []).filter(
-    ({ pinnedReleaseId, running }) =>
-      pinnedReleaseId === null && running !== releaseId
-  );
-  const inTurn = following.filter((organization) =>
-    isAdmissible(organization, releaseId, now)
+  const current = currentOf(moved.rollouts);
+  // Whom the time covers, and who waits for a window: as the pass will
+  // stand them once moved (`standingOf`), every one of them timed.
+  const standings = (read.byChannel.get(channel) ?? [])
+    .filter(({ pinnedReleaseId }) => pinnedReleaseId === null)
+    .map((organization) => ({
+      id: organization.id,
+      standing: standingOf(organization, releases, current, now),
+    }));
+  const inTurn = standings.filter(
+    ({ standing }) => standing === "waiting" || standing === "deploying"
   );
   return {
-    all: lastOf(
-      inTurn.flatMap(({ id }) => {
-        const arrival = arrivals.get(id);
-        return arrival === undefined ? [] : [arrival];
-      })
-    ),
-    windows: following.length - inTurn.length,
+    all:
+      inTurn.length === 0
+        ? null
+        : lastOf(inTurn.map(({ id }) => arrivals.get(id) ?? unplanned)),
+    windows: standings.filter(({ standing }) => standing === "window").length,
     readAt: now,
   };
 };

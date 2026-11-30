@@ -107,7 +107,9 @@ const howLongWords = (
     return "How long that takes is unknown while a deploy runs late.";
   }
   if (all.kind === "unknown") {
-    return "How long that takes is unknown until a few deploys have been timed.";
+    return all.why === "unmeasured"
+      ? "How long that takes is unknown until a few deploys have been timed."
+      : "How long that takes is unknown.";
   }
   const who = windows === 0 ? "all of them" : "those not waiting for a window";
   return `Made now, ${who} likely have it ${arrivalWords(all, now)}.`;

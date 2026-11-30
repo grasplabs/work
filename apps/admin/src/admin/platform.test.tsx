@@ -485,7 +485,7 @@ const beta: ChannelProgress = {
       reason: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
-      retrying: false,
+      retrying: null,
     },
     {
       id: "b",
@@ -500,7 +500,7 @@ const beta: ChannelProgress = {
       reason: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
-      retrying: false,
+      retrying: null,
     },
     {
       id: "c",
@@ -515,7 +515,7 @@ const beta: ChannelProgress = {
       reason: null,
       pinnedReleaseId: null,
       error: null,
-      retrying: false,
+      retrying: null,
     },
   ],
   promotable: [{ releaseId: "39.01.10", back: false }],
@@ -673,7 +673,7 @@ describe("a company waiting for its maintenance window", () => {
           running: "39.01.10",
           pinnedReleaseId: null,
           error: null,
-          retrying: false,
+          retrying: null,
         },
         {
           id: "d",
@@ -688,7 +688,7 @@ describe("a company waiting for its maintenance window", () => {
           running: "39.01.09",
           pinnedReleaseId: null,
           error: null,
-          retrying: false,
+          retrying: null,
         },
       ],
     };
@@ -740,7 +740,7 @@ describe("Platform's figure of who is up to date", () => {
           reason: null,
           pinnedReleaseId: null,
           error: null,
-          retrying: false,
+          retrying: null,
         },
         {
           id: "d",
@@ -755,7 +755,7 @@ describe("Platform's figure of who is up to date", () => {
           reason: null,
           pinnedReleaseId: "39.01.08",
           error: null,
-          retrying: false,
+          retrying: null,
         },
       ],
     };
@@ -952,7 +952,7 @@ const progressRow = (
   running: "39.01.09",
   pinnedReleaseId: null,
   error: null,
-  retrying: false,
+  retrying: null,
   ...overrides,
 });
 
@@ -976,6 +976,7 @@ const rollingOut = (
     startedBy: "ann@grasp.test",
     done: 0,
     following: clients.length,
+    restoring: 0,
     deploying: 0,
     waiting: 0,
     failed: 0,
@@ -1095,7 +1096,7 @@ describe("a channel's rollout as it goes", () => {
           }),
           progressRow("Cork", {
             place: 1,
-            retrying: true,
+            retrying: "platform_fault",
             arrival: { kind: "unknown", why: "late" },
           }),
         ],

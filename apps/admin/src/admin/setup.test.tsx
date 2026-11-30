@@ -631,7 +631,7 @@ describe("where an organization's release stands", () => {
           running: "26.11.39",
           pinnedReleaseId: null,
           error: null,
-          retrying: false,
+          retrying: null,
         },
       }
     );
@@ -671,7 +671,7 @@ describe("where an organization's release stands", () => {
           running: "26.11.39",
           pinnedReleaseId: null,
           error: null,
-          retrying: false,
+          retrying: null,
         },
       }
     );
@@ -707,7 +707,7 @@ describe("where an organization's release stands", () => {
           running: "26.11.39",
           pinnedReleaseId: null,
           error: "probe_unanswered",
-          retrying: false,
+          retrying: null,
         },
       }
     );

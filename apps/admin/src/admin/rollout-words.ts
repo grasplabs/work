@@ -4,7 +4,8 @@
  * admin writes it (UTC), and an expected arrival as an honest range,
  * a deploy taking longer than usual, or "unknown" with why
  * (src/rollout/arrival.ts). A rollout's time says whom it covers: never
- * "all done" while some wait for a window, a retry or staff.
+ * "all done" while some wait for a window, a retry or staff, or put the
+ * release before back; and only once every one it covers has a time.
  */
 import { formatTime } from "../releases/format.ts";
 import type { Arrival, Durations } from "../rollout/arrival.ts";
@@ -44,18 +45,24 @@ const spanWords = (low: number, high: number): string => {
 const usualWords = ({ low, high }: Durations): string =>
   spanWords(low / minuteMs, high / minuteMs).replace("about ", "");
 
+/** Why a time is unknown, in words that follow "Waiting · ". */
+const unknownWords: Readonly<
+  Record<Extract<Arrival, { kind: "unknown" }>["why"], string>
+> = {
+  halted: "unknown while the rollout is halted",
+  late: "after the deploy running late",
+  unmeasured: "unknown until a few deploys have been timed",
+  halting: "unknown: the deploys failing now would halt the rollout",
+  horizon: "more than a week away",
+};
+
 /** When something is expected, from `now`: "in about 5 to 10 minutes", a deploy taking longer than usual, or why it's unknown. */
 export const arrivalWords = (arrival: Arrival, now: Date): string => {
   if (arrival.kind === "late") {
     return `taking longer than usual (usually ${usualWords(arrival.usual)})`;
   }
   if (arrival.kind === "unknown") {
-    if (arrival.why === "halted") {
-      return "unknown while the rollout is halted";
-    }
-    return arrival.why === "late"
-      ? "after the deploy running late"
-      : "unknown until a few deploys have been timed";
+    return unknownWords[arrival.why];
   }
   const low = (arrival.from.getTime() - now.getTime()) / minuteMs;
   const high = (arrival.to.getTime() - now.getTime()) / minuteMs;
@@ -85,12 +92,21 @@ const placeWords = (n: number): string => {
   return `${n}${suffixes[n % 10] ?? "th"}`;
 };
 
+/** A retry the pass makes by itself, after the rest of a line: empty for none. */
+const retryWords = ({ retrying }: ClientProgress): string => {
+  if (retrying === "platform_fault") {
+    return " · trying again after a platform fault";
+  }
+  return retrying === "earlier_rollout"
+    ? " · trying again: it failed for an earlier rollout"
+    : "";
+};
+
 /** Where one organization waiting in line stands: its place, when, and a retry the pass makes by itself. */
 const waitingWords = (client: ClientProgress, expected: string): string => {
   const place =
     client.place === null ? "" : ` · ${placeWords(client.place)} in line`;
-  const retry = client.retrying ? " · trying again after a platform fault" : "";
-  return `Waiting${place}${expected}${retry}`;
+  return `Waiting${place}${expected}${retryWords(client)}`;
 };
 
 /** Where one organization stands, in one line. */
@@ -113,9 +129,11 @@ export const clientWords = (client: ClientProgress, now: Date): string => {
     }
     case "window": {
       // When it opens says when it gets it: a deploy's minutes after.
-      return client.windowOpensAt === null
-        ? "Waiting for its window"
-        : `Waiting for its window: opens ${momentWords(client.windowOpensAt)}`;
+      const opens =
+        client.windowOpensAt === null
+          ? ""
+          : `: opens ${momentWords(client.windowOpensAt)}`;
+      return `Waiting for its window${opens}${retryWords(client)}`;
     }
     case "failed": {
       // Plain words first and only: its code is on its own page.
@@ -145,6 +163,11 @@ export const clientWords = (client: ClientProgress, now: Date): string => {
  */
 const leftOutWords = (rollout: RolloutProgress): string => {
   const parts = [
+    ...(rollout.restoring === 0
+      ? []
+      : [
+          `${rollout.restoring} ${plural(rollout.restoring, "is", "are")} putting the release before back`,
+        ]),
     ...(rollout.windows === 0
       ? []
       : [
@@ -188,6 +211,21 @@ const inLineWords = (
     : `The ${rollout.inLine} in line have it ${when}.`;
 };
 
+/** A running rollout's headline when its time is unknown, by why. */
+const unknownHeadlines: Readonly<
+  Record<
+    Exclude<Extract<Arrival, { kind: "unknown" }>["why"], "halted">,
+    string
+  >
+> = {
+  unmeasured:
+    "How long it takes is unknown until a few deploys have been timed.",
+  late: "How long it takes is unknown while a deploy runs late.",
+  halting:
+    "How long it takes is unknown: the deploys failing now would halt it.",
+  horizon: "Some in line won't have it within a week.",
+};
+
 /**
  * What a rollout's line says first: when those in line will have it, or
  * why that can't be said. A deploy running late is named, with no time;
@@ -211,8 +249,8 @@ const headlineOf = (rollout: RolloutProgress, now: Date): string => {
   if (allDone?.kind === "range") {
     return inLineWords(rollout, allDone, now, leftOut);
   }
-  if (allDone?.kind === "unknown" && allDone.why === "unmeasured") {
-    return "How long it takes is unknown until a few deploys have been timed.";
+  if (allDone?.kind === "unknown" && allDone.why !== "halted") {
+    return unknownHeadlines[allDone.why];
   }
   return leftOut ? "" : "Rolling out.";
 };

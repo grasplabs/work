@@ -7,6 +7,7 @@ import type {
   FleetOrganization,
 } from "../src/rollout/arrival.ts";
 import type { Rollout } from "../src/rollout/plan.ts";
+import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 
 // When an organization can expect its release (src/rollout/arrival.ts):
 // the rollout pass's own plan (`planPass`) run forward. How it can go wrong:
@@ -49,6 +50,7 @@ const organization = (
   window: null,
   outsideWindowReleaseId: null,
   run: null,
+  restoring: false,
   ...overrides,
 });
 
@@ -143,9 +145,9 @@ describe("an expected arrival", () => {
     expect({
       // 1, 2, 4, 8, then 16 at a time: 22 deploys' lengths in all.
       all: minutes(all),
-      // Beta's waits for its window, beyond what's estimated.
+      // Beta's gets it once its window opens, on Wednesday at 09:00.
       beta: minutes(arrivals.get("beta-windowed")),
-    }).toStrictEqual({ all: [66, 110], beta: null });
+    }).toStrictEqual({ all: [66, 110], beta: [47 * 60 + 3, 47 * 60 + 5] });
   });
 
   it("counts deploys outside a rollout as using slots: with all 16 out, the next in line starts as they end", () => {
@@ -252,5 +254,68 @@ describe("an expected arrival", () => {
       going: minutes(arrivals.get("going")),
       next: minutes(arrivals.get("next")),
     }).toStrictEqual({ hanging: "late", going: [2, 4], next: [3, 5] });
+  });
+
+  it("ends a deploy putting the release before back as the failure it records: slow start lets one start after it, not two, and a third failure halts", () => {
+    const restoring = organization("a-restoring", {
+      deploy: {
+        releaseId: "26.11.40",
+        status: "deploying",
+        error: null,
+        rolloutId: "r-stable",
+      },
+      run: { startedAt: new Date(now.getTime() - minute) },
+      restoring: true,
+    });
+    const failed = (id: string) =>
+      organization(id, {
+        deploy: {
+          releaseId: "26.11.40",
+          status: "failed",
+          error: "probe_unanswered",
+          rolloutId: "r-stable",
+        },
+      });
+    const line = waiting("b", 2);
+    const arrivals = fleetArrivals(fleetOf([restoring, ...line]), measured);
+    const halting = fleetArrivals(
+      fleetOf([restoring, failed("f-1"), failed("f-2"), ...line]),
+      measured
+    );
+
+    expect({
+      // It won't have the release: no time for it.
+      restoring: minutes(arrivals.get("a-restoring")),
+      // It ends in 2 to 4 minutes, failed: none has it, so one starts.
+      first: minutes(arrivals.get("b-000")),
+      // Only once that one has it may two be out.
+      second: minutes(arrivals.get("b-001")),
+      // With two failed already, it is the third: the rollout halts.
+      halting: line.map(({ id }) => minutes(halting.get(id))),
+    }).toStrictEqual({
+      restoring: null,
+      first: [5, 9],
+      second: [8, 14],
+      halting: ["halting", "halting"],
+    });
+  });
+
+  it("runs on to a window's next opening when the one in line misses it, so its time is when it really gets it", () => {
+    // Open every day from 09:00 to 10:02: open at 10:00, closed again
+    // before the first deploy ends.
+    const window: MaintenanceWindow = {
+      days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+      from: "09:00",
+      to: "10:02",
+      timeZone: "UTC",
+    };
+    const line = waiting("w", 2).map((each) => ({ ...each, window }));
+    const arrivals = fleetArrivals(fleetOf(line), measured);
+
+    expect(line.map(({ id }) => minutes(arrivals.get(id)))).toStrictEqual([
+      [3, 5],
+      // Tomorrow at 09:00 its window opens again: 3 to 5 minutes after.
+      [23 * 60 + 3, 23 * 60 + 5],
+    ]);
   });
 });
