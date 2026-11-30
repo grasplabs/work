@@ -252,10 +252,10 @@ export const teamsAdapter = async (
 ): Promise<ConnectedTeamsAdapter> => {
   // Loaded on first use: Microsoft's SDK under it (and Express, under
   // that) would cost every isolate's startup (#1350), and only Teams needs
-  // it. Then kept, so an object's later posts await no import: the tests'
-  // module runner answers each `import()` over the wire, a load shared by
-  // every object asking at once, which another object's storage can't be
-  // reached from after.
+  // it. Then kept, so no later post awaits an `import()`: the tests'
+  // module runner answers each one over the wire, one answer shared by
+  // every object asking at once, and an object that went on from another
+  // object's answer couldn't reach its own storage.
   if (adapterClass === undefined) {
     const { ConnectedTeamsAdapter: loaded } =
       await import("./teams-adapter.ts");
