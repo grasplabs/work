@@ -22,6 +22,7 @@ import type { PageProblem, PreviewStart } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
+import { appDraftedAt } from "./app-drafted.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
   appFor,
@@ -32,9 +33,10 @@ import {
 } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { draftReferences, draftTestData } from "./draft-runs.ts";
-import { filesOf, readCheckpoint } from "./drafts.ts";
-import type { DraftState } from "./drafts.ts";
+import type { DraftState } from "./draft-store.ts";
+import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
+import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
 import { frameAccess, updatingFrameAccess } from "./page-frame.ts";
 import {
@@ -368,7 +370,10 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     }: { checkpoint?: number | undefined; version?: number | undefined }
   ): Promise<DraftState> {
     if (checkpoint !== undefined) {
-      return await readCheckpoint(this.#env, { kind: "app", id }, checkpoint);
+      return await checkpointOfObject(
+        await appDraftedAt(this.#env, id),
+        checkpoint
+      );
     }
     const found = await findVersion(this.#env, id, version);
     return {

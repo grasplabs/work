@@ -80,13 +80,13 @@ import {
   appVersions,
   apps,
   auditOutbox,
-  drafts,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
+import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
-import type { CentralKind, DraftState } from "./drafts.ts";
+import type { DraftKind } from "./drafts.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 
@@ -371,6 +371,14 @@ export const editableApp = async (
  */
 export const archivedNow = (app: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${apps} WHERE ${apps.id} = ${app} AND ${apps.archivedAt} IS NOT NULL)`;
+
+/**
+ * That `by` may still change App `app` (a builder of it, not archived),
+ * as SQL: held in the statement that writes, so a change of either since
+ * they were let in refuses it.
+ */
+export const stillEditableSql = (app: string, by: Person): SQL =>
+  sql`NOT ${archivedNow(app)} AND ${stillBuiltBy(by, appIdSchema.parse(app))}`;
 
 /** The number of an App's latest version; null while it has none. */
 export const latestVersion = async (
@@ -1780,41 +1788,11 @@ export const activateVersion = async (
 };
 
 /**
- * The version App `app`'s draft is over while it changes nothing, and the
- * only one it is published over (drafts.ts, publish.ts): the live version;
- * while none is live, the base its draft stores, which only an act on the
- * draft moves (a write, a restore, a discard, a publish going live), never
- * a build; and a draft never written yet is over the version the App was
- * made with, its first (an App made from a blueprint), if any.
+ * An App as drafts and versions see it (drafts.ts, publish.ts): its draft,
+ * kept in its own object (app-drafted.ts), written by its builders while
+ * it isn't archived. How it is published is app-publish.ts' `appSteps`.
  */
-const liveBase = async (env: Env, app: string): Promise<number | null> => {
-  const { id, currentVersion } = await findApp(env, app);
-  if (currentVersion !== null) {
-    return currentVersion;
-  }
-  const db = drizzle(env.DB);
-  const draft = await db
-    .select({ base: drafts.base })
-    .from(drafts)
-    .where(and(eq(drafts.subjectKind, "app"), eq(drafts.subjectId, id)))
-    .get();
-  if (draft !== undefined) {
-    return draft.base;
-  }
-  const made = await db
-    .select({ version: appVersions.version })
-    .from(appVersions)
-    .where(and(eq(appVersions.appId, id), eq(appVersions.version, 1)))
-    .get();
-  return made?.version ?? null;
-};
-
-/**
- * An App as drafts and versions see it (drafts.ts, publish.ts): its draft
- * written by its builders while it isn't archived, over its live version
- * (`liveBase`). How it is published is app-publish.ts' `appSteps`.
- */
-export const appKind: CentralKind = {
+export const appKind: DraftKind = {
   kind: "app",
   readable: async (env, by, input) => {
     const { id } = await appFor(env, by, input, "builder");
@@ -1824,13 +1802,10 @@ export const appKind: CentralKind = {
     const { id } = await editableApp(env, by, input);
     return id;
   },
-  stillEditable: (app, by) =>
-    sql`NOT ${archivedNow(app)} AND ${stillBuiltBy(by, appIdSchema.parse(app))}`,
   currentVersion: async (env, app) => {
     const { currentVersion } = await findApp(env, app);
     return currentVersion;
   },
-  liveBase,
   versionFiles: async (env, app, version) =>
     new Map(
       Object.entries(await versionFiles(env, appIdSchema.parse(app), version))

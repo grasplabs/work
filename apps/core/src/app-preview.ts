@@ -1,6 +1,7 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
 import type { PreviewProblem } from "@grasp-os/shared/chat";
+import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -9,7 +10,9 @@ import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors } from "@grasp-os/shared/stores";
 import { DurableObject } from "cloudflare:workers";
 
-import { appKind } from "./apps.ts";
+import { wakeFor } from "./alarms.ts";
+import { appKind, findApp } from "./apps.ts";
+import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
 import { emptyThrowawayStore } from "./data-stores.ts";
@@ -17,9 +20,19 @@ import { isPageModules } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
 import { DraftSeals, sealedBy } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
-import { changesAnything, readDraft } from "./drafts.ts";
-import type { DraftState } from "./drafts.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { DraftStore, isDraftErasure } from "./draft-store.ts";
+import type {
+  DraftChange,
+  DraftFiles,
+  DraftMeta,
+  DraftState,
+  Live,
+  Restored,
+  Who,
+  Writer,
+} from "./draft-store.ts";
+import { changesAnything } from "./drafts.ts";
+import { draftWatch, inJurisdiction } from "./durable-objects.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { deletePreviewModules, frameStaged } from "./page-frame.ts";
 import { buildFailed, draftPreview, stageClock } from "./preview-build.ts";
@@ -103,9 +116,145 @@ export class AppPreview extends DurableObject<Env> {
   readonly #seals = new DraftSeals();
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults(this.ctx.storage.kv);
+  /** The App's draft (draft-store.ts): its files, checkpoints and base. */
+  #draft: DraftStore | undefined;
   /** The App this object previews: the name it was made by. */
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
+  }
+
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
+  #wake(): void {
+    wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
+  }
+
+  /**
+   * The App's draft, kept here (draft-store.ts): each change it lands is
+   * told to the pages that follow it (draft-watch.ts) and built for the
+   * preview.
+   */
+  #store(): DraftStore {
+    if (this.#draft === undefined) {
+      const app = this.#app;
+      this.#draft = new DraftStore(
+        this.ctx,
+        this.env,
+        { kind: "app", id: app },
+        {
+          files: async (version) =>
+            await appKind.versionFiles(this.env, app, version),
+          definition: async (version) =>
+            await appKind.versionDefinition(this.env, app, version),
+        },
+        (revision) => {
+          this.ctx.waitUntil(this.#revised(revision));
+        },
+        () => {
+          this.#wake();
+        }
+      );
+      this.#wake();
+    }
+    return this.#draft;
+  }
+
+  /** Tells the draft's followers it is at `revision`, and builds it. */
+  async #revised(revision: number): Promise<void> {
+    await Promise.allSettled([
+      draftWatch(this.env, { kind: "app", id: this.#app }).revised(revision),
+      this.prepare(),
+    ]);
+  }
+
+  /** The draft as stored here now (draft-store.ts `stored`). */
+  #stored(): DraftState {
+    return this.#store().stored();
+  }
+
+  /**
+   * The version `draft`, as stored here, is over: its own base, or, while
+   * nothing was kept yet (no call of core reached the store), the version
+   * live, which its first call will set it over.
+   */
+  async #base(draft: DraftState): Promise<number | null> {
+    if (draft.base !== null || draft.revision > 0) {
+      return draft.base;
+    }
+    const { currentVersion } = await findApp(this.env, this.#app);
+    return currentVersion;
+  }
+
+  async draftMeta(live: Live): Promise<DraftMeta> {
+    return await this.#store().draft(live);
+  }
+
+  async files(live: Live): Promise<DraftFiles> {
+    return await this.#store().files(live);
+  }
+
+  async state(live: Live): Promise<DraftState> {
+    return await this.#store().state(live);
+  }
+
+  async checkpointState(live: Live, number: number): Promise<DraftState> {
+    return await this.#store().checkpointState(live, number);
+  }
+
+  async write(
+    live: Live,
+    writer: Writer,
+    change: DraftChange
+  ): Promise<DraftMeta> {
+    return await this.#store().write(live, writer, change);
+  }
+
+  async restore(
+    live: Live,
+    by: Who,
+    restored: { from: Restored; over: number; key: string }
+  ): Promise<DraftCheckpoint> {
+    return await this.#store().restore(live, by, restored);
+  }
+
+  async discardDraft(
+    live: Live,
+    by: Who,
+    discarded: { over: number; key: string }
+  ): Promise<number> {
+    return await this.#store().discard(live, by, discarded);
+  }
+
+  async checkpoints(live: Live, before?: number): Promise<DraftCheckpoint[]> {
+    return await this.#store().checkpoints(live, before);
+  }
+
+  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
+    await this.#store().keepMade(live, writer, key);
+  }
+
+  async chats(live: Live, workspaceId: string): Promise<string[]> {
+    return await this.#store().chats(live, workspaceId);
+  }
+
+  async activated(live: Live): Promise<void> {
+    await this.#store().activated(live);
+  }
+
+  async begin(live: Live, version: number): Promise<void> {
+    await this.#store().begin(live, version);
+  }
+
+  async claim(
+    live: Live,
+    by: Who,
+    claimed: { over: number; key: string }
+  ): Promise<boolean> {
+    return await this.#store().claim(live, by, claimed);
+  }
+
+  /** Hands what the draft audited to the log, while any is left. */
+  override async alarm(): Promise<void> {
+    await this.#store().drainAudit(loneNotesPerDrain);
   }
 
   /**
@@ -153,10 +302,7 @@ export class AppPreview extends DurableObject<Env> {
 
   /** What the preview shows (`draft`), read without opening it. */
   async #shown(fallback: boolean): Promise<DraftState> {
-    return await this.#shownOf(
-      await readDraft(this.env, { kind: "app", id: this.#app }),
-      fallback
-    );
+    return await this.#shownOf(this.#stored(), fallback);
   }
 
   /** What the preview shows of `draft`, the App's draft as read (`draft`). */
@@ -164,7 +310,7 @@ export class AppPreview extends DurableObject<Env> {
     if (!fallback && changesAnything(draft)) {
       return draft;
     }
-    const base = await appKind.liveBase(this.env, this.#app);
+    const base = await this.#base(draft);
     if (base === null) {
       throw appErrors.create("app.not_running");
     }
@@ -234,8 +380,8 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * Discards everything the preview holds, its test data first, and the
-   * App's sealed drafts: its App was removed. A build under way is not
+   * Discards everything the preview holds, its test data first, the App's
+   * sealed drafts, and its draft: its App was removed. A build under way is not
    * waited for: it keeps nothing once it ends, and deletes what it staged
    * (`#prepareNow`), as app-removal.ts deletes what was staged before.
    */
@@ -244,7 +390,15 @@ export class AppPreview extends DurableObject<Env> {
     await this.#emptyStores();
     await this.#seals.forget(this.env, this.#app);
     this.#reports.drop();
-    await this.ctx.storage.deleteAll();
+    // Its draft erased for good, marked so in the same transaction, so a
+    // call under way writes nothing after (draft-store.ts `erase`); the
+    // rest of what the preview kept goes with it.
+    await this.#store().erase();
+    for (const [key] of this.ctx.storage.kv.list()) {
+      if (!isDraftErasure(key)) {
+        this.ctx.storage.kv.delete(key);
+      }
+    }
   }
 
   /**
@@ -298,7 +452,7 @@ export class AppPreview extends DurableObject<Env> {
     if (this.#results.discarded) {
       return undefined;
     }
-    const draft = await readDraft(this.env, { kind: "app", id: this.#app });
+    const draft = this.#stored();
     const { revision } = draft;
     // The last build that built, still staged: what stands in for the draft.
     const kept = await this.#kept();
@@ -400,8 +554,7 @@ export class AppPreview extends DurableObject<Env> {
     return (
       kept.revision >= revision &&
       kept.toolchain === sealedBy &&
-      (shows === undefined ||
-        shows === (await appKind.liveBase(this.env, this.#app)))
+      (shows === undefined || shows === (await this.#base(this.#stored())))
     );
   }
 
@@ -441,10 +594,7 @@ export class AppPreview extends DurableObject<Env> {
    */
   async opened(): Promise<PreviewOpened> {
     this.#reports.opened();
-    const { revision } = await readDraft(this.env, {
-      kind: "app",
-      id: this.#app,
-    });
+    const { revision } = this.#stored();
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
       const kept = await this.#kept();
@@ -482,11 +632,7 @@ export class AppPreview extends DurableObject<Env> {
     // A frame asking for its update: someone has the preview open.
     this.#reports.opened();
     for (let waited = false; ; waited = true) {
-      // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
-      const draft = await readDraft(this.env, {
-        kind: "app",
-        id: this.#app,
-      });
+      const draft = this.#stored();
       if (draft.revision !== revision) {
         throw appErrors.create("app.preview_outdated");
       }
@@ -532,10 +678,7 @@ export class AppPreview extends DurableObject<Env> {
     revision: number | undefined,
     build: () => Promise<PreviewBuilt>
   ): Promise<PreviewBuilt> {
-    const { revision: now } = await readDraft(this.env, {
-      kind: "app",
-      id: this.#app,
-    });
+    const { revision: now } = this.#stored();
     return await this.#builds.build(
       `${viewer}:${what}`,
       revision ?? now,
@@ -566,14 +709,8 @@ export class AppPreview extends DurableObject<Env> {
    * preview ran at all: only of the draft's own revision now, as an
    * earlier page's calls decide nothing of the draft now.
    */
-  async called(
-    revision: number,
-    problem: PreviewProblem | null
-  ): Promise<void> {
-    const { revision: now } = await readDraft(this.env, {
-      kind: "app",
-      id: this.#app,
-    });
+  called(revision: number, problem: PreviewProblem | null): void {
+    const { revision: now } = this.#stored();
     if (now !== revision) {
       return;
     }
@@ -592,14 +729,11 @@ export class AppPreview extends DurableObject<Env> {
    * now. Never kept for a frame showing a version of the App, or an undo
    * point opened read-only: nothing it reports is its draft's.
    */
-  async report(at: unknown, path: string, problem: PageProblem): Promise<void> {
+  report(at: unknown, path: string, problem: PageProblem): void {
     if (typeof at !== "number" || at === readOnlyRevision) {
       return;
     }
-    const { revision } = await readDraft(this.env, {
-      kind: "app",
-      id: this.#app,
-    });
+    const { revision } = this.#stored();
     if (at !== revision) {
       return;
     }

@@ -12,12 +12,12 @@ import type {
   DraftChange,
   DraftFiles,
   DraftMeta,
+  DraftState,
   Live,
   Restored,
   Who,
   Writer,
 } from "./draft-store.ts";
-import type { DraftWatch } from "./draft-watch.ts";
 import { callObject } from "./durable-objects.ts";
 
 // Core's side of a draft kept in its subject's own object (draft-store.ts;
@@ -29,12 +29,48 @@ import { callObject } from "./durable-objects.ts";
 // lacks a method, is `draft.unavailable`, to try again: there is no other
 // place a draft is kept.
 
+/**
+ * A subject's draft object, as core calls it (draft-store.ts, behind each
+ * kind's object: a workflow's draft-watch.ts, an App's app-preview.ts).
+ */
+export interface DraftObject {
+  draft: (live: Live) => Promise<DraftMeta>;
+  files: (live: Live) => Promise<DraftFiles>;
+  state: (live: Live) => Promise<DraftState>;
+  checkpointState: (live: Live, number: number) => Promise<DraftState>;
+  write: (
+    live: Live,
+    writer: Writer,
+    change: DraftChange
+  ) => Promise<DraftMeta>;
+  restore: (
+    live: Live,
+    by: Who,
+    restored: { from: Restored; over: number; key: string }
+  ) => Promise<DraftCheckpoint>;
+  discard: (
+    live: Live,
+    by: Who,
+    discarded: { over: number; key: string }
+  ) => Promise<number>;
+  checkpoints: (live: Live, before?: number) => Promise<DraftCheckpoint[]>;
+  keepMade: (live: Live, writer: Writer, key: string) => Promise<void>;
+  chats: (live: Live, workspaceId: string) => Promise<string[]>;
+  activated: (live: Live) => Promise<void>;
+  begin: (live: Live, version: number) => Promise<void>;
+  claim: (
+    live: Live,
+    by: Who,
+    claimed: { over: number; key: string }
+  ) => Promise<boolean>;
+}
+
 /** A subject whose draft is its object's, as its kind let the caller in. */
 export interface Drafted {
   subject: Subject;
   live: Live;
   /** Its draft's object: a stub of its own each call. */
-  object: () => DurableObjectStub<DraftWatch>;
+  object: () => DraftObject;
   /**
    * The statement that records who published version `version`, `by`,
    * and from which draft revision, in the batch that makes it live, after
@@ -102,9 +138,9 @@ export const filesOfObject = async ({
   await callDraft(async () => await object().files(live));
 
 /**
- * Writes `changes` into the draft of `drafted` over `revision`, as `by`'s
- * own checkpoint, audited with `detail`, or as the turn of `chat`'s
- * agent's. `draft.conflict` once another change landed. Answers the draft
+ * Writes `changes` (and, given, an App's own `definition`) into the draft
+ * of `drafted` over `revision`, as `by`'s own checkpoint, audited with
+ * `detail`, or as the turn of `chat`'s agent's. `draft.conflict` once another change landed. Answers the draft
  * as written.
  */
 export const writeToObject = async (
@@ -113,9 +149,10 @@ export const writeToObject = async (
   {
     revision,
     changes,
+    definition,
     chat,
     detail = {},
-  }: Pick<DraftChange, "changes"> & {
+  }: Pick<DraftChange, "changes" | "definition"> & {
     revision: number;
     chat?: ChatWriter;
     detail?: Record<string, AuditDetailValue>;
@@ -126,6 +163,7 @@ export const writeToObject = async (
     over: revision,
     key: crypto.randomUUID(),
     changes,
+    ...(definition === undefined ? {} : { definition }),
   };
   return summaryOf(
     subject,
@@ -197,3 +235,17 @@ export const discardInObject = async (
     async () => await object().discard(live, whoOf(by), discarded)
   );
 };
+
+/** The draft of `drafted` as its kind builds and checks it (`DraftState`). */
+export const stateOfObject = async ({
+  live,
+  object,
+}: Drafted): Promise<DraftState> =>
+  await callDraft(async () => await object().state(live));
+
+/** What checkpoint `number` of `drafted`'s draft held (`DraftState`). */
+export const checkpointOfObject = async (
+  { live, object }: Drafted,
+  number: number
+): Promise<DraftState> =>
+  await callDraft(async () => await object().checkpointState(live, number));
