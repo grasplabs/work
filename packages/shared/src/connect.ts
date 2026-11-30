@@ -28,7 +28,7 @@ import {
 } from "./ids.ts";
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
-import type { CodeSubject, WorkContext } from "./permissions.ts";
+import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
 import { eventTypeSchema } from "./workflows.ts";
@@ -1934,8 +1934,8 @@ export interface PendingAction {
   appVersion: number | null;
   /** Asked for with the person there, or by a workflow run. */
   mode: "interactive" | "workflow";
-  /** The chat, App or run it came from. */
-  context: WorkContext;
+  /** The chat or App it came from (`heldContextSchema`). */
+  context: HeldContext;
   /**
    * Only as core lists it, what to warn the person of before they confirm
    * it: `privateRead`, it comes from a chat that read what only its person
@@ -3163,8 +3163,6 @@ export const connectErrors = defineErrorFamily({
     "A call with this idempotency key is still running. Try again shortly.",
   "connect.outcome_unknown":
     "A call with this idempotency key was interrupted after it was sent, so it may or may not have taken effect. It won't be sent again blindly: where its connector can find what it did, or can't do it twice, trying again later (after `retryAfterSeconds`, when given) recovers it; otherwise check the outside system to see whether it did.",
-  "connect.outcome_unknown_unresolved":
-    "A call of this step was interrupted after it was sent, so it may or may not have taken effect, and the person it acted for didn't say what became of it in time: the step stopped waiting. It's still theirs to resolve.",
   "connect.resolved_done":
     "A call with this idempotency key was interrupted after it was sent, and the person it acted for said it took effect: it won't be sent again, and what it returned isn't known.",
   "connect.resolved_not_done":

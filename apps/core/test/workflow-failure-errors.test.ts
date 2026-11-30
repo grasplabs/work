@@ -36,15 +36,15 @@ const modelTask: SealedTask = {
 };
 
 describe("a step's failure, as a catch sees it", () => {
-  it("never lets a catch take an unknown outcome or a refusal of the module", () => {
+  it("never lets a catch take an unknown outcome, a refusal of the module or a step result of a format no longer run", () => {
     const codes = [
       "connect.outcome_unknown",
-      "connect.outcome_unknown_unresolved",
       "effect.outcome_unknown",
       "function.outcome_unknown",
       "function.sandbox_lost",
       "workflow.invalid",
       "execution.stale_attempt",
+      "workflow.run_format_unsupported",
     ];
     expect(
       codes.map((code) =>
@@ -142,6 +142,10 @@ describe("a step's failure, as a catch sees it", () => {
         false
       ).catchable,
       conflict: retries({ name: "Error", code: "data.conflict" }, task),
+      formatNoLongerRun: retries(
+        { name: "Error", code: "workflow.run_format_unsupported" },
+        task
+      ),
       denied: retries({ name: "Error", code: "permission.denied" }, task),
       invalid: retries(
         { name: "Error", code: "workflow.task_data_invalid" },
@@ -163,6 +167,7 @@ describe("a step's failure, as a catch sees it", () => {
       connector: true,
       testRunWaitLimit: false,
       conflict: false,
+      formatNoLongerRun: false,
       denied: false,
       invalid: false,
       modelTimedOut: false,

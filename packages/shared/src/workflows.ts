@@ -596,12 +596,10 @@ export type RunHistoryEntry = {
       /** A decision's ID for a decision; the wait's own otherwise. */
       waitId: string;
       /**
-       * `blocked`: a side effect of the step `stepId` is held until the
-       * person the run acts for decides. `outcome_unknown`: a side effect
-       * of it was sent and its answer lost, so nobody can tell whether it
-       * took effect, until that person says (`UnknownOutcomesApi`).
+       * `blocked`: the step `stepId` sleeps out the wait its call named
+       * (its connector's limit, say) before it runs again.
        */
-      waitKind: "timer" | "event" | "decision" | "blocked" | "outcome_unknown";
+      waitKind: "timer" | "event" | "decision" | "blocked";
       state: "opened" | "closed";
       deadline: number | null;
     }

@@ -257,26 +257,18 @@ describe("the waits a page is shown of a run on the run host", () => {
     ).toStrictEqual([]);
   });
 
-  it("shows a held call's and a busy step's holds, and their runs again, as the task's whose step has the key", async () => {
+  it("shows the holds of a retry's run again, and its runs again, as the task's whose step it retries", async () => {
     const fetch = await waitKeyOf("fetch:task");
     // Its catch's retry's run again, whose own holds go by its own key.
     const again = `${waitStep(fetch, "retry", 2)}:run`;
     const keyed = await tasksByKey(["fetch:task", again], sealedContext.tasks);
     const retried = await waitKeyOf(again);
-    const unknown = "f".repeat(16);
     expect(
       shownWaits(
         [
-          pendingOf(40, `${waitStep(fetch, "held", 1)}:0`, "waitForEvent"),
-          // The same hold's check: shown once.
-          pendingOf(41, `${waitStep(fetch, "held", 1)}:1:check`, "retry"),
-          pendingOf(42, `${waitStep(fetch, "held", 1)}:run`, "retry"),
-          pendingOf(43, waitStep(unknown, "busy", 1)),
-          pendingOf(
-            44,
-            `${waitStep(retried, "unknown", 1)}:first`,
-            "waitForEvent"
-          ),
+          pendingOf(40, waitStep(retried, "busy", 1)),
+          pendingOf(41, `${waitStep(retried, "busy", 1)}:run`, "retry"),
+          pendingOf(42, waitStep(retried, "throttled", 2)),
         ],
         { ...sealedContext, keyed }
       ).map((wait) =>
@@ -286,10 +278,24 @@ describe("the waits a page is shown of a run on the run host", () => {
       )
     ).toStrictEqual([
       { id: "hold-40", taskId: "fetch", kind: "blocked" },
-      { id: "wait-42", taskId: "fetch", kind: "timer" },
-      { id: "hold-43", taskId: "$run", kind: "blocked" },
-      { id: "hold-44", taskId: "fetch", kind: "blocked" },
+      { id: "wait-41", taskId: "fetch", kind: "timer" },
+      { id: "hold-42", taskId: "fetch", kind: "blocked" },
     ]);
+  });
+
+  it("shows a busy step's hold as the run's when no step has its key", async () => {
+    const keyed = await tasksByKey(["fetch:task"], sealedContext.tasks);
+    const unknown = "f".repeat(16);
+    expect(
+      shownWaits([pendingOf(43, waitStep(unknown, "busy", 1))], {
+        ...sealedContext,
+        keyed,
+      }).map((wait) =>
+        z
+          .object({ id: z.string(), taskId: z.string(), kind: z.string() })
+          .parse(wait)
+      )
+    ).toStrictEqual([{ id: "hold-43", taskId: "$run", kind: "blocked" }]);
   });
 
   it("shows a step sleeping out the time its call's outside system asked for as a hold for that quota, and its run again", async () => {
