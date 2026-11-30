@@ -266,6 +266,25 @@ const severities: Partial<Record<number, Diagnostic["severity"]>> = {
   1: "error",
 };
 
+/**
+ * What a page is told when it names `DataModel` of the data model it
+ * imports (`pageDataModel`), which holds the records' types alone: the
+ * schema's own types are server code's (`@server/_generated/dataModel`
+ * there), and a page has no use for them beside `Doc` and `Id`. A
+ * declaration file at the App's root is read by its pages' check too.
+ */
+const pageDataModelHint = `DataModel is the schema's own types, which only server code (server/) has. In a page, "${pageDataModel.specifier}" gives Doc, Id and TableNames: name a record with Doc<"table">, an ID with Id<"table"> and a field's type with Doc<"table">["field"]. A declaration file at the App's root is read by its pages too: keep what names DataModel in a file under server/.`;
+
+/** TypeScript's "has no exported member" for a module (TS2305) and for a namespace (TS2694). */
+const missingExport: ReadonlySet<number> = new Set([2305, 2694]);
+
+/** Whether `diagnostic` says the pages' data model has no `DataModel`. */
+const namesPageDataModel = ({ code, text }: TscDiagnostic): boolean =>
+  missingExport.has(code) &&
+  text.endsWith("has no exported member 'DataModel'.") &&
+  (text.includes(`"${pageDataModel.specifier}"`) ||
+    text.includes(`${pageDataModel.path.slice(0, -".ts".length)}"`));
+
 /** A diagnostic's message and its chain, as TypeScript flattens them, one level of indent each. */
 const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
   [
@@ -476,7 +495,9 @@ export const diagnosticsOfRun = (
       rule: `TS${diagnostic.code}`,
       severity,
       // A module of the kit by where it was before the check hid it.
-      message: flattened(diagnostic).replaceAll(root, kitRoot),
+      message: namesPageDataModel(diagnostic)
+        ? pageDataModelHint
+        : flattened(diagnostic).replaceAll(root, kitRoot),
     };
     // Anything but an App file (the tsconfig the check wrote) is the
     // program's own, about the App as a whole.

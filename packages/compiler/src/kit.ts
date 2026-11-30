@@ -220,18 +220,16 @@ export const iconFactory = "lucide-react";
 
 /**
  * The types of an App's tables (`Doc`, `Id`, `TableNames`), which its
- * pages import with `import type`, as Convex's pages import theirs: what
- * the host generates beside the references from the schema's
- * descriptors, as plain types, or the schema's own (`buildFiles`). Types
- * alone, erased as each page compiles, so a page gets no server code
- * from them. Server code's own (`@server/_generated/dataModel` in
- * `server/_generated/`) is the schema's, whatever imports it.
+ * pages import with `import type`, as Convex's pages import theirs, and
+ * which the host generates beside the references, from the schema's
+ * descriptors as plain types: types alone, erased as each page
+ * compiles, so a page gets no server code from them. Server code's own
+ * (`@server/_generated/dataModel` in `server/_generated/`, with
+ * `DataModel`) is the schema's, whatever imports it.
  */
 export const pageDataModel = {
   specifier: "@server/_generated/dataModel",
   path: ".grasp/dataModel.ts",
-  /** What the schema's own types read: the schema and what it imports. */
-  reads: ["server/schema.ts", "values.ts"],
 } as const;
 
 /**

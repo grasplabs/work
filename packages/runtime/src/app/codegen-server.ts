@@ -80,10 +80,10 @@ export type ActionCtx = SdkActionCtx<Grants>;
  * `Doc` is the SDK's (query-types.ts): the managed fields `ManagedDoc`
  * holds, read-only, then the table's own as they normalize, made one
  * object by the same mapped type, so it is the same type for a table
- * by name and keeps `Id<Table>` for a table a generic names. `DataModel`,
- * the schema's tables as they are declared, is only the schema's to
- * give: a page that names it is checked with `pageDataModelStandIn`
- * (the compiler's `buildFiles`).
+ * by name and keeps `Id<Table>` for a table a generic names. There is no
+ * `DataModel`: the schema's tables as they are declared are server
+ * code's alone, and a page has no use for them beside `Doc` and `Id`; a
+ * page that names it is told so (the compiler's type-check.ts).
  */
 export const pageDataModelText = (schema: AppManifest["schema"]): string => {
   const tables = Object.keys(schema.tables).toSorted();
@@ -121,12 +121,3 @@ export type Doc<Table extends TableNames> = Simplify<
   );
   return `${banner}import type { Id as SdkId } from "@grasp-os/sdk";\n${imports}\n${body}`;
 };
-
-/**
- * \`.grasp/dataModel.ts\` as the schema's own types make it, every name
- * \`dataModelSource\` exports: what a page is checked with before the
- * App's manifest exists (its server code doesn't register yet), or
- * should it name \`DataModel\`.
- */
-export const pageDataModelStandIn = `${banner}export type { DataModel, Doc, Id, TableNames } from "../server/_generated/dataModel.ts";
-`;

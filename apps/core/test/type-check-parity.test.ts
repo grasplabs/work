@@ -547,38 +547,52 @@ describe(
 
     it.each([
       [
-        "a root declaration file names it, and a page uses what it exports",
+        "a declaration file at the App's root, which pages read too",
         {
           "types.d.ts":
             'import type { DataModel } from "@server/_generated/dataModel";\n\nexport type Tables = keyof DataModel;\n',
           "src/components/d-tables.tsx":
             'import type { Tables } from "../../types";\nimport { api } from "@server/_generated/api";\n\nexport const table: Tables = "greetings";\nexport const hello = api.greetings.hello;\n',
         },
+        ["types.d.ts:1:15 TS2305"],
       ],
       [
-        "a module takes the data model as a namespace, and names it with an escape",
+        "a page, through the module as a namespace",
         {
-          "src/lib/model.ts":
-            'import type * as model from "@server/_generated/dataModel";\n\nexport type Tables = keyof model.Data\\u004dodel;\n',
           "src/components/d-tables.tsx":
-            'import type { Tables } from "../lib/model";\nimport { api } from "@server/_generated/api";\n\nexport const table: Tables = "greetings";\nexport const hello = api.greetings.hello;\n',
+            'import type * as model from "@server/_generated/dataModel";\nimport { api } from "@server/_generated/api";\n\nexport type Tables = keyof model.DataModel;\nexport const hello = api.greetings.hello;\n',
         },
+        ["src/components/d-tables.tsx:4:34 TS2694"],
       ],
       [
-        "a module re-exports it",
+        "a page's module that re-exports it",
         {
           "src/lib/model.ts":
             'export type { DataModel } from "@server/_generated/dataModel";\n',
           "src/components/d-tables.tsx":
-            'import type { DataModel } from "../lib/model";\nimport { api } from "@server/_generated/api";\n\nexport const table: keyof DataModel = "greetings";\nexport const hello = api.greetings.hello;\n',
+            'import type { DataModel } from "../lib/model";\nimport { api } from "@server/_generated/api";\n\nexport type Tables = keyof DataModel;\nexport const hello = api.greetings.hello;\n',
         },
+        ["src/lib/model.ts:1:15 TS2305"],
       ],
     ])(
-      "passes pages that reach the schema's DataModel, as it did, when %s",
-      async (_case, added) => {
+      "tells %s that names DataModel what a page uses instead",
+      async (_case, added, where) => {
         const { app, files } = await blueprintApp(added);
         const built = await buildPages(env, files, app);
-        expect(typeDiagnostics(built)).toStrictEqual([]);
+        const told = (built.diagnostics ?? []).filter(({ rule }) =>
+          rule.startsWith("TS")
+        );
+        expect({
+          where: told.map(
+            ({ file, line, column, rule }) =>
+              `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}`
+          ),
+          told: told.every(({ message }) =>
+            message.includes(
+              'name a record with Doc<"table">, an ID with Id<"table">'
+            )
+          ),
+        }).toStrictEqual({ where, told: true });
       }
     );
 

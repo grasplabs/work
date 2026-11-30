@@ -1258,6 +1258,7 @@ describe("symbolic references", () => {
   test("resolve against the registration by path, and never survive into generated modules", () => {
     const modules = symbolicModules();
     expect(Object.keys(modules).toSorted()).toStrictEqual([
+      ".grasp/dataModel.ts",
       ".grasp/functions.ts",
       "server/_generated/api.ts",
       "server/_generated/internal.ts",

@@ -2,7 +2,6 @@ import {
   dataModelSource,
   generatedPaths,
   generatedServerFolder,
-  pageDataModelStandIn,
   serverModuleSource,
 } from "@grasp-os/runtime/host";
 /**
@@ -182,9 +181,17 @@ const frontEndNames = (
  * Whether any of `files`' front end names the references
  * (`@server/_generated/api`), so a build of its pages reads them.
  */
-export const importsReferences = (
+const importsReferences = (files: Readonly<Record<string, string>>): boolean =>
+  frontEndNames(files, pageReferences.specifier);
+
+/**
+ * Whether any of `files`' front end names a module the host generates
+ * for the App's server code (`@server/_generated/api`,
+ * `@server/_generated/dataModel`), so a build of its pages reads them.
+ */
+export const importsGenerated = (
   files: Readonly<Record<string, string>>
-): boolean => frontEndNames(files, pageReferences.specifier);
+): boolean => frontEndNames(files, "@server/_generated/");
 
 /** `files`' own of `paths`, those it has. */
 const picked = (
@@ -198,85 +205,20 @@ const picked = (
     })
   );
 
-/** Where the host's own generated files are, which App code never imports. */
-export const hostGeneratedFolder = ".grasp/";
-
 /**
- * Whether `path` is one Grasp generates (`server/_generated/`, `.grasp/`,
- * the route tree), never one a builder writes: a build generates its own,
- * whatever the files hold of it.
- */
-export const isGeneratedPath = (path: string): boolean =>
-  path.startsWith(generatedServerFolder) ||
-  path.startsWith(hostGeneratedFolder) ||
-  path === routeTreePath;
-
-/**
- * Where an App file names the data model's module
- * (`@server/_generated/dataModel`), however: in an import, an export,
- * an `import()` type.
- */
-const dataModelUse = new RegExp(
-  String.raw`["']${pageDataModel.specifier}["']`,
-  "gu"
-);
-
-/**
- * The text right before `"@server/_generated/dataModel"` in an import of
- * named types alone, plain names (no escape) in braces: `import type {
- * Doc, Id } from`, `import { type Doc } from`.
- */
-const namedTypesImport = /\bimport\s+(?:type\s+)?\{[\w$\s,]*\}\s*from\s*$/u;
-
-/**
- * Whether `source`, an App file, may reach the data model's `DataModel`:
- * it names it, or it takes the module otherwise than by an import of
- * other names (a namespace, a re-export, an `import()` type), which
- * could reach it under another name. When in doubt, it may.
- */
-const mayNameDataModel = (source: string): boolean =>
-  source.includes("DataModel") ||
-  [...source.matchAll(dataModelUse)].some(
-    ({ index }) => !namedTypesImport.test(source.slice(0, index))
-  );
-
-/**
- * The data model's types a pages check is given (`pageDataModel`): the
- * host's, written from the schema's descriptors as plain types, when the
- * host generated them beside the references; otherwise, or should any
- * App file the check reads (`checked`) reach `DataModel` (the schema's
- * tables, which only the schema gives; `mayNameDataModel`), the schema's
- * own (`pageDataModelStandIn`), as server code has them: always right,
- * at the schema's cost.
- */
-const pageDataModelOf = (
-  files: Readonly<Record<string, string>>,
-  checked: Readonly<Record<string, string>>
-): string => {
-  const generated = Object.hasOwn(files, pageDataModel.path)
-    ? files[pageDataModel.path]
-    : undefined;
-  return generated === undefined ||
-    Object.entries(checked).some(
-      ([path, source]) => !isGeneratedPath(path) && mayNameDataModel(source)
-    )
-    ? pageDataModelStandIn
-    : generated;
-};
-
-/**
- * The files a build reads: the App's front end and declarations, the
- * references the host generated for the App's server code, which pages
- * import as `@server/_generated/api`, with the release's functions
- * (`pageFunctions`) and, for the types of the references that name the
- * server code, that code (`isServerTypeFile`) and the server
- * constructors' module; and, for a front end beside a schema, its data
- * model's types (`pageDataModelOf`), with the schema's own, which server
- * code reads, and what that reads (`pageDataModel.reads`); with the
- * default root route (`defaultRoot`) when the App's pages have none.
- * The check reads each type-only file (`isTypeOnlyFile`) only as far as
- * what it checks imports it. Never a route tree of the App's own: the
- * build writes the one its pages make (route-tree.ts).
+ * The files a build reads: the App's front end and declarations; for a
+ * front end that imports them, the modules the host generated for the
+ * App's server code: the references, which pages import as
+ * `@server/_generated/api`, with the release's functions
+ * (`pageFunctions`), and the data model's types (`pageDataModel`); and,
+ * for the types of the references that name the server code, that code
+ * (`isServerTypeFile`) and the modules it imports of what the host
+ * generates, the server constructors and its own data model, the
+ * schema's; with the default root route (`defaultRoot`) when the App's
+ * pages have none. The check reads each type-only file
+ * (`isTypeOnlyFile`) only as far as what it checks imports it. Never a
+ * route tree of the App's own: the build writes the one its pages make
+ * (route-tree.ts).
  */
 export const buildFiles = (
   files: Record<string, string>
@@ -288,13 +230,13 @@ export const buildFiles = (
         (path.startsWith(sourceFolder) || declarationFile.test(path))
     )
   );
-  // Only for a front end: an App of server code alone has no pages to
-  // build. Its references only for one that imports them, so a build
-  // reads the same files whether or not they hold their own copy of
-  // `server/_generated/` (every save writes one).
-  const frontEnd = Object.keys(own).some((path) =>
-    path.startsWith(sourceFolder)
-  );
+  // Only for a front end that imports them, so a build reads the same
+  // files whether or not they hold their own copy of `server/_generated/`
+  // (every save writes one): an App of server code alone has no pages to
+  // build.
+  const dataModel = importsGenerated(own)
+    ? picked(files, [pageDataModel.path])
+    : {};
   const referenced = importsReferences(own)
     ? {
         ...picked(files, [pageReferences.path, pageFunctions.path]),
@@ -302,22 +244,10 @@ export const buildFiles = (
           Object.entries(files).filter(([path]) => isServerTypeFile(path))
         ),
         [serverModulePath]: serverModuleSource,
+        [generatedPaths.dataModel]: dataModelSource,
       }
     : {};
-  const schema = picked(files, pageDataModel.reads);
-  const typed =
-    frontEnd && Object.hasOwn(schema, pageDataModel.reads[0])
-      ? {
-          ...schema,
-          [generatedPaths.dataModel]: dataModelSource,
-          [pageDataModel.path]: pageDataModelOf(files, {
-            ...own,
-            ...referenced,
-            ...schema,
-          }),
-        }
-      : {};
-  const read = { ...own, ...referenced, ...typed };
+  const read = { ...own, ...dataModel, ...referenced };
   const routed = Object.keys(read).some((path) => isPageFile(path));
   return routed && !Object.hasOwn(read, rootPage)
     ? { ...read, [rootPage]: defaultRoot }
@@ -426,6 +356,19 @@ const generatedLimits = {
   fileLength: 4 * appManifestMaxBytes,
   totalLength: 8 * appManifestMaxBytes,
 } as const;
+
+/** Where the host's own generated files are, which App code never imports. */
+export const hostGeneratedFolder = ".grasp/";
+
+/**
+ * Whether `path` is one Grasp generates (`server/_generated/`, `.grasp/`,
+ * the route tree), never one a builder writes: a build generates its own,
+ * whatever the files hold of it.
+ */
+export const isGeneratedPath = (path: string): boolean =>
+  path.startsWith(generatedServerFolder) ||
+  path.startsWith(hostGeneratedFolder) ||
+  path === routeTreePath;
 
 /**
  * Why a build of an App's server code (`appCodeFiles`) or pages

@@ -105,11 +105,7 @@ export {
 } from "./codegen-contracts.ts";
 export { valueTypeOf } from "./codegen-render.ts";
 export { readSealedWorkflows } from "./codegen-sealed.ts";
-export {
-  dataModelSource,
-  pageDataModelStandIn,
-  serverModuleSource,
-} from "./codegen-server.ts";
+export { dataModelSource, serverModuleSource } from "./codegen-server.ts";
 export { symbolicModules } from "./codegen-stand-ins.ts";
 export { workflowReferenceOf } from "./codegen-workflows.ts";
 export type { ServerFunctions } from "./codegen-api.ts";
