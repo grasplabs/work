@@ -62,7 +62,7 @@ import {
 } from "./imports.ts";
 import type { CodeKind, ImportSite, ModuleImports } from "./imports.ts";
 import {
-  moduleKey,
+  moduleKeys,
   moduleRecordOf,
   noIncrements,
   pageSources,
@@ -713,7 +713,7 @@ export const buildPagesIncrementally = async (
   }
   // The pages as the generator left them (`RouteTree.routes`): what the
   // tree routes is what compiles. Each is kept under the key of the file
-  // as written (`moduleKey`): the generator's correction is a function of
+  // as written (`moduleKeys`): the generator's correction is a function of
   // the file's path and source, so the file pins down what compiles, as
   // core works the keys out (`pageIncrementKeys`).
   const tree = withFunctions(await routeTree(app), app);
@@ -739,21 +739,9 @@ export const buildPagesIncrementally = async (
   const unparsed = new Set<string>();
   // The files whose JSX runtime was refused, whose types are its guesses.
   const untyped = new Set<string>();
-  const keyed = await Promise.all(
-    sources.map(
-      async ([path, source]) =>
-        [
-          path,
-          source,
-          await moduleKey({
-            path,
-            source,
-            known: paths,
-            typeFiles: typed,
-            preview,
-          }),
-        ] as const
-    )
+  const keyed = await moduleKeys(
+    { sources, known: paths, typeFiles: typed },
+    preview
   );
   const take = (record: ModuleRecord): void => {
     const name = appModuleName(record.path);

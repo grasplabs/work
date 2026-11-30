@@ -15,6 +15,8 @@
     "build-harness.ts",
     "build-heap.ts",
     "build-*.test.ts",
+    "key-heap.ts",
+    "key-heap.test.ts",
     "watch.ts"
   ]
 }
