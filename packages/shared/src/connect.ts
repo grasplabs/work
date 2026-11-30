@@ -219,8 +219,10 @@ export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
 
 /**
  * A connector made from an MCP server's URL (connect's
- * src/mcp-connectors.ts): `mcp_` and 32 random hex digits. Never a name,
- * which takes no underscore.
+ * src/mcp-connectors.ts): `mcp_` and 32 random hex digits, which core
+ * makes as it generates the connector's source, and which that source
+ * names it by. Never a release connector's name, which takes no
+ * underscore.
  */
 export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 
@@ -260,6 +262,20 @@ const forbiddenKeyHeaders: ReadonlySet<string> = new Set([
   "transfer-encoding",
 ]);
 
+/**
+ * A connector's title, as people read it: an admin names a connector made
+ * from a URL by it, and its manifest holds it. Shown as one line wherever
+ * its connections are named (the Connectors page, a chat's sources): no
+ * controls, no line or paragraph separators, and no invisible formatting
+ * (Cf: bidi controls that turn the text around it, zero-width and tag
+ * characters).
+ */
+export const connectorTitleSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u);
+
 /** The header a connector's key goes in, in lower case. */
 export const connectorKeyHeaderSchema = z
   .string()
@@ -270,30 +286,28 @@ export const connectorKeyHeaderSchema = z
     "A header connect sets itself"
   );
 
+/** The client a server's vendor issued for Grasp, as an admin enters it. */
+const connectorClientSchema = z.strictObject({
+  id: z.string().min(1).max(512),
+  secret: z.string().min(1).max(4096).optional(),
+});
+
 /**
- * An admin adding a connector by its MCP server's URL: the one-line
- * `defineConnector({ name, mcp: { url } })`, and how its server signs in.
+ * An admin adding a connector by its MCP server's URL: what core
+ * generates its one-line `defineConnector({ name, title, mcp })` from,
+ * and how its server signs in.
  * OAuth (MCP's authorization), with the client ID and secret its vendor
  * issued where the server registers no clients itself; or a fixed key in
  * a header, which each connection then gives.
  */
 export const addConnectorSchema = z.strictObject({
-  person: connectionPersonSchema,
-  // Shown as one line wherever its connections are named (the Connectors
-  // page, a chat's sources): no controls, no line or paragraph
-  // separators, and no invisible formatting (Cf: bidi controls that turn
-  // the text around it, zero-width and tag characters).
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u),
+  name: z.string().trim().pipe(connectorTitleSchema),
   /**
    * The server's own address: nothing but its origin and path, so no
    * query, fragment or credentials, not even empty ones. One that isn't a
    * URL at all is `z.url`'s to refuse. Plain HTTP only for a server
-   * reached through the company network, which connect checks.
+   * reached through the company network, which its connector's manifest
+   * holds it to (`network: "company"`).
    */
   url: z
     .url({ protocol: /^https?$/u })
@@ -312,17 +326,10 @@ export const addConnectorSchema = z.strictObject({
    * key in a header.
    */
   companyNetwork: z.boolean().optional(),
-  /** The deployment's origin, from its config: its sign-in returns there. */
-  origin: z.url(),
   auth: z.discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("oauth"),
-      client: z
-        .strictObject({
-          id: z.string().min(1).max(512),
-          secret: z.string().min(1).max(4096).optional(),
-        })
-        .optional(),
+      client: connectorClientSchema.optional(),
     }),
     z.strictObject({
       kind: z.literal("header"),
@@ -374,6 +381,32 @@ export interface ConnectorToolView {
   class: ToolClass | null;
   blocked: boolean;
 }
+
+/** Longest source core generates for a connector made from a URL. */
+const generatedSourceMaxLength = 16 * 1024;
+
+/** Most bytes of a connector's built code, kept whole in one D1 row. */
+const connectorCodeMaxLength = 1024 * 1024;
+
+/**
+ * A connector core generated from what an admin entered (`addConnector`)
+ * and built with the compiler's `connector` target, as connect takes it
+ * to add: its ID, its source, its code, the compiler that built it, and
+ * the client the admin entered, if they did, which is state and never in
+ * the source. Connect reads the rest from the code (GRA-2325).
+ */
+export const addBuiltConnectorSchema = z.strictObject({
+  person: connectionPersonSchema,
+  /** The deployment's origin, from its config: its sign-in returns there. */
+  origin: z.url(),
+  id: urlConnectorIdSchema,
+  source: z.string().min(1).max(generatedSourceMaxLength),
+  code: z.string().min(1).max(connectorCodeMaxLength),
+  /** The compiler's version (`compilerVersion`). */
+  compiler: z.string().min(1).max(64),
+  client: connectorClientSchema.optional(),
+});
+export type AddBuiltConnector = z.input<typeof addBuiltConnectorSchema>;
 
 /** Starts connecting an account through OAuth. */
 export const startConnectionSchema = z.strictObject({
@@ -985,9 +1018,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * how it signs in and registers there, and it is in the catalog,
    * offered, from then on. Admins only, never Grasp staff; audited.
    */
-  addConnector: (
-    request: Omit<AddConnector, "person" | "origin">
-  ) => Promise<{ id: string }>;
+  addConnector: (request: AddConnector) => Promise<{ id: string }>;
   /**
    * A connector's tools as its server lists them to its connections now,
    * with their classes, and the names an admin blocked
