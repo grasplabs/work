@@ -72,10 +72,13 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   ElevenLabs), and a deployment `deploymentConversations` at once, of
 //   the agent's conversations every deployment shares: both checked in
 //   the write that holds it (store `reserveListening`).
-// - Let the page steer the agent. The agent takes no overrides and no
-//   dynamic variables (anything the browser sends there is the browser's
-//   to change): its prompt, first line, voice and flow are its dashboard's
-//   alone. What core knows of the person goes as a contextual update
+// - Let the page steer the agent. The agent takes no overrides, and one
+//   dynamic variable alone: `{{opening}}`, his first line in the language
+//   on screen, placed in its first message only and never in its prompt.
+//   Whatever the browser puts there is a line he says once, never an
+//   instruction, and what it can cost is bound by the conversation's
+//   length, which the agent caps. Its prompt, voice and flow are its
+//   dashboard's alone. What core knows of the person goes as a contextual update
 //   (`agentContextOf`), worded as what is known of them, never as an
 //   instruction; what others set (names, teams, the company, the work
 //   the team's map has them on) goes in quotes, on one line and cut short.

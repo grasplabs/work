@@ -28,8 +28,12 @@ import type { Refused } from "./api.ts";
 //
 // The page starts the conversation with the token core asked for on
 // Grasp's key, and tells the agent what is known of who it talks with as
-// context: its prompt and first line are its own, and it takes no dynamic
-// variables, which a page could fill with anything. The agent writes down
+// context. Its prompt is its own. It takes one dynamic variable,
+// `{{opening}}`, placed in its first message only and never in its prompt:
+// the page fills it with his first line in the language on screen. What a
+// page could put there is only a line he says, never an instruction, and
+// what it can cost is bound by the conversation's length, which the agent
+// caps. The agent writes down
 // what was said itself, as it talks, through the page's `note` tool
 // (`noteFunction`): the page checks each fact against what it heard
 // (loop.ts) and keeps it.
@@ -272,17 +276,27 @@ export const warmAgent = (): void => {
 };
 
 /**
+ * How the page opens the agent's conversation: his first line (the
+ * agent's `{{opening}}`, its one dynamic variable; null keeps the agent's
+ * own), and what is known of where the interview stands, told after
+ * core's context.
+ */
+export interface AgentOpening {
+  line: string | null;
+  note: string | null;
+}
+const noOpening: AgentOpening = { line: null, note: null };
+
+/**
  * Joins the conversation core opened with the agent, started by `start`;
  * null when it can't be. With `textOnly`, without sound: they type.
- * `standing` is told to it after core's context: what the page knows of
- * where the interview stands, as it opens.
  */
 export const joinAgent = async (
   join: VoiceSessionJoin,
   on: LiveHandlers,
   textOnly: boolean,
   start?: StartAgent,
-  standing: string | null = null
+  opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
   let closed = false;
   /** The conversation as heard here: what his notes are checked against. */
@@ -396,9 +410,12 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
-      // The agent's own prompt and first line stand: no overrides, no dynamic variables. What is
-      // known of them comes as context.
+      // The agent's own prompt stands: no overrides. What is known of them comes as context.
       stripAudioTags: true,
+      // His first line, in the language on screen: the one variable, in the agent's first message only.
+      ...(opening.line === null
+        ? {}
+        : { dynamicVariables: { opening: opening.line } }),
       clientTools: {
         // He writes down what was just said: the page checks it against what it heard, and keeps it.
         [noteFunction]: (parameters: unknown) =>
@@ -670,7 +687,7 @@ export const joinAgent = async (
       endAs(ending ?? "notThem");
     };
     // What is known of them, and where they left off: the agent's own prompt does the rest.
-    const context = [join.context, standing ?? ""]
+    const context = [join.context, opening.note ?? ""]
       .filter((part) => part !== "")
       .join("\n\n");
     if (context !== "") {
@@ -759,7 +776,7 @@ export const joinLive = async (
   request: Omit<Extract<InterviewVoiceRequest, { action: "open" }>, "textOnly">,
   on: LiveHandlers,
   textOnly: boolean,
-  standing: string | null = null
+  opening: AgentOpening = noOpening
 ): Promise<Live | Refused | null> => {
   // Spoken it needs WebRTC; typed, only a WebSocket, which every browser has.
   if (!textOnly && typeof RTCPeerConnection === "undefined") {
@@ -782,7 +799,7 @@ export const joinLive = async (
       // Core holds nothing open for it: nothing is lost.
     }
   };
-  const live = await joinAgent(opened, on, textOnly, undefined, standing);
+  const live = await joinAgent(opened, on, textOnly, undefined, opening);
   if (live === null) {
     await tellClosed();
     return null;

@@ -121,8 +121,8 @@ export interface VoiceJoining {
    * What is known of who the agent talks with, the language they chose,
    * what was written down so far and, on a resume, what was said before:
    * told to it as context as the conversation begins, never as an
-   * instruction. Its prompt and first line are its own: it takes no
-   * dynamic variables.
+   * instruction. Its prompt is its own; its first line is the page's one
+   * dynamic variable, `{{opening}}`, in its first message only.
    */
   context: string;
   /** What the page sends back with the close. */

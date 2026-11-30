@@ -7816,6 +7816,14 @@ msgstr "Premier jour"
 msgid "First run {when}"
 msgstr "Première exécution : {when}"
 
+#: src/interview/words.ts
+msgid "First what your team handles overall, then who takes care of what. {name}, in a few words, what does your team do?"
+msgstr "D'abord ce que fait votre équipe dans l'ensemble, puis qui s'occupe de quoi. {name}, en quelques mots, que fait votre équipe ?"
+
+#: src/interview/words.ts
+msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
+msgstr "D'abord votre travail dans les grandes lignes, puis on zoome sur une partie. {name}, en une ou deux phrases, que faites-vous ici ?"
+
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "D'abord, je vous montre très rapidement comment tout fonctionne. Vous pouvez simplement me parler, comme vous le feriez avec un collègue."
@@ -17351,6 +17359,10 @@ msgstr "Service client"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Très bien, collez votre clé et je vérifie qu’elle fonctionne."
 
+#: src/interview/words.ts
+msgid "Sure, let’s go on in English."
+msgstr "Très bien, continuons en français."
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendu"
@@ -20309,6 +20321,14 @@ msgstr "Bilan de la semaine"
 #: src/agents/agent-templates.ts
 msgid "Weekly reporter"
 msgstr "Rapporteur hebdo"
+
+#: src/interview/words.ts
+msgid "Welcome back. {question}"
+msgstr "Bon retour. {question}"
+
+#: src/interview/words.ts
+msgid "Welcome back. Ready to continue?"
+msgstr "Rebonjour. On reprend ?"
 
 #: src/activity/audit-words.ts
 msgid "Went back to an earlier version"
