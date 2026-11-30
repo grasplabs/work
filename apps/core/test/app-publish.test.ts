@@ -395,6 +395,74 @@ export const hello = query({
     }).toStrictEqual({ refused: "version.revoked", current: 2 });
   });
 
+  it("revokes with a version a copy of it made live after the revocation read its releases, audited", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    const copy = await committed(owner, app, helloFiles("one"));
+    const admin = await person("admin");
+    // The copy sealed and made live just before the revocation writes.
+    const racing = racingDb(async () => {
+      await makeLive(env, owner, app, copy);
+    }, /update "sdk_release_manifests"/iu);
+
+    await revokeRelease(
+      { ...env, DB: racing },
+      admin,
+      { app, version: 1 },
+      "Leaks data"
+    );
+    const events = await allEvents();
+
+    expect({
+      live: await currentOf(app),
+      loads: await failure(async () => await loadRelease(env, app, copy)),
+      audited: events
+        .filter(
+          ({ action, target }) =>
+            action === "app.release.revoked" && target?.id === app
+        )
+        .map(({ detail }) => Number(detail.version))
+        .toSorted((left, right) => left - right),
+    }).toStrictEqual({
+      live: copy,
+      loads: "version.revoked",
+      audited: [1, copy],
+    });
+  });
+
+  it("revokes with a version a copy of it, sealed and never live, and refuses that copy as it goes live", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    const copy = await committed(owner, app, helloFiles("one"));
+    await sealRelease(env, { app, version: copy, by: owner });
+    const admin = await person("admin");
+
+    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+
+    expect({
+      loads: await failure(async () => await loadRelease(env, app, copy)),
+      made: await failure(async () => await makeLive(env, owner, app, copy)),
+      live: await currentOf(app),
+    }).toStrictEqual({
+      loads: "version.revoked",
+      // Refused as it is built, its code a revoked version's.
+      made: "version.content_revoked",
+      live: 2,
+    });
+  });
+
   it("records a failure no code names as an unexpected one, and leaves the current version", async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await makeLive(env, owner, app, 1);
