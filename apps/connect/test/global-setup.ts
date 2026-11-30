@@ -2,6 +2,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
+import {
+  mcpConnectorEntry,
+  mcpConnectorSource,
+} from "@grasp-os/compiler/connector-source";
 import {
   connectorManifestSchema,
   fixturesSchema,
@@ -11,6 +16,7 @@ import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
 import { buildConnectors, connectorEntries, fixturesFileOf } from "../build.ts";
+import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 /**
  * The connector a live recording run records (fixtures.live.test.ts):
@@ -123,6 +129,46 @@ const recordingOf = async (entry: string): Promise<Recording> => {
   };
 };
 
+/**
+ * A connector made from a URL as core builds it, its fields placeholders
+ * (url-connector-placeholders.ts): what the tests add in core's place,
+ * each field put in as the compiler puts in a string (`generatedConnector`
+ * in mcp-connectors-harness.ts). Built once, with the `connector` target.
+ */
+export const testUrlConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/url-connector.js"
+);
+
+const writeUrlConnector = async (): Promise<void> => {
+  const { name, title, url, registration } = urlConnectorPlaceholders;
+  const source = mcpConnectorSource({
+    name,
+    title,
+    mcp: { url, registration },
+  });
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  for (const placeholder of [name, title, url, registration]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built code once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testUrlConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 const setup = async (project: TestProject): Promise<void> => {
   project.provide(
     "recording",
@@ -156,6 +202,7 @@ const setup = async (project: TestProject): Promise<void> => {
     recording
   );
   withUnreachedTool(testConnectorsFile);
+  await writeUrlConnector();
 };
 
 export default setup;

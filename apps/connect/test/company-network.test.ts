@@ -1,3 +1,4 @@
+import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -15,10 +16,15 @@ import {
   companySession,
 } from "./company-network-fake.ts";
 import type { CompanyRequest } from "./company-network-fake.ts";
-import { auditEvents, clientOrigin, outcome, someone } from "./connect.ts";
+import { auditEvents, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { sampleErpHost } from "./fixtures/sample-erp-connector.ts";
 import { fakeInternet, json } from "./internet.ts";
+import {
+  builtConnector,
+  generatedConnector,
+  urlConnectorId,
+} from "./mcp-connectors-harness.ts";
 import { callTool } from "./tool-calls.ts";
 
 // A shared connection reached through the company network
@@ -417,14 +423,15 @@ describe("a shared connection reached through the company network", () => {
         })
       ),
       server: await outcome(
-        addConnector(hosted, {
-          person,
-          name: "Orders",
-          url: `${address}/mcp`,
-          companyNetwork: true,
-          origin: clientOrigin,
-          auth: { kind: "header", header: "X-Api-Key" },
-        })
+        addConnector(
+          hosted,
+          generatedConnector(person, {
+            name: "Orders",
+            url: `${address}/mcp`,
+            companyNetwork: true,
+            auth: { kind: "header", header: "X-Api-Key" },
+          })
+        )
       ),
       company: await companySent(),
       internet: internet.sent,
@@ -495,20 +502,15 @@ describe("a session login reached through the company network", () => {
 });
 
 describe("a connector made from the URL of a server inside the network", () => {
-  const addServer = async (
-    fields: { companyNetwork?: boolean; oauth?: boolean; url?: string } = {}
-  ) =>
-    await exports.default.addConnector({
-      person: admin(),
-      name: "Orders",
-      url: fields.url ?? `${address}/mcp`,
-      ...(fields.companyNetwork === false ? {} : { companyNetwork: true }),
-      origin: clientOrigin,
-      auth:
-        fields.oauth === true
-          ? { kind: "oauth" }
-          : { kind: "header", header: "X-Api-Key" },
-    });
+  const addServer = async () =>
+    await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Orders",
+        url: `${address}/mcp`,
+        companyNetwork: true,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
 
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM connectors").run();
@@ -569,9 +571,22 @@ describe("a connector made from the URL of a server inside the network", () => {
   });
 
   it("CN-F: takes plain HTTP and an internal address only through the company network, and a key there, never a sign-in read from the internet", async () => {
+    // As a core that checked nothing would send it, its source generated
+    // for it: the manifest its code makes is refused.
+    const made = async (mcp: McpConnectorFields["mcp"]) =>
+      await outcome(
+        exports.default.addConnector(
+          builtConnector(admin(), {
+            name: urlConnectorId(),
+            title: "Orders",
+            mcp,
+          })
+        )
+      );
+    const url = `${address}/mcp`;
     expect({
-      publicHttp: await outcome(addServer({ companyNetwork: false })),
-      oauth: await outcome(addServer({ oauth: true })),
+      publicHttp: await made({ url, registration: { header: "x-api-key" } }),
+      oauth: await made({ url, registration: "dcr", network: "company" }),
       company: await companySent(),
       internet: internet.sent,
     }).toStrictEqual({

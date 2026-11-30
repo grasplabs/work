@@ -1,3 +1,4 @@
+import { mcpServerKey } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
@@ -23,6 +24,7 @@ import type { Call } from "./connect.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import {
   admin,
+  generatedConnector,
   chatAgent,
   confirmHeld,
   connectLinear,
@@ -51,7 +53,7 @@ const audit = auditEvents();
 /** Makes the built-in Linear's row look made for another URL, as before a release moved it. */
 const madeForAnotherUrl = async (): Promise<void> => {
   await env.DB.prepare(
-    "UPDATE connectors SET url = ?, client_id = ? WHERE id = ?"
+    "UPDATE connectors SET url = ?1, server = ?1, client_id = ?2 WHERE id = ?3"
   )
     .bind("https://mcp.linear-old.example/mcp", "old-client", "linear")
     .run();
@@ -259,13 +261,13 @@ describe("a built-in connector serving its vendor's MCP server", () => {
   it("is refused when an admin adds its server by hand, before anything is asked of the server", async () => {
     expect({
       added: await outcome(
-        exports.default.addConnector({
-          person: admin(),
-          name: "Linear",
-          url: linearItself.url,
-          origin: clientOrigin,
-          auth: { kind: "oauth" },
-        })
+        exports.default.addConnector(
+          generatedConnector(admin(), {
+            name: "Linear",
+            url: linearItself.url,
+            auth: { kind: "oauth" },
+          })
+        )
       ),
       asked: linearItself.metadataRequests.length,
       rows: await rowsOf("linear"),
@@ -285,21 +287,25 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       urls.map(
         async (url) =>
           await outcome(
-            exports.default.addConnector({
-              person: admin(),
-              name: "Again",
-              url,
-              origin: clientOrigin,
-              auth: { kind: "oauth" },
-            })
+            exports.default.addConnector(
+              generatedConnector(admin(), {
+                name: "Again",
+                url,
+                auth: { kind: "oauth" },
+              })
+            )
           )
       )
     );
     const { results } = await env.DB.prepare("SELECT id FROM connectors").all();
-    expect({ added, sent, rows: results }).toStrictEqual({
+    const { results: versions } = await env.DB.prepare(
+      "SELECT id FROM connector_versions"
+    ).all();
+    expect({ added, sent, rows: results, versions }).toStrictEqual({
       added: urls.map(() => "connection.connector_built_in"),
       sent: [],
       rows: [],
+      versions: [],
     });
   });
 
@@ -322,7 +328,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     // token is due for refreshing, and a revoke of it is owed.
     await env.DB.batch([
       env.DB.prepare(
-        "UPDATE connectors SET url = ?, client_id = ? WHERE id = ?"
+        "UPDATE connectors SET url = ?1, server = ?1, client_id = ?2 WHERE id = ?3"
       ).bind("https://mcp.linear-old.example/mcp", "old-client", "linear"),
       env.DB.prepare(
         "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
@@ -494,32 +500,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       confirmed: "connect.pending_not_found",
       saved: [],
       heldDropped: [1],
-    });
-  });
-
-  it("takes a new title as a new name, its sign-in and connections as they are", async () => {
-    const annas = await connectLinear(
-      "linear",
-      someone(),
-      "personal",
-      linearItself
-    );
-    await env.DB.prepare("UPDATE connectors SET name = ? WHERE id = ?")
-      .bind("Linear, as it was called", "linear")
-      .run();
-    const registered = linearItself.registrations.length;
-    await startLinear("linear", someone());
-    const named = await env.DB.prepare(
-      "SELECT name FROM connectors WHERE id = 'linear'"
-    ).first<string>("name");
-    expect({
-      named,
-      registrations: linearItself.registrations.length - registered,
-      annas: await stateOf(annas),
-    }).toStrictEqual({
-      named: "Linear",
-      registrations: 0,
-      annas: { status: "active", tokens: 1 },
     });
   });
 
@@ -923,12 +903,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
 
   it("can't be connected while a connector made from a URL holds its server, and says so", async () => {
     await env.DB.prepare(
-      "INSERT INTO connectors (id, name, url, auth, header, created_by, created_at) VALUES (?, ?, ?, 'header', 'x-api-key', ?, ?)"
+      "INSERT INTO connectors (id, url, server, auth, header, created_by, created_at) VALUES (?1, ?2, ?3, 'header', 'x-api-key', ?4, ?5)"
     )
       .bind(
         `mcp_${"0".repeat(32)}`,
-        "Linear by hand",
         linearItself.url,
+        mcpServerKey(linearItself.url),
         "user-admin",
         Date.now()
       )
