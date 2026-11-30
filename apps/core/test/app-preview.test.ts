@@ -1639,7 +1639,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("shows a build of another toolchain only while the draft builds again: once that build failed, opens as on a draft that doesn't build", async () => {
+  it("shows a build of another toolchain only while the draft builds again: once that build failed, opens as on a draft that doesn't build, for one gate", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1651,19 +1651,37 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       const kept = z.looseObject({}).parse(state.storage.kv.get("built"));
       state.storage.kv.put("built", { ...kept, toolchain: "another" });
     });
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
     const broken = await writeDraft(builder, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });
+    // Each type check of pages the write ran, as the checker's line says.
+    const pageChecks = logged.mock.calls.filter(
+      ([fields]: unknown[]) =>
+        z
+          .object({
+            event: z.literal("build.type_check"),
+            stage: z.literal("pages"),
+          })
+          .safeParse(fields).success
+    ).length;
     const opened = await apps.preview.open(app);
     const asked = await answer(apps.preview.update(app, broken, {}));
 
     expect({
+      pageChecks,
       revision: opened.revision,
       fallback: opened.fallback,
       behind: opened.behind,
       appVersion: opened.refresh?.appVersion,
       asked,
     }).toStrictEqual({
+      // The draft's gate alone: the version standing in is built for its
+      // frame, never gated.
+      pageChecks: 1,
       // The App's version, as for a draft that doesn't build with no build
       // of it kept: never the other toolchain's.
       revision: broken,
@@ -1756,7 +1774,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { scope } = modulePartsOf(frame?.page.entry ?? "");
     await withSandbox({ hold: "inspection" }, async (sandbox) => {
       // A change whose build waits on its seal, held at the inspection.
-      await writeDraftNow(builder, app, {
+      const writing = writeDraftNow(builder, app, {
         "src/routes/index.tsx": deskSaying("Late"),
         "server/notes.ts": resealedNotes(),
       });
@@ -1765,13 +1783,25 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       // Answers while the build is held: it waited for none of it.
       await apps.remove(app);
       sandbox.release();
+      await writing;
     });
     // The build under way, once it ended.
     await previewOf(app).prepare();
+    // What its gate kept in the App's object: none of the App's code.
+    const kept = await runInDurableObject(
+      previewOf(app),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ rows: number }>(
+            "SELECT (SELECT count(*) FROM build_records) + (SELECT count(*) FROM gate_results) AS rows"
+          )
+          .one().rows
+    );
 
     expect({
       staged: await left(`page-modules/${scope}/`),
       sealed: await left(`build-cache/draft-seal/${app}/`),
-    }).toStrictEqual({ staged: 0, sealed: 0 });
+      kept,
+    }).toStrictEqual({ staged: 0, sealed: 0, kept: 0 });
   });
 });

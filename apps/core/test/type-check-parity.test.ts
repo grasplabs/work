@@ -1,16 +1,24 @@
-import { typeCheckerName } from "@grasp-os/compiler";
+import { isGeneratedPath, typeCheckerName } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
-import { serverFunctionsIn } from "@grasp-os/runtime/definition";
+import {
+  readDefinition,
+  serverFunctionsIn,
+} from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
+import type { Release } from "../src/app-releases.ts";
+import { appKind } from "../src/apps.ts";
 import { loadBuiltinRelease } from "../src/builtins.ts";
-import { inspectDraft } from "../src/draft-references.ts";
+import { withReferencesText } from "../src/draft-references.ts";
+import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
+import { filesOf } from "../src/drafts.ts";
 import { buildPages, checkAppCode } from "../src/pages.ts";
-import { withDraftReferences } from "./draft-references.ts";
+import { appOf } from "./app-definitions.ts";
+import { appWith } from "./sealed-apps.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
 // hold the checker to what the platform's previous one (TypeScript 6's
@@ -20,10 +28,14 @@ import { withDraftReferences } from "./draft-references.ts";
 // file of its own so its lines don't move as the blueprint changes. A mistake that passes is the failure to
 // prevent; one refused that passed before blocks a builder.
 
+/** The release each App's draft seals to (`blueprintApp`), by App. */
+const releases = new Map<AppId, Release>();
+
 /**
- * The tests' built-in's files, with `added` (server code among them),
- * and the modules the host generates for them, as a seal and a draft's
- * check have them.
+ * A new App of the tests' built-in, with `added` (server code among
+ * them), and its draft's files, which change nothing, as the App's gate
+ * builds its pages (app-gate.ts): with the references the release the
+ * draft seals to generates (`releaseReferences`).
  */
 const blueprintApp = async (
   added: Readonly<Record<string, string>> = {}
@@ -37,29 +49,44 @@ const blueprintApp = async (
   if (blueprint === undefined) {
     throw new Error("The global setup didn't embed the tests' built-in");
   }
-  const app = appIdSchema.parse(crypto.randomUUID());
-  const { files, standIn } = await withDraftReferences(env, app, {
-    ...blueprint.files,
-    ...added,
-  });
-  if (standIn) {
-    throw new Error(`The server code of ${id} doesn't register`);
+  const { app } = await appWith(
+    appOf(readDefinition(JSON.parse(blueprint.definition)), {
+      ...blueprint.files,
+      ...added,
+    }),
+    blueprint.name
+  );
+  const draft = await draftOf(env, app);
+  const files = Object.fromEntries(await filesOf(env, appKind, app, draft));
+  const sealed = await draftRelease(env, app, draft);
+  if (sealed === null) {
+    throw new Error(`The draft of ${id} holds nothing`);
   }
-  return { app, files };
+  releases.set(app, sealed);
+  return {
+    app,
+    files: await withReferencesText(
+      files,
+      async () => (await releaseReferences(sealed, files)) ?? undefined
+    ),
+  };
 };
 
-/** `files`' server code with the modules a seal generates for it. */
+/** `files`' server code with the modules the seal of App `app`'s draft generates for it. */
 const sealedServer = async (
   app: AppId,
   files: Record<string, string>
 ): Promise<Record<string, string>> => {
-  const inspected = await inspectDraft(env, app, files);
-  if (!("manifest" in inspected)) {
-    throw inspected.failed;
+  const sealed = releases.get(app);
+  if (sealed === undefined) {
+    throw new Error("Seal the App's draft first (`blueprintApp`)");
   }
+  const code = Object.fromEntries(
+    Object.entries(files).filter(([path]) => !isGeneratedPath(path))
+  );
   return {
-    ...files,
-    ...(await generateModules(inspected.manifest, serverFunctionsIn(files))),
+    ...code,
+    ...(await generateModules(sealed.app, serverFunctionsIn(code))),
   };
 };
 

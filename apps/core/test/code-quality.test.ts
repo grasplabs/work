@@ -6,8 +6,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftLint, GateStore } from "../src/app-gate.ts";
+import { GateStore } from "../src/app-gate.ts";
+import { createApp } from "../src/apps.ts";
 import { appPreview } from "../src/durable-objects.ts";
+import { savedVerdict } from "./draft-verdicts.ts";
+import { person } from "./sealed-apps.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
 // App code held to Ultracite, in the isolate of its own, by oxlint and
@@ -411,19 +414,26 @@ export const isNumber = (value: unknown, extra: unknown): extra is number =>
   });
 });
 
+/** A new App of a builder's, with no version yet, and that builder. */
+const newApp = async () => {
+  const owner = await person("builder");
+  const { id } = await createApp(env, owner, { name: "Lint" });
+  return { owner, app: appIdSchema.parse(id) };
+};
+
 /**
- * The lint of `files`, a draft of App `app`, as its gate lints it, with
- * what the App's object keeps of earlier lints (app-gate.ts).
+ * The lint of `changes` as the gate of `app`'s draft lints it, once
+ * `owner` wrote them into it as their own save (draft-verdicts.ts): what
+ * the draft changes, with what the App's object keeps of earlier lints
+ * (app-gate.ts).
  */
-const draftLintBuild = async (
-  lintEnv: Env,
-  { app, files }: { app: AppId; version: number; files: Record<string, string> }
-) =>
-  await runInDurableObject(
-    appPreview(env, app),
-    async (_object, state) =>
-      await draftLint(lintEnv, new GateStore(state), { app, version: 0, files })
-  );
+const savedLint = async (
+  { owner, app }: Awaited<ReturnType<typeof newApp>>,
+  changes: Record<string, string>
+) => {
+  const { builds } = await savedVerdict(app, owner, changes);
+  return builds.lint;
+};
 
 /** How many of `files`' lints App `app`'s object keeps. */
 const lintsKept = async (
@@ -459,42 +469,57 @@ const fileRules = (
 const filesFound = (diagnostics: readonly { file?: string | null }[]): number =>
   new Set(diagnostics.map(({ file }) => file)).size;
 
+/** The lint can't start from now until `restore`, the rest of the Loader as it was. */
+const lintUnable = () => {
+  const { LOADER: loader } = env;
+  env.LOADER = {
+    get: (name, code) => {
+      if (name?.startsWith("ultracite:") === true) {
+        throw new Error("The lint can't start");
+      }
+      return loader.get(name, code);
+    },
+    load: (code) => loader.load(code),
+  };
+  return {
+    restore: () => {
+      env.LOADER = loader;
+    },
+  };
+};
+
 describe("a draft's lint", { timeout: 120_000 }, () => {
   it("lints a large App in batches, keeping each batch's results as it answers", async () => {
-    const app = appIdSchema.parse(crypto.randomUUID());
+    const drafted = await newApp();
     // As many files as an App may have (`authoringFiles`), more than one
-    // call takes (`ultraciteBatch`: 100).
-    const files = manyFiles(platformLimits.authoringFiles);
-    const first = await draftLintBuild(env, { app, version: 0, files });
+    // call takes (`ultraciteBatch`: 100): its code, and notes no lint reads.
+    const files = manyFiles(platformLimits.authoringFiles - 1);
+    const first = await savedLint(drafted, {
+      ...files,
+      "notes.md": "The first notes.\n",
+    });
 
-    // Every batch's results were kept: with the lint unable to start, a
-    // second lint finds them all.
-    const { LOADER: loader } = env;
-    env.LOADER = {
-      get: (name, code) => {
-        if (name?.startsWith("ultracite:") === true) {
-          throw new Error("The lint can't start");
-        }
-        return loader.get(name, code);
-      },
-      load: (code) => loader.load(code),
-    };
+    // Every batch's results were kept: with the lint unable to start, the
+    // next change, of the notes alone, finds them all.
+    const unable = lintUnable();
     try {
-      const kept = await draftLintBuild(env, { app, version: 0, files });
+      const kept = await savedLint(drafted, {
+        "notes.md": "The next notes.\n",
+      });
       expect({
         first: [first.status, filesFound(first.diagnostics)],
         kept: [kept.status, filesFound(kept.diagnostics)],
       }).toStrictEqual({
-        first: ["failed", platformLimits.authoringFiles],
-        kept: ["failed", platformLimits.authoringFiles],
+        first: ["failed", platformLimits.authoringFiles - 1],
+        kept: ["failed", platformLimits.authoringFiles - 1],
       });
     } finally {
-      env.LOADER = loader;
+      unable.restore();
     }
   });
 
   it("splits a call stopped at its CPU time until the file that stops alone, and fails that file alone until a lint of it gets through", async () => {
-    const app = appIdSchema.parse(crypto.randomUUID());
+    const drafted = await newApp();
     const files = manyFiles(6);
     const [marker = ""] = Object.keys(files);
     const { LOADER: loader } = env;
@@ -503,14 +528,14 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
       limit: "CPU time",
       fresh: true,
     });
-    let stopped: Awaited<ReturnType<typeof draftLintBuild>>;
+    let stopped: Awaited<ReturnType<typeof savedLint>>;
     try {
-      stopped = await draftLintBuild(env, { app, version: 0, files });
+      stopped = await savedLint(drafted, files);
     } finally {
       env.LOADER = loader;
     }
-    // Never kept: the next lint lints it.
-    const later = await draftLintBuild(env, { app, version: 0, files });
+    // Never kept: the next change's lint lints it.
+    const later = await savedLint(drafted, { "notes.md": "Later notes.\n" });
 
     const others = Object.keys(files)
       .filter((file) => file !== marker)
@@ -533,6 +558,7 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
     const { LOADER: loader } = env;
     /** The rule each of four files (the first stopping) is found breaking. */
     const lintedWith = async (fresh: boolean) => {
+      const drafted = await newApp();
       // Text of their own, so no lint before has kept their results.
       const files = manyFiles(4);
       const [marker = ""] = Object.keys(files);
@@ -542,11 +568,7 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
         fresh,
       });
       try {
-        const { diagnostics } = await draftLintBuild(env, {
-          app: appIdSchema.parse(crypto.randomUUID()),
-          version: 0,
-          files,
-        });
+        const { diagnostics } = await savedLint(drafted, files);
         return Object.keys(files).map(
           (file) => diagnostics.find((found) => found.file === file)?.rule
         );
@@ -568,32 +590,21 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
   });
 
   it("lints only the files that changed, keeping each file's result by its content", async () => {
-    const app = appIdSchema.parse(crypto.randomUUID());
+    const drafted = await newApp();
     const files = {
       "src/components/same.ts": `export const same = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
       "src/components/sum.ts": `export const sum = (a: number, b: number) => a + b;\n// ${crypto.randomUUID()}\n`,
     };
-    const first = await draftLintBuild(env, { app, version: 0, files });
+    const first = await savedLint(drafted, files);
     // Each file's lint kept as it answered.
-    const kept = await lintsKept(app, files);
+    const kept = await lintsKept(drafted.app, files);
 
     // The lint can't start now: what was linted is kept, a new file isn't.
-    const { LOADER: loader } = env;
-    env.LOADER = {
-      get: (name, code) => {
-        if (name?.startsWith("ultracite:") === true) {
-          throw new Error("The lint can't start");
-        }
-        return loader.get(name, code);
-      },
-      load: (code) => loader.load(code),
-    };
+    const unable = lintUnable();
     try {
-      const again = await draftLintBuild(env, { app, version: 0, files });
-      const changed = await draftLintBuild(env, {
-        app,
-        version: 0,
-        files: { ...files, "src/components/new.ts": "export const one = 1;\n" },
+      const again = await savedLint(drafted, { "notes.md": "Notes.\n" });
+      const changed = await savedLint(drafted, {
+        "src/components/new.ts": "export const one = 1;\n",
       });
       expect({
         first: [first.status, first.diagnostics.map(({ rule }) => rule)],
@@ -607,23 +618,19 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
         changed: "error",
       });
     } finally {
-      env.LOADER = loader;
+      unable.restore();
     }
   });
 
   it("holds only the App's own code to the rules, never what the host generates", async () => {
-    // An unused name in each: the host writes what every App may use, and
-    // the agent can't change it.
+    // An unused name in each: the host writes the route tree its pages
+    // make, whatever a draft holds of it, and the agent can't change it.
+    // (No write names `server/_generated/` or `.grasp/` at all.)
     const unused = `const spare = 1;\nexport const one = 1;\n// ${crypto.randomUUID()}\n`;
 
-    const linted = await draftLintBuild(env, {
-      app: appIdSchema.parse(crypto.randomUUID()),
-      version: 0,
-      files: {
-        "server/_generated/api.ts": unused,
-        ".grasp/references.ts": unused,
-        "src/components/own.ts": unused,
-      },
+    const linted = await savedLint(await newApp(), {
+      "src/routeTree.gen.ts": unused,
+      "src/components/own.ts": unused,
     });
 
     expect({

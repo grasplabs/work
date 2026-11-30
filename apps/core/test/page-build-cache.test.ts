@@ -414,7 +414,7 @@ export default class extends WorkerEntrypoint {
         artifacts.production.artifact === artifacts.preview.artifact,
     }).toStrictEqual({
       // One check of the types, production's: a draft's pages built here
-      // are compiled alone, as their App's gate type-checks them.
+      // are built for a frame alone, as their App's gate checks them.
       compiled: { compiler: 2, typeChecker: 1 },
       production,
       preview,

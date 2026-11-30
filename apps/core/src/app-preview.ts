@@ -19,10 +19,11 @@ import { gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { withStages } from "./build-stages.ts";
+import { timedStage, withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
 import { emptyThrowawayStore } from "./data-stores.ts";
 import { DraftFollowers } from "./draft-followers.ts";
+import { draftReferences } from "./draft-runs.ts";
 import { DraftSeals, sealedBy } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, isDraftErasure } from "./draft-store.ts";
@@ -37,12 +38,17 @@ import type {
   Who,
   Writer,
 } from "./draft-store.ts";
-import { changesAnything } from "./drafts.ts";
+import { changesAnything, filesOf } from "./drafts.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { deletePreviewModules, frameStaged } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
-import { buildFailed, refreshOf } from "./preview-build.ts";
+import {
+  buildFailed,
+  previewBuild,
+  refreshOf,
+  stagedPreview,
+} from "./preview-build.ts";
 import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
@@ -203,7 +209,8 @@ export class AppPreview extends DurableObject<Env> {
    * that covered it (`preview.prepare`: its `outcome`, reading the draft,
    * sealing its server code, compiling its pages with the records read and
    * written, their type check, full, with its files, memory and whether
-   * its isolate was cold, the server check, the lint, staging; `buildMs`,
+   * its isolate was cold, the server check, the lint, staging, and the
+   * App's version built in the draft's place (`standInMs`); `buildMs`,
    * its time here), and `builtRevision` when that gate was of a later
    * revision, which superseded this one; and `ms`, from the landing until
    * both were done.
@@ -715,6 +722,10 @@ export class AppPreview extends DurableObject<Env> {
    * or whose gate refused it (`run`): its last good build, when one of
    * this toolchain stands (`keepsLast`), or else the version it is over,
    * built in its place (`fallback`); the refusal noted for its frames.
+   * The version is built for its frame alone, as a version opened
+   * read-only is (`previewBuild`): it is no verdict, so it is never gated,
+   * and it leaves the gate's records as the draft's last gate used them.
+   * Whatever building it throws leaves the gate's answer as it is.
    */
   async #standIn(
     draft: DraftState,
@@ -726,22 +737,51 @@ export class AppPreview extends DurableObject<Env> {
     const { revision } = draft;
     const left = run.outcome === "passed";
     const refusal = left ? undefined : refusalOf(run.builds);
-    const version =
-      base !== null && (left || !keepsLast)
-        ? await this.#shownOf(draft, true)
-        : undefined;
-    const standIn =
-      version === undefined
-        ? undefined
-        : await gate(this.env, this.#app, version, this.#gate, this.#sealer);
-    if (version !== undefined && standIn?.frame !== undefined) {
-      this.#keepFrame(standIn.frame, version, revision, generation, line, {
-        fallback: true,
-      });
-      if (refusal !== undefined) {
-        this.#results.fail(revision, refusal, true, generation);
+    if (base !== null && (left || !keepsLast)) {
+      try {
+        const version = await this.#shownOf(draft, true);
+        const page = await timedStage(
+          "standInMs",
+          async () =>
+            await previewBuild(this.env, this.#app, {
+              files: await filesOf(this.env, appKind, this.#app, version),
+              references: async () =>
+                await draftReferences(
+                  this.env,
+                  this.#app,
+                  version,
+                  this.#sealer
+                ),
+            })
+        );
+        const { artifact, staged } = await stagedPreview(
+          this.env,
+          this.#app,
+          page,
+          { updates: true }
+        );
+        this.#keepFrame(
+          { page, artifact, staged },
+          version,
+          revision,
+          generation,
+          line,
+          { fallback: true }
+        );
+        if (refusal !== undefined) {
+          this.#results.fail(revision, refusal, true, generation);
+        }
+        return;
+      } catch (error) {
+        // No version of the App builds, or not now: the draft's own
+        // failure, for its frames. Only what no build says is logged.
+        if (!isExpectedError(error)) {
+          log.warn("preview.stand_in_failed", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
       }
-      return;
     }
     // Its last good build stands, or no version of the App builds: the
     // draft's own failure.

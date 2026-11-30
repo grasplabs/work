@@ -1,18 +1,15 @@
 import { buildFiles } from "@grasp-os/compiler";
 import type { SavedBuild } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { draftLint, GateStore } from "../src/app-gate.ts";
 import { sealRelease } from "../src/app-releases.ts";
-import { appPreview } from "../src/durable-objects.ts";
 import { buildPages, versionPages } from "../src/pages.ts";
 import { savedBuild } from "../src/save-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -67,13 +64,21 @@ const saved = async (
   };
 };
 
-/** `files`' lint as the gate of App `app`'s draft lints them. */
-const linted = async (app: AppId, files: Record<string, string>) =>
-  await runInDurableObject(
-    appPreview(env, app),
-    async (_object, state) =>
-      await draftLint(env, new GateStore(state), { app, version: 1, files })
-  );
+/**
+ * `files`' lint as the gate of the draft of a new App of `builder`'s lints
+ * them, once the builder saved them into it.
+ */
+const linted = async (
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  files: Record<string, string>
+) => {
+  const id = await newApp(builder);
+  const subject = { kind: "app", id } as const;
+  const { revision } = await builder.api.drafts.get(subject);
+  const written = await builder.api.drafts.write(subject, revision, files);
+  const { builds } = await gateVerdict(appIdSchema.parse(id), written.revision);
+  return builds.lint;
+};
 
 describe("a draft's builds", { timeout: 60_000 }, () => {
   it("builds a page with an unused import: an unused name is the lint's, never the build's", async () => {
@@ -245,7 +250,7 @@ describe("a draft's diagnostics", { timeout: 60_000 }, () => {
   );
 
   it("names the design system's findings by their category in the lint, apart from the code's", async () => {
-    const lint = await linted(appIdSchema.parse(crypto.randomUUID()), {
+    const lint = await linted(await signedInApi(idp, "builder"), {
       "src/routes/index.tsx":
         'import { createFileRoute } from "@tanstack/react-router"; function Desk() {\n  debugger;\n  return <form>desk</form>;\n}\nexport const Route = createFileRoute("/")({ component: Desk });\n',
     });

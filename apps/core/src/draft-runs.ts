@@ -342,15 +342,17 @@ export const releaseReferences = async (
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on.
- * Null when it generates none; throws as the seal does.
+ * release the draft seals to (`sealed`), the very one its calls run on,
+ * sealed by `sealer` inside the App's preview object. Null when it
+ * generates none; throws as the seal does.
  */
 export const draftReferences = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  sealer?: Sealer
 ): Promise<PageModules | null> => {
-  const drafted = await sealedDraft(env, app, draft);
+  const drafted = await sealedDraft(env, app, draft, undefined, sealer);
   if (drafted === null) {
     return null;
   }

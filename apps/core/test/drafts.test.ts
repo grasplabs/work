@@ -418,7 +418,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
-  it("previews a checkpoint as it was, read-only, and refuses one there isn't", async () => {
+  it("previews a checkpoint as it was, read-only, whatever today's checks say of it, and refuses one there isn't", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);
     const chat = { app, chatId: await chatOf(builder) };
@@ -433,6 +433,18 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const [nowCode, firstCode, secondCode] = await Promise.all(
       [now, first, second].map(async (bundle) => await codeOf(bundle))
     );
+    // A turn whose page colours its text off the kit's theme: the design
+    // system's checks refuse it (packages/compiler/src/classes.ts), as
+    // they would refuse a page written before they held it to that.
+    await agentWrites(
+      builder,
+      chat,
+      "turn-3",
+      `<span className="text-red-500">Three</span>`
+    );
+    const gated = await appPreview(env, app).checked(await revisionOf(app));
+    const third = await apps.preview.open(app, 3);
+    const thirdCode = await codeOf(third);
 
     expect({
       first: first.revision,
@@ -441,12 +453,28 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       // A point's page, the latest's (the draft as it is now) too, gets
       // no lease: nothing a point opened read-only calls runs.
       leases: [now, first, second].map(({ lease }) => lease !== undefined),
+      // Shown as it was written: history never waits on today's checks.
+      third: {
+        refusedBy:
+          gated.outcome === "refused"
+            ? gated.builds.pages.diagnostics.map(({ rule }) => rule)
+            : gated.outcome,
+        revision: third.revision,
+        own: thirdCode !== secondCode,
+        lease: third.lease,
+      },
       missing: await failure(async () => await apps.preview.open(app, 9)),
     }).toStrictEqual({
       first: readOnlyRevision,
       differs: true,
       secondIsNow: true,
       leases: [true, false, false],
+      third: {
+        refusedBy: ["design/no-raw-colors"],
+        revision: readOnlyRevision,
+        own: true,
+        lease: undefined,
+      },
       missing: "draft.checkpoint_not_found",
     });
   });

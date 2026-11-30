@@ -1,3 +1,4 @@
+import { compilerVersion } from "@grasp-os/compiler";
 import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -5,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import type { GateAnswer } from "../src/app-gate.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
 import { agentWriting } from "./draft-writers.ts";
@@ -106,6 +108,46 @@ const personWrites = async (person: Person, app: AppId, text: string) => {
     "src/routes/index.tsx": text,
   });
 };
+
+/** The line (`preview.prepare`) of every gate from now on, by the revision it built. */
+const gateLines = () => {
+  const info = vi.spyOn(console, "info");
+  onTestFinished(() => {
+    info.mockRestore();
+  });
+  return (revision: number) =>
+    info.mock.calls.flatMap(([fields]: unknown[]) => {
+      const parsed = z
+        .object({ event: z.literal("preview.prepare"), revision: z.number() })
+        .catchall(z.unknown())
+        .safeParse(fields);
+      return parsed.success && parsed.data.revision === revision
+        ? [parsed.data]
+        : [];
+    });
+};
+
+/** How many records the gate of `app` keeps, and how many of them a toolchain called `toolchain` made. */
+const recordsOf = async (app: AppId, toolchain: string) =>
+  await runInDurableObject(appPreview(env, app), (_instance, state) => ({
+    all: state.storage.sql
+      .exec<{ rows: number }>("SELECT count(*) AS rows FROM build_records")
+      .one().rows,
+    of: state.storage.sql
+      .exec<{ rows: number }>(
+        "SELECT count(*) AS rows FROM build_records WHERE key LIKE ?",
+        `${toolchain}/%`
+      )
+      .one().rows,
+  }));
+
+/** How many errors the pages build of `answer` names, when it has builds. */
+const errorsOf = (answer: GateAnswer): number | undefined =>
+  "builds" in answer
+    ? answer.builds.pages.diagnostics.filter(
+        ({ severity }) => severity === "error"
+      ).length
+    : undefined;
 
 describe("an App's gate", { timeout: 180_000 }, () => {
   it("builds a write once and checks it once, looked up by the agent's check and by publishing, which builds the version whole once", async () => {
@@ -448,6 +490,89 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       again: "passed",
       rebuilt: 1,
     });
+  });
+
+  it("compiles and lints a draft afresh after a release that changed the toolchain, and lets go of what the toolchain before made", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const writer = await agentWriting(builder, chatId);
+    const read = await draftOf(env, app);
+    const first = await saveDraft(
+      env,
+      app,
+      read.revision,
+      {
+        // A module and a file to lint the next write leaves as they are.
+        changes: {
+          "src/routes/index.tsx": deskSaying("First"),
+          "src/words.ts": 'export const words = ["first", "second"];\n',
+        },
+      },
+      writer
+    );
+    // What the gate kept, as the toolchain of the release before made it.
+    await runInDurableObject(appPreview(env, app), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE build_records SET key = replace(key, ?, 'before')",
+        compilerVersion
+      );
+    });
+    const lines = gateLines();
+    const written = await saveDraft(
+      env,
+      app,
+      first.revision,
+      { changes: { "src/routes/index.tsx": deskSaying("Second") } },
+      writer
+    );
+    const [line] = lines(written.revision);
+    const before = await recordsOf(app, "before");
+    const now = await recordsOf(app, compilerVersion);
+
+    expect({
+      read: {
+        modules: line?.moduleRecordsRead,
+        lints: line?.lintRecordsRead,
+      },
+      outcome: written.gate.outcome,
+      before: before.of,
+      now: now.of > 0,
+    }).toStrictEqual({
+      // None of the release before's: everything compiled and linted again.
+      read: { modules: 0, lints: 0 },
+      outcome: "passed",
+      before: 0,
+      now: true,
+    });
+  });
+
+  it("answers and keeps at most 500 findings of each build, the write and a later lookup alike", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    const written = await saveDraft(
+      env,
+      app,
+      read.revision,
+      {
+        changes: {
+          "src/wrong.ts": Array.from(
+            { length: 520 },
+            (_, index) => `export const wrong${index}: number = "${index}";\n`
+          ).join(""),
+        },
+      },
+      await agentWriting(builder, chatId)
+    );
+    const kept = await appPreview(env, app).checked(written.revision);
+
+    expect({
+      outcome: kept.outcome,
+      answered: errorsOf(written.gate),
+      kept: errorsOf(kept),
+    }).toStrictEqual({ outcome: "refused", answered: 500, kept: 500 });
   });
 
   it("answers a gate whose builds couldn't run as unchecked, keeps no verdict, and builds again at the next check", async () => {

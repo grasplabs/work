@@ -49,7 +49,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { withDraftReferences } from "./draft-references.ts";
+import { savedVerdict } from "./draft-verdicts.ts";
 import {
   contractOf,
   controlCommand,
@@ -2017,13 +2017,17 @@ describe(
 
     it("type a draft's pages from the App's own declaration, bound or not, and fail a page's type check on a decision it doesn't declare", async () => {
       const { fixture } = await boundApp();
+      /**
+       * The errors of the draft's pages as its gate builds them, once its
+       * owner saved the page reading `key` into it.
+       */
       const draftErrors = async (key: string) => {
-        const drafted = await withDraftReferences(
-          env,
-          fixture.app,
-          files(pageOf(key)).files
-        );
-        return await pageErrors(fixture, drafted.files);
+        const { builds } = await savedVerdict(fixture.app, fixture.owner, {
+          "src/routes/index.tsx": pageOf(key),
+        });
+        return builds.pages.diagnostics
+          .filter(({ severity }) => severity === "error")
+          .map(({ file, line, message }) => `${file}:${line}: ${message}`);
       };
       const bound = await draftErrors("approval");
       const missing = await draftErrors("missing");

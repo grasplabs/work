@@ -708,6 +708,14 @@ const pagesCheck = (
  * instrumented for React Fast Refresh, and what a page loads of the kit
  * is the preview kit's. Every gate is the same.
  *
+ * With `frame`, what a frame alone runs (`preview-frame`): no class checks
+ * and no type check. A checkpoint or a version opened read-only is shown
+ * as it was written, whatever today's checks say of it, and what stands in
+ * for a refused draft is the App's version, which passed its checks once;
+ * neither is a verdict, so neither waits for one. Neither is a boundary:
+ * what a file may import is held at its compile, which runs either way,
+ * and the frame's sandbox and policy hold whatever the code does.
+ *
  * With `reuse`, what earlier builds kept (increments.ts): a module's
  * transform, as core keeps it (its JSON text, parsed only as it is used),
  * only where its key says it stands for what this build would make. What
@@ -722,8 +730,9 @@ export const buildPagesIncrementally = async (
   files: Record<string, string>,
   {
     preview = false,
+    frame = false,
     reuse = noIncrements(),
-  }: { preview?: boolean; reuse?: Handed } = {}
+  }: { preview?: boolean; frame?: boolean; reuse?: Handed } = {}
 ): Promise<IncrementalBuild<Unchecked<PageBuild>>> => {
   const fresh = noIncrements();
   const metrics: BuildMetrics = { compiled: 0, reused: 0 };
@@ -842,8 +851,10 @@ export const buildPagesIncrementally = async (
     }
   }
   // The design system's checks of every class the pages write, beside
-  // the type check.
-  errors.push(...(await classErrors(records)));
+  // the type check, which a frame alone skips too (`frame`).
+  if (!frame) {
+    errors.push(...(await classErrors(records)));
+  }
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's
   // own types are.
@@ -856,16 +867,19 @@ export const buildPagesIncrementally = async (
   }
   // The type check runs whatever the compile found, so one build names
   // everything there is to fix; only what says a compile error again is
-  // left out (`together`).
-  const typeCheck = pagesCheck(
-    {
-      ...(tree.source === undefined
-        ? routed
-        : { ...routed, [routeTreePath]: tree.source }),
-      ...packageDeclarations(packageEntriesOf(bundled)),
-    },
-    { found: errors, unparsed, untyped }
-  );
+  // left out (`together`). A frame alone has none (`frame`): its compile
+  // errors still fail it.
+  const typeCheck = frame
+    ? undefined
+    : pagesCheck(
+        {
+          ...(tree.source === undefined
+            ? routed
+            : { ...routed, [routeTreePath]: tree.source }),
+          ...packageDeclarations(packageEntriesOf(bundled)),
+        },
+        { found: errors, unparsed, untyped }
+      );
   errors.push(...addPackageModules(packages, modules, imports));
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
@@ -894,9 +908,12 @@ export const buildPagesIncrementally = async (
 /** Builds an App's pages with nothing reused (`buildPagesIncrementally`). */
 export const buildPages = async (
   files: Record<string, string>,
-  { preview = false }: { preview?: boolean } = {}
+  {
+    preview = false,
+    frame = false,
+  }: { preview?: boolean; frame?: boolean } = {}
 ): Promise<Unchecked<PageBuild>> => {
-  const { built } = await buildPagesIncrementally(files, { preview });
+  const { built } = await buildPagesIncrementally(files, { preview, frame });
   return built;
 };
 
@@ -1383,6 +1400,7 @@ export const checkAppCode = (
 export type CompileTarget =
   | "pages"
   | "preview-pages"
+  | "preview-frame"
   | "app"
   | "app-tests"
   | "generated-workflow";
@@ -1391,6 +1409,7 @@ export type CompileTarget =
 export interface TargetBuilds {
   pages: PageBuild;
   "preview-pages": PageBuild;
+  "preview-frame": PageBuild;
   app: AppCodeBuild;
   "app-tests": AppCodeBuild;
   "generated-workflow": GeneratedWorkflowBuild;
@@ -1412,6 +1431,12 @@ const targetBuilds: {
   // A chat's draft (spec 19.2.1): every gate of `pages`, instrumented
   // for React Fast Refresh, on the preview kit.
   "preview-pages": async (files) => await buildPages(files, { preview: true }),
+  // What a frame alone runs of a preview that is no verdict (a checkpoint
+  // or a version opened read-only, the version standing in for a refused
+  // draft): built as `preview-pages` is, without the class checks and the
+  // type check (`buildPagesIncrementally`).
+  "preview-frame": async (files) =>
+    await buildPages(files, { preview: true, frame: true }),
   app: checkAppCode,
   "app-tests": (files) => ({ built: buildAppTests(files) }),
   "generated-workflow": buildGeneratedWorkflow,

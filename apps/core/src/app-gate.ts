@@ -160,13 +160,15 @@ const bytesOf = (texts: Iterable<string>): number => {
 const storedKey = (key: string): string => `${compilerVersion}/${key}`;
 
 /**
- * Most findings a kept verdict holds of each build, what breaks the App
- * first: far more than any answer names (agent-builds.ts `maxReported`),
- * and a row far within SQLite's limit however many a build found.
+ * Most findings a gate answers and keeps of each build, what breaks the
+ * App first: far more than any answer names (agent-builds.ts
+ * `maxReported`), and a verdict's row far within SQLite's limit however
+ * many a build found. The write that waited for the gate and a later
+ * lookup of its verdict answer the same.
  */
 const maxKept = 500;
 
-/** `build` as a verdict keeps it: at most {@link maxKept} findings, what breaks the App first. */
+/** `build` as a gate answers it: at most {@link maxKept} findings, what breaks the App first. */
 const keptBuild = (build: SavedBuild): SavedBuild => {
   if (build.diagnostics.length <= maxKept) {
     return build;
@@ -321,11 +323,7 @@ export class GateStore {
           base,
           toolchain: sealedBy,
           outcome,
-          builds: {
-            pages: keptBuild(builds.pages),
-            server: keptBuild(builds.server),
-            lint: keptBuild(builds.lint),
-          },
+          builds,
         })
         .run();
     });
@@ -379,7 +377,9 @@ const lintedSchema = z.record(z.string(), z.array(diagnosticSchema));
 /**
  * What a file whose lint stopped at the isolate's bounds by itself, in a
  * fresh isolate too (`run`'s `once`), says: an error, so a draft never
- * passes unlinted. Never kept: a later lint tries it again.
+ * passes unlinted. The draft's verdict refuses it, as for any finding;
+ * the file's lint itself is never kept, so the next change of the draft
+ * lints it again.
  */
 const unlinted = (file: string): Diagnostic => ({
   file,
@@ -400,7 +400,7 @@ const unlinted = (file: string): Diagnostic => ({
  * while any of its errors is left; its warnings stay warnings. Never
  * throws (`savedBuild`).
  */
-export const draftLint = async (
+const draftLint = async (
   env: Env,
   store: Pick<GateStore, "records" | "keep">,
   source: { app: AppId; version: number; files: Record<string, string> }
@@ -474,7 +474,10 @@ export const draftLint = async (
   };
 };
 
-/** The draft's pages staged for its frames, once they compiled. */
+/**
+ * Pages staged for the draft's frames: its own, once they compiled, or
+ * the version standing in for it (app-preview.ts `#standIn`).
+ */
 export interface GateFrame {
   page: BuiltPage;
   /** Its frame's artifact (page-frame.ts `previewFrame`). */
@@ -633,7 +636,11 @@ export const gate = async (
     ),
     timedStage("lintMs", async () => await draftLint(env, store, changed)),
   ]);
-  const builds = { pages, server, lint };
+  const builds = {
+    pages: keptBuild(pages),
+    server: keptBuild(server),
+    lint: keptBuild(lint),
+  };
   return {
     outcome: verdictOf(builds),
     builds,

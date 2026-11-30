@@ -179,27 +179,24 @@ const stageOf: Record<BuildKind, string> = {
 };
 
 /**
- * The compiler call a build of `kind` for `profile` runs: an App's draft's
- * pages are built instrumented for React Fast Refresh, on the preview
- * kit (spec 19.2.1); every other build is the same for both profiles.
+ * The compiler call a build of `kind` for `profile` runs: every build is
+ * the same for both profiles but an App's draft's pages, which are built
+ * instrumented for React Fast Refresh, on the preview kit (spec 19.2.1),
+ * for a frame alone (the compiler's `preview-frame`: no class checks, no
+ * type check). The draft as it is now is checked by its App's gate
+ * (app-gate.ts), which is what the preview shows and what publishing
+ * looks up; what is built here is no verdict: a checkpoint or a version
+ * opened read-only, shown as it was whatever today's checks say, the
+ * version standing in for a refused draft (app-preview.ts), and what the
+ * draft's pages call, for its data model (app-review.ts).
  */
 const compilerCallOf = (
   kind: BuildKind,
   profile: BuildProfile
-): (typeof compilerCalls)[BuildKind] | readonly ["build", "preview-pages"] =>
+): (typeof compilerCalls)[BuildKind] | readonly ["build", "preview-frame"] =>
   kind === "page" && profile === "preview"
-    ? ["build", "preview-pages"]
+    ? ["build", "preview-frame"]
     : compilerCalls[kind];
-
-/**
- * Whether a build of `kind` for `profile` waits on its type check: every
- * build but a draft's pages built here, which only a read-only preview
- * and the draft's data model build, for their code and their calls. The
- * draft as it is now is type-checked by its App's gate (app-gate.ts),
- * which is what the preview shows and what publishing looks up.
- */
-const typeCheckedBuild = (kind: BuildKind, profile: BuildProfile): boolean =>
-  !(kind === "page" && profile === "preview");
 
 /**
  * Whether the compiler's answer is shaped as a build: its code is core's
@@ -480,12 +477,9 @@ const compiled = async (
       });
     }
     // Inspection checks no types: its build is as it came.
-    if (method !== "build") {
-      return { built: answer, cache: true };
-    }
-    return typeCheckedBuild(kind, profile)
+    return method === "build"
       ? await withItsCheck(env, runner, whose, answer, stageOf[kind])
-      : { built: uncheckedOf(answer).built, cache: true };
+      : { built: answer, cache: true };
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
   try {
