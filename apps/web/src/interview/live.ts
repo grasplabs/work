@@ -152,13 +152,14 @@ export const typeFunction = "type_instead";
  * 2026-11-30).
  */
 const typeAsks = [
-  /\b(?:want|wanna|would like|'d like|prefer|rather|can i|could i|let me|may i)\b.*\b(?:to type|type instead|type from now|type my|typing)\b/iu,
-  /\b(?:rather|just) type\b/iu,
-  /\btype (?:it )?instead\b/iu,
-  /\b(?:wil|wilde|liever|mag ik|kan ik|zou)\b.*\b(?:typen|tikken)\b/iu,
-  /\b(?:möchte|will|lieber|kann ich|darf ich)\b.*\btippen\b/iu,
-  /\b(?:quiero|prefiero|preferiría|puedo)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
-  /\b(?:veux|voudrais|préfère|préférerais|peux)\b.*\btaper\b/iu,
+  // "I wanna type", "let me type", "can I just type", "I'd rather type": type as what they'd do.
+  /\b(?:wanna|want to|like to|prefer to|let me|can i|could i|may i|rather|i'll|i will|go on and)\s+(?:just\s+)?type\b/iu,
+  /\btype (?:it )?(?:instead|from now on)\b/iu,
+  /\b(?:want|wanna|like|prefer|rather|let me|can i|switch to|go to)\b.*\btyping\b/iu,
+  /\b(?:wil|wilde|liever|mag ik|kan ik|zou|laat me)\b.*\b(?:typen|tikken)\b/iu,
+  /\b(?:möchte|will|lieber|kann ich|darf ich|lass mich)\b.*\btippen\b/iu,
+  /\b(?:quiero|prefiero|preferiría|puedo|déjame)\b.*\b(?:escribir en vez|escribir a partir|teclear)\b/iu,
+  /\b(?:veux|voudrais|préfère|préférerais|peux|laissez-moi)\b.*\btaper\b/iu,
 ];
 
 /** Whether what they said asks to type instead of talk. */

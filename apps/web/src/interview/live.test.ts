@@ -365,10 +365,12 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(
       [
         "Ik wil liever typen.",
+        "I, I wanna type. I'm tired.",
+        "Uh, I wanna type. Please, let me type.",
         "I want that type of report.",
         "I'd like to write better reports.",
       ].map(asksToType)
-    ).toStrictEqual([true, false, false]);
+    ).toStrictEqual([true, true, true, false, false]);
   });
 
   it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {
