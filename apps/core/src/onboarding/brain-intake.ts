@@ -238,8 +238,11 @@ const countsOf = (
     return people.includes(person) && own !== null ? [own] : [];
   });
 
-/** How many must have given their own count before its middle stands for what one of them does. */
-const ownCountsLeast = 3;
+/**
+ * How many must have given their own count before its middle stands for what one of them does:
+ * one is enough, as much as possible is sized (the opportunity says how many it rests on).
+ */
+const ownCountsLeast = 1;
 
 /**
  * How often the whole team does it: a median of the quiet weeks (or

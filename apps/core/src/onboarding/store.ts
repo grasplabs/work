@@ -649,6 +649,29 @@ const agreementsKey = (agreements: Agreements | null): string =>
 const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
+/** As much of a drawn work as its people's own counts need (`ownCountsOfWorkflows`). */
+const drawnCountsSchema = z.object({
+  per: z.enum(["week", "month"]),
+  told: z.record(
+    z.string(),
+    z.object({
+      volumeOf: z.enum(["me", "team", "unknown"]).optional(),
+      gave: z
+        .object({
+          quiet: z.number().nullable(),
+          busy: z.number().nullable(),
+          per: z.enum(["week", "month"]).nullable(),
+          takes: z.tuple([
+            z.number().nullable(),
+            z.number().nullable(),
+            z.number().nullable(),
+          ]),
+        })
+        .optional(),
+    })
+  ),
+});
+
 /** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
 const teamOpenedEvent = "links.opened";
 
@@ -9530,6 +9553,66 @@ export class Onboarding extends DurableObject<Env> {
    * map has it: what an opportunity counted from people's own counts is sized by. A count of
    * whoever does it, never of who told it.
    */
+  /**
+   * What each person gave as their own count of each piece of work, by its Brain id: how many a
+   * week, and how many minutes one takes them when they said, from its drawing as drawn. For
+   * Grasp's admins alone, as a figure over everyone who gave one (opportunities.ts), never as
+   * anyone's. A count someone gave as the whole team's is not one of these.
+   */
+  async ownCountsOfWorkflows(): Promise<
+    Record<string, { weekly: number; minutes: number | null }[]>
+  > {
+    const rows = this.#db
+      .select({
+        work: drawnWorks.work,
+        drawn: drawnWorks.drawn,
+        team: works.team,
+      })
+      .from(drawnWorks)
+      .innerJoin(works, eq(works.id, drawnWorks.work))
+      .all();
+    const out: Record<string, { weekly: number; minutes: number | null }[]> =
+      {};
+    for (const row of rows) {
+      const parsed = drawnCountsSchema.safeParse(
+        row.drawn === null ? null : JSON.parse(row.drawn)
+      );
+      if (!parsed.success) {
+        continue;
+      }
+      const counts = Object.values(parsed.data.told).flatMap(
+        ({ gave, volumeOf }) => {
+          if (gave === undefined || volumeOf !== "me") {
+            return [];
+          }
+          const given = [gave.quiet, gave.busy].filter(
+            (value): value is number => value !== null
+          );
+          if (given.length === 0) {
+            return [];
+          }
+          const count =
+            given.reduce((sum, value) => sum + value, 0) / given.length;
+          const per = gave.per ?? parsed.data.per;
+          const [quickest, normal, longest] = gave.takes;
+          const minutes =
+            normal ??
+            (quickest !== null && longest !== null
+              ? (quickest + longest) / 2
+              : null);
+          return [
+            { weekly: per === "month" ? count / (52 / 12) : count, minutes },
+          ];
+        }
+      );
+      if (counts.length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- a hash each
+        out[await intakeIds.workflow(row.team, row.work)] = counts;
+      }
+    }
+    return out;
+  }
+
   async doersOfWorkflows(): Promise<Record<string, number>> {
     const rows = this.#db
       .select({ id: works.id, team: works.team, doers: works.doers })

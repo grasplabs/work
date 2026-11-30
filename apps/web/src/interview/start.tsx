@@ -33,7 +33,6 @@ import { smoothly } from "../onboarding/smoothly.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { budgetMinutes } from "./countdown.tsx";
 import { DitherOver } from "./frame.tsx";
-import { usePromise } from "./words.ts";
 
 // The start of the interview as someone meets it on their link: one
 // screen, one decision, agree and start. The title on two lines, one short
@@ -90,6 +89,16 @@ const styles = stylex.create({
     // Its lines as long as each other, so the last never stands short under the first.
     textWrap: "balance",
   },
+  // The title and the line under it: nearer each other than the column's gap to the button.
+  intro: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: { default: space["4"], [media.lg]: space["5"] },
+    width: "100%",
+  },
+  // The quiet line on the answers at the foot: the paragraph's measure, balanced.
+  footNote: { maxWidth: "45rem", textWrap: "balance" },
   // The title no wider than the page's room, so a line too long for it runs over, and is measured.
   title: { maxWidth: "100%" },
   // The title in two lines from a small laptop up, each line whole; on a phone one balanced run.
@@ -226,6 +235,12 @@ const useTitleSize = () => {
   };
 };
 
+/** One promise about their answers: a lead to scan by, and what it means. */
+interface Pledge {
+  lead: string;
+  text: string;
+}
+
 /**
  * What becomes of their answers: the paragraph's underlined words, which
  * open the promises in a dialog over the page.
@@ -234,7 +249,7 @@ const Answers = ({
   promises,
   children,
 }: {
-  promises: string[];
+  promises: Pledge[];
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -251,8 +266,10 @@ const Answers = ({
         </DialogHeader>
         <DialogBody>
           <ul {...stylex.props(styles.list)}>
-            {promises.map((each) => (
-              <li key={each}>{each}</li>
+            {promises.map(({ lead, text }) => (
+              <li key={lead}>
+                <strong>{lead}</strong> {text}
+              </li>
             ))}
           </ul>
         </DialogBody>
@@ -345,64 +362,83 @@ export const Consent = ({
   // One sentence for translators; it stands on two lines where the window has room for both.
   const lines = t`Hi ${name}, got a few minutes
 to talk about your work?`.split("\n");
-  const promise = usePromise();
-  const promises = [
-    promise,
-    t`Your voice isn’t saved, only your words.`,
-    t`Nothing is shared until you review and approve it.`,
-    t`You can change or delete everything up to 7 days afterwards.`,
+  // Five short points with a lead each, to take in at a glance (Ruben, 2026-11-30); the same
+  // promise as words.ts `usePromise`, split in two.
+  const promises: Pledge[] = [
+    {
+      lead: t`How you work:`,
+      text: t`What you say about your work is only shared at team level, never traceable to you.`,
+    },
+    {
+      lead: t`Opinions and feedback:`,
+      text: t`Stay fully anonymous and only show once 5 or more colleagues say the same, never with your name or team.`,
+    },
+    {
+      lead: t`No audio kept:`,
+      text: t`Your voice isn’t saved, only the text.`,
+    },
+    {
+      lead: t`You’re in control:`,
+      text: t`Nothing is shared until you’ve reviewed and approved it.`,
+    },
+    {
+      lead: t`Change it later:`,
+      text: t`You can change or delete everything up to 7 days after the conversation.`,
+    },
   ];
   return (
     <div {...stylex.props(styles.page)}>
       <div {...stylex.props(styles.column)}>
-        <Heading level={1} size={title.size} style={styles.title}>
-          {lines.map((line, at) => (
-            <span
-              key={line}
-              ref={at === 0 ? title.firstLine : undefined}
-              {...stylex.props(
-                styles.titleLine,
-                title.whole && styles.titleWhole
-              )}
-            >
-              {/* On a phone the two lines are one run of words: a space between them. */}
-              {at === 0 ? "" : " "}
-              {line}
-            </span>
-          ))}
-        </Heading>
-        <div {...stylex.props(styles.block)}>
-          {/* A box, not a paragraph: the dialog it opens stands in it. */}
-          <Text as="div" size="lg">
-            <Trans>
-              {company} asked everyone to have a short conversation with {who},
-              our AI interviewer. It takes {minutes} minutes at most, and you
-              decide{" "}
-              <Answers promises={promises}>
-                what happens to your answers
-              </Answers>
-              .
-            </Trans>
-          </Text>
-          {/* Who reads it, said here: the first thing unsure people asked, and two left over it
-              (a simulated run, 2026-11-28). As the notice says (`participationNotice`). */}
-          <Text color="muted">
-            {t`${company} sees how your team works, never who said what. What you think is only counted anonymously.`}
-          </Text>
+        {/* The title and the line under it as one: closer to each other than to the button. */}
+        <div {...stylex.props(styles.intro)}>
+          <Heading level={1} size={title.size} style={styles.title}>
+            {lines.map((line, at) => (
+              <span
+                key={line}
+                ref={at === 0 ? title.firstLine : undefined}
+                {...stylex.props(
+                  styles.titleLine,
+                  title.whole && styles.titleWhole
+                )}
+              >
+                {/* On a phone the two lines are one run of words: a space between them. */}
+                {at === 0 ? "" : " "}
+                {line}
+              </span>
+            ))}
+          </Heading>
+          <div {...stylex.props(styles.block)}>
+            <Text as="div" size="lg">
+              <Trans>
+                {company} asks everyone for a conversation with {who}, our AI
+                interviewer ({minutes} min at most).
+              </Trans>
+            </Text>
+          </div>
         </div>
+        {/* "Not right now" right under the one button, the quiet line on the answers at the foot
+            (Grasp, 2026-11-30). */}
         <div {...stylex.props(styles.agreeRoom)}>
           <Button onClick={onAgree} size="lg" style={styles.agree}>
-            {t`I agree, let’s start`}
+            {t`Let’s start`}
           </Button>
           {refusal === null ? null : <TopError>{refusal}</TopError>}
+          {onNotNow === undefined ? null : (
+            <Button onClick={onNotNow} variant="link">
+              {t`Not right now`}
+            </Button>
+          )}
         </div>
       </div>
-      <div {...stylex.props(styles.foot)}>
-        {onNotNow === undefined ? null : (
-          <Button onClick={onNotNow} variant="link">
-            {t`Not right now`}
-          </Button>
-        )}
+      <div {...stylex.props(styles.foot, styles.footNote)}>
+        {/* A box, not a paragraph: the dialog it opens stands in it. As the notice says
+            (`participationNotice`): the first thing unsure people asked. */}
+        <Text as="div" color="muted">
+          <Trans>
+            Your answers are only shared anonymously at team level. You decide{" "}
+            <Answers promises={promises}>what happens to them</Answers>.
+          </Trans>
+        </Text>
       </div>
     </div>
   );
