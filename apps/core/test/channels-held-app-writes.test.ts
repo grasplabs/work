@@ -34,6 +34,7 @@ import {
   messageFrom,
   post,
   reached,
+  retriedUntil,
   teamsConversationOf,
   teamsPerson,
   watched,
@@ -534,15 +535,11 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         first: writesNotes(titles),
         refused: titles.at(-1),
       });
-      await runDurableObjectAlarm(held.ownChat);
-      const cards = await vi.waitFor(
-        async () => {
-          const posted = await cardsIn(held.person.teams.conversation);
-          expect(posted).toHaveLength(2);
-          return posted;
-        },
-        { timeout: 20_000, interval: 50 }
-      );
+      let cards: Awaited<ReturnType<typeof cardsIn>> = [];
+      await retriedUntil(held.ownChat, async () => {
+        cards = await cardsIn(held.person.teams.conversation);
+        expect(cards).toHaveLength(2);
+      });
       // Settled: Cancel on each card decides what it shows.
       for (const card of cards) {
         // oxlint-disable-next-line no-await-in-loop -- one after another

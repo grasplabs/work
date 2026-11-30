@@ -10,6 +10,7 @@ import type {
   AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
@@ -86,7 +87,7 @@ import type {
 } from "./chat-held-calls.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript } from "./chat-transcript.ts";
-import type { ChatFacts } from "./chat-transcript.ts";
+import type { ChatFacts, TranscriptAnswer } from "./chat-transcript.ts";
 import {
   answersAlone,
   liveTurnOf,
@@ -275,6 +276,30 @@ export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
 export interface TurnOver {
   end: SessionTurnEnd;
   channel: TurnContext["channel"];
+}
+
+/**
+ * A point in what the conversation said (`said`), for whoever delivers it
+ * elsewhere: kept as it is and handed back, never read. Today it names a
+ * message of the transcript copy; once the transcript is pi's own log it
+ * names an entry there, and one kept from before names nothing: `said`
+ * then goes on from the log's end, so nothing is said twice.
+ */
+export const saidCursorSchema = z.string().brand<"SaidCursor">();
+export type SaidCursor = z.infer<typeof saidCursorSchema>;
+
+/** What the conversation said after a point (`said`). */
+export interface Said {
+  /** Each question's answer there, in order (`TranscriptAnswer`). */
+  answers: TranscriptAnswer[];
+  /** Whether its turn ended with its last question given no words. */
+  unanswered: boolean;
+  /** The memories its agent saved there, each with the point just past it. */
+  saved: { memory: ChatSavedMemory; through: SaidCursor }[];
+  /** Its last question, if any, the one its turn answers: its key, and when it was asked (ms). */
+  asking: { key: string | null; at: number } | null;
+  /** The point all of this goes up to. */
+  through: SaidCursor;
 }
 
 /**
@@ -600,6 +625,24 @@ export class AgentConversation {
     ) {
       throw agentErrors.create("agent.chat_not_found");
     }
+  }
+
+  /**
+   * What `personId` asked in the turn that ended with answer `answerId`,
+   * for their own Brain (`ChatTranscript.questionBefore`): skipped as
+   * `deleted` for anyone else's, and for a conversation gone.
+   */
+  async turnForBrain(
+    personId: string,
+    answerId: number
+  ): Promise<
+    | { kind: "question"; question: string }
+    | { kind: "skipped"; reason: "deleted" | "no_text" }
+  > {
+    const facts = await this.factsOrNone();
+    return facts?.personId === personId
+      ? this.transcript.questionBefore(answerId)
+      : { kind: "skipped", reason: "deleted" };
   }
 
   // Writes to an App held in the chat for its person (held-app-calls.ts,
@@ -1220,7 +1263,9 @@ export class AgentConversation {
 
   /**
    * Keeps what a connection read of a code run of a chat platform's chat
-   * returned (`values`), that the chat's later writes are traced to. Why
+   * returned (`values`), that the chat's later writes are traced to, and
+   * whether it read `mail`, which the card of a write the turn holds warns
+   * of (`ChatCodeRuns.readMail`). Why
    * not, and nothing kept, once the run has ended or a revocation closed
    * it, and while what an erasure found took is not yet kept from the
    * model (`revoked`):
@@ -1230,7 +1275,8 @@ export class AgentConversation {
   async keepRead(
     personId: string,
     runId: string,
-    values: readonly string[]
+    values: readonly string[],
+    mail: boolean
   ): Promise<CodeRunAdmission["call"]> {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
@@ -1240,7 +1286,7 @@ export class AgentConversation {
     if (this.#erasedUnwithheld()) {
       return "revoked";
     }
-    this.runs.keepRead(values);
+    this.runs.keepRead(runId, values, mail);
     return call;
   }
 
@@ -2320,6 +2366,110 @@ export class AgentConversation {
       // oxlint-disable-next-line no-await-in-loop -- see above
       await live.ended.promise;
     }
+  }
+
+  /**
+   * Asks `question` of `chat`'s agent, as `as`: queued into the turn under
+   * way (`takeQuestion`), or a turn of its own, which is under way before
+   * this resolves; refused (thrown) when it can't start. That turn goes on
+   * with nobody waiting: `ended` hears how it ended (or that its step
+   * waits on its person), or what stopped it once under way. How a chat
+   * and a chat app conversation both take a question (chat-session.ts
+   * `send`, channel-conversation.ts `receive`).
+   */
+  async ask(
+    chat: TurnChat,
+    listed: TurnListed,
+    question: Question,
+    as: QueuedAs,
+    ended: (turnId: string, end: TurnOver | { stopped: unknown }) => void
+  ): Promise<void> {
+    const started = Promise.withResolvers<boolean>();
+    const queued = await this.takeQuestion(chat, as, question, () => {
+      const turnId = crypto.randomUUID();
+      let underWay = false;
+      this.#ctx.waitUntil(
+        (async () => {
+          try {
+            const over = await this.turn(chat, listed, question, {
+              turnId,
+              started: () => {
+                underWay = true;
+                started.resolve(true);
+              },
+              ...(as.key === undefined ? {} : { key: as.key }),
+            });
+            ended(turnId, over);
+          } catch (error) {
+            if (underWay) {
+              ended(turnId, { stopped: error });
+            } else {
+              started.reject(error);
+            }
+          }
+        })()
+      );
+    });
+    if (!queued) {
+      await started.promise;
+    }
+  }
+
+  /**
+   * How the conversation's turn stands, as pi has it: `running` while one
+   * is prepared here or works; `parked` while its step only waits on its
+   * person; `settled` once none is under way and the transcript holds how
+   * it ended (pi says it no longer runs only after its copy, `#sync`).
+   * Opens pi, which, opening, says again how its turn stands.
+   */
+  async settled(): Promise<"running" | "parked" | "settled"> {
+    if (this.live !== undefined) {
+      return "running";
+    }
+    const pi = await this.work((harness) => ({
+      active: harness.activeTurn(),
+      waits: harness.waitsOnPerson(),
+    }));
+    if (pi.waits) {
+      return "parked";
+    }
+    return pi.active === undefined && !this.shown.running
+      ? "settled"
+      : "running";
+  }
+
+  /**
+   * What the conversation said for its person after `after` (a cursor an
+   * earlier call gave; none for its start), up to `upTo` when given, else
+   * all it holds: its last question's answer whole once its turn is
+   * `ended` (`ChatTranscript.answersAfter`). A cursor this conversation
+   * can't place counts as its end: nothing before it is said again.
+   */
+  said(after: unknown, upTo: unknown, ended: boolean): Said {
+    const end = this.transcript.lastId;
+    const at = (cursor: unknown, none: number): number => {
+      if (cursor === undefined) {
+        return none;
+      }
+      const kept = saidCursorSchema.safeParse(cursor).data;
+      return kept !== undefined && /^\d+$/u.test(kept)
+        ? Math.min(Number(kept), end)
+        : end;
+    };
+    const from = at(after, 0);
+    const through = Math.max(from, at(upTo, end));
+    const said = this.transcript.answersAfter(from, through, ended);
+    const cursor = (id: number) => saidCursorSchema.parse(String(id));
+    return {
+      answers: said.answers,
+      unanswered: said.unanswered,
+      saved: said.saved.map(({ memory, id }) => ({
+        memory,
+        through: cursor(id),
+      })),
+      asking: said.asking,
+      through: cursor(through),
+    };
   }
 
   /**

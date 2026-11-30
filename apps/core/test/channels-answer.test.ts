@@ -1,13 +1,17 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { refusalOf } from "../src/channels/answer.ts";
 import { inTeams } from "../src/channels/inert.ts";
 import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { fakeProvider } from "./model-provider.ts";
+import { unique } from "./sign-in.ts";
 import {
+  failsOnce,
+  handOver,
   member,
   memberAnsweredBy,
   mentionIn,
@@ -16,6 +20,8 @@ import {
   onGroupRoster,
   post,
   reached,
+  retriedUntil,
+  teamsConversationOf,
   watched,
 } from "./teams-door.ts";
 
@@ -275,5 +281,106 @@ describe("a member's answer with links the model wrote", setUpTime, () => {
 
     const cards = await cardTextsIn(teams.conversation);
     expect(cards.findLast((text) => text.includes("Leave"))).toBe(ordinary);
+  });
+});
+
+/** What Teams' adapter throws for a post Teams answered with HTTP `code`. */
+const status = (code: number) => ({
+  name: "NetworkError",
+  originalError: { status: code },
+});
+
+/** What Slack's client throws for a call Slack refused with `error`. */
+const slack = (error: string) => ({
+  code: "slack_webapi_platform_error",
+  data: { error },
+});
+
+describe("a post Teams or Slack refuses", () => {
+  it("is tried again when it may pass, given up where nobody can read it, and refused for what it says", () => {
+    expect({
+      throttled: refusalOf({ name: "AdapterRateLimitError", retryAfter: 60 }),
+      throttledUnsaid: refusalOf({ name: "AdapterRateLimitError" }),
+      // Microsoft retries a failed precondition as it does a 429.
+      precondition: refusalOf(status(412)),
+      timeout: refusalOf(status(408)),
+      tooMany: refusalOf(status(429)),
+      gateway: refusalOf(status(502)),
+      network: refusalOf(new TypeError("fetch failed")),
+      uninstalled: refusalOf({ name: "PermissionError" }),
+      missing: refusalOf(status(404)),
+      bad: refusalOf(status(400)),
+      slackGone: refusalOf(slack("channel_not_found")),
+      slackPassing: refusalOf(slack("internal_error")),
+      slackBad: refusalOf(slack("msg_too_long")),
+    }).toStrictEqual({
+      throttled: { afterMs: 60_000 },
+      throttledUnsaid: { afterMs: undefined },
+      precondition: { afterMs: undefined },
+      timeout: { afterMs: undefined },
+      tooMany: { afterMs: undefined },
+      gateway: { afterMs: undefined },
+      network: { afterMs: undefined },
+      uninstalled: "gone",
+      missing: "gone",
+      bad: "refused",
+      slackGone: "gone",
+      slackPassing: { afterMs: undefined },
+      slackBad: "refused",
+    });
+  });
+});
+
+describe("a member's answer Teams throttles", setUpTime, () => {
+  it("waits out Teams' retryAfter, a message in between posting nothing early, then posts both answers once, in order", async () => {
+    const first = `First answer ${unique()}.`;
+    const second = `Second answer ${unique()}.`;
+    const person = await member(idp, says(first), says(second));
+    const { conversation } = person.teams;
+    await failsOnce(conversation, first, 429);
+
+    const asked = await handOver(
+      messageFrom(person.teams, { text: "What is the first thing?" })
+    );
+    await vi.waitFor(
+      async () => {
+        const { refused } = await reached(conversation);
+        expect(refused).toContain(first);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const later = await handOver(
+      messageFrom(person.teams, { text: "And the second thing?" })
+    );
+    // Its own turn answered it meanwhile.
+    await vi.waitFor(
+      () => {
+        expect(person.provider.requests.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const before = await answersIn(conversation);
+    const early = before.filter(
+      (answer) => answer.includes(first) || answer.includes(second)
+    );
+    const { object } = await teamsConversationOf(
+      person.userId,
+      { kind: "direct" },
+      conversation
+    );
+    await retriedUntil(object, async () => {
+      const shown = await answersIn(conversation);
+      expect(shown.some((answer) => answer.includes(second))).toBeTruthy();
+    });
+    await Promise.all([asked.settled(), later.settled()]);
+
+    const after = await answersIn(conversation);
+    const shown = after.join("\n");
+    expect({
+      early,
+      first: shown.split(first).length - 1,
+      second: shown.split(second).length - 1,
+      inOrder: shown.indexOf(first) < shown.indexOf(second),
+    }).toStrictEqual({ early: [], first: 1, second: 1, inOrder: true });
   });
 });

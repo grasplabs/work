@@ -8,7 +8,6 @@ import { z } from "zod";
 
 import {
   answerCards,
-  draftCard,
   emojiPlaceholders,
   cancelAction,
   confirmAction,
@@ -282,14 +281,6 @@ const everyCard = channelLocales.flatMap((locale) => [
       card,
     })),
   ]),
-  {
-    name: `answer being written (${locale})`,
-    card: draftCard("You have a call with Jan").posted,
-  },
-  {
-    name: `largest answer being written (${locale})`,
-    card: draftCard(heavy(200_000)).posted,
-  },
   {
     name: `one held write (${locale})`,
     card: heldWritesCard({ locale, platform: "teams", writes: [write(1)] }),

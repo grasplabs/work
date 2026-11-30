@@ -3,13 +3,14 @@ import type { ChatRef } from "@grasp-os/shared/ids";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
   createExecutionContext,
+  runDurableObjectAlarm,
   runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, importJWK } from "jose";
 import type { CryptoKey as JoseKey } from "jose";
-import { beforeAll, beforeEach, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { channelThreadOf } from "../src/channel-threads.ts";
@@ -223,6 +224,13 @@ const reachedSchema = z.object({
     })
   ),
   asked: z.array(z.string()),
+  refused: z.array(
+    z.object({
+      conversation: z.string(),
+      holding: z.string(),
+      status: z.number(),
+    })
+  ),
 });
 
 /**
@@ -232,7 +240,7 @@ const reachedSchema = z.object({
  */
 export const reached = async (conversation: string) => {
   const response = await providers().fetch(botConnectorPostedUrl);
-  const { posted, asked } = reachedSchema.parse(await response.json());
+  const { posted, asked, refused } = reachedSchema.parse(await response.json());
   const activities = posted
     .filter((each) => each.conversation === conversation)
     .map(({ activity }) => activity);
@@ -244,6 +252,10 @@ export const reached = async (conversation: string) => {
       .filter(({ type }) => type === "message")
       .map(({ text }) => text),
     asked: asked.filter((key) => key.startsWith(`${conversation} `)),
+    /** What Teams failed of the posts there (`failsOnce`), by what each held. */
+    refused: refused
+      .filter((each) => each.conversation === conversation)
+      .map(({ holding }) => holding),
   };
 };
 
@@ -257,12 +269,12 @@ export const uninstalledFor = async (person: TeamsPerson): Promise<void> => {
 
 /**
  * Teams fails, once, the next post in `conversation` holding `holding`:
- * with 502, or as it throttles (429).
+ * with 502, as it throttles (429), or refusing what it says (400).
  */
 export const failsOnce = async (
   conversation: string,
   holding: string,
-  status: 429 | 502 = 502
+  status: 400 | 429 | 502 = 502
 ): Promise<void> => {
   await providers().fetch(botConnectorFailOnceUrl, {
     method: "POST",
@@ -522,17 +534,19 @@ export const conversationTurn = async (
 
 /**
  * Posts `activity` to core as Teams would, through the router, and waits
- * for what it does in the background, and for the conversation it reached
- * to answer it as far as it goes without its person (`settledIn`).
+ * for what it does in the background: the door handed it over, and the
+ * conversation it reached has it. Its status, and how to wait for that
+ * conversation to answer it as far as it goes without its person
+ * (`settledIn`).
  */
-export const post = async (
+export const handOver = async (
   activity: unknown,
   {
     path = "/api/channels/teams",
     authorization,
     coreEnv = env,
   }: { path?: string; authorization?: string | null; coreEnv?: Env } = {}
-): Promise<number> => {
+): Promise<{ status: number; settled: () => Promise<void> }> => {
   const headers = new Headers({ "content-type": "application/json" });
   headers.set(routerSecretHeader, env.ROUTER_SECRET);
   const bearer =
@@ -557,14 +571,66 @@ export const post = async (
     ctx
   );
   await waitOnExecutionContext(ctx);
-  if (handed !== undefined) {
-    await settledIn(
-      handed.conversation.id,
-      [handed.id, `${handed.id}:kept`],
-      from
-    );
+  return {
+    status: response.status,
+    settled: async () => {
+      if (handed !== undefined) {
+        await settledIn(
+          handed.conversation.id,
+          [handed.id, `${handed.id}:kept`],
+          from
+        );
+      }
+    },
+  };
+};
+
+/**
+ * Posts `activity` to core as Teams would (`handOver`), and waits for the
+ * conversation it reached to answer it as far as it goes without its
+ * person (`settledIn`): its status.
+ */
+export const post = async (
+  activity: unknown,
+  options: Parameters<typeof handOver>[1] = {}
+): Promise<number> => {
+  const { status, settled } = await handOver(activity, options);
+  await settled();
+  return status;
+};
+
+/**
+ * Runs `object`'s alarm with core's clock past the `retryAfter` Teams
+ * answers a throttled post with (bot-connector-fake.ts, 60 s), as waiting
+ * it out would, until `done` holds; then the clock is real again, as
+ * connect's is (a capability core signs ahead of it is refused there).
+ */
+export const retriedUntil = async (
+  object: DurableObjectStub,
+  done: () => Promise<void>
+): Promise<void> => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  // Not `vi.waitFor`, which would read the clock this moves.
+  for (let tries = 1; ; tries += 1) {
+    vi.setSystemTime(Date.now() + 61_000);
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await runDurableObjectAlarm(object);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await done();
+      vi.useRealTimers();
+      return;
+    } catch (error) {
+      if (tries >= 50) {
+        throw error;
+      }
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one try after another
+    await scheduler.wait(200);
   }
-  return response.status;
 };
 
 /**
@@ -635,18 +701,19 @@ const envOf = (instance: object): object => {
 
 /**
  * Teams takes none of the posts conversation `ref`'s object sends whose
- * body `holds` picks (every one, by default) until the object restarts:
- * each waits, and `at.reached` is set once one does (plain memory, read
- * here). `restart` restarts it, as an eviction or a deploy does, fails what
- * waited, and gives connect back (the objects of a test share one env):
- * the stub to reach it by after.
+ * body `holds` picks (every one, by default) until the object restarts,
+ * or the test lets them through: each waits, and `at.reached` is set once
+ * one does (plain memory, read here). `release` lets each through as it
+ * was sent. `restart` restarts the object, as an eviction or a deploy
+ * does, fails what waited, and gives connect back (the objects of a test
+ * share one env): the stub to reach it by after.
  */
 export const teamsHeldTillRestart = async (
   ref: ChatRef,
   holds: (body: string) => boolean = () => true
 ) => {
   const at = { reached: false };
-  const held = Promise.withResolvers<Response>();
+  const held = Promise.withResolvers<boolean>();
   const real: unknown = await runInDurableObject(
     channelConversation(env, ref),
     (instance) => {
@@ -664,7 +731,7 @@ export const teamsHeldTillRestart = async (
               ? async (platform: string, request: Request) => {
                   if (holds(await request.clone().text())) {
                     at.reached = true;
-                    return await held.promise;
+                    await held.promise;
                   }
                   const send: unknown = Reflect.get(target, key);
                   if (typeof send !== "function") {
@@ -684,6 +751,9 @@ export const teamsHeldTillRestart = async (
   );
   return {
     at,
+    release: () => {
+      held.resolve(true);
+    },
     restart: async () => {
       try {
         await runInDurableObject(

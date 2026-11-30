@@ -108,6 +108,7 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AgentModel } from "./models.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
 import { sessionHost } from "./sandboxed.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
@@ -2761,7 +2762,11 @@ export class ChatHarness {
     let logged: Promise<void> = Promise.resolve();
     return {
       env,
-      apis: apisFor(request.shared, request.context.builds === true),
+      apis: apisFor(
+        request.shared,
+        request.context.builds === true,
+        isChannelWorkspace(scope.workspaceId)
+      ),
       scope,
       runs: {
         open: async (opening) =>

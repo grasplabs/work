@@ -1111,7 +1111,7 @@ const handler = {
       return new Response(null, { status: 204 });
     }
     if (url.href === ${JSON.stringify(botConnectorPostedUrl)}) {
-      return Response.json({ posted: botConnector.posted, asked: botConnector.asked });
+      return Response.json({ posted: botConnector.posted, asked: botConnector.asked, refused: botConnector.refused });
     }
     if (url.hostname === "login.botframework.com") {
       return botFramework.answer(request);

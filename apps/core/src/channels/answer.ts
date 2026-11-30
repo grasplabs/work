@@ -1,18 +1,17 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { PostableCard } from "chat";
 import { z } from "zod";
 
 import { channelThreadOf } from "../channel-threads.ts";
 import { keepAudience } from "../chat-audiences.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
 import { channelConversation } from "../durable-objects.ts";
-import { retireUnseen } from "../unseen-memories.ts";
-import { draftCard, heldWritesCards } from "./cards.tsx";
+import { heldWritesCards } from "./cards.tsx";
 import {
   offerConnectOwn,
   ownMicrosoftNeed,
@@ -21,8 +20,6 @@ import {
 import type { Conversation } from "./connect-own.ts";
 import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
-import { inTeams } from "./inert.ts";
-import { postRemembered } from "./remembered.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
@@ -34,7 +31,6 @@ import {
   keepCardsOf,
   settleRequest,
 } from "./stephen-requests.ts";
-import type { TurnCheck } from "./stephen-rules.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
@@ -47,15 +43,16 @@ import { postOffers } from "./workflow-offers.ts";
 // its word. Their direct message is one conversation; in a group chat or
 // channel it is their own one for that thread, whose agent reads only
 // what everyone in it may, and another person in the thread has their
-// own. The message is kept by its conversation and the door is done: the
-// Chat SDK's lock on the thread is let go at once, so one person's
-// message never waits behind another person's answer.
+// own. The door waits only until the conversation has the message, never
+// for its answer: one person's message never waits behind another
+// person's answer.
 //
-// How the conversation posts back is here too: Stephen's lines for a turn
+// What the conversation posts with is here too: Stephen's lines for a turn
 // refused or failed, in the language the person wrote in, never the
 // gateway's words, which name models and budgets the person has no part
-// in; and the card of the writes a turn held (held.ts), nothing changing
-// until the person presses Confirm.
+// in; the cards of the writes it holds (held.ts), nothing changing until
+// the person presses Confirm; how a post the platform refused is taken;
+// and what follows an answer.
 
 /** Why a turn couldn't answer, as one of Stephen's lines. */
 export type RefusedLine = "busy" | "removed" | "failed";
@@ -103,15 +100,14 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
   };
 
 /**
- * Posts in `thread` the writes held in `chat` since `since` (connect
- * stamps each as it holds it, by the same clock), on one card in the
- * order they run, nothing changing until the person presses Confirm
- * (held.ts), each kept with the request `requestId`, so a press on it is
- * that request's; the card warns of `check`, what the turn read. The
- * writes `shown` were on cards posted already, and go on none again;
- * `took` is told the writes of each card right after the platform took it.
+ * The cards of the writes of `chat`'s turn asked at `since` that still
+ * wait and none of `shown` names (held.ts `turnHeldWrites`), in the order
+ * they run, nothing changing until the person presses Confirm, each kept
+ * with the request `requestId`, so a press on it is that request's; a
+ * card warns of the mail the turn read (`mail`). Each card with the
+ * writes it shows, and every write that still waits.
  */
-export const postHeld = async (
+export const heldCards = async (
   env: Env,
   {
     chat,
@@ -119,30 +115,30 @@ export const postHeld = async (
     platform,
     locale,
     requestId,
-    check: read,
+    mail,
   }: {
     chat: ChatRef;
     userId: string;
-    platform: string;
+    platform: ChatChannel;
     locale: ChannelLocale;
     requestId: string | null;
-    check: TurnCheck | null;
+    mail: boolean;
   },
-  thread: Pick<Conversation, "post">,
   since: number,
-  {
-    shown,
-    took,
-  }: { shown: readonly string[]; took: (writes: readonly string[]) => void }
-): Promise<void> => {
+  shown: readonly string[]
+): Promise<{
+  cards: { card: PostableCard; writes: string[] }[];
+  waiting: string[];
+}> => {
   const held = await turnHeldWrites(
     env,
     { chat, userId, platform, locale },
     since
   );
   const writes = held.filter(({ id }) => !shown.includes(id));
+  const waiting = held.map(({ id }) => id);
   if (writes.length === 0) {
-    return;
+    return { cards: [], waiting };
   }
   await keepCardsOf(
     env,
@@ -152,18 +148,13 @@ export const postHeld = async (
   // What the turn's code read that the card warns of: mail, which other
   // people wrote. Other reads wait for the rules that know a company's
   // records (GRA-719).
-  const check = read?.read === "mail" ? ({ read: "mail" } as const) : undefined;
-  const heldCards = heldWritesCards({
+  const cards = heldWritesCards({
     locale,
     platform,
     writes: writes.map((write) => inertView(platform, write)),
-    ...(check === undefined ? {} : { check }),
+    ...(mail ? { check: { read: "mail" } as const } : {}),
   });
-  for (const { card, writes: on } of heldCards) {
-    // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-    await thread.post(card);
-    took(on);
-  }
+  return { cards, waiting };
 };
 
 /** What a refused post's error says, as the Chat SDK's adapters throw it. */
@@ -204,33 +195,38 @@ const slackPassing: ReadonlySet<string> = new Set([
 /** How to take a post Slack refused with `code` (`refusalOf`). */
 const slackRefusalOf = (
   code: string
-): "gone" | "missing" | "refused" | { afterMs: undefined } => {
-  if (slackGone.has(code)) {
+): "gone" | "refused" | { afterMs: undefined } => {
+  if (slackGone.has(code) || code === "message_not_found") {
     return "gone";
-  }
-  if (code === "message_not_found") {
-    return "missing";
   }
   return slackPassing.has(code) ? { afterMs: undefined } : "refused";
 };
 
 /**
+ * The HTTP statuses of a 4xx that may pass when tried again: a timeout, a
+ * rate limit, and a precondition Teams failed (412), which Microsoft's
+ * guidance retries with a 429.
+ */
+const passingStatuses: ReadonlySet<number> = new Set([408, 412, 429]);
+
+/**
  * How to take a post the platform refused, by the Chat SDK's error
  * (`@chat-adapter/shared`): a rate limit (`AdapterRateLimitError`) is
  * waited out, after its `retryAfter` when it names one, as is anything
- * that may pass (a network error, a 5xx); a bot no longer in the
- * conversation (`PermissionError`, Teams' 403) is `gone`, as nobody can
- * read what it would post; a message or conversation that no longer
- * exists (404, which Teams' adapter throws as a `NetworkError` holding
- * its HTTP error) is `missing`; any other 4xx is `refused` for what it
- * says. Slack's adapter throws its Web API's refusals as they come, by
- * Slack's own code: a conversation nobody can read is `gone`, a message
- * no longer there `missing`, an error on Slack's side passes, and the
- * rest is `refused` for what it says.
+ * that may pass (a network error, a 5xx, a 408, 412 or 429); a bot no
+ * longer in the conversation (`PermissionError`, Teams' 403), or a
+ * conversation that no longer exists (404, which Teams' adapter throws as
+ * a `NetworkError` holding its HTTP error), is `gone`, as nobody can read
+ * what it would post; any other 4xx is `refused` for what it says.
+ * Slack's adapter throws its Web API's refusals as they come, by Slack's
+ * own code: a conversation nobody can read is `gone`, an error on Slack's
+ * side passes, and the rest is `refused` for what it says. A failure that
+ * may or may not have reached the platform (a network error) is tried
+ * again: a rare post twice rather than one lost.
  */
 export const refusalOf = (
   error: unknown
-): "gone" | "missing" | "refused" | { afterMs: number | undefined } => {
+): "gone" | "refused" | { afterMs: number | undefined } => {
   const slack = slackRefusedSchema.safeParse(error).data?.data.error;
   if (slack !== undefined) {
     return slackRefusalOf(slack);
@@ -250,14 +246,13 @@ export const refusalOf = (
   const status =
     refused?.originalError?.status ?? refused?.originalError?.response?.status;
   if (status === 404) {
-    return "missing";
+    return "gone";
   }
   if (
     status !== undefined &&
     status >= 400 &&
     status < 500 &&
-    status !== 408 &&
-    status !== 429
+    !passingStatuses.has(status)
   ) {
     return "refused";
   }
@@ -274,52 +269,35 @@ const adapterFor = async (env: Env, platform: string) => {
 
 /**
  * What posts in `platform`'s conversation `threadId` through its adapter:
- * each post answers the platform's ID for it, which an edit names; a post
- * the platform didn't take is counted (`send_failed`), and one it refused
- * as forbidden as the app was uninstalled too (`uninstalled`: Teams
- * answers 403 to a bot no longer in the chat, which its adapter throws as
- * a `PermissionError`). Throws what posting threw.
+ * a post the platform didn't take is counted (`send_failed`), and one it
+ * refused as forbidden as the app was uninstalled too (`uninstalled`:
+ * Teams answers 403 to a bot no longer in the chat, which its adapter
+ * throws as a `PermissionError`). Throws what posting threw.
  */
 export const channelPoster = async (
   env: Env,
   platform: ChatChannel,
   threadId: string
-) => {
+): Promise<Conversation> => {
   const adapter = await adapterFor(env, platform);
   if (adapter === undefined) {
     throw new Error(`No adapter posts to ${platform}`);
   }
-  const counted = async <T>(posting: () => Promise<T>): Promise<T> => {
-    try {
-      return await posting();
-    } catch (error) {
-      await countSignal(env, platform, "send_failed");
-      if (error instanceof Error && error.name === "PermissionError") {
-        await countSignal(env, platform, "uninstalled");
-      }
-      throw error;
-    }
-  };
-  type Content = Parameters<typeof adapter.postMessage>[1];
-  const post = async (content: Content): Promise<string> =>
-    await counted(async () => {
-      const sent = await adapter.postMessage(threadId, content);
-      return sent.id;
-    });
-  const conversation: Conversation = {
+  return {
     id: threadId,
-    post,
+    post: async (content) => {
+      try {
+        return await adapter.postMessage(threadId, content);
+      } catch (error) {
+        await countSignal(env, platform, "send_failed");
+        if (error instanceof Error && error.name === "PermissionError") {
+          await countSignal(env, platform, "uninstalled");
+        }
+        throw error;
+      }
+    },
     startTyping: async () => {
       await adapter.startTyping(threadId);
-    },
-  };
-  return {
-    conversation,
-    post,
-    edit: async (messageId: string, content: Content): Promise<void> => {
-      await counted(async () => {
-        await adapter.editMessage(threadId, messageId, content);
-      });
     },
   };
 };
@@ -347,101 +325,8 @@ export const typingIn = (
   };
 };
 
-/** The Chat SDK's own interval for streaming by edits. */
-const updateEveryMs = 500;
-
-/** The longest a refused update holds back the next one, doubling to it. */
-const updateRefusedMostMs = 8000;
-
-/**
- * Writes an answer into one card as the model writes it, in a Teams direct
- * message, as the Chat SDK can't: its stream posts Markdown, which Teams
- * renders as HTML, and keeps the message's ID in memory alone. Posted at
- * the first words, its ID handed to `card.kept` right after Teams took it,
- * then edited with the latest words at most every {@link updateEveryMs}; an
- * update Teams refuses holds the next one back, longer each time. Nothing
- * more is sent once `card.id()` says `false` (the turn ended or waits).
- */
-export class CardWriter {
-  #pending: string | undefined;
-
-  #updating: Promise<void> | undefined;
-
-  #shown = "";
-
-  #nextAt = 0;
-
-  #backOff = updateEveryMs;
-
-  readonly #poster: () => ReturnType<typeof channelPoster>;
-
-  readonly #card: {
-    id: () => string | undefined | false;
-    kept: (id: string) => void;
-  };
-
-  constructor(
-    poster: () => ReturnType<typeof channelPoster>,
-    card: { id: () => string | undefined | false; kept: (id: string) => void }
-  ) {
-    this.#poster = poster;
-    this.#card = card;
-  }
-
-  /** Shows `text`, the answer so far, as soon as the card may change. */
-  write(text: string): void {
-    this.#pending = text;
-    this.#updating ??= this.#update();
-  }
-
-  /** Once the last update went: the card is done, and the next starts anew. */
-  async done(): Promise<void> {
-    await this.#updating;
-    this.#shown = "";
-  }
-
-  async #update(): Promise<void> {
-    try {
-      const poster = await this.#poster();
-      while (this.#pending !== undefined) {
-        const wait = this.#nextAt - Date.now();
-        if (wait > 0) {
-          // oxlint-disable-next-line no-await-in-loop -- one update at a time
-          await scheduler.wait(wait);
-        }
-        const draft = draftCard(inTeams(this.#pending));
-        this.#pending = undefined;
-        const id = this.#card.id();
-        if (id === false) {
-          return;
-        }
-        if (draft.shown === this.#shown) {
-          continue;
-        }
-        try {
-          if (id === undefined) {
-            // oxlint-disable-next-line no-await-in-loop -- one update at a time
-            this.#card.kept(await poster.post(draft.posted));
-          } else {
-            // oxlint-disable-next-line no-await-in-loop -- one update at a time
-            await poster.edit(id, draft.posted);
-          }
-          this.#shown = draft.shown;
-          this.#backOff = updateEveryMs;
-        } catch (error) {
-          log.warn("channel.card_update_refused", errorFields(error));
-          this.#backOff = Math.min(this.#backOff * 2, updateRefusedMostMs);
-        }
-        this.#nextAt = Date.now() + this.#backOff;
-      }
-    } finally {
-      this.#updating = undefined;
-    }
-  }
-}
-
 /** `post`, best effort: what it couldn't is logged as `what`. */
-export const quietly = async (
+const quietly = async (
   what: string,
   post: () => Promise<unknown>
 ): Promise<void> => {
@@ -452,105 +337,115 @@ export const quietly = async (
   }
 };
 
+/** A question its conversation posted the end of (`afterAnswers`). */
+export interface PostedAnswer {
+  /** Its request (stephen-requests.ts), if it is one. */
+  request: string | null;
+  question: string;
+  /** When it was asked, in ms. */
+  askedAt: number;
+  /** What it was answered; empty for nothing. */
+  text: string;
+  /** Why it got a line instead, if it did. */
+  line?: RefusedLine;
+}
+
 /**
- * What follows a turn's answer, or its line, and its card, each once and
- * best effort, as before the conversation had its own object: the notices
- * of the memories it saved, each with Undo (one refused is retired, and
- * all of them where nobody can read the thread, `reached` false); when it
- * answered, its offers and, in a direct message, the offer to connect
- * their own Microsoft 365. Then how it ended is counted, and each of its
- * `requests` (stephen-requests.ts) settled with what its code did
- * (`calls`): heard, and, when it answered `answer`, sorted first.
- * `noticed` is called once each memory's notice is posted or the memory
- * retired.
+ * What follows the answers a conversation posted, each once and best
+ * effort: where the platform took them (`reached`), when one answered,
+ * its offers and, in a direct message, the offer to connect their own
+ * Microsoft 365, and how they ended counted. Then each question's request
+ * settled with what its turn's code did (`calls`): heard, and, when it
+ * was answered, sorted first.
  */
-export const afterTurn = async (
+export const afterAnswers = async (
   env: Env,
-  poster: Awaited<ReturnType<typeof channelPoster>>,
-  turn: {
+  thread: Conversation,
+  {
+    platform,
+    userId,
+    direct,
+    chat,
+    locale,
+    answers,
+    calls,
+    reached,
+  }: {
     platform: ChatChannel;
     userId: string;
     direct: boolean;
     chat: ChatRef;
     locale: ChannelLocale;
-    question: string;
-    requests: readonly string[];
-    saved: readonly ChatSavedMemory[];
-    line: RefusedLine | undefined;
-    reached: boolean;
-    /** Whether how it ended is counted: not where its posts were refused. */
-    counted: boolean;
-    ms: number;
+    answers: readonly PostedAnswer[];
     calls: readonly ToolCall[];
-    answer: string;
-  },
-  noticed: () => void
+    reached: boolean;
+  }
 ): Promise<void> => {
-  const { platform, userId, locale, requests, line, calls, answer } = turn;
-  await (turn.reached
-    ? postRemembered(
-        env,
-        { platform, userId, locale, remembered: turn.saved },
-        async (notice) => {
-          await poster.post(notice);
-        }
-      )
-    : retireUnseen(
-        env,
-        userId,
-        "card_refused",
-        turn.saved.map(({ memory }) => memory)
-      ));
-  noticed();
-  const signal =
-    line === undefined || !turn.counted ? null : signalOfLine[line];
-  if (line === undefined) {
-    const requestId = requests[0] ?? null;
+  const answered = answers.filter(
+    ({ text, line }) => line === undefined && text !== ""
+  );
+  const [first] = answered;
+  const lined = answers.find(({ line }) => line !== undefined)?.line;
+  if (reached && first !== undefined) {
     await quietly("offers", async () => {
       await postOffers(
         env,
-        poster.conversation,
-        { chat: turn.chat, requestId, platform },
+        thread,
+        { chat, requestId: first.request, platform },
         locale
       );
     });
-    if (turn.direct) {
-      const ask = { userId, platform, question: turn.question, locale };
+    const asked = answered.at(-1);
+    if (direct && asked !== undefined) {
       await quietly("connect_own", async () => {
-        await offerConnectOwn(env, poster.conversation, ask);
+        await offerConnectOwn(env, thread, {
+          userId,
+          platform,
+          question: asked.question,
+          locale,
+        });
       });
     }
-    await countAnswered(env, platform, turn.ms);
-  } else if (signal !== null) {
-    await countSignal(env, platform, signal);
   }
-  const ended = line === undefined ? "answered" : endOfLine[line];
-  for (const id of requests) {
+  if (reached && lined !== undefined) {
+    const signal = signalOfLine[lined];
+    if (signal !== null) {
+      await countSignal(env, platform, signal);
+    }
+  } else if (reached && first !== undefined) {
+    await countAnswered(env, platform, Date.now() - first.askedAt);
+  }
+  for (const { request, question, text, line } of answers) {
+    if (request === null) {
+      continue;
+    }
+    const ended = line === undefined ? "answered" : endOfLine[line];
     // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await heardRequest(env, id, { calls });
+    await heardRequest(env, request, { calls });
     const sorted =
-      line !== undefined || answer === ""
+      line !== undefined || text === ""
         ? null
         : // oxlint-disable-next-line no-await-in-loop -- few, in order
           await sortRequest(env, {
             userId,
             platform,
-            message: turn.question,
-            answer,
+            message: question,
+            answer: text,
             judge: answerDecides(ended, heardFrom(calls)),
           });
     // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await settleRequest(env, id, { ended, calls, sorted });
+    await settleRequest(env, request, { ended, calls, sorted });
   }
 };
 
 /**
  * Hands each member's message to their own conversation for its thread
- * (channel-conversation.ts `receive`), once it is kept there: the answer,
- * or a line, is that conversation's to post. What they asked before Grasp
+ * (channel-conversation.ts `receive`), which has it once this returns:
+ * the answer is that conversation's to post. What they asked before Grasp
  * knew them, if it was kept for them, goes first, so they needn't ask it
- * again. One that can't be handed over gets the line that something went
- * wrong, never silence.
+ * again. One the conversation refused gets Stephen's line for why, and
+ * one that can't be handed over the line that something went wrong,
+ * never silence.
  */
 export const answerInChat =
   (env: Env) =>
@@ -570,6 +465,21 @@ export const answerInChat =
       await thread.post(say("textOnly", locale));
       return;
     }
+    const refused = async (error: unknown, messageId: string) => {
+      const line = lineFor(error);
+      log.warn("channel.not_handed", { platform, line, ...errorFields(error) });
+      const signal = signalOfLine[line];
+      if (signal !== null) {
+        await countSignal(env, platform, signal);
+      }
+      await settleRequest(env, `${platform}:${messageId}`, {
+        ended: endOfLine[line],
+        calls: [],
+        sorted: null,
+      });
+      await thread.post(say(line, locale));
+    };
+    let into: ReturnType<typeof channelConversation>;
     try {
       const ref = await channelThreadOf(env, {
         userId,
@@ -581,25 +491,35 @@ export const answerInChat =
         // Who is in it now, which its agent reads for: kept first.
         await keepAudience(env, ref, userId, place.audience);
       }
-      const into = channelConversation(env, ref);
-      const handed = { personId: userId, request: true };
-      if (kept !== undefined) {
-        // What they asked before Grasp knew them: a message of its own.
-        await into.receive({
-          ...handed,
-          messageId: `${message.id}:kept`,
-          text: kept,
-          locale: languageOf(kept, fallback),
-        });
-      }
-      // A sign-in's "👍" or a sticker after a kept question needs no line.
-      if (text !== "") {
-        await into.receive({ ...handed, messageId: message.id, text, locale });
-      }
+      into = channelConversation(env, ref);
     } catch (error) {
-      log.warn("channel.not_handed", { platform, ...errorFields(error) });
-      await countSignal(env, platform, "failed");
-      await thread.post(say("failed", locale));
+      await refused(error, message.id);
+      return;
+    }
+    const handed = { personId: userId, request: true };
+    const asked = [
+      // What they asked before Grasp knew them: a message of its own.
+      ...(kept === undefined
+        ? []
+        : [
+            {
+              messageId: `${message.id}:kept`,
+              text: kept,
+              locale: languageOf(kept, fallback),
+            },
+          ]),
+      // A sign-in's "👍" or a sticker after a kept question needs no line.
+      ...(text === "" ? [] : [{ messageId: message.id, text, locale }]),
+    ];
+    for (const each of asked) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- in the order asked
+        await into.receive({ ...handed, ...each });
+      } catch (error) {
+        // oxlint-disable-next-line no-await-in-loop -- in the order asked
+        await refused(error, each.messageId);
+        return;
+      }
     }
   };
 

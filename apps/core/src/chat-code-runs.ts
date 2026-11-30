@@ -5,7 +5,7 @@ import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -229,6 +229,9 @@ export const outputOf = (
 
 /** Where the chat keeps what it read that its writes are traced to (`keepRead`). */
 const traceKey = "trace";
+
+/** The turn whose runs last read mail through a connection (`keepRead`). */
+const mailReadKey = "mail-read";
 
 /**
  * Where the chat keeps the calls its latest code run had held for its
@@ -702,9 +705,20 @@ export class ChatCodeRuns {
   /**
    * Keeps what a connection read of run `runId` returned (`values`, its
    * text values), that the chat's later writes are traced to, up to
-   * {@link traceCharsMax}, newest first. The caller admits the run first.
+   * {@link traceCharsMax}, newest first, and, when it read `mail`, that
+   * its turn did (`readMail`). The caller admits the run first.
    */
-  keepRead(values: readonly string[]): void {
+  keepRead(runId: string, values: readonly string[], mail: boolean): void {
+    const turnId = mail
+      ? this.#db
+          .select({ turnId: codeRuns.turnId })
+          .from(codeRuns)
+          .where(eq(codeRuns.id, runId))
+          .get()?.turnId
+      : undefined;
+    if (turnId !== undefined && turnId !== null) {
+      this.#storage.kv.put(mailReadKey, turnId);
+    }
     const trace: string[] = [];
     let chars = 0;
     for (const value of new Set([...values, ...this.trace()])) {
@@ -715,6 +729,24 @@ export class ChatCodeRuns {
       trace.push(value);
     }
     this.#storage.kv.put(traceKey, trace);
+  }
+
+  /**
+   * Whether the chat's latest turn (its latest run's) read mail through a
+   * connection (`keepRead`): what a card of the writes it holds warns of.
+   */
+  readMail(): boolean {
+    const latest = this.#db
+      .select({ turnId: codeRuns.turnId })
+      .from(codeRuns)
+      .orderBy(desc(codeRuns.startedAt))
+      .limit(1)
+      .get();
+    return (
+      latest?.turnId !== undefined &&
+      latest.turnId !== null &&
+      this.#storage.kv.get(mailReadKey) === latest.turnId
+    );
   }
 
   /** What the chat read that its writes are traced to (`keepRead`). */

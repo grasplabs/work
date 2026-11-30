@@ -1,11 +1,12 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { confirmAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { say } from "../src/channels/words.ts";
@@ -364,8 +365,10 @@ describe("a chat app's writes", setUpTime, () => {
     if (at === undefined) {
       throw new Error("Expected the person's direct message in Teams");
     }
-    // Teams takes nothing the object sends until it restarts.
-    const teams = await teamsHeldTillRestart(at.ref);
+    // Teams takes no card the object sends until it restarts.
+    const teams = await teamsHeldTillRestart(at.ref, (body) =>
+      body.includes(confirmAction)
+    );
     const messageId = `1729${unique()}`;
     await at.object.receive({
       personId: person.userId,
@@ -374,13 +377,10 @@ describe("a chat app's writes", setUpTime, () => {
       locale: "en",
       request: true,
     });
-    // Its step waits on the person, its card not yet posted.
+    // Its step waits on the person, its card on its way, not yet taken.
     await vi.waitFor(
-      async () => {
-        const turn = await runInDurableObject(at.object, (_instance, state) =>
-          state.storage.kv.get("turn")
-        );
-        expect(JSON.stringify(turn)).toContain('"park"');
+      () => {
+        expect(teams.at.reached).toBeTruthy();
       },
       { timeout: 20_000, interval: 20 }
     );

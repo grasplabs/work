@@ -413,7 +413,8 @@ describe("the agent remembering in a person's Teams direct message", () => {
       const word = marker();
       const { said, statement, saves } = depotSaid(depot, word);
       const ann = await member(idp, saves, checked(true), says("Noted."));
-      await failsOnce(ann.teams.conversation, word);
+      // Refused for what it says: one refused for a while is posted later.
+      await failsOnce(ann.teams.conversation, word, 400);
 
       await post(messageFrom(ann.teams, { text: said }));
       const forgotten = await forgottenBy(ann.userId);
@@ -587,11 +588,11 @@ describe("a memory whose notice the person can't see in Teams", () => {
   );
 
   it(
-    "is retired when its conversation's object stops after the answer, before its notice is posted",
+    "is shown late, with Undo, when its conversation's object stops after the answer, before its notice is posted",
     slow,
     async () => {
       const depot = `d${unique()}`;
-      const { said, saves } = depotSaid(depot, marker());
+      const { said, statement, saves } = depotSaid(depot, marker());
       const ann = await member(idp, saves, checked(true), says("Noted."));
       const at = await teamsConversationOf(
         ann.userId,
@@ -618,16 +619,16 @@ describe("a memory whose notice the person can't see in Teams", () => {
         { timeout: 20_000, interval: 20 }
       );
       await runDurableObjectAlarm(await teams.restart());
+      const { card } = await vi.waitFor(
+        async () => await noticeIn(ann.teams.conversation),
+        { timeout: 20_000, interval: 50 }
+      );
 
       expect({
-        retired: await retiredInLog(ann.userId),
+        notice: card.includes(statement) && card.includes(undoAction),
+        retired: await forgottenBy(ann.userId),
         kept: await keptFor(ann.userId, `Depot ${depot}`),
-      }).toStrictEqual({
-        retired: [
-          { actor: { type: "system" }, result: "done", cause: "no_asker" },
-        ],
-        kept: [],
-      });
+      }).toStrictEqual({ notice: true, retired: [], kept: [statement] });
     }
   );
 });

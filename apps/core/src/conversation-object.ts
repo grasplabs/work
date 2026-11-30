@@ -131,6 +131,10 @@ export abstract class ConversationObject extends DurableObject<Env> {
     return await held(this).markPrivateRead(...args);
   }
 
+  async turnForBrain(...args: Parameters<AgentConversation["turnForBrain"]>) {
+    return await held(this).turnForBrain(...args);
+  }
+
   async heldDecided(...args: Parameters<AgentConversation["heldDecided"]>) {
     await held(this).heldDecided(...args);
   }

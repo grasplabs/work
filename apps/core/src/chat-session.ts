@@ -43,15 +43,11 @@ import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
 import { proposedTitle, stopReason } from "./chat-turn.ts";
-import type { Question, TurnChat, TurnListed } from "./chat-turn.ts";
+import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-<<<<<<< HEAD
-import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
-=======
 import { ConversationObject, holding } from "./conversation-object.ts";
-import { callObject, workspace } from "./durable-objects.ts";
->>>>>>> 6442192db (refactor(core): share the conversation methods both objects take over RPC in one base class)
+import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
@@ -206,16 +202,9 @@ export class ChatSession extends ConversationObject {
   };
 
   /** The chat's agent and what it keeps (agent-conversation.ts). */
-<<<<<<< HEAD
-  readonly #conversation = new AgentConversation(
-    this.ctx,
-    this.#env,
-    this.#surface
-=======
   readonly #conversation = holding(
     this,
-    new AgentConversation(this.ctx, this.env, this.#surface)
->>>>>>> 6442192db (refactor(core): share the conversation methods both objects take over RPC in one base class)
+    new AgentConversation(this.ctx, this.#env, this.#surface)
   );
 
   /**
@@ -501,27 +490,6 @@ export class ChatSession extends ConversationObject {
       throw agentErrors.create("agent.busy");
     }
     return this.#taken.take(tool, callId, notFound);
-  }
-
-  /**
-   * What `personId` asked in the turn of their chat that ended with
-   * answer `answerId`, for their own Brain (`ChatTranscript.questionBefore`),
-   * as their Workspace hands it over once it found the chat still one
-   * whose turns go there (workspace.ts `turnForBrain`): skipped as
-   * `deleted` for a chat gone or someone else's.
-   */
-  async turnForBrain(
-    personId: string,
-    answerId: number
-  ): Promise<
-    | { kind: "question"; question: string }
-    | { kind: "skipped"; reason: "deleted" | "no_text" }
-  > {
-    const facts = await this.#conversation.factsOrNone();
-    if (facts?.personId !== personId) {
-      return { kind: "skipped", reason: "deleted" };
-    }
-    return this.#conversation.transcript.questionBefore(answerId);
   }
 
   /**
@@ -925,23 +893,21 @@ export class ChatSession extends ConversationObject {
   ): Promise<void> {
     await this.#conversation.ownChat(personId);
     const chat = await this.#conversation.turnChat(personId);
-    const started = Promise.withResolvers<boolean>();
     // Its own ID in its turn: the same however often it is sent there, as
     // the page's key is.
     const as = { id: key ?? crypto.randomUUID(), key };
-    const queued = await this.#conversation.takeQuestion(
-      chat,
-      as,
-      question,
-      () => {
-        this.ctx.waitUntil(
-          this.#sentTurn(chat, listed, question, started, key)
+    await this.#conversation.ask(chat, listed, question, as, (turnId, end) => {
+      // Why one under way stopped short, shown only while no later turn
+      // took the chat, as one may have as this one ended (`#endLive`):
+      // that one's stop is the chat's now.
+      if ("stopped" in end && this.#conversation.lastTurn === turnId) {
+        this.#conversation.shown.stopped = stopReason(
+          chat.ref.chatId,
+          end.stopped
         );
+        this.#watchChanged();
       }
-    );
-    if (!queued) {
-      await started.promise;
-    }
+    });
   }
 
   /**
@@ -1039,44 +1005,6 @@ export class ChatSession extends ConversationObject {
         }
       })()
     );
-  }
-
-  /**
-   * The turn `send` started: `started` resolves once it is under way, or
-   * rejects with why it couldn't start. Why one under way stopped short
-   * goes to the chat's followers.
-   */
-  async #sentTurn(
-    chat: TurnChat,
-    listed: TurnListed,
-    question: Question,
-    started: PromiseWithResolvers<boolean>,
-    /** The page's key for the question (`send`). */
-    key: string | undefined
-  ): Promise<void> {
-    let underWay = false;
-    const turnId = crypto.randomUUID();
-    try {
-      await this.#conversation.turn(chat, listed, question, {
-        turnId,
-        started: () => {
-          underWay = true;
-          started.resolve(true);
-        },
-        ...(key === undefined ? {} : { key }),
-      });
-    } catch (error) {
-      if (!underWay) {
-        started.reject(error);
-        return;
-      }
-      // Shown only while no later turn took the chat, as one may have as
-      // this one ended (`#endLive`): that one's stop is the chat's now.
-      if (this.#conversation.lastTurn === turnId) {
-        this.#conversation.shown.stopped = stopReason(chat.ref.chatId, error);
-        this.#watchChanged();
-      }
-    }
   }
 
   /**

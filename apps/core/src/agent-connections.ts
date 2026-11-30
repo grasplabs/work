@@ -675,8 +675,8 @@ const checkedForChatApp = async (
 
 /**
  * Keeps what a read of a chat platform's chat returned with the chat, that
- * its later writes are traced to, and what it read for the turn's check
- * line. A run that ended since the call began keeps nothing, and the call
+ * its later writes are traced to, and whether it read mail, which a card
+ * of the writes its turn holds warns of. A run that ended since the call began keeps nothing, and the call
  * is refused.
  */
 const keptForChatApp = async (
@@ -689,7 +689,7 @@ const keptForChatApp = async (
     scope.personId,
     scope.runId,
     textsOf(output),
-    { read: shape.mail === true ? "mail" : "record", where: shape.provider }
+    shape.mail === true
   );
   if (kept !== "open") {
     throw runRefusal(kept);

@@ -40,11 +40,14 @@ export const botConnectorFake = (bot: {
   const uninstalled = new Set<string>();
   /**
    * Posts Teams fails once, by what their body holds: each one met is
-   * answered with its status (429 as Teams throttles, else 502) and
+   * answered with its status (429 as Teams throttles, 400 as it refuses
+   * what a post says, else 502) and
    * forgotten, so it is never refused twice.
    */
   const failing: { conversation: string; holding: string; status: number }[] =
     [];
+  /** The posts Teams failed so (`failing`), in order. */
+  const refused: typeof failing = [];
 
   const membersPath =
     /\/v3\/conversations\/(?<conversation>[^/]+)\/members\/(?<member>[^/]+)$/u;
@@ -100,12 +103,22 @@ export const botConnectorFake = (bot: {
         each.conversation === conversation && said.includes(each.holding)
     );
     if (fails !== -1) {
-      const [refused] = failing.splice(fails, 1);
-      if (refused?.status === 429) {
+      const [failed] = failing.splice(fails, 1);
+      if (failed !== undefined) {
+        refused.push(failed);
+      }
+      if (failed?.status === 429) {
         // Longer than connect waits out itself: passed back to core.
         return Response.json(
           { error: { code: "TooManyRequests" } },
           { status: 429, headers: { "retry-after": "60" } }
+        );
+      }
+      if (failed?.status === 400) {
+        // Refused for what it says, as Teams refuses a card it can't show.
+        return Response.json(
+          { error: { code: "BadArgument", message: "Invalid card." } },
+          { status: 400 }
         );
       }
       return Response.json(
@@ -144,9 +157,9 @@ export const botConnectorFake = (bot: {
     editOf: string,
     body: unknown
   ): Response => {
-    const refused = editsRefused.get(conversation) ?? 0;
-    if (refused > 0) {
-      editsRefused.set(conversation, refused - 1);
+    const refusing = editsRefused.get(conversation) ?? 0;
+    if (refusing > 0) {
+      editsRefused.set(conversation, refusing - 1);
       return Response.json(
         { error: { code: "TooManyRequests" } },
         { status: 429, headers: { "retry-after": "0" } }
@@ -205,6 +218,7 @@ export const botConnectorFake = (bot: {
   return {
     posted,
     asked,
+    refused,
     /** Teams refuses the next `count` edits in `conversation`. */
     refuseEdits: (conversation: string, count: number) => {
       editsRefused.set(conversation, count);

@@ -56,6 +56,20 @@ export type ChatFacts = z.infer<typeof chatFactsSchema> & {
   via: ChatChannel;
 };
 
+/** A question's answer after a point in the transcript (`answersAfter`). */
+export interface TranscriptAnswer {
+  /** The question's key, as its asker gave it; null for none. */
+  key: string | null;
+  /** The person's words of the question (`questionText`). */
+  question: string;
+  /** When the question was kept, in ms. */
+  askedAt: number;
+  /** The last words said to it; empty for none. */
+  text: string;
+  /** Whether it has its whole answer: false while the turn still goes on. */
+  ended: boolean;
+}
+
 /** A stored message, kept by this module only, checked as far as its role. */
 const storedMessageSchema = z.custom<Message>(
   (value) => typeof value === "object" && value !== null && isMessage(value)
@@ -260,60 +274,106 @@ export class ChatTranscript {
 
   /**
    * What the chat's agent answered after message `after`, up to message
-   * `upTo` when given: the last words it said before each question after
-   * it, and at the end, so a question queued into a turn has its own
-   * answer too; joined by a blank line, empty when it said nothing.
+   * `upTo`, each question apart (`TranscriptAnswer`): its answer is the
+   * last words said before the next question, so a question queued into a
+   * turn has its own. Words said after `after` before any question there
+   * answer the question before it. The last question's answer counts once
+   * the turn is `ended`; before that only its words so far, when there are
+   * some (a step that waits on its person said them). `unanswered` when
+   * the turn ended with that question given no words. The memories saved
+   * there too, each with its message, and the last question's key and
+   * when it was kept.
    */
-  saidSince(after: number, upTo?: number): string {
-    const kept = this.#db
-      .select({ role: messages.role, message: messages.message })
+  answersAfter(
+    after: number,
+    upTo: number,
+    ended: boolean
+  ): {
+    answers: TranscriptAnswer[];
+    unanswered: boolean;
+    saved: { memory: ChatSavedMemory; id: number }[];
+    asking: { key: string | null; at: number } | null;
+  } {
+    const asked = {
+      id: messages.id,
+      role: messages.role,
+      message: messages.message,
+      requestKey: messages.requestKey,
+      createdAt: messages.createdAt,
+    };
+    const opening = this.#db
+      .select(asked)
       .from(messages)
-      .where(
-        and(
-          gt(messages.id, after),
-          upTo === undefined ? undefined : lte(messages.id, upTo),
-          inArray(messages.role, ["assistant", "user"])
-        )
-      )
+      .where(and(eq(messages.role, "user"), lte(messages.id, after)))
+      .orderBy(desc(messages.id))
+      .get();
+    const rows = this.#db
+      .select(asked)
+      .from(messages)
+      .where(and(gt(messages.id, after), lte(messages.id, upTo)))
       .orderBy(asc(messages.id))
       .all();
-    const answers: string[] = [];
-    let last = "";
-    for (const { role, message } of [...kept, { role: "user", message: "" }]) {
-      if (role === "user") {
-        if (last !== "") {
-          answers.push(last);
-        }
-        last = "";
+    type Row = (typeof rows)[number];
+    const groups: { question: Row | undefined; text: string; rows: number }[] =
+      [{ question: opening, text: "", rows: 0 }];
+    const saved: { memory: ChatSavedMemory; id: number }[] = [];
+    for (const row of rows) {
+      const message = storedMessageSchema.parse(JSON.parse(row.message));
+      if (message.role === "user") {
+        groups.push({ question: row, text: "", rows: 1 });
         continue;
       }
-      const said = storedMessageSchema.parse(JSON.parse(message));
-      const text = said.role === "assistant" ? textOf(said).trim() : "";
-      last = text === "" ? last : text;
+      const group = groups.at(-1);
+      if (group === undefined) {
+        continue;
+      }
+      group.rows += 1;
+      if (message.role === "assistant") {
+        group.text = textOf(message).trim() || group.text;
+      } else if (message.role === "toolResult") {
+        const memory = savedOf(message);
+        if (memory !== undefined) {
+          saved.push({ memory, id: row.id });
+        }
+      }
     }
-    return answers.join("\n\n");
-  }
-
-  /** The memories the chat's agent saved after message `after`, up to `upTo`. */
-  savedAfter(after: number, upTo?: number): ChatSavedMemory[] {
-    return this.#db
-      .select({ message: messages.message })
-      .from(messages)
-      .where(
-        and(
-          gt(messages.id, after),
-          upTo === undefined ? undefined : lte(messages.id, upTo),
-          eq(messages.role, "toolResult")
-        )
-      )
-      .orderBy(asc(messages.id))
-      .all()
-      .flatMap(({ message }) => {
-        const result = storedMessageSchema.parse(JSON.parse(message));
-        const saved =
-          result.role === "toolResult" ? savedOf(result) : undefined;
-        return saved === undefined ? [] : [saved];
-      });
+    const last = groups.length - 1;
+    const answers = groups.flatMap((group, at): TranscriptAnswer[] => {
+      const over = at < last || ended;
+      if (group.rows === 0 || (!over && group.text === "")) {
+        return [];
+      }
+      const said =
+        group.question === undefined
+          ? undefined
+          : storedMessageSchema.parse(JSON.parse(group.question.message));
+      return [
+        {
+          key: group.question?.requestKey ?? null,
+          question: said?.role === "user" ? questionText(said).trim() : "",
+          askedAt: group.question?.createdAt.getTime() ?? Date.now(),
+          text: group.text,
+          ended: over,
+        },
+      ];
+    });
+    const trailing = groups[last];
+    return {
+      answers,
+      unanswered:
+        ended &&
+        trailing !== undefined &&
+        trailing.rows > 0 &&
+        trailing.text === "",
+      saved,
+      asking:
+        trailing?.question === undefined
+          ? null
+          : {
+              key: trailing.question.requestKey,
+              at: trailing.question.createdAt.getTime(),
+            },
+    };
   }
 
   /** The ID of the last message the transcript holds, 0 for none. */

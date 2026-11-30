@@ -3,14 +3,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
-import { channelThreadOf } from "../src/channel-threads.ts";
-import { teamsAdapter } from "../src/channels/teams.ts";
-import { channelConversation } from "../src/durable-objects.ts";
 import { codeStep, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
+  handOver,
   member,
   memberAnsweredBy,
   mentionIn,
@@ -88,41 +86,6 @@ const threadsOf = async (userId: string) => {
   return results;
 };
 
-/**
- * Until message `messageId` joined the turn under way in `person`'s
- * conversation in Teams' `conversation`: its request is that turn's. Read
- * from the object only to order the test; what the turn did is read from
- * Teams and the model.
- */
-const queuedIn = async (
-  person: { userId: string },
-  conversation: string,
-  direct: boolean,
-  messageId: string
-) => {
-  const adapter = await teamsAdapter(env);
-  const ref = await channelThreadOf(env, {
-    userId: person.userId,
-    platform: "teams",
-    threadId: adapter.encodeThreadId({
-      conversationId: conversation,
-      serviceUrl: "https://smba.trafficmanager.net/emea/",
-      conversationType: direct ? "personal" : "groupChat",
-    }),
-    direct,
-  });
-  await vi.waitFor(
-    async () => {
-      const turn = await runInDurableObject(
-        channelConversation(env, ref),
-        (_instance, state) => state.storage.kv.get("turn")
-      );
-      expect(JSON.stringify(turn)).toContain(`teams:${messageId}`);
-    },
-    { timeout: 20_000, interval: 20 }
-  );
-};
-
 describe("a person's conversation in Teams", slow, () => {
   it("sends a held mail approved on its card once, the model reads how it went, and its answer is posted once: the Inbox lists it meanwhile, not after", async () => {
     const turn = await heldTurn(idp);
@@ -160,13 +123,10 @@ describe("a person's conversation in Teams", slow, () => {
     const posting = post(
       messageFrom(person.teams, { text: "How does leave work?" })
     );
-    // Its card shows the first words, kept by its ID as Teams took it.
+    // The model is writing the answer, held after its first words.
     await vi.waitFor(
-      async () => {
-        const shown = await shownIn(conversation);
-        expect(
-          shown.some((each) => each.includes(answer.slice(0, at)))
-        ).toBeTruthy();
+      () => {
+        expect(person.provider.requests.length).toBeGreaterThan(0);
       },
       { timeout: 20_000 }
     );
@@ -198,8 +158,10 @@ describe("a person's conversation in Teams", slow, () => {
     const answer = `Sixteen weeks, ${unique()}.`;
     const person = await member(idp, says(answer));
     const at = await teamsConversationOf(person.userId);
-    // Teams takes nothing the object sends until it restarts.
-    const teams = await teamsHeldTillRestart(at.ref);
+    // Teams takes nothing the object sends with the answer until it restarts.
+    const teams = await teamsHeldTillRestart(at.ref, (body) =>
+      body.includes(answer)
+    );
 
     await at.object.receive({
       personId: person.userId,
@@ -208,13 +170,10 @@ describe("a person's conversation in Teams", slow, () => {
       locale: "en",
       request: false,
     });
-    // Its turn ended, its answer not yet posted.
+    // Its turn ended, its answer on its way to Teams, not yet taken.
     await vi.waitFor(
-      async () => {
-        const turn = await runInDurableObject(at.object, (_instance, state) =>
-          state.storage.kv.get("turn")
-        );
-        expect(JSON.stringify(turn)).toContain('"end"');
+      () => {
+        expect(teams.at.reached).toBeTruthy();
       },
       { timeout: 20_000, interval: 20 }
     );
@@ -351,11 +310,10 @@ describe("a person's conversation in Teams", slow, () => {
       },
       { timeout: 20_000 }
     );
-    const second = messageFrom(person.teams, { text: due });
-    const adding = post(second);
-    await queuedIn(person, conversation, true, second.id);
+    // Handed over: the turn under way has it.
+    const adding = await handOver(messageFrom(person.teams, { text: due }));
     first.release();
-    await Promise.all([asking, adding]);
+    await Promise.all([asking, adding.settled()]);
 
     const bodies = turnRequests(person.provider);
     const shown = await shownIn(conversation);
@@ -391,11 +349,10 @@ describe("a person's conversation in Teams", slow, () => {
       },
       { timeout: 20_000 }
     );
-    const second = mentionIn(ann.teams, group, due);
-    const adding = post(second);
-    await queuedIn(ann, group, false, second.id);
+    // Handed over: the turn under way has it.
+    const adding = await handOver(mentionIn(ann.teams, group, due));
     first.release();
-    await Promise.all([asking, adding]);
+    await Promise.all([asking, adding.settled()]);
 
     const bodies = turnRequests(ann.provider);
     const shown = await shownIn(group);
@@ -407,40 +364,40 @@ describe("a person's conversation in Teams", slow, () => {
     }).toStrictEqual({ answers: 1, readBoth: true });
   });
 
-  it("finishes a turn whose posting failed on storage, and whose retry failed too, at the alarm's next try, its answer posted once", async () => {
+  it("finishes a delivery that failed on storage, and whose retry failed too, at the alarm's next try, its answer posted once", async () => {
     const answer = `Sixteen weeks, ${unique()}.`;
     const person = await member(idp, says(answer));
     const at = await teamsConversationOf(person.userId);
-    // Once its turn ended and its answer went, its storage fails as that is
-    // marked, and once more as the retry is set. Set inside its object,
-    // read here: plain memory, no I/O.
-    const failed = { marking: false, retry: false };
+    // Once its turn settled, reading how it stands fails on storage, and
+    // so does keeping when to try again. Told by flags, never a promise:
+    // the conversation's object runs in its own context.
+    const failed = { reading: false, retry: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const reading = AgentConversation.prototype.settled;
+    const settled = vi
+      .spyOn(AgentConversation.prototype, "settled")
+      .mockImplementation(async function settled(this: AgentConversation) {
+        const state = await reading.call(this);
+        if (state === "settled" && !failed.reading) {
+          failed.reading = true;
+          throw new Error("Storage failed for a moment");
+        }
+        return state;
+      });
     const restore = await runInDurableObject(at.object, (_instance, state) => {
       const { storage } = state;
       const transactionSync = storage.transactionSync.bind(storage);
-      const getAlarm = storage.getAlarm.bind(storage);
-      const marking = vi
+      const keeping = vi
         .spyOn(storage, "transactionSync")
         .mockImplementation((closure) => {
-          const turn = JSON.stringify(storage.kv.get("turn") ?? null);
-          if (!failed.marking && turn.includes('"end"')) {
-            failed.marking = true;
-            throw new Error("Storage failed for a moment");
-          }
-          return transactionSync(closure);
-        });
-      const retry = vi
-        .spyOn(storage, "getAlarm")
-        .mockImplementation(async (options) => {
-          if (failed.marking && !failed.retry) {
+          if (failed.reading && !failed.retry) {
             failed.retry = true;
             throw new Error("Storage failed again");
           }
-          return await getAlarm(options);
+          return transactionSync(closure);
         });
       return () => {
-        marking.mockRestore();
-        retry.mockRestore();
+        keeping.mockRestore();
       };
     });
     try {
@@ -459,19 +416,16 @@ describe("a person's conversation in Teams", slow, () => {
       );
     } finally {
       restore();
+      settled.mockRestore();
     }
-    // The alarm its posting set before it failed.
+    // The alarm set before it failed.
     const ran = await runDurableObjectAlarm(at.object);
 
     const shown = await shownIn(at.conversation);
     expect({
       ran,
-      turn: await runInDurableObject(
-        at.object,
-        (_instance, state) => state.storage.kv.get("turn") ?? null
-      ),
       answers: shown.filter((each) => each.includes(answer)).length,
-    }).toStrictEqual({ ran: true, turn: null, answers: 1 });
+    }).toStrictEqual({ ran: true, answers: 1 });
   });
 
   it("writes nothing back for a message whose conversation is forgotten as it is taken", async () => {
@@ -503,14 +457,17 @@ describe("a person's conversation in Teams", slow, () => {
           taken.done = true;
         }
       });
+    let refused: unknown;
     try {
-      await at.object.receive({
-        personId: person.userId,
-        messageId: `1729${unique()}`,
-        text: asked,
-        locale: "en",
-        request: false,
-      });
+      refused = await outcome(
+        at.object.receive({
+          personId: person.userId,
+          messageId: `1729${unique()}`,
+          text: asked,
+          locale: "en",
+          request: false,
+        })
+      );
       await vi.waitFor(
         () => {
           expect(taken.done).toBeTruthy();
@@ -523,12 +480,13 @@ describe("a person's conversation in Teams", slow, () => {
 
     const { sent } = await reached(at.conversation);
     expect({
-      turn: await runInDurableObject(
-        at.object,
-        (_instance, state) => state.storage.kv.get("turn") ?? null
-      ),
+      refused,
       posted: sent,
       asked: turnRequests(person.provider),
-    }).toStrictEqual({ turn: null, posted: [], asked: [] });
+    }).toStrictEqual({
+      refused: "agent.chat_not_found",
+      posted: [],
+      asked: [],
+    });
   });
 });

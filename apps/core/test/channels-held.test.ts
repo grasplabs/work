@@ -3,7 +3,7 @@ import {
   codeSubjectSchema,
   heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -24,12 +24,15 @@ import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
+  handOver,
   member,
   memberAnsweredBy,
   messageFrom,
   post,
   reached,
+  retriedUntil,
   teamsConversationOf,
+  teamsHeldTillRestart,
   watched,
 } from "./teams-door.ts";
 import type { TeamsPerson } from "./teams-door.ts";
@@ -435,13 +438,9 @@ describe("a Teams turn that holds writes", setUpTime, () => {
         text: "Mail ben@acme.test the invoice and remind cleo@acme.test.",
       })
     );
-    await runDurableObjectAlarm(await conversationObject(person));
-    await vi.waitFor(
-      async () => {
-        expect(count(await shownLast(conversation), "SECOND-CARD")).toBe(1);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
+    await retriedUntil(await conversationObject(person), async () => {
+      expect(count(await shownLast(conversation), "SECOND-CARD")).toBe(1);
+    });
     const shown = await shownLast(conversation);
     const card = await lastCard(conversation);
     // Settled: what waits declined, and the turn goes on to its end.
@@ -487,8 +486,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       says("Not sent.")
     );
     const { conversation } = person.teams;
-    // Its first part is the card it was written into; its second, posted
-    // after it, refused once as Teams does for a while: posted again later.
+    // Its second part, refused once as Teams does for a while: posted
+    // again later, and the first never twice.
     await failsOnce(conversation, "SECOND-PART");
 
     await post(
@@ -709,6 +708,67 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       carried: true,
       said: 1,
       sent: { calls: 2, sent: [ben, cleo] },
+      waiting: [],
+    });
+  });
+
+  it("posts its answer once when its write is decided in the Inbox while its card is on its way, and takes the next message as a turn of its own", async () => {
+    const next = `A turn of its own, ${unique()}.`;
+    const { person, mail } = await mailing((send) => [
+      saying("It waits for you.", send(ben)),
+      says("Not sent, as you decided."),
+      says(next),
+    ]);
+    const { conversation } = person.teams;
+    const { ref } = await teamsConversationOf(
+      person.userId,
+      { kind: "direct" },
+      conversation
+    );
+    // Teams takes the card only once the test lets it through.
+    const teams = await teamsHeldTillRestart(ref, (body) =>
+      body.includes(confirmAction)
+    );
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await vi.waitFor(
+      () => {
+        expect(teams.at.reached).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Decided in the Inbox meanwhile: the turn goes on to its answer.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await vi.waitFor(
+      () => {
+        expect(person.provider.requests.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    teams.release();
+    await vi.waitFor(
+      async () => {
+        const shown = await shownLast(conversation);
+        expect(count(shown, "Not sent, as you decided.")).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await post(messageFrom(person.teams, { text: "Anything else?" }));
+    const shown = await shownLast(conversation);
+
+    expect({
+      answered: count(shown, "Not sent, as you decided."),
+      next: count(shown, next),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      answered: 1,
+      next: 1,
+      sent: { calls: 0, sent: [] },
       waiting: [],
     });
   });
