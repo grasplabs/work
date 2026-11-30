@@ -18,7 +18,7 @@ import {
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -62,8 +62,8 @@ const styles = stylex.create({
       default: "filter, transform",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "600ms",
-    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    transitionDuration: duration.open,
+    transitionTimingFunction: duration.ease,
   },
   glad: {
     filter:
@@ -117,8 +117,8 @@ const styles = stylex.create({
       }),
       [media.reducedMotion]: "none",
     },
-    animationDuration: "700ms",
-    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+    animationDuration: duration.open,
+    animationTimingFunction: duration.ease,
   },
   // The way back in, quiet at the foot, well apart from the rest.
   later: { marginBlockStart: space["8"] },
@@ -240,7 +240,7 @@ export const Closed = ({
                     { transform: "scale(1.08)", offset: 0.35 },
                     { transform: "scale(1)" },
                   ],
-                  { duration: 520, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+                  { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
                 );
               }
             }}

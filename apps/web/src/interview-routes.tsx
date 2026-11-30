@@ -4,7 +4,6 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 
 import { CoreConnection } from "./core-connection.ts";
-import { reportUncaughtErrors } from "./error-reports.ts";
 import { TopError } from "./frame/top-error.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import { Actions, Page as Calm, Words } from "./interview/calm.tsx";
@@ -76,11 +75,12 @@ const router = createRouter({
   defaultErrorComponent: InterviewError,
 });
 
-// What the page throws and never catches, reported with the route's pattern.
-reportUncaughtErrors(
-  () => router.state.matches.at(-1)?.fullPath,
-  import.meta.url
-);
+/**
+ * The pattern of the route the page is on, never its URL: what main.tsx
+ * reports an uncaught error with.
+ */
+export const routePattern = (): string | undefined =>
+  router.state.matches.at(-1)?.fullPath;
 
 /**
  * The interview, mounted afresh in each language, as the app's routes are

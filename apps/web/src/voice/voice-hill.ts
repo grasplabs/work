@@ -1,6 +1,7 @@
-// The voice's hill (prompt-input.tsx): the sound a dictation or a spoken conversation is heard
-// with, drawn on one canvas as the system's dither rising from the card's foot. Loaded when a
-// voice first starts, never with the prompt input itself. It stands in the field's place
+// The voice's hill: the sound a dictation or a spoken conversation is heard with, drawn on one
+// canvas as the system's dither rising from the card's foot. Grasp's own drawing, given to
+// Damsko's PromptInput as `voiceField` (loadVoiceHill), so it is fetched when a voice first
+// starts, never with the prompt input itself. It stands in the place of Damsko's field
 // (prompt-input-voice-field.ts), whose grade and whose way from raw sound to drawn level it keeps.
 //
 // At rest it is one fine row of dots along the foot. While a voice is heard a body rises from the
@@ -13,14 +14,17 @@
 //
 // Values are read from the host's sampler at each frame and never pass through React. With reduced
 // motion it holds still and steps with the level four times a second.
-import { BAYER_MATRIX } from "../lib/utils";
-import { gradeOf, quietOf } from "./prompt-input-voice-field";
+import {
+  gradeOf,
+  quietOf,
+} from "@grasp-os/ui/components/prompt-input-voice-field";
 import type {
   VoiceField,
   VoiceFieldMode,
   VoiceFieldOptions,
-} from "./prompt-input-voice-field";
-import { shaper } from "./prompt-input-voice-motion";
+} from "@grasp-os/ui/components/prompt-input-voice-field";
+import { shaper } from "@grasp-os/ui/components/prompt-input-voice-motion";
+import { BAYER_MATRIX } from "@grasp-os/ui/lib/utils";
 
 /** The grid: one cell every PITCH pixels; a dot from DOT_MIN to DOT_MAX across. */
 const PITCH = 3;
