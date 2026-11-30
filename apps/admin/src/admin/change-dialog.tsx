@@ -1,10 +1,10 @@
 /**
  * The confirmation before a change to what Stable's organizations run
  * (src/rollout/change.ts): it reads what the change does when it opens
- * (`previewChangeFn`) and says, in order, what it does to whom, what is
- * in the release compared with what runs now, and what should make staff
- * stop. Cancel, or the change itself. Whoever makes it is recorded, and
- * Grasp's alert channels are told.
+ * (`previewChangeFn`) and says, in order, what should make staff stop
+ * (first, the one thing not to miss), what it does to whom, and what is in
+ * the release compared with what runs now, its first few changes. Cancel,
+ * or the change itself, under a quiet line that it's recorded and alerted.
  */
 import {
   Alert,
@@ -146,11 +146,24 @@ const comparedWith = (preview: ChangePreview): string => {
     : `${preview.fromReleaseId}, which ${who} runs now`;
 };
 
-/** The dialog's body once `preview` is read: what it does, what's in it, and what should make staff stop. */
+/** How many changes the dialog lists before "and N more": buttons and warning stay in view. */
+const changesShown = 5;
+
+/** The dialog's body once `preview` is read: what should make staff stop, what it does, and what's in it. */
 const PreviewBody = ({ preview }: { preview: ChangePreview }) => {
   const now = new Date();
   return (
     <DialogBody>
+      {preview.cautions.length === 0 ? null : (
+        <Alert variant="warning">
+          <AlertTitle>Before you go ahead</AlertTitle>
+          <AlertDescription>
+            {preview.cautions
+              .map((caution) => cautionWords(caution, preview, now))
+              .join(" ")}
+          </AlertDescription>
+        </Alert>
+      )}
       <div {...stylex.props(styles.part)}>
         <Text size="sm" weight="medium">
           What it does
@@ -165,6 +178,7 @@ const PreviewBody = ({ preview }: { preview: ChangePreview }) => {
           <ReleaseChangesList
             changes={preview.changes}
             comparedWith={comparedWith(preview)}
+            limit={changesShown}
           />
           <Text size="sm">
             <Link asChild>
@@ -178,16 +192,10 @@ const PreviewBody = ({ preview }: { preview: ChangePreview }) => {
           </Text>
         </div>
       )}
-      {preview.cautions.length === 0 ? null : (
-        <Alert variant="warning">
-          <AlertTitle>Before you go ahead</AlertTitle>
-          <AlertDescription>
-            {preview.cautions
-              .map((caution) => cautionWords(caution, preview, now))
-              .join(" ")}
-          </AlertDescription>
-        </Alert>
-      )}
+      {/* True, but not what staff need first: quiet, just above the buttons. */}
+      <DialogDescription>
+        Recorded with your name, and told to Grasp’s alert channels.
+      </DialogDescription>
     </DialogBody>
   );
 };
@@ -250,9 +258,6 @@ export const ChangeDialog = ({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            Your name is recorded with it, and Grasp’s alert channels are told.
-          </DialogDescription>
         </DialogHeader>
         {preview === null ? null : <PreviewBody preview={preview} />}
         <DialogFooter>

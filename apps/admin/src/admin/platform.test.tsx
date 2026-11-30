@@ -688,7 +688,7 @@ describe("a change to Stable", () => {
     expect({
       title: words.includes("Move Stable from 39.01.09 to 39.01.10?"),
       recorded: words.includes(
-        "Your name is recorded with it, and Grasp’s alert channels are told."
+        "Recorded with your name, and told to Grasp’s alert channels."
       ),
       does: words.includes(
         "40 organizations on Stable get 39.01.10, a few at a time"
@@ -697,6 +697,9 @@ describe("a change to Stable", () => {
         "Compared with 39.01.09, which Stable runs now:NewRun on a scheduleFixesOutlook invites keep their time zoneOtherA newer zod"
       ),
       link: words.includes("See everything in 39.01.10"),
+      // What staff must not miss comes first.
+      stopFirst:
+        words.indexOf("Before you go ahead") < words.indexOf("What it does"),
       stop: words.includes(
         "Before you go ahead39.01.10 reached Beta only 2 hours ago."
       ),
@@ -708,6 +711,7 @@ describe("a change to Stable", () => {
       does: true,
       inIt: true,
       link: true,
+      stopFirst: true,
       stop: true,
       asked: [
         { action: "channel.promote", channel: "stable", releaseId: "39.01.10" },
@@ -716,5 +720,45 @@ describe("a change to Stable", () => {
         { channel: "stable", releaseId: "39.01.10", fromReleaseId: "39.01.09" },
       ],
     });
+  });
+});
+
+describe("a long list of changes in the confirmation", () => {
+  it("lists the first five changes and how many more, then the link to the release's page", async () => {
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [stable],
+      previewChangeFn: {
+        ...stableMove,
+        changes: {
+          direction: "adds",
+          since: "39.01.09",
+          commits: Array.from({ length: 12 }, (_, index) => ({
+            commit: String(index).padStart(40, "0"),
+            subject: `fix(web): change ${String(index + 1)}`,
+          })),
+          complete: true,
+        },
+      },
+    });
+    const panel = () =>
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    await press(panel, "Promote");
+    await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+    const words = dialog()?.textContent ?? "";
+
+    expect({
+      fifth: words.includes("change 5"),
+      sixth: words.includes("change 6"),
+      more: words.includes("and 7 moreSee everything in 39.01.10"),
+    }).toStrictEqual({ fifth: true, sixth: false, more: true });
   });
 });

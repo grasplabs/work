@@ -4,7 +4,8 @@
  * with what, then each change as its pull request's title, the newest
  * first, grouped into New, Fixes and Other when every title says which it
  * is, and the first few shown with the rest a click away. On a release's
- * page, and in the approve dialog (src/admin/approval.tsx).
+ * page, and, as a short list of the first few, in the confirmation before
+ * a change to Stable (src/admin/change-dialog.tsx).
  */
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -26,6 +27,8 @@ import type { ReleaseChanges } from "../releases/queries.ts";
 
 const styles = stylex.create({
   list: { display: "flex", flexDirection: "column", gap: space["2"] },
+  // A short list inside a dialog: a line a change, close together.
+  lines: { display: "flex", flexDirection: "column", gap: space["1"] },
 });
 
 /** How many changes show before "Show N more". */
@@ -118,21 +121,42 @@ const Rows = ({ list }: { list: readonly Change[] }) => (
   </ItemGroup>
 );
 
-/** `list` in New, Fixes and Other, when grouped; as it is otherwise. */
-const Grouped = ({ list }: { list: readonly Change[] }) => {
+/** `list` as lines of text, close together: the short list a dialog shows. */
+const Lines = ({ list }: { list: readonly Change[] }) => (
+  <div {...stylex.props(styles.lines)}>
+    {list.map(({ key, title }) => (
+      <Text key={key} size="sm">
+        {title}
+      </Text>
+    ))}
+  </div>
+);
+
+/** `list` in New, Fixes and Other, when grouped; as it is otherwise. Rows, or lines when `short`. */
+const Grouped = ({
+  list,
+  short = false,
+}: {
+  list: readonly Change[];
+  short?: boolean;
+}) => {
+  const Each = short ? Lines : Rows;
   if (list.every(({ group }) => group === null)) {
-    return <Rows list={list} />;
+    return <Each list={list} />;
   }
   return (
     <>
       {(["New", "Fixes", "Other"] as const).map((group) => {
         const inGroup = list.filter((change) => change.group === group);
         return inGroup.length === 0 ? null : (
-          <div key={group} {...stylex.props(styles.list)}>
+          <div
+            key={group}
+            {...stylex.props(short ? styles.lines : styles.list)}
+          >
             <Text color="muted" size="xs" weight="medium">
               {group}
             </Text>
-            <Rows list={inGroup} />
+            <Each list={inGroup} />
           </div>
         );
       })}
@@ -143,17 +167,32 @@ const Grouped = ({ list }: { list: readonly Change[] }) => {
 /**
  * What changed, compared with `comparedWith` (such as "26.11.39, which
  * Stable runs now"): its sentence, then its changes, the first few shown.
+ * With `limit`, a short list: at most that many, as lines, and "and N
+ * more" for the rest, which the release's own page shows.
  */
 export const ReleaseChangesList = ({
   changes,
   comparedWith,
+  limit,
 }: {
   changes: ReleaseChanges;
   comparedWith: string;
+  limit?: number;
 }) => {
   const list = changesOf(changes);
-  const first = list.slice(0, shownFirst);
-  const more = list.slice(shownFirst);
+  const first = list.slice(0, limit ?? shownFirst);
+  const more = list.slice(limit ?? shownFirst);
+  if (limit !== undefined) {
+    return (
+      <div {...stylex.props(styles.lines)}>
+        <Text size="sm">{changesSentence(changes, comparedWith)}</Text>
+        {first.length === 0 ? null : <Grouped list={first} short />}
+        {more.length === 0 ? null : (
+          <Text color="muted" size="sm">{`and ${more.length} more`}</Text>
+        )}
+      </div>
+    );
+  }
   return (
     <div {...stylex.props(styles.list)}>
       <Text size="sm">{changesSentence(changes, comparedWith)}</Text>
