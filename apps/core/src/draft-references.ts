@@ -1,5 +1,5 @@
 import {
-  importsReferences,
+  importsGenerated,
   isAppLayout,
   isGeneratedPath,
 } from "@grasp-os/compiler";
@@ -25,14 +25,15 @@ import type { BuildOptions } from "./pages.ts";
 // call by name in the release that answers it, the App's current one,
 // refuses a name it doesn't hold or a function of another kind, and
 // checks the arguments with that function's own validator
-// (app-functions.ts, `publicFunctionOf`).
+// (app-functions.ts, `publicFunctionOf`). With them, the types of the
+// App's records the pages import as `@server/_generated/dataModel`.
 //
-// Generation is deterministic: the same files make the same references
-// (from the functions their syntax declares, as every save writes them
-// into `server/_generated/`, app-definition.ts), and the same manifest the
-// same functions, whatever the App binds: a binding's pin is sealed only
-// in `.grasp/contracts.json`, which no page imports. This module makes
-// them from files as they are, never from their copy of
+// Generation is deterministic: the same files and manifest make the same
+// references (named from the functions their syntax declares, typed from
+// what the manifest declares of each) and data model, and the same
+// manifest the same functions, whatever the App binds: a binding's pin is
+// sealed only in `.grasp/contracts.json`, which no page imports. This
+// module makes them from files as they are, never from their copy of
 // `server/_generated/`, which is what a save and a draft's check build
 // (save-builds.ts): nothing of them is sealed. A running version's pages
 // get them from its release (page-references.ts).
@@ -40,7 +41,9 @@ import type { BuildOptions } from "./pages.ts";
 /**
  * The modules of what the host generates that a page's build holds, by
  * path: the references (`@server/_generated/api`), the `internal` tree
- * the server code their types read imports, and the release's functions
+ * the server code their types may read imports, the data model's types
+ * the pages import as `@server/_generated/dataModel`
+ * (`.grasp/dataModel.ts`) and the release's functions
  * (`.grasp/functions.ts`).
  */
 export type PageModules = Readonly<Record<string, string>>;
@@ -48,6 +51,7 @@ export type PageModules = Readonly<Record<string, string>>;
 const pageModulePaths: readonly string[] = [
   generatedPaths.api,
   generatedPaths.internal,
+  generatedPaths.pageDataModel,
   generatedPaths.functions,
 ];
 
@@ -84,7 +88,8 @@ export const pageModulesOf = (
 /**
  * `files`, without their own copy of `server/_generated/`, with the page
  * modules (`PageModules`) as `referencesOf` answers them: none when no
- * page names the references, when the
+ * page names a module the host generates for its server code
+ * (`importsGenerated`), when the
  * files aren't of spec 8's layout, or when there are none (their server
  * code doesn't build or inspect: an expected error). A page that imports
  * them then fails its build and says so, and the server build says why.
@@ -96,7 +101,7 @@ export const withReferencesText = async (
   // Never the files' own copy of `server/_generated/` (every save writes
   // one): a page builds only with what is generated here, or without.
   const own = ownFiles(files);
-  if (!(importsReferences(own) && isAppLayout(own))) {
+  if (!(importsGenerated(own) && isAppLayout(own))) {
     return own;
   }
   let references: PageModules | undefined;
@@ -113,8 +118,9 @@ export const withReferencesText = async (
 
 /**
  * The page modules `manifest` and `files`, the code it was inspected
- * from, generate: the references from the functions its syntax declares
- * (app-definition.ts), the release's functions from the manifest.
+ * from, generate: the references named from the functions its syntax
+ * declares (app-definition.ts) and typed from the manifest, the data
+ * model and the release's functions from the manifest.
  */
 const referencesOf = async (
   manifest: AppManifest,
@@ -180,11 +186,12 @@ export const inspectDraft = async (
  * other code.
  *
  * While that server code doesn't build or register (an expected error),
- * its pages import the symbolic stand-ins inspection loads, typed
- * permissively (`symbolicModules`), and `standIn` says so: the server
- * build names the one reason, and a page is checked for everything else
- * rather than failing on each import of `@server/_generated/api`. Checked against
- * stand-ins, a page is never passed (agent-builds.ts, `buildPassed`).
+ * its pages import the symbolic stand-ins inspection loads, the
+ * references and the records typed permissively (`symbolicModules`), and
+ * `standIn` says so: the server build names the one reason, and a page
+ * is checked for everything else rather than failing on each import of
+ * `@server/_generated/api`. Checked against stand-ins, a page is never
+ * passed (agent-builds.ts, `buildPassed`).
  */
 export const withDraftReferences = async (
   env: Env,

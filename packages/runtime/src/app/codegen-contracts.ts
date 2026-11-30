@@ -19,6 +19,7 @@ export const generatedPaths = {
   dataModel: `${generatedServerFolder}dataModel.ts`,
   contracts: ".grasp/contracts.json",
   functions: ".grasp/functions.ts",
+  pageDataModel: ".grasp/dataModel.ts",
 } as const;
 
 /** Each of `server/_generated/`'s files, as Grasp generates them among the App's. */

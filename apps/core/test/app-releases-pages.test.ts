@@ -1,6 +1,8 @@
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { withDraftReferences } from "../src/draft-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
@@ -16,6 +18,21 @@ import {
 // or run something else. Running a sealed release is
 // app-functions.test.ts. Gone with App workflows: the types an App's own
 // workflow may name, as its build reads them.
+
+/**
+ * `files` as a draft's pages build has them: with what the host generates
+ * from their server code, the data model's types among it.
+ */
+const drafted = async (
+  files: Record<string, string>
+): Promise<Record<string, string>> => {
+  const { files: withModules } = await withDraftReferences(
+    env,
+    appIdSchema.parse(crypto.randomUUID()),
+    files
+  );
+  return withModules;
+};
 
 describe("pages", { timeout: 120_000 }, () => {
   it("import a component kept in a folder whose name has a dot", async () => {
@@ -416,8 +433,9 @@ export const Route = createFileRoute("/")({ component: Notes });
     async (_case, line, refused) => {
       const build = await buildPages(
         env,
-        withFiles(notesFiles(), {
-          "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+        await drafted(
+          withFiles(notesFiles(), {
+            "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 ${line}
 
 export const titleOf = (note: Doc<"notes">): string => note.title;
@@ -429,7 +447,8 @@ function Notes() {
 
 export const Route = createFileRoute("/")({ component: Notes });
 `,
-        }).files,
+          }).files
+        ),
         "app-test"
       );
       expect({
@@ -442,8 +461,9 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("type-check a page's use of the data model against the App's own tables", async () => {
     const build = await buildPages(
       env,
-      withFiles(notesFiles(), {
-        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+      await drafted(
+        withFiles(notesFiles(), {
+          "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import type { Doc } from "@server/_generated/dataModel";
 
 export const stray: Doc<"tasks"> | undefined = undefined;
@@ -454,7 +474,8 @@ function Notes() {
 
 export const Route = createFileRoute("/")({ component: Notes });
 `,
-      }).files,
+        }).files
+      ),
       "app-test"
     );
     expect({

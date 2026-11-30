@@ -3,11 +3,11 @@ import { canonicalText } from "@grasp-os/shared/json";
 import type { AppManifest, FunctionManifest } from "./app-types.ts";
 import type { BoundWorkflow } from "./bound-workflows.ts";
 import {
+  appReferenceTypeOf,
   banner,
   dataOf,
   freezer,
   key,
-  referenceTypeOf,
   renderTree,
   treeOf,
   typeImports,
@@ -24,17 +24,32 @@ import { workflowFunctions } from "./workflow-functions.ts";
  * one's visibility by its path (`tasks.list` for `server/tasks.ts`'s
  * `export const list = query(…)`), read without running the code
  * (server-modules.ts). What the generated `api` and `internal` trees
- * hold, so they depend only on the server files' paths and what they
- * export, never on a release.
+ * hold, so the names in them depend only on the server files' paths and
+ * what they export, never on a release; their types are what the
+ * release's manifest declares of each (`appReferenceTypeOf`).
  */
 export type ServerFunctions = Readonly<Record<string, Declared>>;
 
-/** A tree of function references as a module's typed, frozen export. */
-const referenceExport = (name: string, paths: readonly string[]): string => {
+/** The App's functions as its release's manifest declares them, by path. */
+type DeclaredFunctions = AppManifest["functions"];
+
+/**
+ * A tree of function references as a module's typed, frozen export, each
+ * typed by what `declared` says of it (`appReferenceTypeOf`).
+ */
+const referenceExport = (
+  name: string,
+  paths: readonly string[],
+  declared: DeclaredFunctions
+): string => {
   const tree = treeOf(paths.map((path) => [path, path]));
   const type = renderTree(
     tree,
-    referenceTypeOf,
+    (path) =>
+      appReferenceTypeOf(
+        path,
+        Object.hasOwn(declared, path) ? declared[path] : undefined
+      ),
     (member) => `readonly ${key(member)}`,
     ";",
     0,
@@ -60,9 +75,20 @@ const pathsOf = (
     .toSorted();
 
 /** `@server/_generated/internal`: the internal tree. */
-export const serverReferencesText = (functions: ServerFunctions): string => {
-  const body = referenceExport("internal", pathsOf(functions, "internal"));
-  return `${banner}${typeImports(body, ["FunctionReferenceFromExport"])}\n${freezer}\n${body}`;
+export const serverReferencesText = (
+  functions: ServerFunctions,
+  declared: DeclaredFunctions
+): string => {
+  const body = referenceExport(
+    "internal",
+    pathsOf(functions, "internal"),
+    declared
+  );
+  return `${banner}${typeImports(body, [
+    "FunctionReference",
+    "FunctionReferenceFromExport",
+    ...valueTypes,
+  ])}\n${freezer}\n${body}`;
 };
 
 /**
@@ -101,11 +127,11 @@ export const pageFunctionsText = (
 /** `@server/_generated/api`: the public api and everything else a browser may hold. */
 export const referencesText = (
   functions: ServerFunctions,
-  app: Pick<AppManifest, "permissions">,
+  app: Pick<AppManifest, "permissions" | "functions">,
   workflows: readonly BoundWorkflow[]
 ): string => {
   const parts: string[] = [
-    referenceExport("api", pathsOf(functions, "public")),
+    referenceExport("api", pathsOf(functions, "public"), app.functions),
     workflowsExport(workflows),
   ];
 

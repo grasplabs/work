@@ -69,5 +69,8 @@ export const symbolicModules = (): Record<string, string> => {
     // No function to describe: a page built on stand-ins makes no form of
     // one, and is never passed.
     [generatedPaths.functions]: `${banner}export const functions = {};\n`,
+    // No schema's descriptors yet to write records from: any table's
+    // record passes, as any reference does.
+    [generatedPaths.pageDataModel]: `${banner}import type { Id as SdkId } from "@grasp-os/sdk";\n\nexport type TableNames = string;\nexport type Id<Table extends TableNames> = SdkId<Table>;\nexport type Doc<_Table extends TableNames> = any;\n`,
   };
 };
