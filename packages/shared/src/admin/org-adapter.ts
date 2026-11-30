@@ -213,18 +213,13 @@ const factsOf = (interview: HeldInterview): { facts: number; out: number } =>
     out: interview.progress.facts.filter((fact) => fact.out === true).length,
   };
 
-/** The day something happened, as the number of days since the interviews started. */
-/** Which Stephen held an interview, in which language and when it started, as Grasp OS's core says: none it doesn't say. */
-const heldBy = (
-  interview: HeldInterview
-): { stephen?: string; language?: string; startedAt?: string } => ({
-  ...(interview.progress.startedAt === null
+/** When an interview started, as Grasp's core says: none it doesn't say. */
+const heldBy = (interview: HeldInterview): { startedAt?: string } =>
+  interview.progress.startedAt === null
     ? {}
-    : { startedAt: new Date(interview.progress.startedAt).toISOString() }),
-  ...(interview.stephen === undefined ? {} : { stephen: interview.stephen }),
-  ...(interview.language === undefined ? {} : { language: interview.language }),
-});
+    : { startedAt: new Date(interview.progress.startedAt).toISOString() };
 
+/** The day something happened, as the number of days since the interviews started. */
 const dayAt = (start: string, time: string | null | undefined) =>
   present(time) ? Math.max(0, daysBetween(start, time)) : null;
 

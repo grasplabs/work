@@ -1174,9 +1174,6 @@ const agreedAbout = (
     return at === undefined ? [] : [[person, at]];
   });
 
-/** What the lab's drawings took: not the onboarding's to count. */
-const noMeter = (): void => undefined;
-
 export interface TurnContext {
   kind: InterviewKind;
   /** Their first name, their team, and their lead's first name. */
@@ -1215,10 +1212,6 @@ export interface AdminInterviewFacts {
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they chose to share with their team (GRA-1987). */
   shared: number;
-  /** Which Stephen held its last turn (`stephenVersion`); null before that was kept. */
-  version: string | null;
-  /** The language its last turn was held in; null before a turn ran. */
-  locale: string | null;
 }
 
 /** `text` as JSON, or undefined when it isn't JSON, for a schema to refuse. */
@@ -2973,8 +2966,7 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * What a turn of someone's interview would know, by their roster ID,
-   * whether their link is out or not: the Stephen Lab (lab.ts) keeps it
-   * with an interview it plays back. Null for someone not on the roster.
+   * whether their link is out or not. Null for someone not on the roster.
    */
   async contextOf(id: string): Promise<TurnContext | null> {
     const routine = await this.#routineAskedOf(id);
@@ -6312,28 +6304,6 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
-   * What a practice person said and approved, for the Stephen Lab alone
-   * (lab.ts, on a local stack): the lab played them, and scores what was
-   * written down. Never reached on a deployed core, where Grasp's staff
-   * see no word of an interview (GRA-329).
-   */
-  practiceInterviewOf(person: string): {
-    startedAt: string | null;
-    completedAt: string | null;
-    progress: InterviewProgress | null;
-  } | null {
-    if (!this.#onRoster(person)) {
-      return null;
-    }
-    const state = this.#interviews().get(person);
-    return {
-      startedAt: state?.startedAt ?? null,
-      completedAt: state?.completedAt ?? null,
-      progress: this.#forSpeaker(person, this.#held(person)),
-    };
-  }
-
-  /**
    * Notes the one reminder as sent by hand, by Grasp's staff, to each of
    * `whom` whose link is out, who hasn't agreed to their interview and
    * wasn't reminded before: once, ever. Returns who it was noted for. The
@@ -7011,22 +6981,12 @@ export class Onboarding extends DurableObject<Env> {
         .map(({ id }) => id),
       links: sent,
       interviews: this.#db
-        .select({
-          state: interviewStates,
-          version: interviewSettings.version,
-          locale: interviewSettings.locale,
-        })
+        .select()
         .from(interviewStates)
-        .leftJoin(
-          interviewSettings,
-          eq(interviewSettings.person, interviewStates.person)
-        )
         .all()
-        .map(({ state, version, locale }) => ({
+        .map((state) => ({
           ...state,
           ...(countsBy.get(state.person) ?? noCounts),
-          version: version ?? null,
-          locale: locale ?? null,
         })),
     };
   }
@@ -7962,56 +7922,6 @@ export class Onboarding extends DurableObject<Env> {
       documents: shown,
     };
     return { brief, lead: leadInput?.person ?? null };
-  }
-
-  /**
-   * Every piece of work drawn again from what its people agreed to, as it
-   * would be drawn now, and kept nowhere: the Stephen Lab's drawing bench
-   * (lab.ts) draws the same agreements again and again, so two runs differ
-   * only by how the work is drawn. Its calls are the lab's, so the
-   * onboarding counts none of them.
-   */
-  async drawnAgain(): Promise<
-    { work: string; name: string; drawn: DrawnWork }[]
-  > {
-    const roster = this.#roster();
-    if (roster === null) {
-      return [];
-    }
-    const teamOf = this.#toldHere(roster);
-    const asked = this.#db.select().from(askedAbout).all();
-    const found: { work: string; name: string; drawn: DrawnWork }[] = [];
-    for (const row of this.#db.select().from(works).all()) {
-      const doers = doersOf(row.doers);
-      const agreed = Object.fromEntries(
-        agreedAbout(
-          row,
-          doers,
-          asked,
-          teamOf,
-          (id) => this.#agreedAt(id) ?? undefined
-        )
-      );
-      // As the alarm does: a lead's overview alone draws only their own work.
-      const lead = roster.teams.find(({ id }) => id === row.team)?.lead;
-      const leadOnly = Object.keys(agreed).every((id) => id === lead);
-      const leadsOwn = doers.length > 0 && doers.every((id) => id === lead);
-      if (leadOnly && !leadsOwn) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one drawing at a time, as the alarm draws them
-      const briefed = await this.#briefOf({
-        id: row.id,
-        team: row.team,
-        agreed,
-      });
-      if (typeof briefed !== "string") {
-        // oxlint-disable-next-line no-await-in-loop -- one drawing at a time
-        const drawn = await drawWork(this.env, briefed.brief, noMeter);
-        found.push({ work: row.id, name: row.name, drawn });
-      }
-    }
-    return found;
   }
 
   /**

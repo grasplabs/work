@@ -3848,12 +3848,11 @@ const agentModel = async (
   env: Env,
   fields: AgentSession,
   provenance: () => readonly string[],
-  onWait: Route["onWait"],
-  via: Via = chosenVia
+  onWait: Route["onWait"]
 ): Promise<AgentModel> => {
   const session = parseCall(sessionSchema, fields);
   // Refused up front, before the loop keeps or sends anything.
-  const { model } = await admit(env, session, via);
+  const { model } = await admit(env, session);
   return {
     model,
     stream: (_model, context, options) => {
@@ -3878,7 +3877,7 @@ const agentModel = async (
           sessionId: options?.sessionId,
           retention: options?.cacheRetention,
         },
-        via,
+        chosenVia,
         onWait
       );
       return out;
@@ -3951,17 +3950,15 @@ export const models = (env: Env) => ({
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
   /**
-   * The onboarding interview's own calls (onboarding/interview.ts,
-   * story.ts): to the models fixed for it (src/platform-ai.ts), on
-   * Grasp's key, whatever the organization chose; judged, metered and
-   * audited like any, and recorded as Grasp's `interview` feature.
+   * The onboarding interview's own calls (onboarding/interview.ts): to the
+   * model fixed for it (src/platform-ai.ts), on Grasp's key, whatever the
+   * organization chose; judged, metered and audited like any, and
+   * recorded as Grasp's `interview` feature.
    */
   interview: {
     call: async <Output = undefined>(
       call: ModelCall<Output>
     ): Promise<ModelAnswer<Output>> => await callModel(env, call, interviewVia),
-    agent: async (session: AgentSession): Promise<AgentModel> =>
-      await agentModel(env, session, () => [], undefined, interviewVia),
   },
   /** Says a line. */
   speak: async (call: SpeechCall, signal?: AbortSignal): Promise<Speech> =>

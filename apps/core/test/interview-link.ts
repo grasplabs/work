@@ -26,9 +26,7 @@ import { entraPerson, routed, signedIn, unique, whoami } from "./sign-in.ts";
 // provider with Stephen's two models, faked behind connect
 // (test/model-provider.ts).
 
-/** The model his lines are written by: Grasp's own, on its Mistral key (src/platform-ai.ts). */
-export const quick = platformAi.interview.line;
-/** The model that writes down what was said: Grasp's own too. */
+/** The model that writes down what was said: Grasp's own, on its Mistral key (src/platform-ai.ts). */
 export const careful = platformAi.interview.notes;
 
 /**

@@ -157,7 +157,7 @@ const callsFor = async (purpose: string): Promise<number> => {
 
 describe("the onboarding after a restart", { timeout: 60_000 }, () => {
   it("loses nothing of an interview whose notes a restart cut across, and keeps nothing twice once the page asks again", async () => {
-    const { link, person } = await openedFor();
+    const { link } = await openedFor();
     const asked: InterviewLine = {
       from: "stephen",
       text: "What do you do first with an invoice?",
@@ -231,7 +231,9 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       before.version,
       progressOf([asked, answer], [fact])
     );
-    const kept = await onboardingStore(env).practiceInterviewOf(person);
+    // What the page reads back when it opens their link again.
+    const { response: reopened } = await openLinkAs(link.secret, link.cookie);
+    const kept: { progress: InterviewProgress | null } = await reopened.json();
     // The notes the restart cut across are counted for what they took, once their model answered.
     await vi.waitFor(
       async () => {
@@ -244,8 +246,8 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
     expect({
       again: { noted: again.noted, facts: again.turn?.facts },
       saved: [before.saved, after.saved, twice.saved],
-      lines: kept?.progress?.lines.map(({ text }) => text),
-      facts: kept?.progress?.facts.map(({ text }) => text),
+      lines: kept.progress?.lines.map(({ text }) => text),
+      facts: kept.progress?.facts.map(({ text }) => text),
       calls: (await callsFor("interviews")) - counted,
     }).toStrictEqual({
       again: { noted: 1, facts: [checked] },

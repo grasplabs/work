@@ -134,17 +134,6 @@ export const adminInterviewSchema = z.object({
   feedback: z.string().max(interviewFeedbackLimit).nullable().optional(),
   typed: z.boolean(),
   interviewer: interviewerSchema.nullable(),
-  /**
-   * Which Stephen held its last turn: one name for every text of a release
-   * (`stephenVersion` in core's onboarding/lab-marks.ts). Null before core
-   * kept it; missing from a core older than this field (expand, then contract).
-   */
-  version: z.string().max(64).nullable().optional(),
-  /**
-   * The language its last turn was held in. Null before a turn ran; missing
-   * from a core older than this field (expand, then contract).
-   */
-  locale: z.string().max(16).nullable().optional(),
 });
 export type AdminInterview = z.output<typeof adminInterviewSchema>;
 
