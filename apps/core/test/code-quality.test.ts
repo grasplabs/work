@@ -1,11 +1,13 @@
-import { startUltracite } from "@grasp-os/compiler";
+import { lintKey, startUltracite } from "@grasp-os/compiler";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { readLints } from "../src/build-cache.ts";
-import { draftLintBuild } from "../src/save-builds.ts";
+import { draftLint, GateStore } from "../src/app-gate.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
 // App code held to Ultracite, in the isolate of its own, by oxlint and
@@ -409,6 +411,35 @@ export const isNumber = (value: unknown, extra: unknown): extra is number =>
   });
 });
 
+/**
+ * The lint of `files`, a draft of App `app`, as its gate lints it, with
+ * what the App's object keeps of earlier lints (app-gate.ts).
+ */
+const draftLintBuild = async (
+  lintEnv: Env,
+  { app, files }: { app: AppId; version: number; files: Record<string, string> }
+) =>
+  await runInDurableObject(
+    appPreview(env, app),
+    async (_object, state) =>
+      await draftLint(lintEnv, new GateStore(state), { app, version: 0, files })
+  );
+
+/** How many of `files`' lints App `app`'s object keeps. */
+const lintsKept = async (
+  app: AppId,
+  files: Record<string, string>
+): Promise<number> => {
+  const keys = await Promise.all(
+    Object.entries(files).map(async ([path, text]) => await lintKey(path, text))
+  );
+  return await runInDurableObject(
+    appPreview(env, app),
+    (_object, state) =>
+      Object.keys(new GateStore(state).records("lint", keys)).length
+  );
+};
+
 /** `count` files of an App, each with one finding (`eqeqeq`) and its own text. */
 const manyFiles = (count: number): Record<string, string> =>
   Object.fromEntries(
@@ -543,13 +574,8 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
       "src/components/sum.ts": `export const sum = (a: number, b: number) => a + b;\n// ${crypto.randomUUID()}\n`,
     };
     const first = await draftLintBuild(env, { app, version: 0, files });
-    // Each file's lint kept, in the background.
-    await vi.waitFor(
-      async () => {
-        expect(Object.keys(await readLints(env, files))).toHaveLength(2);
-      },
-      { timeout: 10_000, interval: 50 }
-    );
+    // Each file's lint kept as it answered.
+    const kept = await lintsKept(app, files);
 
     // The lint can't start now: what was linted is kept, a new file isn't.
     const { LOADER: loader } = env;
@@ -563,7 +589,7 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
       load: (code) => loader.load(code),
     };
     try {
-      const kept = await draftLintBuild(env, { app, version: 0, files });
+      const again = await draftLintBuild(env, { app, version: 0, files });
       const changed = await draftLintBuild(env, {
         app,
         version: 0,
@@ -571,11 +597,13 @@ describe("a draft's lint", { timeout: 120_000 }, () => {
       });
       expect({
         first: [first.status, first.diagnostics.map(({ rule }) => rule)],
-        kept: [kept.status, kept.diagnostics.map(({ rule }) => rule)],
+        kept,
+        again: [again.status, again.diagnostics.map(({ rule }) => rule)],
         changed: changed.status,
       }).toStrictEqual({
         first: ["failed", ["eqeqeq"]],
-        kept: ["failed", ["eqeqeq"]],
+        kept: 2,
+        again: ["failed", ["eqeqeq"]],
         changed: "error",
       });
     } finally {

@@ -23,7 +23,6 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { withPageReferences } from "../src/page-references.ts";
@@ -50,6 +49,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { withDraftReferences } from "./draft-references.ts";
 import {
   contractOf,
   controlCommand,

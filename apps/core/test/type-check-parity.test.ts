@@ -8,8 +8,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loadBuiltinRelease } from "../src/builtins.ts";
-import { inspectDraft, withDraftReferences } from "../src/draft-references.ts";
+import { inspectDraft } from "../src/draft-references.ts";
 import { buildPages, checkAppCode } from "../src/pages.ts";
+import { withDraftReferences } from "./draft-references.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
 // hold the checker to what the platform's previous one (TypeScript 6's

@@ -823,6 +823,11 @@ export class DraftStore {
     return this.#state();
   }
 
+  /** The draft as its builders see it, as stored now, with no fence (`stored`). */
+  storedMeta(): DraftMeta {
+    return this.#meta();
+  }
+
   /**
    * What checkpoint `number` held, as its kind builds it: its base,
    * revision, own definition and changes (`draft.checkpoint_not_found`

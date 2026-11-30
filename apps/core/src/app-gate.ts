@@ -1,0 +1,558 @@
+import {
+  buildFiles,
+  isDesignRule,
+  isGeneratedPath,
+  isLintedCode,
+  lintKey,
+  lintRecordOf,
+} from "@grasp-os/compiler";
+import type { Diagnostic } from "@grasp-os/compiler";
+import { symbolicModules } from "@grasp-os/runtime/host";
+import type { SavedBuild } from "@grasp-os/shared/apps";
+import type { AppId } from "@grasp-os/shared/ids";
+import { pageErrors } from "@grasp-os/shared/pages";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/durable-sqlite";
+import { z } from "zod";
+
+import { generatedPaths } from "./app-definition.ts";
+import { appKind } from "./apps.ts";
+import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
+import { countStages, timedStage } from "./build-stages.ts";
+import migrations from "./db/app-builds/migrations/migrations.js";
+import { buildRecords, gateResults } from "./db/app-builds/schema.ts";
+import { migrateOnWake } from "./db/migrate.ts";
+import { pageModulesOf, withReferencesText } from "./draft-references.ts";
+import { draftReferences } from "./draft-runs.ts";
+import type { Sealer } from "./draft-runs.ts";
+import { sealedBy } from "./draft-seals.ts";
+import type { DraftState } from "./draft-store.ts";
+import { filesOf } from "./drafts.ts";
+import { compiledPreview, framedPages } from "./pages.ts";
+import type { BuiltPage, PreviewRecords } from "./pages.ts";
+import { platformRunner } from "./platform-sandbox.ts";
+import { buildFailed, stagedPreview } from "./preview-build.ts";
+import { draftServerBuild, savedBuild } from "./save-builds.ts";
+
+// The one gate every change of an App's draft passes before its preview
+// shows it (draft-storage design §4.1), built in the App's own object
+// (app-preview.ts), once per change: the draft's pages compiled, with
+// every gate the compiler holds them to (imports, the design system's
+// checks, the React Compiler), and type-checked whole; its server code
+// type-checked as its seal holds it (`draftServerBuild`); and Ultracite's
+// lint of the TypeScript it changes, whose every error left blocks. Every finding is
+// answered at once, none hiding another (agent-builds.ts
+// `writtenDiagnostics`). The draft's frame takes a build only once it
+// passed: a refused change leaves the last good build running, and the
+// change itself is never refused, as it was written before the gate ran.
+//
+// What it made is kept in the App's object, beside the draft, and
+// nowhere else: each module's transform and each file's lint, exactly the
+// set the latest gate used, so the next gate compiles and lints only what
+// changed; and its verdict of the draft's newest revision it built, which
+// the write that made it, the turn's check and publishing look up rather
+// than build again. A verdict the gate couldn't reach (a build that
+// couldn't run, or didn't answer in time) is never kept: the next to ask
+// builds again. Only core's code writes an object's storage, so nothing
+// kept here carries a MAC.
+
+/** A gate's builds of a draft: its pages, its server code and its lint. */
+export interface GateBuilds {
+  pages: SavedBuild;
+  server: SavedBuild;
+  lint: SavedBuild;
+}
+
+/**
+ * The gate's verdict: every build passed; one found what to fix
+ * (`refused`); or none found anything, but one couldn't run
+ * (`unchecked`), which says nothing of the draft.
+ */
+export type GateVerdict = "passed" | "refused" | "unchecked";
+
+/**
+ * What a gate answers of the draft at `revision`: its verdict and every
+ * build's findings; `superseded` once a newer revision was written before
+ * it built, by whom, never with that revision's findings; `pending` while
+ * its build outlasts the build wait (pages.ts `buildWaitMs`), to look up
+ * again.
+ */
+export type GateAnswer =
+  | { revision: number; outcome: GateVerdict; builds: GateBuilds }
+  | {
+      revision: number;
+      outcome: "superseded";
+      by: { revision: number; personId: string | null };
+    }
+  | { revision: number; outcome: "pending" };
+
+/**
+ * Whether a build lets a draft through: it built, or had nothing to, and
+ * never against stand-ins for references its server code didn't generate
+ * (`standIn`): pages checked against those accept any call.
+ */
+export const buildPassed = ({ status, standIn }: SavedBuild): boolean =>
+  (status === "ok" || status === "none") && standIn !== true;
+
+/** The gate's verdict of `builds`. */
+const verdictOf = (builds: GateBuilds): GateVerdict => {
+  const all = [builds.pages, builds.server, builds.lint];
+  if (all.every((build) => buildPassed(build))) {
+    return "passed";
+  }
+  return all.some(({ status }) => status === "failed")
+    ? "refused"
+    : "unchecked";
+};
+
+/** Most errors a refusal names to a frame, as a build's details do. */
+const maxNamed = 50;
+
+/**
+ * Why a refused draft's frame keeps its last good build
+ * (`page.build_failed`), with the errors its builds found, each where it
+ * is: what the frame says of the change being fixed.
+ */
+export const refusalOf = (builds: GateBuilds): Error =>
+  pageErrors.create("page.build_failed", {
+    version: null,
+    diagnostics: [builds.pages, builds.server, builds.lint]
+      .flatMap(({ diagnostics }) =>
+        diagnostics.filter(({ severity }) => severity === "error")
+      )
+      .slice(0, maxNamed)
+      .map(({ file, line, category, message }) => ({
+        file,
+        line,
+        category,
+        message,
+      })),
+  });
+
+const encoder = new TextEncoder();
+
+/** The bytes of `texts` together, for the gate's line. */
+const bytesOf = (texts: Iterable<string>): number => {
+  let bytes = 0;
+  for (const text of texts) {
+    bytes += encoder.encode(text).byteLength;
+  }
+  return bytes;
+};
+
+/**
+ * What the gate keeps in the App's object (db/app-builds): its records,
+ * the set the latest gate used of each kind, and its verdict of the
+ * newest revision it built. Migrated on its own (`migrateOnWake`'s
+ * ledger), beside the draft's store.
+ */
+export class GateStore {
+  readonly #ctx: DurableObjectState;
+  readonly #db;
+
+  constructor(ctx: DurableObjectState) {
+    migrateOnWake(ctx, migrations, "_app_builds_migrations");
+    this.#ctx = ctx;
+    this.#db = drizzle(ctx.storage);
+  }
+
+  /** Its module records as a draft's pages build reuses and keeps them (pages.ts). */
+  previewRecords(): PreviewRecords {
+    return {
+      reused: (keys) => this.records("module", keys),
+      keep: (keys, made) => {
+        this.keep("module", made, keys);
+      },
+    };
+  }
+
+  /** The records of `kind` kept under `keys`, by key, as their JSON text. */
+  records(
+    kind: "module" | "lint",
+    keys: readonly string[]
+  ): Record<string, string> {
+    const wanted = new Set(keys);
+    const found: Record<string, string> = {};
+    for (const { key, text } of this.#db
+      .select({ key: buildRecords.key, text: buildRecords.text })
+      .from(buildRecords)
+      .where(eq(buildRecords.kind, kind))
+      .all()) {
+      if (wanted.has(key)) {
+        found[key] = text;
+      }
+    }
+    countStages({
+      [`${kind}RecordsRead`]: Object.keys(found).length,
+      [`${kind}RecordsReadBytes`]: bytesOf(Object.values(found)),
+    });
+    return found;
+  }
+
+  /**
+   * Keeps `made`, records of `kind` by key, and, given `used`, lets go of
+   * every record of that kind under another key: the set a gate used.
+   */
+  keep(
+    kind: "module" | "lint",
+    made: Readonly<Record<string, string>>,
+    used?: readonly string[]
+  ): void {
+    this.#ctx.storage.transactionSync(() => {
+      for (const [key, text] of Object.entries(made)) {
+        this.#db
+          .insert(buildRecords)
+          .values({ key, kind, text })
+          .onConflictDoUpdate({ target: buildRecords.key, set: { kind, text } })
+          .run();
+      }
+      if (used !== undefined) {
+        const kept = new Set(used);
+        for (const { key } of this.#db
+          .select({ key: buildRecords.key })
+          .from(buildRecords)
+          .where(eq(buildRecords.kind, kind))
+          .all()) {
+          if (!kept.has(key)) {
+            this.#db
+              .delete(buildRecords)
+              .where(eq(buildRecords.key, key))
+              .run();
+          }
+        }
+      }
+    });
+    countStages({
+      [`${kind}RecordsWritten`]: Object.keys(made).length,
+      [`${kind}RecordsWrittenBytes`]: bytesOf(Object.values(made)),
+    });
+  }
+
+  /**
+   * The verdict kept of the draft at `revision`, by the toolchain now
+   * (`sealedBy`), over `base` when given: one of another base (the
+   * version a never-written draft reads as moved) is none.
+   */
+  verdict(
+    revision: number,
+    base?: number | null
+  ): Extract<GateAnswer, { builds: GateBuilds }> | undefined {
+    const row = this.#db
+      .select()
+      .from(gateResults)
+      .where(eq(gateResults.revision, revision))
+      .get();
+    if (
+      row === undefined ||
+      row.toolchain !== sealedBy ||
+      (base !== undefined && row.base !== base)
+    ) {
+      return undefined;
+    }
+    return { revision, outcome: row.outcome, builds: row.builds };
+  }
+
+  /** Keeps the verdict of the draft at `revision` over `base`, the only one kept. */
+  keepVerdict(
+    revision: number,
+    base: number | null,
+    outcome: "passed" | "refused",
+    builds: GateBuilds
+  ): void {
+    this.#ctx.storage.transactionSync(() => {
+      this.#db.delete(gateResults).run();
+      this.#db
+        .insert(gateResults)
+        .values({ revision, base, toolchain: sealedBy, outcome, builds })
+        .run();
+    });
+  }
+
+  /**
+   * Forgets every verdict: what decides one changed under the same
+   * revision (the App's approved packages), so the draft is built again.
+   */
+  dropVerdicts(): void {
+    this.#db.delete(gateResults).run();
+  }
+
+  /** Erases everything the gate kept: the App went. */
+  erase(): void {
+    this.#ctx.storage.transactionSync(() => {
+      this.#db.delete(buildRecords).run();
+      this.#db.delete(gateResults).run();
+    });
+  }
+}
+
+/**
+ * The files Ultracite's rules read (`lint`): the App's TypeScript, but its
+ * declarations, what core generates, and the config and schema its
+ * definition generates (app-definition.ts), which no one edits.
+ */
+const lintedFiles = (files: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(files).filter(
+      ([path]) =>
+        isLintedCode(path) &&
+        !isGeneratedPath(path) &&
+        !generatedPaths.has(path)
+    )
+  );
+
+const diagnosticSchema = z.object({
+  file: z.string().optional(),
+  line: z.number().optional(),
+  column: z.number().optional(),
+  rule: z.string(),
+  severity: z.enum(["error", "warning"]),
+  message: z.string(),
+  fix: z.string().optional(),
+});
+
+/** What Ultracite's `lint` answers: each file's diagnostics, by path. */
+const lintedSchema = z.record(z.string(), z.array(diagnosticSchema));
+
+/**
+ * What a file whose lint stopped at the isolate's bounds by itself, in a
+ * fresh isolate too (`run`'s `once`), says: an error, so a draft never
+ * passes unlinted. Never kept: a later lint tries it again.
+ */
+const unlinted = (file: string): Diagnostic => ({
+  file,
+  rule: "lint",
+  severity: "error",
+  message:
+    "Ultracite's lint stopped at its isolate's limits on this file alone: split it into smaller files.",
+});
+
+/**
+ * What Ultracite's rules say of a draft's TypeScript (Ultracite's
+ * `lint`), in an isolate of its own, beside the gate's other builds. Each
+ * file's lint is kept in the App's object under the key of its content
+ * (`lintKey`), so a gate lints only the files that changed. The files it
+ * lacks go a batch at a time (`ultraciteBatch`), each batch's results
+ * kept as it answers, so a lint stopped part way resumes where it
+ * stopped; a batch stopped at a bound is split (`callSplitting`). Failed
+ * while any of its errors is left; its warnings stay warnings. Never
+ * throws (`savedBuild`).
+ */
+export const draftLint = async (
+  env: Env,
+  store: Pick<GateStore, "records" | "keep">,
+  source: { app: AppId; version: number; files: Record<string, string> }
+): Promise<SavedBuild> => {
+  const built = await savedBuild(
+    "lint",
+    source,
+    lintedFiles,
+    async () => {
+      const files = lintedFiles(source.files);
+      const keyed = await Promise.all(
+        Object.entries(files).map(
+          async ([path, text]) => [path, await lintKey(path, text)] as const
+        )
+      );
+      const keys = keyed.map(([, key]) => key);
+      const kept: Record<string, Diagnostic[]> = {};
+      const records = store.records("lint", keys);
+      for (const [path, key] of keyed) {
+        const text = records[key];
+        const record =
+          text === undefined ? undefined : lintRecordOf(JSON.parse(text), path);
+        if (record !== undefined) {
+          kept[path] = record.diagnostics;
+        }
+      }
+      const missing = Object.entries(files).filter(
+        ([path]) => !Object.hasOwn(kept, path)
+      );
+      const linted: Record<string, Diagnostic[]> = {};
+      const keyOf = new Map(keyed);
+      const runner = platformRunner(env, source.app);
+      for (const batch of batchesOf(missing, ultraciteBatch)) {
+        // oxlint-disable-next-line no-await-in-loop -- one call at a time, each within its bounds
+        const stopped = await callSplitting(batch, async (part) => {
+          const found = lintedSchema.parse(
+            await runner.run("ultracite", "lint", [part], { once: true })
+          );
+          store.keep(
+            "lint",
+            Object.fromEntries(
+              Object.entries(found).flatMap(([path, diagnostics]) => {
+                const key = keyOf.get(path);
+                return key === undefined
+                  ? []
+                  : [[key, JSON.stringify({ path, diagnostics })]];
+              })
+            )
+          );
+          Object.assign(linted, found);
+        });
+        // A stop of the load's (a deadline, a crash) is thrown, not split:
+        // this lint couldn't run, and a later one tries it again.
+        for (const file of stopped) {
+          linted[file] = [unlinted(file)];
+        }
+      }
+      store.keep("lint", {}, keys);
+      const diagnostics = Object.keys(files)
+        .toSorted()
+        .flatMap((path) => kept[path] ?? linted[path] ?? []);
+      return {
+        ok: diagnostics.every(({ severity }) => severity !== "error"),
+        diagnostics,
+      };
+    },
+    env
+  );
+  return {
+    ...built,
+    diagnostics: built.diagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      category: isDesignRule(diagnostic.rule ?? "")
+        ? ("design-system" as const)
+        : ("code" as const),
+    })),
+  };
+};
+
+/** The draft's pages staged for its frames, once they compiled. */
+export interface GateFrame {
+  page: BuiltPage;
+  /** Its frame's artifact (page-frame.ts `previewFrame`). */
+  artifact: string;
+  /** Staged now, as no build before had staged it (`stageFrame`). */
+  staged: boolean;
+}
+
+/**
+ * The pages of `draft` (its `files`, by path) through the gate: built
+ * against the references the release its calls run on generates (its
+ * seal, `draftReferences`), reusing the module records `store` keeps;
+ * staged for its frame while their type check runs, once they compiled.
+ * While its server code doesn't seal, its pages are checked against the
+ * stand-ins inspection loads (`symbolicModules`), typed permissively, and
+ * never pass (`standIn`): the server build names the one reason, and a
+ * page is checked for everything else rather than failing on each import
+ * of `@server/_generated/api`.
+ */
+const gatePages = async (
+  env: Env,
+  store: GateStore,
+  draft: DraftState,
+  source: { app: AppId; version: number; files: Record<string, string> },
+  sealer: Sealer
+): Promise<{ pages: SavedBuild; frame?: GateFrame }> => {
+  const { app } = source;
+  let frame: GateFrame | undefined;
+  const pages = await savedBuild(
+    "pages",
+    source,
+    buildFiles,
+    async () => {
+      let standIn = false;
+      let unread: Error | undefined;
+      const withReferences = await withReferencesText(
+        source.files,
+        async () => {
+          try {
+            const references = await timedStage(
+              "sealMs",
+              async () => await draftReferences(env, app, draft, sealer)
+            );
+            return references ?? undefined;
+          } catch (error) {
+            if (buildFailed(error)) {
+              standIn = true;
+            } else {
+              // The seal couldn't be had now (the sandbox away, its wait
+              // passed): no verdict on the pages, which build again.
+              unread =
+                error instanceof Error ? error : new Error(String(error));
+            }
+            return pageModulesOf(symbolicModules());
+          }
+        }
+      );
+      if (unread !== undefined) {
+        throw unread;
+      }
+      const compiled = await compiledPreview(
+        env,
+        app,
+        withReferences,
+        store.previewRecords()
+      );
+      const { built } = compiled;
+      const [checked] = await Promise.all([
+        compiled.check(),
+        built.ok && !standIn
+          ? timedStage("stageMs", async () => {
+              const page = await framedPages(env, built, "preview");
+              const { artifact, staged } = await stagedPreview(env, app, page, {
+                updates: true,
+              });
+              frame = { page, artifact, staged };
+            })
+          : undefined,
+      ]);
+      return standIn ? { ...checked, standIn: true as const } : checked;
+    },
+    env
+  );
+  return frame === undefined ? { pages } : { pages, frame };
+};
+
+/** What one gate made of a draft: its verdict, its builds, and its frame. */
+export interface GateRun {
+  outcome: GateVerdict;
+  builds: GateBuilds;
+  /** The pages staged for its frame, once they compiled on real references. */
+  frame?: GateFrame;
+}
+
+/**
+ * The gate of `draft`, App `app`'s draft at one revision (or the version
+ * it shows while it changes nothing): its pages, its server code and its
+ * lint at once, each stage timed on the line of the build under way
+ * (build-stages.ts). Its seals are `sealer`'s. Throws only what isn't a
+ * build's own (the draft unread); a build that couldn't run is in its
+ * verdict.
+ */
+export const gate = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState,
+  store: GateStore,
+  sealer: Sealer
+): Promise<GateRun> => {
+  const files = Object.fromEntries(
+    await timedStage(
+      "draftMs",
+      async () => await filesOf(env, appKind, app, draft)
+    )
+  );
+  const source = { app, version: draft.base ?? 0, files };
+  // Linted: what the draft changes over its base, which was published
+  // through this gate, or was the App's first.
+  const changed = {
+    ...source,
+    files: Object.fromEntries(
+      Object.entries(files).filter(
+        ([path]) => draft.changes[path] !== undefined
+      )
+    ),
+  };
+  const [{ pages, frame }, server, lint] = await Promise.all([
+    gatePages(env, store, draft, source, sealer),
+    timedStage("serverMs", async () => await draftServerBuild(env, source)),
+    timedStage("lintMs", async () => await draftLint(env, store, changed)),
+  ]);
+  const builds = { pages, server, lint };
+  return {
+    outcome: verdictOf(builds),
+    builds,
+    ...(frame === undefined ? {} : { frame }),
+  };
+};

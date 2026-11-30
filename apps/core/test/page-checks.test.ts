@@ -441,10 +441,11 @@ export const Route = createFileRoute("/writer")({ component: Writer });
 });
 
 // The design system's checks of a page's classes, in its build's Tailwind
-// step (packages/compiler/src/classes.ts): they fail the checked builds,
-// as the type check does, never the preview's frame.
+// step (packages/compiler/src/classes.ts): they fail every build, as the
+// type check does, a preview's too, which its gate then refuses to show
+// (app-gate.ts).
 describe("the design system's class checks", { timeout: 60_000 }, () => {
-  it("fails the checked builds of a restyled kit component, never the preview's frame", async () => {
+  it("fails every build of a restyled kit component, a preview's too", async () => {
     const files = app(
       withLine(
         `<Button size="sm">`,
@@ -452,23 +453,20 @@ describe("the design system's class checks", { timeout: 60_000 }, () => {
       )
     );
 
-    const [built, checked, framed] = await Promise.all([
+    const [built, preview] = await Promise.all([
       buildPages(env, files, "app-test"),
       buildPages(env, files, "app-test", { profile: "preview" }),
-      buildPages(env, files, "app-test", { profile: "preview", checks: false }),
     ]);
 
     expect({
       built: built.ok,
-      checked: checked.ok,
-      framed: framed.ok,
+      preview: preview.ok,
       found: built.diagnostics
         .filter(({ rule }) => isDesignRule(rule))
         .map(({ file, rule }) => `${file} ${rule}`),
     }).toStrictEqual({
       built: false,
-      checked: false,
-      framed: true,
+      preview: false,
       found: ["src/routes/index.tsx design/no-restyle"],
     });
   });

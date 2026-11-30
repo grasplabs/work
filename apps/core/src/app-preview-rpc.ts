@@ -1,7 +1,6 @@
 import { appDataErrors } from "@grasp-os/shared/app-data";
 import type { AppDataPage, AppDataTable } from "@grasp-os/shared/app-data";
 import type { AppPreviewApi } from "@grasp-os/shared/app-review";
-import { appErrors } from "@grasp-os/shared/apps";
 import { previewShownSchema, readOnlyRevision } from "@grasp-os/shared/chat";
 import type {
   PreviewAt,
@@ -11,7 +10,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import {
   pageErrors,
   pageHrefSchema,
@@ -39,13 +38,7 @@ import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
 import { frameAccess, updatingFrameAccess } from "./page-frame.ts";
-import {
-  draftPreview,
-  previewBuild,
-  stageClock,
-  stagedPreview,
-} from "./preview-build.ts";
-import { previewResultFormat } from "./preview-results.ts";
+import { previewBuild, stagedPreview } from "./preview-build.ts";
 import type { PreviewResult } from "./preview-results.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -91,48 +84,6 @@ const updateOf = (
     }
   }
   return { app, refresh };
-};
-
-/**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY: delete this function and
- * `builtHereWhileObjectsUpdate`, and their uses in `#opened` and
- * `#prepared`, in the release after the one that added
- * `AppPreview.opened` and `AppPreview.prepared`, once that runs on every
- * organisation.
- *
- * For the 15 minutes a deploy takes to reach every object, a Worker of
- * this release may reach an `AppPreview` of the release before, which
- * builds nothing (workerd's refusal of a method an object lacks): the
- * draft is then built here, as that release built it, kept nowhere. Any
- * other failure is the object's to answer.
- */
-const lacks = (error: unknown, method: "opened" | "prepared"): boolean =>
-  error instanceof Error &&
-  error.message ===
-    `The RPC receiver does not implement the method "${method}".`;
-
-/** See `lacks`: the draft's preview built in this request, as the release before did. */
-const builtHereWhileObjectsUpdate = async (
-  env: Env,
-  id: AppId,
-  error: unknown
-): Promise<PreviewResult & { failed?: unknown }> => {
-  log.warn("preview.built_here", { appId: id, ...errorFields(error) });
-  const preview = appPreview(env, id);
-  const { staged: _staged, ...built } = await draftPreview(
-    env,
-    id,
-    {
-      shown: async (fallback) => await preview.draft({ fallback }),
-      keepReferences: async (references) => {
-        await preview.keepReferences(references);
-      },
-      referencesKept: async () => await preview.referencesKept(),
-      keepsLast: false,
-    },
-    stageClock().timed
-  );
-  return { ...built, format: previewResultFormat, toolchain: "" };
 };
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
@@ -288,49 +239,12 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
 
   /** What App `id`'s preview object opens on (`AppPreview.opened`). */
   async #opened(id: AppId): Promise<PreviewOpened> {
-    try {
-      return await this.#previewOf(id).opened();
-    } catch (error) {
-      if (!lacks(error, "opened")) {
-        throw error;
-      }
-      const { failed, ...result } = await builtHereWhileObjectsUpdate(
-        this.#env,
-        id,
-        error
-      );
-      return {
-        result,
-        state: failed === undefined ? "current" : "fixing",
-        waited: true,
-      };
-    }
+    return await this.#previewOf(id).opened();
   }
 
   /** The build of App `id`'s draft at `revision` (`AppPreview.prepared`). */
   async #prepared(id: AppId, revision: number): Promise<PreviewResult> {
-    try {
-      return await this.#previewOf(id).prepared(revision);
-    } catch (error) {
-      if (!lacks(error, "prepared")) {
-        throw error;
-      }
-      const { failed, ...built } = await builtHereWhileObjectsUpdate(
-        this.#env,
-        id,
-        error
-      );
-      if (built.revision !== revision) {
-        throw appErrors.create("app.preview_outdated");
-      }
-      // Its pages don't build: the frame keeps what it shows, and hears why.
-      if (failed !== undefined) {
-        throw failed instanceof Error
-          ? failed
-          : new Error("The draft's pages don't build.");
-      }
-      return built;
-    }
+    return await this.#previewOf(id).prepared(revision);
   }
 
   /**
@@ -400,10 +314,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     const draft = await this.#readOnlyDraft(id, asked);
     const built = await previewBuild(this.#env, id, {
       files: await filesOf(this.#env, appKind, id, draft),
-      references: async () => ({
-        references: await draftReferences(this.#env, id, draft),
-        serverUnbuilt: false,
-      }),
+      references: async () => await draftReferences(this.#env, id, draft),
     });
     const { artifact, staged } = await stagedPreview(this.#env, id, built, {
       updates: false,

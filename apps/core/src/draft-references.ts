@@ -8,7 +8,6 @@ import {
   ownFiles,
   generatedPaths,
   generateModules,
-  symbolicModules,
 } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -154,11 +153,8 @@ export type DraftInspection =
 /**
  * Inspects the server code of `files` once (`filesManifest`, without
  * whatever they hold under `.grasp/`, which is the host's to generate).
- * A draft's pages and its server check read the same inspection
- * (agent-builds.ts, `checkFiles`), so they can never disagree on whether
- * the server code registered: a sandbox ending one of two inspections
- * would otherwise check the pages against stand-ins while the server
- * passed. Throws what isn't an expected error.
+ * What a draft's server check reads (save-builds.ts `draftServerBuild`).
+ * Throws what isn't an expected error.
  */
 export const inspectDraft = async (
   env: Env,
@@ -177,45 +173,4 @@ export const inspectDraft = async (
     }
     throw error;
   }
-};
-
-/**
- * `files` as saved or drafted, for `app`, with the references their own
- * server code generates, from `inspection` (`inspectDraft`, run only when
- * a page imports them): never read from a sealed release, which may hold
- * other code.
- *
- * While that server code doesn't build or register (an expected error),
- * its pages import the symbolic stand-ins inspection loads, the
- * references and the records typed permissively (`symbolicModules`), and
- * `standIn` says so: the server build names the one reason, and a page
- * is checked for everything else rather than failing on each import of
- * `@server/_generated/api`. Checked against stand-ins, a page is never
- * passed (agent-builds.ts, `buildPassed`).
- */
-export const withDraftReferences = async (
-  env: Env,
-  app: AppId,
-  files: Record<string, string>,
-  /** Its build profile: `preview` for an App's draft. */
-  options?: BuildOptions,
-  inspection: () => Promise<DraftInspection> = async () =>
-    await inspectDraft(env, app, files, options)
-): Promise<{ files: Record<string, string>; standIn: boolean }> => {
-  let standIn = false;
-  const withReferences = await withReferencesText(files, async () => {
-    const inspected = await inspection();
-    if ("manifest" in inspected) {
-      try {
-        return await referencesOf(inspected.manifest, files);
-      } catch (error) {
-        if (!isExpectedError(error)) {
-          throw error;
-        }
-      }
-    }
-    standIn = true;
-    return pageModulesOf(symbolicModules());
-  });
-  return { files: withReferences, standIn };
 };

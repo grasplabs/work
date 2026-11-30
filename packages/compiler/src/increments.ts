@@ -78,8 +78,9 @@ export interface IncrementalBuild<Build> {
 }
 
 /**
- * What a build is handed of earlier ones, as it came: records by key, each
- * checked where it is used (`moduleRecordOf`).
+ * What a build is handed of earlier ones, as it came: records by key (each
+ * its JSON text, as core keeps it), each parsed and checked where it is
+ * used (`moduleRecordOf`).
  */
 export interface Handed {
   modules: Readonly<Record<string, unknown>>;

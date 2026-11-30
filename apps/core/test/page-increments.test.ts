@@ -1,19 +1,22 @@
 import { buildFiles, pageIncrementKeys } from "@grasp-os/compiler";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { buildCachePrefix, cacheKeyOf } from "../src/build-cache.ts";
-import { buildPages } from "../src/pages.ts";
+import { GateStore } from "../src/app-gate.ts";
+import { appPreview } from "../src/durable-objects.ts";
+import { compiledPreview } from "../src/pages.ts";
 
-// What a pages build reuses of earlier ones (GRA-958, build-cache.ts and
-// the compiler's increments.ts): each module's transform, kept as whole
-// builds are; the type check reads every file each build. From its
-// threat model: a build that reuses what doesn't stand for its files (a
-// stale transform, a file whose import changed shape passed), a record
-// core didn't keep or one kept under another file's key, a preview's
-// transform served to production, and an incremental build that differs
-// from one from nothing. A build keeps its records in the background, so
-// a test that reuses them waits for them to land (`modulesKept`).
+// What a draft's pages build reuses of earlier ones (GRA-958, app-gate.ts
+// and the compiler's increments.ts): each module's transform, kept in the
+// App's object, exactly the set the latest build used; the type check
+// reads every file each build. From its threat model: a build that reuses
+// what doesn't stand for its files (a stale transform, a file whose import
+// changed shape passed), a record kept under another file's key or whose
+// bytes changed, and an incremental build that differs from one from
+// nothing.
 
 /** Files of this test's own, so nothing else built them: a page and two components. */
 const appFiles = (badge = "New", tag = crypto.randomUUID()) => ({
@@ -64,85 +67,44 @@ const metricsOf = async (build: () => Promise<unknown>) => {
   }
 };
 
-/** Every entry of the cache, by key, with its text. */
-const entries = async (): Promise<Map<string, string>> => {
-  const found = new Map<string, string>();
-  let cursor: string | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const listed = await env.FILES.list({ prefix: buildCachePrefix, cursor });
-    for (const { key } of listed.objects) {
-      // oxlint-disable-next-line no-await-in-loop -- read in turn
-      const object = await env.FILES.get(key);
-      // oxlint-disable-next-line no-await-in-loop -- read in turn
-      found.set(key, (await object?.text()) ?? "");
-    }
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor !== undefined);
-  return found;
-};
-
-/** An entry's text, parsed as an object: none for text that isn't JSON (forged here). */
-const fieldsOf = (text: string): Record<string, unknown> => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return {};
-  }
-  return typeof parsed === "object" && parsed !== null
-    ? Object.fromEntries(Object.entries(parsed))
-    : {};
-};
-
-/** Deletes the cache's whole builds (each says whether it is `ok`), or every entry. */
-const forget = async (what: "builds" | "all"): Promise<void> => {
-  const keys = [...(await entries())]
-    .filter(([, text]) => what === "all" || "ok" in fieldsOf(text))
-    .map(([key]) => key);
-  if (keys.length > 0) {
-    await env.FILES.delete(keys);
-  }
-};
+/** A new App's ID: one whose object keeps nothing yet. */
+const newApp = (): AppId => appIdSchema.parse(crypto.randomUUID());
 
 /**
- * Resolves once R2 holds the record of every module of `files`' first
- * pages build, which it keeps in the background (build-cache.ts).
+ * `files`' pages built for App `app`'s preview as its gate builds them,
+ * with the records its object keeps, type-checked.
  */
-const modulesKept = async (files: Record<string, string>): Promise<void> => {
-  const keys = await pageIncrementKeys(buildFiles(files), false);
-  const kept = await Promise.all(
-    Object.values(keys.modules).map(
-      async (key) => await cacheKeyOf("module", [key])
-    )
-  );
-  await vi.waitFor(
-    async () => {
-      for (const key of kept) {
-        // oxlint-disable-next-line no-await-in-loop -- few records, read in turn
-        await expect(env.FILES.head(key)).resolves.not.toBeNull();
-      }
-    },
-    { timeout: 10_000, interval: 50 }
-  );
+const gated = async (app: AppId, files: Record<string, string>) =>
+  await runInDurableObject(appPreview(env, app), async (_object, state) => {
+    const compiled = await compiledPreview(
+      env,
+      app,
+      files,
+      new GateStore(state).previewRecords()
+    );
+    return await compiled.check();
+  });
+
+/** A build of `files` from nothing: an App whose object keeps no record. */
+const fromNothing = async (files: Record<string, string>) =>
+  await gated(newApp(), files);
+
+/** The key of the transform of each of `files`' modules, by path, as a preview's build gives them. */
+const keysOf = async (
+  files: Record<string, string>
+): Promise<Record<string, string>> => {
+  const { modules } = await pageIncrementKeys(buildFiles(files), true);
+  return modules;
 };
 
-/** A build of `files` from nothing: no whole build, no part of one kept. */
-const fromNothing = async (files: Record<string, string>) => {
-  await forget("all");
-  return await buildPages(env, files, "app-test");
-};
-
-/** The key and text of the module record of `path`'s transform, as this test (`tag`) made it. */
-const moduleRecordKeys = async (path: string, tag: string) =>
-  [...(await entries())]
-    .filter(
-      ([, text]) =>
-        fieldsOf(text).path === path &&
-        "code" in fieldsOf(text) &&
-        text.includes(tag)
-    )
-    .map(([key, text]) => ({ key, text }));
+/** The records App `app`'s object keeps under `keys`, by key. */
+const recordsOf = async (
+  app: AppId,
+  keys: readonly string[]
+): Promise<Record<string, string>> =>
+  await runInDurableObject(appPreview(env, app), (_object, state) =>
+    new GateStore(state).records("module", keys)
+  );
 
 describe("a pages build reusing earlier ones", () => {
   afterEach(() => {
@@ -150,12 +112,10 @@ describe("a pages build reusing earlier ones", () => {
   });
 
   it("transforms again only what changed, and builds the same as from nothing", async () => {
+    const app = newApp();
     const tag = crypto.randomUUID();
     const files = appFiles("New", tag);
-    const first = await metricsOf(
-      async () => await buildPages(env, files, "app-test")
-    );
-    await modulesKept(files);
+    const first = await metricsOf(async () => await gated(app, files));
     const changed = {
       ...files,
       "src/components/badge.tsx": appFiles("Fresh", tag)[
@@ -164,7 +124,7 @@ describe("a pages build reusing earlier ones", () => {
     };
     let built: unknown;
     const second = await metricsOf(async () => {
-      built = await buildPages(env, changed, "app-test");
+      built = await gated(app, changed);
     });
     const scratch = await fromNothing(changed);
 
@@ -176,20 +136,43 @@ describe("a pages build reusing earlier ones", () => {
     });
   });
 
+  it("keeps exactly the records the latest build used", async () => {
+    const app = newApp();
+    const tag = crypto.randomUUID();
+    const files = appFiles("New", tag);
+    await gated(app, files);
+    const before = await keysOf(files);
+    const changed = {
+      ...files,
+      "src/components/badge.tsx": appFiles("Fresh", tag)[
+        "src/components/badge.tsx"
+      ],
+    };
+    await gated(app, changed);
+    const after = await keysOf(changed);
+
+    expect({
+      gone: Object.keys(
+        await recordsOf(app, [before["src/components/badge.tsx"] ?? ""])
+      ),
+      kept: Object.keys(await recordsOf(app, Object.values(after))).toSorted(),
+    }).toStrictEqual({
+      gone: [],
+      kept: Object.values(after).toSorted(),
+    });
+  });
+
   it("fails a file whose import changed shape, though its own transform is reused", async () => {
+    const app = newApp();
     const files = appFiles();
-    await buildPages(env, files, "app-test");
-    const broken = await buildPages(
-      env,
-      {
-        ...files,
-        "src/components/card.tsx": `export function Card({ title, count }: { title: string; count: number }) {
+    await gated(app, files);
+    const broken = await gated(app, {
+      ...files,
+      "src/components/card.tsx": `export function Card({ title, count }: { title: string; count: number }) {
   return <h2 className="text-lg">{title} {count}</h2>;
 }
 `,
-      },
-      "app-test"
-    );
+    });
 
     expect(
       broken.ok
@@ -200,79 +183,44 @@ describe("a pages build reusing earlier ones", () => {
     ).toStrictEqual(["src/routes/index.tsx TS2741"]);
   });
 
-  it("transforms again a module whose kept record core didn't keep, or that another file's key holds", async () => {
-    const tag = crypto.randomUUID();
-    const files = appFiles("New", tag);
-    await buildPages(env, files, "app-test");
-    await modulesKept(files);
-    const [desk] = await moduleRecordKeys("src/routes/index.tsx", tag);
-    const [card] = await moduleRecordKeys("src/components/card.tsx", tag);
-    if (desk === undefined || card === undefined) {
-      throw new Error("The build kept no transform of its files");
-    }
-    // Bytes rewritten under the page's record, its MAC kept.
-    const deskEntry = await env.FILES.get(desk.key);
-    await env.FILES.put(
-      desk.key,
-      desk.text.replace(
-        /"code":"[^"]*"/u,
-        `"code":"export default () => 'forged';"`
-      ),
-      { customMetadata: deskEntry?.customMetadata }
-    );
-    // The card's key holding the page's record, with the MAC core kept it with.
-    await env.FILES.put(card.key, desk.text, {
-      customMetadata: deskEntry?.customMetadata,
+  it("transforms again a module whose key holds another file's record", async () => {
+    const app = newApp();
+    const files = appFiles();
+    await gated(app, files);
+    const keys = await keysOf(files);
+    const deskKey = keys["src/routes/index.tsx"] ?? "";
+    const cardKey = keys["src/components/card.tsx"] ?? "";
+    const { [deskKey]: desk = "" } = await recordsOf(app, [deskKey]);
+    // The card's key holding the page's record: the compiler checks each
+    // record is of the file its key stands for.
+    await runInDurableObject(appPreview(env, app), (_object, state) => {
+      new GateStore(state).keep("module", { [cardKey]: desk });
     });
-    await forget("builds");
-    let built: Awaited<ReturnType<typeof buildPages>> | undefined;
+    let built: Awaited<ReturnType<typeof gated>> | undefined;
     const metrics = await metricsOf(async () => {
-      built = await buildPages(env, files, "app-test");
+      built = await gated(app, files);
     });
 
-    expect({
-      metrics,
-      forged: JSON.stringify(built).includes("forged"),
-      same: built,
-    }).toStrictEqual({
-      metrics: [{ compiled: 2, reused: 2 }],
-      forged: false,
+    expect({ metrics, same: built }).toStrictEqual({
+      metrics: [{ compiled: 1, reused: 3 }],
       same: await fromNothing(files),
     });
   });
 
-  it("keeps a preview's transforms apart from production's", async () => {
-    const files = appFiles();
-    await buildPages(env, files, "app-test");
-    const preview = await metricsOf(
-      async () =>
-        await buildPages(env, files, "app-test", { profile: "preview" })
-    );
-
-    expect(preview).toStrictEqual([
-      // Every transform is the preview's own.
-      { compiled: 4, reused: 0 },
-    ]);
-  });
-
   it("reuses every transform when only a declaration changes, which compiles to nothing", async () => {
+    const app = newApp();
     const files = {
       ...appFiles(),
       "types.d.ts": `interface Probe { name: string }
 `,
     };
-    await buildPages(env, files, "app-test");
-    await modulesKept(files);
+    await gated(app, files);
     const again = await metricsOf(
       async () =>
-        await buildPages(
-          env,
-          {
-            ...files,
-            "types.d.ts": "interface Probe { name: string; size: number }\n",
-          },
-          "app-test"
-        )
+        await gated(app, {
+          ...files,
+          "types.d.ts": "interface Probe { name: string; size: number }\n",
+        })
     );
 
     expect(again).toStrictEqual([{ compiled: 0, reused: 4 }]);

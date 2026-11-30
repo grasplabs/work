@@ -1,0 +1,481 @@
+import type { AppId } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { appPreview } from "../src/durable-objects.ts";
+import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
+import { agentWriting } from "./draft-writers.ts";
+import { mockIdp } from "./idp.ts";
+import { notesApp, notesFiles } from "./preview-drafts.ts";
+import { withSandbox } from "./sandbox-holds.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
+
+// The one gate every change of an App's draft passes (app-gate.ts), built
+// once per change in the App's object: the write waits for it and answers
+// what it found; the turn's check and publishing look it up. From its
+// threat model: an edit refused or lost; a refused change shown; a change
+// built twice, or checked again where it is only looked up; a verdict of
+// one revision answered for another; a burst of writes building each; a
+// restart mid-build losing the edit or its verdict.
+
+const idp = mockIdp();
+
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+/** The notes App's desk page, saying `word` while its titles load. */
+const deskSaying = (word: string): string =>
+  (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
+    '"Loading"',
+    `"${word}"`
+  );
+
+/** The desk page with a type error: a count that is text. */
+const mistyped = deskSaying("Typed")
+  .replace(
+    "const titles = useQuery(api.notes.titles, {});",
+    'const titles = useQuery(api.notes.titles, {});\n  const count: number = "three";'
+  )
+  .replace("<main>", "<main>{count}");
+
+/** The desk page with a lint error alone: a comparison with `==`. */
+const loose = deskSaying("Loose").replace(
+  "titles === undefined",
+  "titles == undefined"
+);
+
+/**
+ * Every pages compile and type check from now on, as their lines say:
+ * the gate's (a draft's preview) and a version's (production), and each
+ * type check by its stage.
+ */
+const countingBuilds = () => {
+  const info = vi.spyOn(console, "info");
+  onTestFinished(() => {
+    info.mockRestore();
+  });
+  const lines = () =>
+    info.mock.calls.flatMap(([fields]: unknown[]) => {
+      const parsed = z
+        .object({ event: z.string() })
+        .catchall(z.unknown())
+        .safeParse(fields);
+      return parsed.success ? [parsed.data] : [];
+    });
+  const mark = () => lines().length;
+  return {
+    mark,
+    since: (from: number) => {
+      const after = lines().slice(from);
+      return {
+        previewCompiles: after.filter(
+          (line) =>
+            line.event === "build.compile" &&
+            line.kind === "page" &&
+            line.profile === "preview"
+        ).length,
+        productionCompiles: after.filter(
+          (line) =>
+            line.event === "build.compile" &&
+            line.kind === "page" &&
+            line.profile === "production"
+        ).length,
+        pageChecks: after.filter(
+          (line) => line.event === "build.type_check" && line.stage === "pages"
+        ).length,
+      };
+    },
+  };
+};
+
+/** `person`'s new chat with its building APIs, as its agent's code reaches them. */
+const agentOf = async (person: Person) => {
+  const chat = await chatOf(person.userId, says("Done."));
+  const { build } = await buildingApisIn(chat);
+  return build;
+};
+
+/** Writes the desk page as `text` into `app`'s draft as `person`'s own save, over its revision now. */
+const personWrites = async (person: Person, app: AppId, text: string) => {
+  const subject = { kind: "app" as const, id: app };
+  const { revision } = await person.api.drafts.get(subject);
+  return await person.api.drafts.write(subject, revision, {
+    "src/routes/index.tsx": text,
+  });
+};
+
+describe("an App's gate", { timeout: 180_000 }, () => {
+  it("builds a write once and checks it once, looked up by the agent's check and by publishing, which builds the version whole once", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const build = await agentOf(builder);
+    // What the draft shows before it is written: built already.
+    await appPreview(env, app).prepare();
+    const builds = countingBuilds();
+
+    let from = builds.mark();
+    const { revision } = await build.files(app);
+    const written = await build.write(
+      app,
+      { "src/routes/index.tsx": deskSaying("Gated") },
+      { revision }
+    );
+    const write = builds.since(from);
+    from = builds.mark();
+    const checked = await build.check(app);
+    const check = builds.since(from);
+    from = builds.mark();
+    await builder.api.drafts.publish(
+      { kind: "app", id: app },
+      written.revision
+    );
+    const publish = builds.since(from);
+
+    expect({
+      written: [written.outcome, written.errors],
+      write,
+      checked: checked.passed,
+      check,
+      publish,
+    }).toStrictEqual({
+      written: ["passed", 0],
+      write: { previewCompiles: 1, productionCompiles: 0, pageChecks: 1 },
+      checked: true,
+      check: { previewCompiles: 0, productionCompiles: 0, pageChecks: 0 },
+      // The seal's one full check of the version it builds whole.
+      publish: { previewCompiles: 0, productionCompiles: 1, pageChecks: 1 },
+    });
+  });
+
+  it("keeps an edit its gate refuses, answers every finding, and leaves the preview on its last build that passed, being fixed, and publishing refused", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const build = await agentOf(builder);
+    const { revision: read } = await build.files(app);
+    const good = await build.write(
+      app,
+      { "src/routes/index.tsx": deskSaying("Good") },
+      { revision: read }
+    );
+    const opened = await builder.api.apps.preview.open(app);
+    const refused = await build.write(
+      app,
+      { "src/routes/index.tsx": mistyped },
+      { revision: good.revision }
+    );
+    const checkpoints = await builder.api.drafts.checkpoints({
+      kind: "app",
+      id: app,
+    });
+    const { files } = await build.files(app);
+    const reopened = await builder.api.apps.preview.open(app);
+
+    expect({
+      outcome: refused.outcome,
+      found: refused.diagnostics
+        .filter(({ severity }) => severity === "error")
+        .map(({ file, rule }) => `${file} ${rule}`),
+      // The edit is the draft's, kept in its turn's checkpoint.
+      kept: files["src/routes/index.tsx"]?.includes('"three"'),
+      checkpoint: checkpoints.some(
+        ({ revision }) => revision === refused.revision
+      ),
+      // The frame stays on the build that passed, said to be fixed.
+      opened: opened.revision,
+      reopened: [reopened.revision, reopened.fallback],
+      update: await outcome(
+        builder.api.apps.preview.update(app, refused.revision, {})
+      ),
+      publish: await outcome(
+        builder.api.drafts.publish({ kind: "app", id: app }, refused.revision)
+      ),
+    }).toStrictEqual({
+      outcome: "refused",
+      found: ["src/routes/index.tsx TS2322"],
+      kept: true,
+      checkpoint: true,
+      opened: good.revision,
+      reopened: [good.revision, true],
+      update: "page.build_failed",
+      publish: "app.draft_failed",
+    });
+  });
+
+  it("refuses a change with a lint error alone, its preview on the last build that passed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const good = await personWrites(builder, app, deskSaying("Good"));
+    await builder.api.apps.preview.open(app);
+    const build = await agentOf(builder);
+    const refused = await build.write(
+      app,
+      { "src/routes/index.tsx": loose },
+      { revision: good.revision }
+    );
+    const reopened = await builder.api.apps.preview.open(app);
+
+    expect({
+      outcome: refused.outcome,
+      rules: refused.diagnostics.map(({ rule }) => rule),
+      shown: [reopened.revision, reopened.fallback],
+    }).toStrictEqual({
+      outcome: "refused",
+      rules: ["eqeqeq"],
+      shown: [good.revision, true],
+    });
+  });
+
+  it("answers a write still building past the build wait as pending, and the next check finds its verdict", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const build = await agentOf(builder);
+    const { revision } = await build.files(app);
+    // A wait no build answers within, in the App's object.
+    const restore = await setObjectEnv(appPreview(env, app), {
+      BUILD_WAIT_MS: "1",
+    });
+    let written: Awaited<ReturnType<typeof build.write>>;
+    try {
+      written = await build.write(
+        app,
+        { "src/routes/index.tsx": deskSaying("Slow") },
+        { revision }
+      );
+    } finally {
+      await restore();
+    }
+    const builds = countingBuilds();
+    const from = builds.mark();
+    const checked = await build.check(app);
+
+    expect({
+      written: [written.outcome, written.revision],
+      checked: checked.passed,
+      // The build the write started, carried on and looked up: not again.
+      again: builds.since(from).previewCompiles,
+    }).toStrictEqual({
+      written: ["pending", revision + 1],
+      checked: true,
+      again: 0,
+    });
+  });
+
+  it("refuses the second of two writes from one read, and folds writes that land during a build into one build of the newest, the passed-over writer told by whom", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await notesApp(owner);
+    const other = await signedInApi(idp, "builder");
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+    const { id: chatId } = await startedChat(owner, "Build");
+    const read = await draftOf(env, app);
+    const builds = countingBuilds();
+    const { first, second, third, conflict, from } = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) => {
+        const at = builds.mark();
+        // A change of the server code, whose gate is held at its inspection.
+        const held = saveDraft(
+          env,
+          app,
+          read.revision,
+          {
+            changes: {
+              "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\n// held\n`,
+            },
+          },
+          await agentWriting(owner, chatId)
+        );
+        await sandbox.reached();
+        // Two writes land while it builds, and one from the same read as
+        // the second is refused.
+        const middle = saveDraft(
+          env,
+          app,
+          read.revision + 1,
+          { changes: { "src/routes/index.tsx": deskSaying("Middle") } },
+          await agentWriting(owner, chatId)
+        );
+        await vi.waitFor(async () => {
+          const { revision } = await draftOf(env, app);
+          expect(revision).toBe(read.revision + 2);
+        });
+        const refused = await outcome(
+          saveDraft(
+            env,
+            app,
+            read.revision + 1,
+            { changes: { "src/routes/index.tsx": deskSaying("Late") } },
+            await agentWriting(other, chatId)
+          )
+        );
+        const last = saveDraft(
+          env,
+          app,
+          read.revision + 2,
+          { changes: { "src/routes/index.tsx": deskSaying("Last") } },
+          await agentWriting(other, chatId)
+        );
+        await vi.waitFor(async () => {
+          const { revision } = await draftOf(env, app);
+          expect(revision).toBe(read.revision + 3);
+        });
+        sandbox.release();
+        return {
+          first: await held,
+          second: await middle,
+          third: await last,
+          conflict: refused,
+          from: at,
+        };
+      }
+    );
+
+    expect({
+      conflict,
+      first: first.gate.outcome,
+      second: second.gate,
+      third: third.gate.outcome,
+      // The held build, and one of the newest revision: never the middle's.
+      compiles: builds.since(from).previewCompiles,
+    }).toStrictEqual({
+      conflict: "draft.conflict",
+      first: "passed",
+      second: {
+        revision: read.revision + 2,
+        outcome: "superseded",
+        by: { revision: read.revision + 3, personId: other.userId },
+      },
+      third: "passed",
+      compiles: 2,
+    });
+  });
+
+  it("keeps a write its object restarted under, and builds it as the write's wait is made again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    const written = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) => {
+        const writing = saveDraft(
+          env,
+          app,
+          read.revision,
+          {
+            changes: {
+              "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\n// restarted\n`,
+            },
+          },
+          await agentWriting(builder, chatId)
+        );
+        await sandbox.reached();
+        await runInDurableObject(appPreview(env, app), (_instance, state) => {
+          state.abort("Restarted by the test");
+        }).catch(() => {
+          // Aborting fails the call that aborted: that is the restart.
+        });
+        sandbox.release();
+        return await writing;
+      }
+    );
+    const checkpoints = await builder.api.drafts.checkpoints({
+      kind: "app",
+      id: app,
+    });
+
+    expect({
+      revision: written.revision,
+      gate: written.gate.outcome,
+      // Landed once, before its gate ran; its wait, made again, is
+      // answered by the restarted object's build of it.
+      landed: checkpoints.filter(
+        ({ revision }) => revision === written.revision
+      ).length,
+    }).toStrictEqual({
+      revision: read.revision + 1,
+      gate: "passed",
+      landed: 1,
+    });
+  });
+
+  it("keeps its verdict across a restart, and builds again once the App's approved packages change", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const written = await personWrites(builder, app, deskSaying("Kept"));
+    await runInDurableObject(appPreview(env, app), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    const builds = countingBuilds();
+    let from = builds.mark();
+    const kept = await appPreview(env, app).checked(written.revision);
+    const restarted = builds.since(from).pageChecks;
+    from = builds.mark();
+    await appPreview(env, app).prepare({ packages: true });
+    const again = await appPreview(env, app).checked(written.revision);
+
+    expect({
+      kept: kept.outcome,
+      restarted,
+      again: again.outcome,
+      rebuilt: builds.since(from).pageChecks,
+    }).toStrictEqual({
+      kept: "passed",
+      restarted: 0,
+      again: "passed",
+      rebuilt: 1,
+    });
+  });
+
+  it("answers a gate whose builds couldn't run as unchecked, keeps no verdict, and builds again at the next check", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    const { LOADER: loader } = env;
+    env.LOADER = {
+      get: (name, code) => {
+        if (name?.startsWith("ultracite:") === true) {
+          throw new Error("The lint can't start");
+        }
+        return loader.get(name, code);
+      },
+      load: (code) => loader.load(code),
+    };
+    let written: Awaited<ReturnType<typeof saveDraft>>;
+    try {
+      written = await saveDraft(
+        env,
+        app,
+        read.revision,
+        { changes: { "src/routes/index.tsx": deskSaying("Unlinted") } },
+        await agentWriting(builder, chatId)
+      );
+    } finally {
+      env.LOADER = loader;
+    }
+    const builds = countingBuilds();
+    const from = builds.mark();
+    const build = await agentOf(builder);
+    const checked = await build.check(app);
+
+    expect({
+      written: written.gate.outcome,
+      checked: [checked.passed, checked.lint.status],
+      // No verdict was kept: the check built it again.
+      rebuilt: builds.since(from).pageChecks,
+    }).toStrictEqual({
+      written: "unchecked",
+      checked: [true, "ok"],
+      rebuilt: 1,
+    });
+  });
+});

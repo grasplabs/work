@@ -185,7 +185,7 @@ export class PreviewUpdates {
       this.#again = true;
       this.#rebuilt = true;
     }
-    if (fallback || opened.serverUnbuilt === true) {
+    if (fallback) {
       this.#health = "fixing";
     }
     this.#applied = opened;
@@ -397,15 +397,7 @@ export class PreviewUpdates {
     this.#troubled = false;
     let answer = await this.#load(update);
     this.#trying = undefined;
-    if (answer === "broken" && update.serverUnbuilt === true) {
-      // Its pages render; what broke is its calls, answering that the
-      // server code doesn't build, which the page shows as its own error
-      // while the problem is being fixed. Rolling the pages back would
-      // only hide the write. Once the server code builds again, the error
-      // the page shows can't be taken back in place: the frame starts
-      // afresh on that write.
-      answer = "applied";
-    } else if (answer === "broken") {
+    if (answer === "broken") {
       // What rendered last, back, keeping what the page holds.
       answer =
         this.#fits(this.#applied) &&
@@ -428,11 +420,8 @@ export class PreviewUpdates {
       this.#host.moved(shownAt(update));
     }
     // Working once an update shows without a problem of its own: one it
-    // reported as it came in, or one on the last server code that built
-    // while the draft's own doesn't, keeps the problem being fixed.
-    if (update.serverUnbuilt === true) {
-      this.#say("fixing");
-    } else if (!this.#troubled) {
+    // reported as it came in keeps the problem being fixed.
+    if (!this.#troubled) {
       this.#say("working");
     }
     return true;

@@ -194,6 +194,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "draftStore.audit_outbox": {
     kept: "audit events on their way to the log (D2)",
   },
+  // What an App's gate made of its draft, in the App's object
+  // (app-gate.ts): erased with the App, never with a person.
+  "appBuilds.build_records": {
+    company: "drafts of Apps and workflows they wrote",
+  },
+  "appBuilds.gate_results": {
+    company: "drafts of Apps and workflows they wrote",
+  },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },

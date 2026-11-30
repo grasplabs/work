@@ -333,14 +333,16 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       "draftMs",
       "sealMs",
       "pagesCompileMs",
-      "pageBuildMs",
+      "pagesTypeCheckMs",
+      "serverMs",
+      "lintMs",
       "stageMs",
       "buildMs",
       "ms",
     ];
     expect({
       outcome: line.outcome,
-      pages: line.pagesBuild,
+      check: line.pagesTypeCheck,
       untimed: timed.filter((stage) => typeof line[stage] !== "number"),
       // Words and numbers alone: no file, path or text of the App's.
       values: Object.values(line).every(
@@ -350,8 +352,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       ),
       code: JSON.stringify(line).includes(said),
     }).toStrictEqual({
-      outcome: "built",
-      pages: "built",
+      outcome: "passed",
+      check: "full",
       untimed: [],
       values: true,
       code: false,
@@ -694,7 +696,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
   });
 
-  it("opens a draft whose server code doesn't build on the server code it last built, and one that deletes every page on the App's latest version", async () => {
+  it("opens a draft whose server code doesn't build on the App's latest version, being fixed, and one that deletes every page on that version too", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -710,14 +712,14 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
     const deleted = await apps.preview.open(app);
 
-    // The draft's pages import references its server code doesn't build:
-    // they build against those it last generated, the latest version's,
-    // and its calls say why. With no page left, the frame shows the App's
-    // latest version.
+    // The draft's server code doesn't build: its gate refuses it, and
+    // with no build of the draft that passed, the App's latest version
+    // stands in, being fixed, its calls on the draft saying why. With no
+    // page left, the frame shows that version too.
     expect({
       server: {
         fallback: server.fallback,
-        serverUnbuilt: server.refresh?.serverUnbuilt,
+        appVersion: server.refresh?.appVersion,
         titles: serverTitles,
       },
       deleted: {
@@ -726,8 +728,8 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       },
     }).toStrictEqual({
       server: {
-        fallback: undefined,
-        serverUnbuilt: true,
+        fallback: true,
+        appVersion: 1,
         titles: "version.build_failed",
       },
       deleted: { fallback: true, appVersion: 1 },
@@ -1545,13 +1547,13 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         // What the approval tells the preview, and a call after it on the
         // same stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
-        await preview.referencesKept();
+        await preview.reports(0, 0);
         sandbox.release();
         // The ask before the change is answered by the build after it,
         // which kept what it built: an open then waits for nothing.
         const said = await building;
         const { waited } = await preview.opened();
-        answered = { outcome: said?.outcome, waited };
+        answered = { outcome: said?.line.outcome, waited };
         await told;
       });
     } finally {
@@ -1568,7 +1570,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       graphs: false,
       bundled: [second?.graphHash],
       waited: undefined,
-      answered: { outcome: "built", waited: false },
+      answered: { outcome: "passed", waited: false },
     });
   });
 
@@ -1595,14 +1597,14 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           // kept behind, and joins the build under way.
           const asked = answer(preview.prepared(written));
           await r2.answered(frameKey(before.artifact));
-          await preview.referencesKept();
+          await preview.reports(0, 0);
           sandbox.release();
           // Once that build ends, the pass the join asked for finds the
           // draft built, and looks
           // whether its frame is staged: the packages change as it looks.
           await r2.reached();
           const told = preview.prepare({ packages: true });
-          await preview.referencesKept();
+          await preview.reports(0, 0);
           r2.release();
           return { taken: await asked, said: await told };
         })
@@ -1610,9 +1612,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
 
     // The build after the change, never the one it dropped.
     const rebuilt: unknown = expect.objectContaining({ revision: written });
-    expect({ taken, said: said?.outcome }).toStrictEqual({
+    expect({ taken, said: said?.line.outcome }).toStrictEqual({
       taken: rebuilt,
-      said: "built",
+      said: "passed",
     });
   });
 

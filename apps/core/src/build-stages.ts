@@ -56,3 +56,16 @@ export const noteStages = (fields: StageFields): void => {
     Object.assign(line.fields, fields);
   }
 };
+
+/**
+ * Adds `counts` to the line of the build under way, if one is: what a
+ * stage that runs more than once (each batch of a lint) counts in all.
+ */
+export const countStages = (counts: Readonly<Record<string, number>>): void => {
+  const line = lines.getStore();
+  if (line !== undefined) {
+    for (const [name, count] of Object.entries(counts)) {
+      line.fields[name] = Number(line.fields[name] ?? 0) + count;
+    }
+  }
+};

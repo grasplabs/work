@@ -568,6 +568,23 @@ const ownRecord = (record: Record<string, unknown>, key: string): unknown =>
   Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
+ * A record as core handed it: its JSON text, parsed here as it is used,
+ * so the records of an App never sit parsed all at once; anything that
+ * doesn't parse is no record.
+ */
+const recordOf = (handed: unknown): unknown => {
+  if (typeof handed !== "string") {
+    return handed;
+  }
+  try {
+    const record: unknown = JSON.parse(handed);
+    return record;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * The type check of the App's pages against the kit's types, which core
  * runs in the checker's isolate (checked-build.ts): `buildPages`' last
  * gate, beside its compile and import checks.
@@ -691,17 +708,11 @@ const pagesCheck = (
  * instrumented for React Fast Refresh, and what a page loads of the kit
  * is the preview kit's. Every gate is the same.
  *
- * Without `checks`, for a preview's frame only (`preview-frame`), the
- * type check and the class checks don't run: they hold up nothing the
- * frame needs, and the agent hears them from its own check of the draft
- * (`preview-pages`, which has them). Neither is a boundary: what a
- * file may import is held at its compile, which runs either way, and the
- * frame's sandbox and policy hold whatever the code does.
- *
  * With `reuse`, what earlier builds kept (increments.ts): a module's
- * transform, only where its key says it stands for what this build would
- * make. What it makes now it hands back (`fresh`) for core to keep, with
- * how much it reused (`metrics`).
+ * transform, as core keeps it (its JSON text, parsed only as it is used),
+ * only where its key says it stands for what this build would make. What
+ * it makes now it hands back (`fresh`) for core to keep, with how much it
+ * reused (`metrics`).
  *
  * Its type check is core's to run, in the checker's isolate: the build
  * says what it checks (`Unchecked`), and core puts the two together
@@ -711,9 +722,8 @@ export const buildPagesIncrementally = async (
   files: Record<string, string>,
   {
     preview = false,
-    checks = true,
     reuse = noIncrements(),
-  }: { preview?: boolean; checks?: boolean; reuse?: Handed } = {}
+  }: { preview?: boolean; reuse?: Handed } = {}
 ): Promise<IncrementalBuild<Unchecked<PageBuild>>> => {
   const fresh = noIncrements();
   const metrics: BuildMetrics = { compiled: 0, reused: 0 };
@@ -788,7 +798,7 @@ export const buildPagesIncrementally = async (
   for (const [path, source, key] of keyed) {
     // A transform is reused only under the key this build works out for
     // it: one handed over under another, or shaped otherwise, is not.
-    const kept = moduleRecordOf(ownRecord(reuse.modules, key), path);
+    const kept = moduleRecordOf(recordOf(ownRecord(reuse.modules, key)), path);
     if (kept !== undefined) {
       take(kept);
       metrics.reused += 1;
@@ -832,10 +842,8 @@ export const buildPagesIncrementally = async (
     }
   }
   // The design system's checks of every class the pages write, beside
-  // the type check, which a preview's frame skips too (`checks`).
-  if (checks) {
-    errors.push(...(await classErrors(records)));
-  }
+  // the type check.
+  errors.push(...(await classErrors(records)));
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's
   // own types are.
@@ -848,19 +856,16 @@ export const buildPagesIncrementally = async (
   }
   // The type check runs whatever the compile found, so one build names
   // everything there is to fix; only what says a compile error again is
-  // left out (`together`). A preview's frame skips it (`checks`): its
-  // compile errors still fail it.
-  const typeCheck = checks
-    ? pagesCheck(
-        {
-          ...(tree.source === undefined
-            ? routed
-            : { ...routed, [routeTreePath]: tree.source }),
-          ...packageDeclarations(packageEntriesOf(bundled)),
-        },
-        { found: errors, unparsed, untyped }
-      )
-    : undefined;
+  // left out (`together`).
+  const typeCheck = pagesCheck(
+    {
+      ...(tree.source === undefined
+        ? routed
+        : { ...routed, [routeTreePath]: tree.source }),
+      ...packageDeclarations(packageEntriesOf(bundled)),
+    },
+    { found: errors, unparsed, untyped }
+  );
   errors.push(...addPackageModules(packages, modules, imports));
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
@@ -889,12 +894,9 @@ export const buildPagesIncrementally = async (
 /** Builds an App's pages with nothing reused (`buildPagesIncrementally`). */
 export const buildPages = async (
   files: Record<string, string>,
-  {
-    preview = false,
-    checks = true,
-  }: { preview?: boolean; checks?: boolean } = {}
+  { preview = false }: { preview?: boolean } = {}
 ): Promise<Unchecked<PageBuild>> => {
-  const { built } = await buildPagesIncrementally(files, { preview, checks });
+  const { built } = await buildPagesIncrementally(files, { preview });
   return built;
 };
 
@@ -1381,7 +1383,6 @@ export const checkAppCode = (
 export type CompileTarget =
   | "pages"
   | "preview-pages"
-  | "preview-frame"
   | "app"
   | "app-tests"
   | "generated-workflow";
@@ -1390,7 +1391,6 @@ export type CompileTarget =
 export interface TargetBuilds {
   pages: PageBuild;
   "preview-pages": PageBuild;
-  "preview-frame": PageBuild;
   app: AppCodeBuild;
   "app-tests": AppCodeBuild;
   "generated-workflow": GeneratedWorkflowBuild;
@@ -1412,11 +1412,6 @@ const targetBuilds: {
   // A chat's draft (spec 19.2.1): every gate of `pages`, instrumented
   // for React Fast Refresh, on the preview kit.
   "preview-pages": async (files) => await buildPages(files, { preview: true }),
-  // What a preview's frame runs, and each of its updates: built as
-  // `preview-pages` is, without the type check and lint that would
-  // hold it up (`buildPagesIncrementally`).
-  "preview-frame": async (files) =>
-    await buildPages(files, { preview: true, checks: false }),
   app: checkAppCode,
   "app-tests": (files) => ({ built: buildAppTests(files) }),
   "generated-workflow": buildGeneratedWorkflow,
@@ -1463,11 +1458,13 @@ const knownTarget = <Target extends string>(
   return target as Target;
 };
 
-/** The targets built reusing earlier builds' parts, and how each builds. */
+/**
+ * The targets built reusing earlier builds' parts, and how each builds:
+ * a draft's pages, which its App's gate builds at every change (core's
+ * app-gate.ts). A version's are built whole, once, as it is sealed.
+ */
 const incrementalTargets = {
-  pages: { preview: false, checks: true },
-  "preview-pages": { preview: true, checks: true },
-  "preview-frame": { preview: true, checks: false },
+  "preview-pages": { preview: true },
 } as const;
 
 /** What `buildIncrementally` builds. */
@@ -1517,11 +1514,11 @@ export default class AppCompiler extends WorkerEntrypoint {
   }
 
   /**
-   * Builds the pages (`target`: `pages`, or a preview's) from `files`
-   * as `build` does, every gate the same, reusing what earlier builds
-   * kept (`reuse`, increments.ts) where its key says it is what this
-   * build would make; with what it makes now, for core to keep, and how
-   * much it reused.
+   * Builds a draft's pages (`target`: `preview-pages`) from `files` as
+   * `build` does, every gate the same, reusing what earlier builds kept
+   * (`reuse`, increments.ts: each record's JSON text) where its key says
+   * it is what this build would make; with what it makes now, for core to
+   * keep, and how much it reused.
    */
   async buildIncrementally(
     target: IncrementalTarget,

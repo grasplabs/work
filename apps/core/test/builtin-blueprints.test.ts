@@ -35,10 +35,10 @@ import {
   loadBuiltinRelease,
 } from "../src/builtins.ts";
 import type { Release } from "../src/builtins.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { appOf } from "./app-definitions.ts";
 import { commitApp, grantReviewed, racingDb } from "./apps.ts";
+import { withDraftReferences } from "./draft-references.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";

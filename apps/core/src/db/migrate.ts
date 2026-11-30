@@ -39,19 +39,23 @@ const sqlOf = (migrations: Migrations, idx: number, tag: string): string => {
  */
 export const migrateOnWake = (
   ctx: DurableObjectState,
-  migrations: Migrations
+  migrations: Migrations,
+  /**
+   * Where it records what it applied: an object that holds two schemas,
+   * each migrated on its own (an App's draft and its builds, app-gate.ts),
+   * keeps each one's record apart.
+   */
+  ledger: "_migrations" | "_app_builds_migrations" = "_migrations"
 ): void => {
   const { sql } = ctx.storage;
   try {
     ctx.storage.transactionSync(() => {
       sql.exec(
-        "CREATE TABLE IF NOT EXISTS _migrations (idx INTEGER PRIMARY KEY, tag TEXT NOT NULL)"
+        `CREATE TABLE IF NOT EXISTS ${ledger} (idx INTEGER PRIMARY KEY, tag TEXT NOT NULL)`
       );
       const applied = new Map(
         sql
-          .exec<{ idx: number; tag: string }>(
-            "SELECT idx, tag FROM _migrations"
-          )
+          .exec<{ idx: number; tag: string }>(`SELECT idx, tag FROM ${ledger}`)
           .toArray()
           .map(({ idx, tag }) => [idx, tag])
       );
@@ -76,11 +80,7 @@ export const migrateOnWake = (
               sql.exec(statement);
             }
           }
-          sql.exec(
-            "INSERT INTO _migrations (idx, tag) VALUES (?, ?)",
-            idx,
-            tag
-          );
+          sql.exec(`INSERT INTO ${ledger} (idx, tag) VALUES (?, ?)`, idx, tag);
         }
       }
     });

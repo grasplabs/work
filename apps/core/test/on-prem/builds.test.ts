@@ -2,14 +2,16 @@ import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { wholeEntry } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftLint, GateStore } from "../../src/app-gate.ts";
+import { appPreview } from "../../src/durable-objects.ts";
 import { runBuilder } from "../../src/packages/build.ts";
 import { buildPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
-import { draftLintBuild } from "../../src/save-builds.ts";
 import {
   ANSWER_MS,
   DEADLINE_MS,
@@ -277,16 +279,22 @@ export default class extends WorkerEntrypoint {
       },
     };
 
-    const linted = await draftLintBuild(stopped, {
-      app: appIdSchema.parse(crypto.randomUUID()),
-      version: 0,
-      files: Object.fromEntries(
-        Array.from({ length: 4 }, (_, at) => [
-          `src/components/same-${at}.ts`,
-          `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
-        ])
-      ),
-    });
+    const app = appIdSchema.parse(crypto.randomUUID());
+    // As the App's gate lints its draft, in its object (app-gate.ts).
+    const linted = await runInDurableObject(
+      appPreview(env, app),
+      async (_object, state) =>
+        await draftLint(stopped, new GateStore(state), {
+          app,
+          version: 0,
+          files: Object.fromEntries(
+            Array.from({ length: 4 }, (_, at) => [
+              `src/components/same-${at}.ts`,
+              `export const same${at} = (a: number, b: number) => a == b;\n// ${crypto.randomUUID()}\n`,
+            ])
+          ),
+        })
+    );
 
     expect({
       status: linted.status,

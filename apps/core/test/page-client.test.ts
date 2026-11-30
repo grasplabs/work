@@ -11,7 +11,6 @@ import { actionInvocation, invocationName } from "../src/action-invocation.ts";
 import { readFunctionRequest } from "../src/app-functions.ts";
 import { versionFiles } from "../src/apps.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
 import { withPageReferences } from "../src/page-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { revokeRelease } from "../src/release-retention.ts";
@@ -19,6 +18,7 @@ import { StoreHost } from "../src/store-host.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { withDraftReferences } from "./draft-references.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles as files } from "./notes-client-app.ts";
 import {

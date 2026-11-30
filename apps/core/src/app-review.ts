@@ -490,9 +490,9 @@ export const reviewChanges = async (
 
 /**
  * What uses each of the draft's indexes, from what the compiler found
- * building its server code and its pages (cached by their files, as the
- * preview and the draft's check build them): none where a build fails,
- * or can't run now, which the data model is shown without.
+ * building its server code and its pages (cached by their files): none
+ * where a build fails, or can't run now, which the data model is shown
+ * without.
  */
 const indexUses = async (
   env: Env,
@@ -504,9 +504,10 @@ const indexUses = async (
   try {
     const [code, pages] = await Promise.all([
       buildAppCode(env, given, app),
-      // Compiled for what each page calls, not type-checked: a page that
-      // calls a function reads as calling it whether or not it builds.
-      buildPages(env, given, app, { profile: "preview", checks: false }),
+      // Compiled for what each page calls, not type-checked (pages.ts): a
+      // page that calls a function reads as calling it whether or not it
+      // builds.
+      buildPages(env, given, app, { profile: "preview" }),
     ]);
     return usesOf(code.ok ? (code.indexReads ?? []) : [], pages.calls ?? {});
   } catch (error) {
@@ -560,12 +561,15 @@ export const writeAppDraft = async (
   if (draft.revision !== revision) {
     throw draftErrors.create("draft.conflict");
   }
-  return await saveDraftChanges(
+  // It waits for its gate as any write does (app-drafted.ts `saveDraft`);
+  // the editor shows what the preview then shows, not what the gate found.
+  const { gate: _gate, ...saved } = await saveDraftChanges(
     env,
     { by, detail: { files: Object.keys(changes).length } },
     found,
     { draft, files: await filesOf(env, appKind, found.id, draft), changes }
   );
+  return saved;
 };
 
 /**

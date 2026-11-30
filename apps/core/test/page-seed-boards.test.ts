@@ -7,9 +7,9 @@ import {
   boardOperations,
   boards,
 } from "../../../scripts/seed/pages.ts";
-import { withDraftReferences } from "../src/draft-references.ts";
 import { buildPages } from "../src/pages.ts";
 import { testApp, writeApp } from "./app-definitions.ts";
+import { withDraftReferences } from "./draft-references.ts";
 import { mockSessionIdp, personApi } from "./page-client.ts";
 
 // The demo company's board pages (scripts/seed/pages.ts), built as a
