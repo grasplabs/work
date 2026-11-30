@@ -186,6 +186,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "drafts of Apps and workflows they wrote",
   },
   "draftStore.blobs": { company: "drafts of Apps and workflows they wrote" },
+  "draftStore.chats": {
+    company: "the chats that worked on drafts of Apps and workflows",
+  },
   "draftStore.base": noPerson,
   "draftStore.base_files": { company: "a published version's files" },
   "draftStore.audit_outbox": {

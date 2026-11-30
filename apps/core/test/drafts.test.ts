@@ -7,13 +7,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   appDrafted,
   appDraftedAt,
   draftOf,
   saveDraft,
 } from "../src/app-drafted.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
