@@ -483,10 +483,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     });
     const chat = await chatOf(
       person.userId,
-      step(calling("MAIL", "mail.list", { mailbox })),
+      step(calling("MAIL", "users.messages.list", { mailbox })),
       says("Found them.")
     );
-    await grant(chat, connectionId, "MAIL", ["mail.list"]);
+    await grant(chat, connectionId, "MAIL", ["users.messages.list"]);
 
     await chat.ask("Find them.");
     const events = await captures(connectionId);
@@ -625,8 +625,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const marker = markerOf();
     const { connectionId: gmail, mailbox } = await ownGmail(person);
-    const { connectionId: outlook, mailbox: outlookBox } =
-      await ownMicrosoft(person);
+    const { connectionId: outlook } = await ownMicrosoft(person);
     const large = `large-${marker}`;
     const erased = `erased-${marker}`;
     const withFile = `file-${marker}`;
@@ -643,9 +642,10 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         }),
       ],
     });
-    // One To Do list: a list still, never kept.
+    // One To Do list: a list still, never kept. Graph's `/me` is the
+    // account the token is for, by its subject.
     await worldHolds(stephenGraphUrl, {
-      mailbox: outlookBox,
+      mailbox: String(person.person.oid),
       events: [],
       messages: [],
       todoLists: [
@@ -682,7 +682,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         ...attachment,
         as: "text",
       }),
-      calling("OUTLOOK", "todo.lists", { mailbox: outlookBox }),
+      calling("OUTLOOK", "me.todo.lists.list", {}),
     ];
     const chat = await chatOf(
       person.userId,
@@ -692,7 +692,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
       "gmail.users.messages.get",
       "gmail.users.messages.attachments.get",
     ]);
-    await grant(chat, outlook, "OUTLOOK", ["todo.lists"]);
+    await grant(chat, outlook, "OUTLOOK", ["me.todo.lists.list"]);
 
     for (const [index] of calls.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time

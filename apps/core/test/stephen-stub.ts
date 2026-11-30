@@ -61,7 +61,7 @@ export const verdictLine =
 
 /** Reads only, retried once: what a careful turn does when a read fails. */
 const isRead = (action: string) =>
-  /\.(?:list|get|listRows|thread)$/u.test(action);
+  /\.(?:list|get|search|download)$/u.test(action);
 
 /** A change, held for the person: anything but a read of the cases' tools. */
 const isChange = (action: string) =>

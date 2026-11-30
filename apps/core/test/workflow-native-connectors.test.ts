@@ -181,7 +181,7 @@ const jsonOf = (text: string): unknown => {
 const servedAction = async (
   connectionId: string,
   tool: string,
-  contract = "microsoft-365.mail@1"
+  contract = "microsoft-365.users.messages.attachments@1"
 ) => {
   const served = await env.CONNECT.connectorContract({
     contract,
@@ -211,7 +211,7 @@ const readStep = {
   id: "read",
   type: "call",
   connection: "mail",
-  action: "mail.readAttachment",
+  action: "users.messages.attachments.get",
   args: {
     mailbox: { $expr: "args.mailbox" },
     message: { $expr: "args.message" },
@@ -264,13 +264,16 @@ const nativeContract = async () => {
     adminPerson,
     `native-${unique()}`
   );
-  const read = await servedAction(connectionId, "mail.readAttachment");
+  const read = await servedAction(
+    connectionId,
+    "users.messages.attachments.get"
+  );
   const key = `mail-${unique()}`;
   await publishCatalogContract(env, admin, {
     key,
     kind: "connector",
     operations: {
-      "mail.readAttachment": {
+      "users.messages.attachments.get": {
         input: enveloped(read.input),
         output: enveloped(read.output),
         readOnly: true,
@@ -301,7 +304,7 @@ const readingWorkflow = async (guarded = false) => {
   const permissionId = await granted(builder, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId },
-    actions: ["mail.readAttachment"],
+    actions: ["users.messages.attachments.get"],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
   await approveWorkflowBinding(env, admin, workflow.id, {
@@ -309,7 +312,7 @@ const readingWorkflow = async (guarded = false) => {
     target: {
       kind: "connector",
       permissionId,
-      contract: "microsoft-365.mail@1",
+      contract: "microsoft-365.users.messages.attachments@1",
     },
     reviewed: { version: 1 },
   });
@@ -407,7 +410,11 @@ const boardsDefinitionOf = (boards: string): string =>
 describe("a workflow binding a native connector's operation", () => {
   it("publishes a connector's own JSON Schemas only when connect confirms they're exactly a native action's", async () => {
     const { admin, read, connectionId } = await nativeContract();
-    const send = await servedAction(connectionId, "mail.send");
+    const send = await servedAction(
+      connectionId,
+      "users.sendMail.create",
+      "microsoft-365.users.sendMail@1"
+    );
     // A vendor's MCP server lists a reviewed read whose schema carries a
     // catastrophic pattern. Connect serves no vendor schema with a pattern,
     // so the read isn't served; the schema can only reach core published
@@ -471,7 +478,7 @@ describe("a workflow binding a native connector's operation", () => {
       }),
       // A keyword the check doesn't enforce.
       unenforced: await publish({
-        "mail.readAttachment": {
+        "users.messages.attachments.get": {
           ...exact,
           input: enveloped({
             ...z.record(z.string(), z.unknown()).parse(read.input),
@@ -480,21 +487,24 @@ describe("a workflow binding a native connector's operation", () => {
         },
       }),
       // A native action's schemas under another operation's name.
-      otherName: await publish({ "mail.send": exact }),
+      otherName: await publish({ "users.sendMail.create": exact }),
       // Half of an operation: its output a descriptor.
       half: await publish({
-        "mail.readAttachment": { input: exact.input, output: descriptor },
+        "users.messages.attachments.get": {
+          input: exact.input,
+          output: descriptor,
+        },
       }),
       // On a contract that isn't a connector's.
       notConnector: await publish({ op: exact }, "operation"),
       // A read published as a write: readOnly is the connector's to say.
       notReadOnly: await publish({
-        "mail.readAttachment": { ...exact, readOnly: false },
+        "users.messages.attachments.get": { ...exact, readOnly: false },
       }),
       // A write published as a read, which would leave it out of the
       // writes a version's review says a model may steer.
       writeAsRead: await publish({
-        "mail.send": {
+        "users.sendMail.create": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           readOnly: true,
@@ -504,23 +514,23 @@ describe("a workflow binding a native connector's operation", () => {
       // A write that attaches files says so, as its connector declares it
       // (GRA-887), and no other does.
       write: await publish({
-        "mail.send": {
+        "users.sendMail.create": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           takesFiles: true,
         },
       }),
       writeFilesUndeclared: await publish({
-        "mail.send": {
+        "users.sendMail.create": {
           input: enveloped(send.input),
           output: enveloped(send.output),
         },
       }),
       readTakesFiles: await publish({
-        "mail.readAttachment": { ...exact, takesFiles: true },
+        "users.messages.attachments.get": { ...exact, takesFiles: true },
       }),
       descriptorTakesFiles: await publish({
-        "mail.send": {
+        "users.sendMail.create": {
           input: descriptor,
           output: descriptor,
           takesFiles: true,
@@ -528,10 +538,10 @@ describe("a workflow binding a native connector's operation", () => {
       }),
       // A file answer is the connector's to declare, both ways (GRA-886).
       fileUndeclared: await publish({
-        "mail.readAttachment": { ...exact, answersFile: undefined },
+        "users.messages.attachments.get": { ...exact, answersFile: undefined },
       }),
       writeAnswersFile: await publish({
-        "mail.send": {
+        "users.sendMail.create": {
           input: enveloped(send.input),
           output: enveloped(send.output),
           answersFile: true,
@@ -539,13 +549,13 @@ describe("a workflow binding a native connector's operation", () => {
         },
       }),
       descriptorAnswersFile: await publish({
-        "mail.readAttachment": {
+        "users.messages.attachments.get": {
           input: descriptor,
           output: descriptor,
           answersFile: true,
         },
       }),
-      exact: await publish({ "mail.readAttachment": exact }),
+      exact: await publish({ "users.messages.attachments.get": exact }),
     }).toStrictEqual({
       backtracking: "workflow.contract_invalid",
       unenforced: "workflow.contract_invalid",
