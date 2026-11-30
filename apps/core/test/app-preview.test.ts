@@ -11,9 +11,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { readDraft, saveDraft } from "../src/drafts.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
@@ -105,15 +104,13 @@ const writeDraftNow = async (
 ): Promise<number> => {
   const { id: chatId } = await startedChat(person, "App changes");
   const { files, definition } = sourceParts(changes);
-  const now = await readDraft(env, { kind: "app", id: app });
+  const now = await draftOf(env, app);
   await saveDraft(
     env,
-    appKind,
     app,
-    { ...now, base },
+    { ...now, base }.revision,
     {
       changes: { ...files },
-      unchanged: [],
       ...(definition === undefined
         ? {}
         : { definition: definitionText(definition) }),

@@ -1,13 +1,12 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
-import { draftSummary, readDraft, saveDraft } from "../src/drafts.ts";
+import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import { draftOfObject } from "../src/object-drafts.ts";
 import {
   draftDefinitionOf,
   idp,
@@ -46,20 +45,19 @@ import { signedInApi } from "./sign-in.ts";
 mockIdpWith(idp);
 
 /**
- * `builder`'s change of App `app`'s draft over version `base`, written as
- * they write one: the draft over that version, whatever is live.
+ * `builder`'s change of App `app`'s draft, written as they write one: the
+ * draft over the version its object keeps it over.
  */
 const draftOver = async (
   builder: { userId: string },
-  app: string,
-  base: number
+  app: string
 ): Promise<void> => {
+  const { revision } = await draftOf(env, app);
   await saveDraft(
     env,
-    appKind,
-    appIdSchema.parse(app),
-    { ...(await readDraft(env, { kind: "app", id: app })), base },
-    { changes: { "notes.md": "Notes\n" }, unchanged: [] },
+    app,
+    revision,
+    { changes: { "notes.md": "Notes\n" } },
     {
       by: {
         userId: builder.userId,
@@ -410,7 +408,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     // A builder's draft over version 2: the agent changes what they
     // began.
-    await draftOver(builder, app, 2);
+    await draftOver(builder, app);
 
     await chat.ask("Index the notes by title");
 
@@ -454,7 +452,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await restoredAndPublished(env, await builder.api.whoami(), app, 1);
     // A builder's draft over version 2 still: the agent changes what they
     // began.
-    await draftOver(builder, app, 2);
+    await draftOver(builder, app);
 
     await chat.ask("Call the nickname a display name");
 
@@ -551,14 +549,14 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returned(result?.text)).toStrictEqual([["notes.md"], []]);
-    await expect(
-      readDraft(env, { kind: "app", id: existing })
-    ).resolves.toMatchObject({
+    await expect(draftOf(env, existing)).resolves.toMatchObject({
       changes: {},
       revision: 2,
     });
     // Its builders see it as changing nothing.
-    await expect(draftSummary(env, appKind, existing)).resolves.toMatchObject({
+    await expect(
+      draftOfObject(await appDraftedAt(env, existing))
+    ).resolves.toMatchObject({
       changed: [],
       revision: 2,
     });

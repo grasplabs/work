@@ -1,16 +1,16 @@
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
+import { appDraftedAt } from "../src/app-drafted.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { inertOn } from "../src/channels/inert.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { keepMadeInChat } from "../src/drafts.ts";
 import { workspace } from "../src/durable-objects.ts";
+import { keepMadeInObject } from "../src/object-drafts.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -632,12 +632,16 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       throw new Error("Expected the Teams conversation to be kept");
     }
     // As Build it, or its agent's write, keeps the chat that worked on it.
-    await keepMadeInChat(env, appKind, appId, userId, {
-      workspaceId: personalWorkspaceId(userId),
-      chatId: chatIdSchema.parse(conversation),
-      turnId: null,
-      callId: null,
-    });
+    await keepMadeInObject(
+      await appDraftedAt(env, appIdSchema.parse(appId)),
+      { userId, staff: false },
+      {
+        workspaceId: personalWorkspaceId(userId),
+        chatId: chatIdSchema.parse(conversation),
+        turnId: null,
+        callId: null,
+      }
+    );
 
     await expect(
       api.chats.forSubject({ kind: "app", id: appId })

@@ -6,8 +6,8 @@ import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
-import { draftOf, readDraft, saveDraft } from "../src/drafts.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -16,6 +16,7 @@ import { allEvents } from "./audit-events.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
+import { revisionOf } from "./live-version.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { storedGrant } from "./stored-grants.ts";
@@ -79,16 +80,13 @@ const writeDraft = async (
 ): Promise<number> => {
   const { id: chatId } = await startedChat(person, "App changes");
   const { files, definition } = sourceParts(changes);
+  const { revision } = await draftOf(env, app);
   const written = await saveDraft(
     env,
-    appKind,
-
     app,
-    // As its writers read it (`draftOf`), over the base it stores.
-    await draftOf(env, appKind, app),
+    revision,
     {
       changes: { ...files },
-      unchanged: [],
       ...(definition === undefined
         ? {}
         : { definition: definitionText(definition) }),
@@ -794,11 +792,9 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     );
     await saveDraft(
       env,
-      appKind,
-
       app,
-      await readDraft(env, { kind: "app", id: app }),
-      { changes: { "later.md": "Two\n" }, unchanged: [] },
+      await revisionOf(app),
+      { changes: { "later.md": "Two\n" } },
       writer
     );
     await going;

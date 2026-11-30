@@ -11,6 +11,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
 import { defineDraft, writeAppDraft } from "../src/app-review.ts";
 import {
   appKind,
@@ -21,7 +22,7 @@ import {
   findApp,
   latestVersion,
 } from "../src/apps.ts";
-import { draftOf, filesOf } from "../src/drafts.ts";
+import { filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { publish } from "../src/publish.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
@@ -44,7 +45,7 @@ export const publishDefined = async (
   app: string,
   source: TestSource
 ): Promise<LiveVersion> => {
-  let { revision } = await draftOf(on, appKind, app);
+  let { revision } = await draftOf(on, app);
   const { files, definition } = sourceParts(source);
   if (definition !== undefined) {
     const defined = await defineDraft(on, by, app, revision, {
