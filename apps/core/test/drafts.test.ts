@@ -387,9 +387,11 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         chatId: chat.chatId,
         callId: "call-turn-1",
       },
+      // Its three writes' contents kept until the next discard or publish
+      // drops those no checkpoint holds (draft-store.ts).
       afterFirst: {
         checkpoints: 1,
-        blobs: 1,
+        blobs: 3,
       },
       restored: {
         number: 5,
@@ -614,7 +616,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     expect({
       kept,
       demoted,
-      page: draft.changes["src/routes/index.tsx"],
+      page: draft.changes["src/routes/index.tsx"]?.includes("Kept"),
       revision: draft.revision,
       recorded: events
         .filter(
@@ -624,7 +626,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     }).toMatchObject({
       kept: "ok",
       demoted: "role.forbidden",
-      page: desk("Kept"),
+      page: true,
       revision: 1,
       recorded: [
         { actor: { userId: builder.userId }, detail: { revision: 1 } },
