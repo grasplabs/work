@@ -1,4 +1,6 @@
+import { kitModuleName, kitPreviewFiles } from "@grasp-os/compiler";
 import type { PreviewBundle, PreviewUpdate } from "@grasp-os/shared/chat";
+import { fromHex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
@@ -14,6 +16,9 @@ import { mockIdp } from "./idp.ts";
 import {
   allowsScript,
   frameDocument,
+  kitAddressesOf,
+  kitFileOf,
+  kitFilesStarted,
   loadFrame,
   servedAll,
 } from "./page-frames.ts";
@@ -114,6 +119,44 @@ const titlesUnbuilt = (
   'ctx.db.query("notes").take("all")).map'
 );
 
+/** A Subresource Integrity of `digest`, a SHA-256. */
+const sha256Integrity = (digest: Uint8Array | undefined): string =>
+  `sha256-${toBase64(digest ?? new Uint8Array())}`;
+
+/** A page counting its own clicks, with a chart of them below when `chart`. */
+const countingPage = (
+  chart: boolean
+): string => `import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "@grasp-os/app-kit/components/button";
+${
+  chart
+    ? `import { ChartContainer } from "@grasp-os/app-kit/components/chart";
+import { Bar, BarChart } from "recharts";
+`
+    : ""
+}
+function Desk() {
+  const [count, setCount] = useState(0);
+  return (
+    <main className="flex flex-col gap-4 p-6">
+      <Button onClick={() => setCount(count + 1)}>Desk</Button>
+      <output>{count}</output>${
+        chart
+          ? `
+      <ChartContainer config={{ clicks: { label: "Clicks", color: "var(--chart-1)" } }} className="min-h-50 w-full">
+        <BarChart data={[{ day: "Today", clicks: count }]}>
+          <Bar dataKey="clicks" fill="var(--color-clicks)" />
+        </BarChart>
+      </ChartContainer>`
+          : ""
+      }
+    </main>
+  );
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+
 /** What a frame's policy lets run. */
 const scripts = (frame: LoadedFrame | null): string[] =>
   frame?.policy.get("script-src") ?? [];
@@ -178,6 +221,72 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       withinKit: true,
       opened: revision,
       second: { revision: again, says: true },
+    });
+  });
+
+  it("names every file of the kit in a preview's import map, asking only for those its page loads, so a write that adds the first chart comes in place, its file pinned by the map", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id } = await builder.api.apps.create({ name: "Desk" });
+    const app = appIdSchema.parse(id);
+    await release(builder, app, {
+      "src/routes/index.tsx": countingPage(false),
+    });
+    const { revision, write } = await chatWithDraft(builder, app, {
+      "src/routes/index.tsx": countingPage(false).replace("Desk<", "Drafted<"),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const frame = await loadFrame(opened);
+    if (frame === null) {
+      throw new Error("An opened preview has a frame");
+    }
+    const next = await write(
+      { "src/routes/index.tsx": countingPage(true) },
+      revision
+    );
+    const refresh = refreshed(
+      await builder.api.apps.preview.update(app, next, {})
+    );
+    const { files } = await kitPreviewFiles(env.ASSETS);
+    const chartName = kitModuleName("@grasp-os/app-kit/components/chart");
+    const chart = frame.addresses[chartName] ?? "";
+    // As core serves it at that address, which the frame imports.
+    const chartBytes = new TextEncoder().encode(frame.modules[chartName]);
+    const written = await servedAll(frame, refresh);
+    const mapped = kitAddressesOf(frame);
+    expect({
+      // Every name of the kit, each at its file, pinned by its hash.
+      names: Object.keys(mapped).toSorted(),
+      files: [...new Set(Object.values(mapped).map(kitFileOf))].toSorted(),
+      pinned: Object.values(mapped).every(
+        (address) =>
+          frame.integrity[address] ===
+          sha256Integrity(fromHex(kitFileOf(address)))
+      ),
+      // Asked for as the document is read: the files the page loads, the
+      // chart's not among them.
+      preloaded: Object.keys(frame.preloads)
+        .filter((address) => Object.values(mapped).includes(address))
+        .toSorted(),
+      chartPreloaded: Object.hasOwn(frame.preloads, chart),
+      // The write imports the chart, on the kit the frame's map names, so
+      // the frame takes it in place (web's preview-updates.ts `#fits`).
+      imports: written.code.includes(chartName),
+      inPlace: refresh.kit.every((file) =>
+        (opened.refresh?.kit ?? []).includes(file)
+      ),
+      // Its file, asked for only then, is the bytes the map pins.
+      chartPinned: frame.integrity[chart],
+    }).toStrictEqual({
+      names: Object.keys(files).toSorted(),
+      files: [...new Set(Object.values(files))].toSorted(),
+      pinned: true,
+      preloaded: kitFilesStarted(frame).toSorted(),
+      chartPreloaded: false,
+      imports: true,
+      inPlace: true,
+      chartPinned: sha256Integrity(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", chartBytes))
+      ),
     });
   });
 

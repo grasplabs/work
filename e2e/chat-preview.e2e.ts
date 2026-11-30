@@ -324,6 +324,103 @@ test("an App's workspace previews its draft over the tab's one connection, and t
   }
 });
 
+/** A page counting its own clicks, with a chart of them below when `chart`. */
+const countingPage = (
+  chart: boolean
+): string => `import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "@grasp-os/app-kit/components/button";
+${
+  chart
+    ? `import { ChartContainer } from "@grasp-os/app-kit/components/chart";
+import { Bar, BarChart } from "recharts";
+`
+    : ""
+}
+function Desk() {
+  const [count, setCount] = useState(0);
+  return (
+    <main className="flex flex-col gap-4 p-6">
+      <Button onClick={() => setCount(count + 1)}>Add one</Button>
+      <output>{count} clicked</output>${
+        chart
+          ? `
+      <ChartContainer config={{ clicks: { label: "Clicks", color: "var(--chart-1)" } }} className="min-h-50 w-full">
+        <BarChart data={[{ day: "Today", clicks: count }]}>
+          <Bar dataKey="clicks" fill="var(--color-clicks)" />
+        </BarChart>
+      </ChartContainer>`
+          : ""
+      }
+    </main>
+  );
+}
+export const Route = createFileRoute("/")({ component: Desk });
+`;
+
+test("an App's preview takes a write that adds its page's first chart in place, the kit's chart file loading then, pinned by the frame's import map, and the page keeping what it holds", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const name = `Desk ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const app = await api.apps.create({ name });
+    await publishApp(api, app.id, tallyFiles("in the App"));
+    const subject = { kind: "app" as const, id: app.id };
+    const unwritten = await api.drafts.get(subject);
+    const { revision } = await api.drafts.write(subject, unwritten.revision, {
+      "src/routes/index.tsx": countingPage(false),
+    });
+
+    // Each frame document the page loads, and each kit file a frame asks
+    // for, with what core answered.
+    const page = await pageOf(builder);
+    let documents = 0;
+    const kitFiles: { url: string; status: number }[] = [];
+    page.on("response", (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname === "/page-frame") {
+        documents += 1;
+      }
+      if (pathname.startsWith("/_kit/")) {
+        kitFiles.push({ url: response.url(), status: response.status() });
+      }
+    });
+    await page.goto(`/apps/${app.id}`);
+    const frame = page
+      .getByRole("region", { name: `${name}, your version` })
+      .frameLocator("iframe");
+    await expect(frame.getByRole("status")).toHaveText("0 clicked", {
+      timeout: 30_000,
+    });
+    await frame.getByRole("button", { name: "Add one" }).click();
+    await frame.getByRole("button", { name: "Add one" }).click();
+    await expect(frame.getByRole("status")).toHaveText("2 clicked");
+    const loadedFirst = kitFiles.length;
+
+    // The first chart: its kit file, which the frame didn't load, comes
+    // in with the write, the frame and its count as they were.
+    await api.drafts.write(subject, revision, {
+      "src/routes/index.tsx": countingPage(true),
+    });
+    await expect(frame.locator(".recharts-bar-rectangle")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(frame.getByRole("status")).toHaveText("2 clicked");
+    // Loaded as the browser checked it against the integrity the frame's
+    // import map names: a file that failed it would not run.
+    const loadedThen = kitFiles.slice(loadedFirst);
+    expect({
+      documents,
+      loadedThen: loadedThen.length > 0,
+      served: loadedThen.every(({ status }) => status === 200),
+    }).toStrictEqual({ documents: 1, loadedThen: true, served: true });
+  } finally {
+    core[Symbol.dispose]();
+  }
+});
+
 test("an App's chat closes where the window has no room for it beside the App, which it would cover", async ({
   pageOf,
 }) => {

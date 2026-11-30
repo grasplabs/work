@@ -200,7 +200,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     });
   });
 
-  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit, or the same code on a kit of other bytes", async () => {
+  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when that is on another release's kit", async () => {
     const { updates, seen, toFrame } = following(
       [answered(refreshAt(1, { desk: "desk-rebuilt" }))],
       undefined,
@@ -211,21 +211,8 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     await vi.waitFor(() => {
       expect(seen.handed).toHaveLength(1);
     });
-    const kitChanged = following(
-      [
-        answered(
-          refreshAt(1, {
-            desk: "desk-rebuilt",
-            kit: ["react.js", "kit~other.js"],
-          })
-        ),
-      ],
-      undefined,
-      { behind: true }
-    );
-    kitChanged.updates.follow(kitChanged.toFrame);
-    // A release of the kit: the same App code, on a kit module of the
-    // same name holding other bytes, so at another address.
+    // A release of the kit: the same App code, on a kit file of the same
+    // names holding other bytes, so at another address.
     const kitReleased = following(
       [answered(refreshAt(1, { kit: ["react-released.js"] }))],
       undefined,
@@ -233,9 +220,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     );
     kitReleased.updates.follow(kitReleased.toFrame);
     await vi.waitFor(() => {
-      expect([kitChanged.seen.resets, kitReleased.seen.resets]).toStrictEqual([
-        1, 1,
-      ]);
+      expect(kitReleased.seen.resets).toBe(1);
     });
 
     expect({
@@ -243,10 +228,6 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       askedFor: seen.askedFor,
       handed: seen.handed,
       health: seen.health,
-      kitChanged: {
-        askedFor: kitChanged.seen.askedFor,
-        handed: kitChanged.seen.handed,
-      },
       kitReleased: {
         askedFor: kitReleased.seen.askedFor,
         handed: kitReleased.seen.handed,
@@ -256,7 +237,6 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       askedFor: [1],
       handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
       health: ["working"],
-      kitChanged: { askedFor: [1], handed: [] },
       kitReleased: { askedFor: [1], handed: [] },
     });
   });
@@ -682,11 +662,12 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
   });
 
   it("starts the frame afresh for an update it can't load as it is", async () => {
-    const newKit = following([
-      answered(refreshAt(2, { kit: ["react.js", "kit~chart.js"] })),
+    // On another release's kit, which the frame's import map doesn't name.
+    const kitReleased = following([
+      answered(refreshAt(2, { kit: ["react-released.js"] })),
     ]);
-    newKit.updates.follow(newKit.toFrame);
-    newKit.updates.revise(2);
+    kitReleased.updates.follow(kitReleased.toFrame);
+    kitReleased.updates.revise(2);
     const tooLarge = following([
       answered(refreshAt(2, { bytes: platformLimits.previewResetBytes })),
     ]);
@@ -699,11 +680,11 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     refreshGaveUp.updates.revise(2);
     await vi.waitFor(() => {
       expect(
-        [newKit, tooLarge, refreshGaveUp].map(({ seen }) => seen.resets)
+        [kitReleased, tooLarge, refreshGaveUp].map(({ seen }) => seen.resets)
       ).toStrictEqual([1, 1, 1]);
     });
     expect(
-      [newKit, tooLarge, refreshGaveUp].map(({ seen }) =>
+      [kitReleased, tooLarge, refreshGaveUp].map(({ seen }) =>
         revisionsOf(seen.handed)
       )
     ).toStrictEqual([[], [], [2]]);

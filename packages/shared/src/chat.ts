@@ -400,10 +400,10 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's files it loads, each by the hash of its bytes: an update
-   * that needs one the frame didn't load, another release's included,
-   * can't come in through Refresh, as the frame's import map is fixed
-   * once it loaded.
+   * The kit's files its frame's import map names, every file of the kit
+   * it was built on, each by the hash of its bytes: an update on another
+   * release's kit can't come in through Refresh, as the frame's import
+   * map is fixed once it loaded.
    */
   kit: string[];
   /**

@@ -956,13 +956,19 @@ const pick = (
 
 /**
  * The kit's files a page's kit modules (`names`, its closure's) are in
- * (`FrameCode.kit`), each with every name of a file it loads, their code
- * as this release has it, and which of them load only on demand.
+ * (`FrameCode.kit`), their code as this release has it, and which of them
+ * its frame doesn't ask for as it opens (`lazyKit`). A published page's
+ * frame names every name of each file it loads; a preview's names every
+ * file of the kit, those its pages don't load yet left to load on demand:
+ * an update that first imports one (the first chart, say) then comes in
+ * through Refresh, as the frame's import map is fixed once it loaded,
+ * rather than start the frame afresh.
  */
 const kitOfClosure = async (
   assets: Fetcher,
   { files, lazy }: KitFiles,
-  names: string[]
+  names: string[],
+  profile: BuildProfile
 ): Promise<Pick<FrameCode, "kit" | "kitCode" | "lazyKit">> => {
   const loaded = [...new Set(Object.values(pick(files, names)))];
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -979,12 +985,24 @@ const kitOfClosure = async (
       })
     )
   );
+  const kit =
+    profile === "preview"
+      ? files
+      : Object.fromEntries(
+          Object.entries(files).filter(([, file]) =>
+            Object.hasOwn(kitCode, file)
+          )
+        );
+  const unloaded = new Set(
+    Object.values(kit).filter((file) => !Object.hasOwn(kitCode, file))
+  );
   return {
-    kit: Object.fromEntries(
-      Object.entries(files).filter(([, file]) => Object.hasOwn(kitCode, file))
-    ),
+    kit,
     kitCode,
-    lazyKit: lazy.filter((file) => Object.hasOwn(kitCode, file)),
+    lazyKit: [
+      ...lazy.filter((file) => Object.hasOwn(kitCode, file)),
+      ...unloaded,
+    ],
   };
 };
 
@@ -1063,7 +1081,7 @@ export const versionPages = async (
     ),
     modules: pick(build.modules, closure.modules),
     addresses: pick(build.addresses, closure.modules),
-    ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules)),
+    ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules, profile)),
     css: build.css,
   };
   // Which code a frame runs, in core's words: what an admin approves,

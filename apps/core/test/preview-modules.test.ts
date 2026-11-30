@@ -10,7 +10,9 @@ import { withFiles } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  appModulesOf,
   frameDocument,
+  kitFilesStarted,
   kitOf,
   loadFrame,
   moduleKeyOf,
@@ -561,29 +563,23 @@ describe(
     it("asks for every module of the frame's build as its document is read, by the address and integrity it imports it with", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
-      const opened = await builder.api.apps.preview.open(app);
-      const frame = await framed(opened);
-      const document = await frameDocument(opened);
-      const html = await document.text();
-      const preloads = Object.fromEntries(
-        Array.from(
-          html.matchAll(
-            /<link rel="modulepreload" href="(?<href>[^"]+)" integrity="(?<integrity>[^"]+)" \/>/gu
-          ),
-          ({ groups }) => [groups?.href ?? "", groups?.integrity ?? ""]
-        )
-      );
-      // Every module the frame loads, the kit's its import map names and
-      // the App's as the page's module imports them, by that address and
-      // the integrity it is imported with; nothing else.
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      // Every module the frame loads as it starts, the kit's files its
+      // runtime and page import and the App's as the page's module
+      // imports them, by that address and the integrity it is imported
+      // with; nothing else, none of the kit's files its import map names
+      // for a later write.
       expect({
-        addresses: Object.keys(preloads).toSorted(),
-        integrity: Object.entries(preloads).every(
+        addresses: Object.keys(frame.preloads).toSorted(),
+        integrity: Object.entries(frame.preloads).every(
           ([address, integrity]) => frame.integrity[address] === integrity
         ),
       }).toStrictEqual({
         // Each file once, however many of the kit's modules it holds.
-        addresses: [...new Set(Object.values(frame.addresses))].toSorted(),
+        addresses: [
+          ...kitFilesStarted(frame),
+          ...appModulesOf(frame).map((name) => frame.addresses[name] ?? ""),
+        ].toSorted(),
         integrity: true,
       });
     });

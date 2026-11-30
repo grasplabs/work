@@ -136,9 +136,9 @@ export interface FrameCode {
    * The kit's files the App's modules need (@grasp-os/compiler's
    * `KitFiles`): each kit module's flat name its frame's import map names,
    * by the file that holds it, the hash of its bytes. Every name of a file
-   * it loads, not only those it imports: a preview's update may import
-   * another module of a file the frame loaded, which its import map,
-   * fixed once it loaded, must already name.
+   * it loads, not only those it imports; a preview's, every name of the
+   * kit (pages.ts `kitOfClosure`): its update may import any of them,
+   * which its import map, fixed once it loaded, must already name.
    */
   kit: Record<string, string>;
   /**
@@ -147,7 +147,10 @@ export interface FrameCode {
    * (`archiveKitFiles`).
    */
   kitCode: Record<string, string>;
-  /** Of `kit`'s files, those only an `import()` asks for: never preloaded. */
+  /**
+   * Of `kit`'s files, those only an `import()` asks for, and a preview's
+   * its pages don't load yet: never preloaded.
+   */
   lazyKit: string[];
   css: string;
 }
