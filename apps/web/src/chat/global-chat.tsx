@@ -1,4 +1,3 @@
-import type { ChatAgent } from "@grasp-os/shared/chat";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -13,7 +12,6 @@ import {
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -90,27 +88,11 @@ const useMatches = (query: string): boolean =>
 // (chat-subject.ts): an App's workspace has the chat that builds the App,
 // a workflow's page the one that draws it, docked beside them.
 
-/**
- * The models a question may name, and the efforts each takes, and the
- * company's agents the person may talk to, the first one first.
- */
+/** The models a question may name, and the efforts each takes. */
 interface Offered {
   models: string[];
   efforts: Record<string, ModelEfforts>;
-  agents: ChatAgent[];
 }
-
-/**
- * The agents the person may talk to; none when core couldn't say, and a
- * new chat is then with the company's first one, as it always was.
- */
-const readAgents = async (session: Session): Promise<ChatAgent[]> => {
-  try {
-    return await session.chats.agents();
-  } catch {
-    return [];
-  }
-};
 
 /** The models a question may name, as core lists them, with their efforts. */
 const readModels = async (
@@ -120,12 +102,11 @@ const readModels = async (
   await loadFromCore(
     core,
     async (session) => {
-      const [models, efforts, agents] = await Promise.all([
+      const [models, efforts] = await Promise.all([
         session.chats.models(),
         session.chats.efforts(),
-        readAgents(session),
       ]);
-      return { models, efforts, agents };
+      return { models, efforts };
     },
     signal
   );

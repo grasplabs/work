@@ -320,21 +320,7 @@ export const ScheduleStep = ({ setup, change, name }: StepProps) => {
           )}
         </div>
       )}
-      {asked ? (
-        <div {...stylex.props(styles.preview)}>
-          <Item variant="outline">
-            <ItemMedia align="center">
-              <AgentMark name={name} size="md" />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>{t`Ask ${name} in any chat`}</ItemTitle>
-              <ItemDescription>
-                {t`Pick ${name} in the chat's box, and it answers there.`}
-              </ItemDescription>
-            </ItemContent>
-          </Item>
-        </div>
-      ) : (
+      {asked ? null : (
         <div {...stylex.props(styles.preview)}>
           <span {...stylex.props(styles.part)}>
             {noDays ? <Text>{t`Pick at least one day.`}</Text> : null}

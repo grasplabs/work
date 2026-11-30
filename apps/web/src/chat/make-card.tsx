@@ -17,26 +17,22 @@ import { useCoreAction } from "../use-core-action.ts";
 import type { ThreadBuild } from "./build-progress.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
-// What making something in a chat looks like, whatever it makes: an App
-// or a workflow (a plan, `proposePlan`), an agent (`draftAgent`) or a
-// change to one (`draftAgentChange`). The chat proposes it as a card in
-// the thread, and nothing is made until the person presses the card's
-// button: Build it, Make it, Change it. Each card keeps its own content
-// and its own words; the frame, the press and when it waits are the same.
+// What making something in a chat looks like: an App or a workflow (a
+// plan, `proposePlan`). The chat proposes it as a card in the thread, and
+// nothing is made until the person presses the card's button, Build it.
+// The card keeps its own content and its own words; the frame, the press
+// and when it waits are here.
 
 const styles = stylex.create({
   actions: { display: "grid", gap: space["2"] },
   presses: { display: "flex", flexWrap: "wrap", gap: space["2"] },
 });
 
-/** The cards the chat proposes, by where a reply keeps each. */
-export type MakeKind = "planned" | "agentDraft" | "agentChange";
-
 /** The card waiting for the person, if one does: the latest reply's, while nothing runs and nothing was said since. */
 export const pendingCard = (
   messages: readonly ChatMessage[],
   running: boolean
-): { kind: MakeKind; callId: string } | undefined => {
+): { kind: "planned"; callId: string } | undefined => {
   if (running) {
     return undefined;
   }
@@ -44,13 +40,9 @@ export const pendingCard = (
   if (last?.role !== "assistant") {
     return undefined;
   }
-  for (const kind of ["planned", "agentDraft", "agentChange"] as const) {
-    const card = last[kind];
-    if (card !== undefined) {
-      return { kind, callId: card.callId };
-    }
-  }
-  return undefined;
+  return last.planned === undefined
+    ? undefined
+    : { kind: "planned", callId: last.planned.callId };
 };
 
 /** A card the chat proposes: its title, the line that nothing is made yet, what it holds, and the press while it waits. */

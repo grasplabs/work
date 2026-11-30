@@ -5,7 +5,6 @@ import type {
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { workOutQuietly } from "./agent-apps-card.tsx";
 
 // Instructions typed for a new agent that couldn't be saved once the
 // agent was made (manual-agent.tsx, new-agent.tsx), handed to the agent's page, which opens
@@ -38,16 +37,14 @@ const takeUnsaved = (agentId: string): UnsavedInstructions | undefined => {
 };
 
 /**
- * Saves `instructions` as the new agent `agentId`'s instruction file, and
- * then, unless `workOut` is false (its maker chose its apps), works out
- * the apps they call for: whether they were saved. Not saved, they are
- * kept for its page with why (`keepUnsaved`).
+ * Saves `instructions` as the new agent `agentId`'s instruction file:
+ * whether they were saved. Not saved, they are kept for its page with why
+ * (`keepUnsaved`).
  */
 export const saveFirstInstructions = async (
   session: Session,
   agentId: string,
-  instructions: string,
-  { workOut = true }: { workOut?: boolean } = {}
+  instructions: string
 ): Promise<boolean> => {
   const change = crypto.randomUUID();
   try {
@@ -64,9 +61,6 @@ export const saveFirstInstructions = async (
       failure: changeFailureText(error),
     });
     return false;
-  }
-  if (workOut) {
-    await workOutQuietly(session, agentId);
   }
   return true;
 };

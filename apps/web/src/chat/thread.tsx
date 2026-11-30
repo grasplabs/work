@@ -1,6 +1,5 @@
 import { definitionToolNames } from "@grasp-os/shared/chat";
 import type {
-  ChatAgent,
   ChatAsked,
   ChatCode,
   ChatMessage,
@@ -24,7 +23,6 @@ import {
   MessageContent,
   MessageError,
   MessageFooter,
-  MessageHeader,
   MessageResponse,
   MessageSkeleton,
 } from "@grasp-os/ui/components/message";
@@ -73,8 +71,6 @@ import type { ReactElement, ReactNode } from "react";
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatList, formatTime } from "../format.ts";
 import { useMemberAdmin } from "../use-member-admin.ts";
-import { ThreadAgentChange } from "./agent-change-card.tsx";
-import { ThreadAgentDraft } from "./agent-draft-card.tsx";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
 import {
@@ -720,19 +716,6 @@ const NewLine = () => {
 };
 
 /**
- * Whether a reply by `agentId` goes on `answer`: given by the same agent as
- * its last reply. A question that mentions several agents (`@`) is answered
- * by each in turn, each its own answer.
- */
-const sameAgent = (
-  answer: AnswerTurn,
-  agentId: string | undefined
-): boolean => {
-  const before = answer.replies.at(-1)?.agentId;
-  return before === undefined || agentId === undefined || before === agentId;
-};
-
-/**
  * A question's row ID: the key the page sent it with, where it has one,
  * so the question drawn as it was sent (`pendingRowId`) and core's copy
  * are one row, never drawn twice nor moved. A key a question before it
@@ -828,8 +811,8 @@ const answerRow = (
 });
 
 /**
- * The thread's rows: each question, then its replies as one answer per
- * agent, the reply being written joined to it. A question asked again
+ * The thread's rows: each question, then its replies as one answer, the
+ * reply being written joined to it. A question asked again
  * after it was stopped or failed is drawn once, as the references draw a
  * retry: its new answer follows the one that stopped, under it.
  */
@@ -859,9 +842,7 @@ const rowsOf = (
       });
     } else if (message.role === "assistant") {
       const last = rows.at(-1);
-      const joins =
-        !again && last?.kind === "answer" && sameAgent(last, message.agentId);
-      if (joins) {
+      if (!again && last?.kind === "answer") {
         last.replies.push(message);
       } else {
         const asked = lastAsked(rows);
@@ -883,7 +864,7 @@ const rowsOf = (
   }
   // Grasp works on the last question: its answer goes on, or begins.
   const last = rows.at(-1);
-  if (!again && last?.kind === "answer" && sameAgent(last, partial?.agentId)) {
+  if (!again && last?.kind === "answer") {
     last.partial = partial;
     last.live = true;
   } else {
@@ -1090,15 +1071,13 @@ interface AnswerContext extends StepContext {
   /** The way to see its thinking again in the brain, on the brain's own page. */
   again: ThinkingOf | undefined;
   build: ThreadBuild | undefined;
-  /** The card waiting for the person (a plan, or an agent's draft or change), by its call. */
+  /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
-  /** Who gave it, named where the chat has answers from more than one agent. */
-  agentName: string | undefined;
   /** What the chat read, folded under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the questions it asked, and the plan or agent it drafted. */
+/** What follows a stored reply: the questions it asked, and the plan it proposed. */
 const AnswerAfter = ({
   reply,
   context,
@@ -1114,22 +1093,6 @@ const AnswerAfter = ({
         chatId={context.chatId}
         plan={reply.planned}
         waiting={context.waiting === reply.planned.callId}
-      />
-    )}
-    {reply.agentDraft === undefined ? null : (
-      <ThreadAgentDraft
-        build={context.build}
-        chatId={context.chatId}
-        draft={reply.agentDraft}
-        waiting={context.waiting === reply.agentDraft.callId}
-      />
-    )}
-    {reply.agentChange === undefined ? null : (
-      <ThreadAgentChange
-        build={context.build}
-        change={reply.agentChange}
-        chatId={context.chatId}
-        waiting={context.waiting === reply.agentChange.callId}
       />
     )}
   </>
@@ -1500,11 +1463,8 @@ const AnswerRow = ({
   const thinksNow = thinking || stillThinks(partial);
   const thoughtShown = useThoughtShown(thinksNow, thought.seconds);
   return (
-    <Message aria-label={context.agentName ?? "Grasp"} status={status}>
+    <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {context.agentName === undefined ? null : (
-          <MessageHeader>{context.agentName}</MessageHeader>
-        )}
         {thought.thoughts === undefined || !thoughtShown ? null : (
           <Thoughts
             seconds={thought.seconds}
@@ -1561,34 +1521,6 @@ const noTools: readonly ChatToolEvent[] = [];
 
 /** Where nothing is queued. */
 const noQueued: readonly ChatQueued[] = [];
-
-/** Where the page passes no agents. */
-const noAgents: readonly ChatAgent[] = [];
-
-/**
- * The answers that name their agent, by ID: in a chat more than one agent
- * answered in, each answer whose agent isn't the one before it. A chat one
- * agent answers in names none, as it always did.
- */
-export const answerAgentsOf = (
-  messages: readonly ChatMessage[]
-): ReadonlyMap<number, string> => {
-  const answers = messages.filter(
-    (message): message is Answer => message.role === "assistant"
-  );
-  const named = new Map<number, string>();
-  if (new Set(answers.flatMap(({ agentId }) => agentId ?? [])).size < 2) {
-    return named;
-  }
-  let before: string | undefined;
-  for (const { id, agentId } of answers) {
-    if (agentId !== undefined && agentId !== before) {
-      named.set(id, agentId);
-    }
-    before = agentId ?? before;
-  }
-  return named;
-};
 
 /** The keys of the loading pairs: the same each time. */
 const loadingPairs = ["first", "second"] as const;
@@ -1773,7 +1705,6 @@ const OlderRow = ({
 
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
-  agents = noAgents,
   chatId,
   loaded,
   messages,
@@ -1796,12 +1727,6 @@ export const ChatThread = ({
   older,
   children,
 }: {
-  /**
-   * The agents the person may ask, which name each answer that another
-   * agent gave than the one before it; none, and no names, where the page
-   * hasn't them.
-   */
-  agents?: readonly ChatAgent[] | undefined;
   /** The chat, whose answers' sources core is asked for. */
   chatId: string;
   /** Whether core has sent the chat yet: until then, it is loading. */
@@ -1908,27 +1833,8 @@ export const ChatThread = ({
       ? fallback
       : thinkingStep;
   const recovered = recoveredSteps(messages);
-  // The one card that waits for the person, whichever it is.
+  // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
-  const answerAgents = answerAgentsOf(messages);
-  // Who gave an answer, where the chat has answers from more than one
-  // agent: each that isn't the one before it, the one writing now too.
-  const agentNameOf = (turn: AnswerTurn): string | undefined => {
-    const [first] = turn.replies;
-    const writer =
-      first === undefined ? turn.partial?.agentId : answerAgents.get(first.id);
-    if (
-      writer === undefined ||
-      (first === undefined &&
-        (lastAnswer?.agentId === undefined || writer === lastAnswer.agentId))
-    ) {
-      return undefined;
-    }
-    return (
-      agents.find(({ id }) => id === writer)?.name ??
-      t`An agent you can no longer ask`
-    );
-  };
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -1980,7 +1886,6 @@ export const ChatThread = ({
       again: inBrain && !turn.live ? thinking : undefined,
       build,
       waiting,
-      agentName: agentNameOf(turn),
       sources:
         turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
     };

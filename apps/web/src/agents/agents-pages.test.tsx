@@ -5,7 +5,6 @@ import type {
   AgentSettings,
   AgentWake,
 } from "@grasp-os/shared/agents";
-import type { ChatAgent } from "@grasp-os/shared/chat";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { i18n } from "@lingui/core";
@@ -31,9 +30,9 @@ import type { AgentsTab, AgentTab } from "./tabs.tsx";
 
 // The Agents page and one agent's page, on what their routes read from
 // core. These start from the ways the pages can fail: someone who isn't an
-// admin shown agents that aren't theirs, or a way to change one; a chat
-// offered with an agent that won't answer the person; a paused agent
-// passed off as on; an agent that answers nobody else listed among the
+// admin shown agents that aren't theirs, or a way to change one; a way to
+// a chat with an agent, which answers in none yet; a paused agent passed
+// off as on; an agent that answers nobody else listed among the
 // organization's, or the other way round; a change that sends core less
 // than the whole agent and so wipes what wasn't on the card; a person's own agent shown to
 // anyone else, or what it is told shown to an admin.
@@ -155,15 +154,6 @@ const firstAccess: FirstAgentAccess = {
   week: null,
   workflows: null,
 };
-
-const chatAgent = ({ id, name, face, job, ownerId }: Agent): ChatAgent => ({
-  id,
-  name,
-  face,
-  job,
-  model: null,
-  own: ownerId !== null,
-});
 
 /** Anna, one of the company's people. */
 const anna = {
@@ -290,7 +280,7 @@ const menuItem = (words: string): HTMLElement | undefined =>
 /** The agents' names, as the rows start with them. */
 const names = ["Stephen", "Claire", "Milan", "Scribe", "Idle"];
 
-/** Each card, the person's own first, as its name, where it leads, and whether it opens a chat. */
+/** Each card, the person's own first, as its name, where it leads, and any way to a chat. */
 const cards = () =>
   [
     ...document.querySelectorAll(
@@ -370,7 +360,7 @@ const buttonStarting = (words: string) =>
   );
 
 /** One agent's page, as its route shows it. */
-const page = (agent: Agent, tab: AgentTab, usable = true) => (
+const page = (agent: Agent, tab: AgentTab) => (
   <AgentPage
     agent={agent}
     documents={[]}
@@ -383,7 +373,6 @@ const page = (agent: Agent, tab: AgentTab, usable = true) => (
     settings={managed.settings[agent.id]}
     tab={tab}
     teams={teams}
-    usable={usable}
     userId="user-admin"
     wakes={managed.wakes[agent.id] ?? []}
   />
@@ -399,31 +388,27 @@ describe("the company's agents, on pages of their own", () => {
   });
 
   describe("the Agents page", () => {
-    it("shows someone who isn't an admin only their agents, each opening a chat with it and nothing to change", async () => {
+    it("shows someone who isn't an admin none of the company's agents, nothing to change, and says agents don't answer yet", async () => {
       await mounted(
-        <Overview
-          makes={false}
-          makesOwn={false}
-          managed={undefined}
-          own={[]}
-          usable={[chatAgent(stephen), chatAgent(claire)]}
-        />
+        <Overview makes={false} makesOwn={false} managed={undefined} own={[]} />
       );
-      expect(
-        cards().map(({ name, to, chat }) => ({ name, to, chat }))
-      ).toStrictEqual([
-        { name: "Stephen", to: undefined, chat: ["/?agent=organization"] },
-        { name: "Claire", to: undefined, chat: ["/?agent=agent-claire"] },
-      ]);
+      const text = document.body.textContent ?? "";
       expect({
+        cards: cards(),
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
-        says: document.body.textContent?.includes("Paused"),
-        // Every agent they see is shared with them: nothing to tell apart.
+        chats: document.querySelector("a[href^='/?agent=']") !== null,
         tabs: tabs(),
-      }).toStrictEqual({ newAgent: false, says: false, tabs: [] });
+        notice: text.includes("Agents don't answer yet"),
+      }).toStrictEqual({
+        cards: [],
+        newAgent: false,
+        chats: false,
+        tabs: [],
+        notice: true,
+      });
     });
 
-    it("shows a person their own agents apart from the company's, each opening its page, and offers to make one", async () => {
+    it("shows a person their own agents alone, each opening its page and none a chat, and offers to make one", async () => {
       const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
       const idle = agentOf("agent-idle", "Idle", {
         ownerId: "user-me",
@@ -435,8 +420,6 @@ describe("the company's agents, on pages of their own", () => {
           makesOwn
           managed={undefined}
           own={[scribe, idle]}
-          // Core lists their own that are on among the ones they may ask.
-          usable={[chatAgent(stephen), chatAgent(scribe)]}
         />
       );
       const [scribesCard, idlesCard] = cards();
@@ -451,50 +434,24 @@ describe("the company's agents, on pages of their own", () => {
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
       }).toStrictEqual({
         cards: [
-          // Theirs first, each opening its page, where its Chat is.
           { name: "Scribe", to: "/agents/agent-scribe", chat: [] },
           { name: "Idle", to: "/agents/agent-idle", chat: [] },
-          // Then the company's, once: never their own again.
-          { name: "Stephen", to: undefined, chat: ["/?agent=organization"] },
         ],
-        groups: [true, true, true],
+        // Never the company's, whom nobody asks yet.
+        groups: [true, true, false],
         alone: true,
         paused: true,
         newAgent: true,
       });
     });
 
-    it("offers no chat with one of a person's own the company turned off, and still opens its page", async () => {
-      const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
-      await mounted(
-        <Overview
-          makes={false}
-          makesOwn={false}
-          managed={undefined}
-          own={[scribe]}
-          // Off: core lists none of their own as theirs to ask.
-          usable={[chatAgent(stephen)]}
-        />
-      );
-      expect(cards().find(({ name }) => name === "Scribe")).toMatchObject({
-        to: "/agents/agent-scribe",
-        chat: [],
-      });
-    });
-
     it("tells someone who may make an agent of their own that they can, where they have none", async () => {
       await mounted(
-        <Overview
-          makes={false}
-          makesOwn
-          managed={undefined}
-          own={[]}
-          usable={[]}
-        />
+        <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
         said: document.body.textContent?.includes(
-          "You can also make one of your own."
+          "Make an agent of your own. Only you see it."
         ),
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
       }).toStrictEqual({ said: true, newAgent: true });
@@ -613,7 +570,6 @@ describe("the company's agents, on pages of their own", () => {
           managed={managed}
           offered={{ agents: offered, people: [anna] }}
           own={[]}
-          usable={[chatAgent(stephen)]}
         />
       );
       const text = document.body.textContent ?? "";
@@ -655,7 +611,6 @@ describe("the company's agents, on pages of their own", () => {
             people: [],
           }}
           own={[]}
-          usable={[]}
         />
       );
       expect({
@@ -675,7 +630,6 @@ describe("the company's agents, on pages of their own", () => {
             wakes: { ...managed.wakes, [stephen.id]: [failedWake] },
           }}
           // The admin isn't in Claire's teams; Milan is paused.
-          usable={[chatAgent(stephen)]}
         />
       );
       // With no tab in the address and none of their own, the company's:
@@ -726,9 +680,7 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("opens an admin with no agent of their own on the organization's, with no tab in the address", async () => {
-      await mounted(
-        <Overview makes managed={allShared} usable={[chatAgent(stephen)]} />
-      );
+      await mounted(<Overview makes managed={allShared} />);
       expect({
         tabs: tabs(),
         cards: cards().map(({ name }) => name),
@@ -742,14 +694,7 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("opens on the tab the address names, and says so where it has no agents", async () => {
-      await mounted(
-        <Overview
-          at="mine"
-          makes
-          managed={allShared}
-          usable={[chatAgent(stephen)]}
-        />
-      );
+      await mounted(<Overview at="mine" makes managed={allShared} />);
       expect({
         tabs: tabs(),
         cards: cards().map(({ name }) => name),
@@ -768,14 +713,7 @@ describe("the company's agents, on pages of their own", () => {
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {
       const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
-      await mounted(
-        <Overview
-          makes
-          managed={managed}
-          own={[scribe]}
-          usable={[chatAgent(stephen), chatAgent(scribe)]}
-        />
-      );
+      await mounted(<Overview makes managed={managed} own={[scribe]} />);
       const [scribesCard] = cards();
       expect({
         tabs: tabs(),
@@ -799,7 +737,6 @@ describe("the company's agents, on pages of their own", () => {
           makesOwn={false}
           managed={managed}
           own={[]}
-          usable={[chatAgent(stephen)]}
         />
       );
       // What the card's link is described by: read out with its name, and
@@ -825,14 +762,12 @@ describe("the company's agents, on pages of their own", () => {
           documents={[]}
           editable
           first={false}
-          firstAccess={undefined}
           instructions={undefined}
           models={[]}
           people={[]}
           settings={managed.settings[claire.id]}
           tab="overview"
           teams={teams}
-          usable
           userId="user-admin"
           wakes={[{ ...failedWake, agentId: claire.id }]}
         />
@@ -842,30 +777,6 @@ describe("the company's agents, on pages of their own", () => {
         why: said.includes("no AI provider is connected"),
         code: said.includes("model.no_provider"),
       }).toStrictEqual({ why: true, code: false });
-    });
-
-    it("offers a chat with an agent that is on and answers the person", async () => {
-      await mounted(page(claire, "overview"));
-      await press(moreButton());
-      expect(
-        document.querySelector("a[href='/?agent=agent-claire']")?.textContent
-      ).toBe("Chat");
-    });
-
-    it("offers no chat with an agent that is paused, or that doesn't answer the person", async () => {
-      await mounted(page(milan, "overview"));
-      await press(moreButton());
-      const paused = document.querySelector("a[href^='/?agent=']");
-      act(() => {
-        root?.unmount();
-      });
-      document.body.replaceChildren();
-      await mounted(page(claire, "overview", false));
-      await press(moreButton());
-      expect({
-        paused: paused === null,
-        notTheirs: document.querySelector("a[href^='/?agent=']") === null,
-      }).toStrictEqual({ paused: true, notTheirs: true });
     });
 
     it("saves new instructions as the agent's instruction file, after the version it showed", async () => {
@@ -923,13 +834,7 @@ describe("the company's agents, on pages of their own", () => {
       // As for an admin among Grasp's staff, whom core refuses the read.
       const unread: ManagedAgents = { ...managed, settings: {} };
       await mounted(
-        <Overview
-          makes={false}
-          makesOwn={false}
-          managed={unread}
-          own={[]}
-          usable={[chatAgent(stephen)]}
-        />
+        <Overview makes={false} makesOwn={false} managed={unread} own={[]} />
       );
       const [firstCard, clairesCard] = cards();
       const onCards = {
@@ -954,7 +859,6 @@ describe("the company's agents, on pages of their own", () => {
           settings={undefined}
           tab="access"
           teams={teams}
-          usable={false}
           userId="user-admin"
           wakes={[]}
         />

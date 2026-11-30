@@ -204,10 +204,8 @@ export interface AgentCardProps {
    * and are said with it to a screen reader. Left out, the card shows nothing more on hover.
    */
   details?: readonly AgentCardFact[];
-  /** Where the whole card leads: a chat with the agent, or its page. */
-  opens?: { chat: string } | { page: string };
-  /** The link's name, when the agent's name does not say where it goes ("Chat with Stephen"). @default `name` */
-  "aria-label"?: string;
+  /** Where the whole card leads: the agent's page, by its ID. */
+  opens?: { page: string };
   /** The name's level in the page's outline. @default 2 */
   headingLevel?: 2 | 3 | 4;
 }
@@ -290,7 +288,6 @@ export const AgentCard = ({
   status,
   details,
   opens,
-  "aria-label": label,
   headingLevel = 2,
 }: AgentCardProps) => {
   const id = useId();
@@ -353,18 +350,12 @@ export const AgentCard = ({
         <CardLink
           asChild
           padding="none"
-          aria-label={label ?? name}
+          aria-label={name}
           {...(described === "" ? {} : { "aria-describedby": described })}
         >
-          {"chat" in opens ? (
-            <Link search={{ agent: opens.chat }} to="/">
-              {portrait}
-            </Link>
-          ) : (
-            <Link params={{ agent: opens.page }} to="/agents/$agent">
-              {portrait}
-            </Link>
-          )}
+          <Link params={{ agent: opens.page }} to="/agents/$agent">
+            {portrait}
+          </Link>
         </CardLink>
       )}
     </span>

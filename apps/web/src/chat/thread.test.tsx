@@ -3,7 +3,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 // @vitest-environment happy-dom
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
-  ChatAgent,
   ChatMessage,
   ChatPartial,
   ChatQueued,
@@ -25,7 +24,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { PendingQuestion } from "./pending-question.ts";
-import { answerAgentsOf, ChatThread } from "./thread.tsx";
+import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
 
 // An answer's steps as one chain of thought in the thread. What the model
@@ -67,8 +66,6 @@ const thread = async (
   ground?: ThinkingGround,
   /** Whether the turn runs on past its answer, checking its drafts. */
   checking?: boolean,
-  /** The agents the person may ask, which name the answers. */
-  agents?: readonly ChatAgent[],
   /** The answer the New line goes over, the first the person hadn't seen. */
   newLineBefore?: number,
   /** What the chat read, as the page passes it. */
@@ -118,7 +115,6 @@ const thread = async (
   const page = createRootRoute({
     component: () => (
       <ChatThread
-        agents={agents}
         chatId="chat"
         loaded
         messages={messages}
@@ -339,7 +335,6 @@ describe(ChatThread, () => {
         tools: [],
       },
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -691,7 +686,6 @@ describe(ChatThread, () => {
         undefined,
         undefined,
         undefined,
-        undefined,
         modelWait
       );
       const line = workingLine();
@@ -838,7 +832,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       {
         text: "And 3 + 3?",
         mentions: [],
@@ -963,7 +956,6 @@ describe(ChatThread, () => {
       ],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1190,7 +1182,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       new Map([["conn-1", { name: "Gmail", provider: "gmail", logo: null }]])
     );
     await openSteps();
@@ -1336,7 +1327,6 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       read
     );
     const writing = holdingWhatWasRead();
@@ -1348,7 +1338,6 @@ describe(ChatThread, () => {
       [asked, four, again, six],
       null,
       [],
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -1499,11 +1488,10 @@ describe(ChatThread, () => {
   }, 20_000);
 });
 
-/** An answer, by the agent `agentId`. */
-const answerBy = (id: number, text: string, agentId?: string): ChatMessage => ({
+/** An answer. */
+const answerBy = (id: number, text: string): ChatMessage => ({
   id,
   role: "assistant",
-  ...(agentId === undefined ? {} : { agentId }),
   text,
   code: [],
   tools: [],
@@ -1516,90 +1504,6 @@ const questionOf = (id: number, text: string): ChatMessage => ({
   role: "user",
   text,
   at: "2026-10-27T09:00:00.000Z",
-});
-/** An agent the person may ask. */
-const agentOf = (id: string, name: string): ChatAgent => ({
-  id,
-  name,
-  face: "pen",
-  job: "",
-  model: null,
-  own: false,
-});
-
-describe("answers given by the agents a question addressed", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
-
-  it("names an answer only where another agent gave it than the one before it, and none in a chat one agent answers", () => {
-    const one = [
-      questionOf(1, "Hi"),
-      answerBy(2, "Hello", "a"),
-      answerBy(3, "More", "a"),
-    ];
-    const several = [
-      questionOf(1, "@Claire @Pat hi"),
-      answerBy(2, "Claire here", "claire"),
-      answerBy(3, "Still Claire", "claire"),
-      answerBy(4, "Pat here", "pat"),
-      questionOf(5, "And?"),
-      answerBy(6, "Pat again", "pat"),
-      // Kept before answers named their agent: named by none.
-      answerBy(7, "Older"),
-    ];
-    expect({
-      one: [...answerAgentsOf(one)],
-      several: [...answerAgentsOf(several)],
-    }).toStrictEqual({
-      one: [],
-      several: [
-        [2, "claire"],
-        [4, "pat"],
-      ],
-    });
-  });
-
-  it("names the next agent over the answer it is writing, before it is kept", async () => {
-    await thread(
-      [questionOf(1, "@Claire @Pat hi"), answerBy(2, "Claire here", "claire")],
-      { agentId: "pat", text: "Pat wri", code: [], tools: [], reasoning: "" },
-      [],
-      undefined,
-      undefined,
-      [agentOf("claire", "Claire"), agentOf("pat", "Pat")]
-    );
-    // The names over answers: Claire's kept answer names none until
-    // another is kept, and Pat's being written is named.
-    const named = [...document.querySelectorAll("article")]
-      .map((each) => each.getAttribute("aria-label"))
-      .filter((each) => each === "Claire" || each === "Pat");
-    expect(named).toStrictEqual(["Pat"]);
-  });
-
-  it("shows the agent's name over its first answer, and says so of one the person can no longer ask", async () => {
-    await thread(
-      [
-        questionOf(1, "@Claire @Gone hi"),
-        answerBy(2, "Claire here", "claire"),
-        answerBy(3, "Gone here", "gone"),
-      ],
-      null,
-      [],
-      undefined,
-      undefined,
-      [agentOf("claire", "Claire")]
-    );
-    const text = document.body.textContent ?? "";
-    expect({
-      claire: text.indexOf("Claire") < text.indexOf("Claire here"),
-      gone: text.includes("An agent you can no longer ask"),
-    }).toStrictEqual({ claire: true, gone: true });
-  });
 });
 
 /** The words of the thread's day lines, in order. */
@@ -1765,7 +1669,7 @@ describe("a thread's New line", () => {
   });
 
   it("stands over the first answer the person hadn't seen, after their own question, as a separator named New that takes no focus", async () => {
-    await thread(cameBack, null, [], undefined, undefined, undefined, 4);
+    await thread(cameBack, null, [], undefined, undefined, 4);
     const line = newLine();
 
     expect({
@@ -1794,7 +1698,7 @@ describe("a thread's New line", () => {
 
   it("goes to the New line when it lies further from the view than the browser draws: the end not drawn, as after scrolling back before the dock closed", async () => {
     const scrolled = laidOut({ height: 2000, drawnRows: ["q1", "q1a1"] });
-    await thread(cameBack, null, [], undefined, undefined, undefined, 4);
+    await thread(cameBack, null, [], undefined, undefined, 4);
     await act(async () => {
       await Promise.resolve();
     });
@@ -1806,7 +1710,7 @@ describe("a thread's New line", () => {
 
   it("waits, going nowhere, while the browser has drawn no row yet, and stays at the end when what is unread fits", async () => {
     const waiting = laidOut({ height: 2000, drawnRows: [] });
-    await thread(cameBack, null, [], undefined, undefined, undefined, 4);
+    await thread(cameBack, null, [], undefined, undefined, 4);
     await act(async () => {
       await Promise.resolve();
     });
@@ -1817,7 +1721,7 @@ describe("a thread's New line", () => {
     document.body.replaceChildren();
     vi.restoreAllMocks();
     const fitting = laidOut({ height: 1400, drawnRows: cameBackRows });
-    await thread(cameBack, null, [], undefined, undefined, undefined, 4);
+    await thread(cameBack, null, [], undefined, undefined, 4);
     await act(async () => {
       await Promise.resolve();
     });

@@ -2,7 +2,6 @@
 import type {
   Agent,
   AgentApp,
-  AgentAppsWorkedOut,
   AgentDocument,
   AgentInput,
   AgentSettings,
@@ -359,26 +358,6 @@ const fakeConnections = () => {
         },
       ]);
     },
-    workOutAgentApps: async (agentId: string): Promise<AgentAppsWorkedOut> => {
-      await Promise.resolve();
-      asked.push(["work out", agentId]);
-      const added: AgentApp[] = [
-        {
-          app: "native:google",
-          name: "Google Workspace",
-          state: "on",
-          source: "instructions",
-        },
-      ];
-      apps.set(agentId, added);
-      return {
-        added,
-        turnedOn: ["read-own"],
-        suggested: ["reach-others"],
-        missing: ["Slack"],
-        schedule: { cron: "0 8 * * 1", opening: "Sum up the week." },
-      };
-    },
     requestApp: async (request: { name: string; why?: string }) => {
       await Promise.resolve();
       asked.push(["request app", request.name]);
@@ -515,7 +494,6 @@ const Page = ({
         ],
         // Google Workspace is connected; HubSpot isn't yet.
         connected: ["google"],
-        userId: "user-1",
       }}
       documents={data.documents[agent.id]}
       editable={editable}
@@ -529,7 +507,6 @@ const Page = ({
       settings={data.settings[agent.id]}
       tab={tab}
       teams={teams}
-      usable
       userId="user-admin"
       wakes={data.wakes[agent.id] ?? []}
     />
@@ -1096,7 +1073,6 @@ describe("an agent's page", () => {
       ["make", { ...claire, face: "figure-prism-ember" }],
       // What it is told: its instruction file's first version.
       ["told", "agent-1", claireTold],
-      ["work out", "agent-1"],
     ]);
     expect(router.state.location.href).toBe("/agents/agent-1?tab=access");
   });
@@ -1125,7 +1101,6 @@ describe("an agent's page", () => {
       rest: [
         // Its starting point's instructions, as its file's first version.
         ["told", "agent-1", expect.any(String)],
-        ["work out", "agent-1"],
         ["reach", "agent-1", true, { who: "everyone" }],
         [
           "wake",
@@ -1341,9 +1316,10 @@ describe("an agent's page", () => {
     ]);
     // And it is the draft that is saved, as its instruction file.
     await press(exactButton("Save"));
-    expect(asked.slice(-2)).toStrictEqual([
-      ["told", "agent-1", "A draft, not saved."],
-      ["work out", "agent-1"],
+    expect(asked.at(-1)).toStrictEqual([
+      "told",
+      "agent-1",
+      "A draft, not saved.",
     ]);
   });
 
@@ -1426,7 +1402,6 @@ describe("an agent's page", () => {
     await press(dialogButton("Save"));
     expect(asked).toStrictEqual([
       ["told", "agent-1", "Only invoices over 30 days."],
-      ["work out", "agent-1"],
       ["change", "agent-1", { ...claire, name: "Clara" }],
     ]);
   });
@@ -1645,7 +1620,6 @@ describe("an agent's page", () => {
         // For everyone, as offered.
         ["reach", "agent-1", true, { who: "everyone" }],
         ["told", "agent-1", claireTold],
-        ["work out", "agent-1"],
       ],
       saved: { version: 1, text: claireTold },
       saidAfter: false,
@@ -1669,7 +1643,6 @@ describe("an agent's page", () => {
       asked: [
         ["make own", expect.objectContaining({ name: "Claire" })],
         ["told", "agent-1", claireTold],
-        ["work out", "agent-1"],
       ],
       page: "/agents/agent-1",
       tab: false,
@@ -1752,7 +1725,7 @@ describe("an agent's page", () => {
     ).toBeFalsy();
   });
 
-  it("gives an agent set up by hand only the apps chosen, never more worked out from its instructions", async () => {
+  it("gives an agent set up by hand only the apps chosen", async () => {
     catalog = [gmail];
     const fake = fakeConnections();
     const { asked } = fake;
@@ -1764,16 +1737,6 @@ describe("an agent's page", () => {
     });
     await press(button("Make agent"));
     expect(asked).toContainEqual(["app", "agent-1", "composio:gmail", true]);
-    expect(asked.some(([what]) => what === "work out")).toBeFalsy();
-  });
-
-  it("works out the apps of an agent set up by hand with none chosen, which may use any", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new-guided");
-    await setUpByHand("Claire");
-    await press(button("Make agent"));
-    expect(asked).toContainEqual(["work out", "agent-1"]);
   });
 
   it("leaves someone who goes elsewhere while a new agent set up by hand stands ready where they went", async () => {
@@ -1868,7 +1831,6 @@ describe("an agent's page", () => {
     expect(asked).toStrictEqual([
       ["make own", expect.objectContaining({ name: "Claire" })],
       ["told", "agent-1", claireTold],
-      ["work out", "agent-1"],
     ]);
   });
 
@@ -1924,40 +1886,6 @@ describe("an agent's page", () => {
     expect(document.body.textContent).not.toContain("Offer to the company");
   });
 
-  it("works its apps out from its instructions on a press and as they are saved, says what it turned on, and turns on what it suggests only on a press", async () => {
-    const fake = await withClaire();
-    const { asked } = fake;
-    await shown(fake, { agent: "Claire", tab: "instructions" });
-    await press(button("Work out from its instructions"));
-    const said = document.body.textContent;
-    await press(button("Turn on"));
-    await press(button("Take Google Workspace off"));
-    await set(
-      field("Instructions"),
-      "Answer about HubSpot deals too.",
-      "input"
-    );
-    await press(exactButton("Save"));
-    expect({
-      said: [
-        said.includes("Added from its instructions: Google Workspace."),
-        said.includes("Turned on, as it only reads: Read their own."),
-        said.includes("doesn't offer: Slack."),
-        said.includes("Claire also needs “Reach others”"),
-      ],
-      asked: asked.map((each) => each.slice(0, 4)),
-    }).toStrictEqual({
-      said: [true, true, true, true],
-      asked: [
-        ["work out", "agent-1"],
-        ["class", "agent-1", "reach-others", { who: "asClass" }],
-        ["app", "agent-1", "native:google", false],
-        ["told", "agent-1", "Answer about HubSpot deals too."],
-        ["work out", "agent-1"],
-      ],
-    });
-  });
-
   it("suggests the apps its instructions point to, adds a connected one on a press, and leads to connecting one that isn't", async () => {
     const fake = await withClaire();
     const { asked } = fake;
@@ -1982,44 +1910,6 @@ describe("an agent's page", () => {
     }).toStrictEqual({
       suggested: [true, "/connectors/composio%3Ahubspot"],
       asked: [["app", "agent-1", "native:google", true]],
-    });
-  });
-
-  it("asks an admin for an app its instructions name that the company doesn't offer, and adds the schedule they propose only on a press", async () => {
-    const fake = await withClaire();
-    const { asked } = fake;
-    await shown(fake, { agent: "Claire", tab: "instructions" });
-    await press(button("Work out from its instructions"));
-    const said = document.body.textContent;
-    const before = asked.length;
-    await press(button("Ask for Slack"));
-    await press(button("Add this schedule"));
-    expect({
-      said: said.includes("works on its own: 0 8 * * 1 · Sum up the week."),
-      // Made: shown as one of its schedules, with no button to make it twice.
-      made: [
-        document.body.textContent.includes("Already one of its schedules."),
-        [...document.querySelectorAll("button")].every(
-          (each) => each.textContent?.trim() !== "Add this schedule"
-        ),
-      ],
-      asked: asked.slice(before).map((each) => each.slice(0, 3)),
-    }).toStrictEqual({
-      said: true,
-      made: [true, true],
-      asked: [
-        ["request app", "Slack"],
-        [
-          "wake",
-          "agent-1",
-          {
-            cron: "0 8 * * 1",
-            opening: "Sum up the week.",
-            // The viewer isn't among the company's people: the first is.
-            personId: "user-anna",
-          },
-        ],
-      ],
     });
   });
 });

@@ -8,7 +8,6 @@ import type {
 import {
   AppWindowIcon,
   CircleUserIcon,
-  UserSparklesIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -20,9 +19,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 
 // What a question can mention, typed after `@` in the box to ask in: the
-// agents the person may ask, each of which then answers the question in
-// turn, and the organization's Apps, workflows and people, each kind with
-// its mark. Damsko's PromptInputMention keeps the menu, the search and the
+// organization's Apps, workflows and people, each kind with its mark. Damsko's PromptInputMention keeps the menu, the search and the
 // keys and makes a pick a token in the text; Grasp gives it the kinds and
 // the things of each. A mention goes with the question by its ID
 // (`ChatQuestion.mentions`), so core tells the agent exactly which.
@@ -55,7 +52,6 @@ export const useMentionKinds = (): Record<
 > => {
   const { t } = useLingui();
   return {
-    agent: { label: t`Agents`, icon: UserSparklesIcon },
     app: { label: t`Apps`, icon: AppWindowIcon },
     workflow: { label: t`Workflows`, icon: WorkflowIcon },
     person: { label: t`People`, icon: CircleUserIcon },
@@ -63,9 +59,8 @@ export const useMentionKinds = (): Record<
 };
 
 /**
- * What can be mentioned, as core lists it for the person: the agents they
- * may ask, their Apps, workflows and the organization's people (by role,
- * for an admin), read once the box is shown; none before. A kind core
+ * What can be mentioned, as core lists it for the person: their Apps,
+ * workflows and the organization's people (by role, for an admin), read once the box is shown; none before. A kind core
  * refused or couldn't read is left out.
  */
 export const useMentionables = (): readonly Mentionable[] | undefined => {
@@ -74,12 +69,7 @@ export const useMentionables = (): readonly Mentionable[] | undefined => {
   useEffect(() => {
     const left = new AbortController();
     const readNow = async (): Promise<void> => {
-      const [agents, apps, workflows, people] = await Promise.all([
-        loadFromCore(
-          core,
-          async (session) => await session.chats.agents(),
-          left.signal
-        ),
+      const [apps, workflows, people] = await Promise.all([
         loadFromCore(
           core,
           async (session) => await session.apps.list(),
@@ -100,15 +90,6 @@ export const useMentionables = (): readonly Mentionable[] | undefined => {
         return;
       }
       setRead([
-        // The agents they may ask: one mentioned answers the question.
-        ...(agents.state === "ready" ? agents.data : []).map(
-          ({ id, name, job }): Mentionable => ({
-            kind: "agent",
-            id,
-            label: name,
-            ...(job === "" ? {} : { description: job }),
-          })
-        ),
         ...(apps.state === "ready" ? apps.data : []).map(
           ({ id, name }): Mentionable => ({ kind: "app", id, label: name })
         ),
@@ -144,13 +125,8 @@ export const matching = (
   );
 };
 
-/** The kinds `@` offers, in this order: who answers first, then what and whom to name. */
-const offeredKinds: readonly ChatMentionKind[] = [
-  "agent",
-  "app",
-  "workflow",
-  "person",
-];
+/** The kinds `@` offers, in this order. */
+const offeredKinds: readonly ChatMentionKind[] = ["app", "workflow", "person"];
 
 const isMentionKind = (kind: string): kind is ChatMentionKind =>
   chatMentionKinds.some((each) => each === kind);
@@ -223,7 +199,7 @@ export const textOf = (value: BoxValue): string =>
     )
     .join("");
 
-/** The mentions in the box that go with the question: an agent, an App, a workflow or a person, by ID. */
+/** The mentions in the box that go with the question: an App, a workflow or a person, by ID. */
 export const chatMentionsOf = (
   mentions: readonly BoxMention[]
 ): ChatMention[] =>

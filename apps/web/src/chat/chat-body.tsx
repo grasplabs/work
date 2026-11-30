@@ -14,7 +14,6 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 
 import { notLoadedText } from "../load-from-core.tsx";
-import { AgentName, agentModelOf } from "./agent-choice.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import { useOlder } from "./chat-watch.ts";
@@ -125,11 +124,8 @@ const Loading = () => {
 };
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
-const thinkingShownIn = ({ composer, offered, summary }: GlobalChat): boolean =>
-  showsThinking({
-    ...composer,
-    agentModel: agentModelOf(offered?.agents ?? [], summary?.agentId),
-  });
+const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
+  showsThinking(composer);
 
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
@@ -163,7 +159,6 @@ export const ChatConversation = ({
     ask,
     sendNow,
     composer,
-    offered,
     sourceNames,
   } = chat;
   // Read as it opens here; the New line over what the person hadn't seen.
@@ -201,7 +196,6 @@ export const ChatConversation = ({
   return (
     <Suspense fallback={<Loading />}>
       <ChatThread
-        agents={offered?.agents}
         chatId={chatId}
         compact={compact}
         // As soon as the chat's view is there: kept from before, its line
@@ -329,23 +323,15 @@ export const ChatFooter = ({
     ask,
     modelsUnavailable,
     retry,
-    summary,
-    offered,
     box,
   } = chat;
   const work = workOf(builds);
   const unavailable = unavailableText(modelsUnavailable);
-  // Which of the company's agents answers here, where there are several.
-  const agents = offered?.agents ?? [];
-  // Under a card that waits for the person, the box is where to change it.
-  const waiting = pendingCard(view.messages, view.running)?.kind;
-  const changeWords = {
-    planned: t`Change something about the plan`,
-    agentDraft: t`Change something about the agent`,
-    agentChange: t`Change something about the change`,
-  };
+  // Under a plan that waits for the person, the box is where to change it.
   const placeholder =
-    waiting === undefined ? words.placeholder : changeWords[waiting];
+    pendingCard(view.messages, view.running) === undefined
+      ? words.placeholder
+      : t`Change something about the plan`;
   // When the running turn began: its question's time.
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
@@ -367,12 +353,6 @@ export const ChatFooter = ({
       <AskOrCompose
         {...composer}
         {...(unavailable === undefined ? {} : { unavailable })}
-        agent={
-          summary === undefined ? undefined : (
-            <AgentName agentId={summary.agentId} agents={agents} />
-          )
-        }
-        agentModel={agentModelOf(agents, summary?.agentId)}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}
         dictates={listening}
