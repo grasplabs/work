@@ -1109,11 +1109,14 @@ export const compiledPreview = async (
   // Hashed once: the records handed and kept are of these keys alone.
   const { modules: keyed } = await pageIncrementKeys(files, true);
   const keys = Object.values(keyed);
-  const reuse = { modules: records.reused(keys) };
-  const started = Date.now();
-  let answer: unknown;
-  try {
-    answer = await timedStage(
+  // The records' text handed as an argument alone, never held in this
+  // function's scope, which the type check's closure keeps alive: let go
+  // of once the compiler answered, not held through the type check and
+  // staging (at 2,000 files it is the warm gate's largest part, 14.5 MB).
+  const compile = async (reuse: {
+    modules: Record<string, string>;
+  }): Promise<unknown> =>
+    await timedStage(
       "pagesCompileMs",
       async () =>
         await runner.run("compiler", "buildIncrementally", [
@@ -1122,6 +1125,10 @@ export const compiledPreview = async (
           reuse,
         ])
     );
+  const started = Date.now();
+  let answer: unknown;
+  try {
+    answer = await compile({ modules: records.reused(keys) });
   } catch (error) {
     if (!(error instanceof PlatformBoundError)) {
       throw error;

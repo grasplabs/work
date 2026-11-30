@@ -620,10 +620,17 @@ export const gate = async (
         ? await inspectDraft(env, app, files, { profile: "preview" })
         : { manifest: sealed.app };
     } catch (error) {
-      // What the seal refuses the draft for, its own doing: the server
-      // check names it, as a failed inspection of its own would.
+      // Refused at its build or type check, which the server check runs
+      // itself, against the references its registration generates: so
+      // inspected for that, as the seal inspects it. A draft whose seal
+      // fails never passes, its pages checked against stand-ins, so the
+      // two inspections can't let it through on a disagreement. Whatever
+      // else the seal refuses it for, its own doing, the server check
+      // names, as a failed inspection of its own would.
       if (buildFailed(error) && error instanceof Error) {
-        return { failed: error };
+        return Reflect.get(error, "code") === "version.build_failed"
+          ? await inspectDraft(env, app, files, { profile: "preview" })
+          : { failed: error };
       }
       throw error;
     }
