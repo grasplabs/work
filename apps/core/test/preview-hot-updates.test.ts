@@ -12,6 +12,7 @@ import { frameAccess, frameKey } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
+import { countingPage } from "./counting-page.ts";
 import { mockIdp } from "./idp.ts";
 import {
   allowsScript,
@@ -73,7 +74,7 @@ const builtAt = (
   entry: string
 ): PreviewUpdate => ({
   app,
-  refresh: { revision, entry, modules: {}, css: "", kit: [] },
+  refresh: { revision, entry, modules: {}, css: "", kit: [], kitOpened: 0 },
 });
 
 /** The page's module of what a build answered, an update. */
@@ -122,40 +123,6 @@ const titlesUnbuilt = (
 /** A Subresource Integrity of `digest`, a SHA-256. */
 const sha256Integrity = (digest: Uint8Array | undefined): string =>
   `sha256-${toBase64(digest ?? new Uint8Array())}`;
-
-/** A page counting its own clicks, with a chart of them below when `chart`. */
-const countingPage = (
-  chart: boolean
-): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Button } from "@grasp-os/app-kit/components/button";
-${
-  chart
-    ? `import { ChartContainer } from "@grasp-os/app-kit/components/chart";
-import { Bar, BarChart } from "recharts";
-`
-    : ""
-}
-function Desk() {
-  const [count, setCount] = useState(0);
-  return (
-    <main className="flex flex-col gap-4 p-6">
-      <Button onClick={() => setCount(count + 1)}>Desk</Button>
-      <output>{count}</output>${
-        chart
-          ? `
-      <ChartContainer config={{ clicks: { label: "Clicks", color: "var(--chart-1)" } }} className="min-h-50 w-full">
-        <BarChart data={[{ day: "Today", clicks: count }]}>
-          <Bar dataKey="clicks" fill="var(--color-clicks)" />
-        </BarChart>
-      </ChartContainer>`
-          : ""
-      }
-    </main>
-  );
-}
-export const Route = createFileRoute("/")({ component: Desk });
-`;
 
 /** What a frame's policy lets run. */
 const scripts = (frame: LoadedFrame | null): string[] =>
@@ -232,7 +199,10 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       "src/routes/index.tsx": countingPage(false),
     });
     const { revision, write } = await chatWithDraft(builder, app, {
-      "src/routes/index.tsx": countingPage(false).replace("Desk<", "Drafted<"),
+      "src/routes/index.tsx": countingPage(false).replace(
+        "Add one",
+        "Add another"
+      ),
     });
     const opened = await builder.api.apps.preview.open(app);
     const frame = await loadFrame(opened);
@@ -268,12 +238,11 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
         .filter((address) => Object.values(mapped).includes(address))
         .toSorted(),
       chartPreloaded: Object.hasOwn(frame.preloads, chart),
-      // The write imports the chart, on the kit the frame's map names, so
-      // the frame takes it in place (web's preview-updates.ts `#fits`).
+      // What a start's log counts of the kit: those files alone.
+      opened: opened.refresh?.kitOpened,
+      // The write imports the chart, which the frame's map names, so the
+      // frame takes it in place (web's preview-updates.ts `#fits`).
       imports: written.code.includes(chartName),
-      inPlace: refresh.kit.every((file) =>
-        (opened.refresh?.kit ?? []).includes(file)
-      ),
       // Its file, asked for only then, is the bytes the map pins.
       chartPinned: frame.integrity[chart],
     }).toStrictEqual({
@@ -282,8 +251,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       pinned: true,
       preloaded: kitFilesStarted(frame).toSorted(),
       chartPreloaded: false,
+      opened: kitFilesStarted(frame).length,
       imports: true,
-      inPlace: true,
       chartPinned: sha256Integrity(
         new Uint8Array(await crypto.subtle.digest("SHA-256", chartBytes))
       ),

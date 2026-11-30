@@ -7,6 +7,7 @@ import type {
 } from "@playwright/test";
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
+import { countingPage } from "../apps/core/test/counting-page.ts";
 import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
 import { modelScripts } from "./model-scripts.ts";
@@ -323,40 +324,6 @@ test("an App's workspace previews its draft over the tab's one connection, and t
     core[Symbol.dispose]();
   }
 });
-
-/** A page counting its own clicks, with a chart of them below when `chart`. */
-const countingPage = (
-  chart: boolean
-): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Button } from "@grasp-os/app-kit/components/button";
-${
-  chart
-    ? `import { ChartContainer } from "@grasp-os/app-kit/components/chart";
-import { Bar, BarChart } from "recharts";
-`
-    : ""
-}
-function Desk() {
-  const [count, setCount] = useState(0);
-  return (
-    <main className="flex flex-col gap-4 p-6">
-      <Button onClick={() => setCount(count + 1)}>Add one</Button>
-      <output>{count} clicked</output>${
-        chart
-          ? `
-      <ChartContainer config={{ clicks: { label: "Clicks", color: "var(--chart-1)" } }} className="min-h-50 w-full">
-        <BarChart data={[{ day: "Today", clicks: count }]}>
-          <Bar dataKey="clicks" fill="var(--color-clicks)" />
-        </BarChart>
-      </ChartContainer>`
-          : ""
-      }
-    </main>
-  );
-}
-export const Route = createFileRoute("/")({ component: Desk });
-`;
 
 test("an App's preview takes a write that adds its page's first chart in place, the kit's chart file loading then, pinned by the frame's import map, and the page keeping what it holds", async ({
   pageOf,

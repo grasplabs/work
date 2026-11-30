@@ -406,6 +406,8 @@ export interface PreviewRefresh {
    * map is fixed once it loaded.
    */
   kit: string[];
+  /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
+  kitOpened: number;
   /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does

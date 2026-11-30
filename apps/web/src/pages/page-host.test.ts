@@ -924,6 +924,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
   modules: { [`desk-${revision}`]: 10 },
   css: "",
   kit: [],
+  kitOpened: 0,
 });
 
 /** The tab's connection to core as Ada, the first dropping on its first update. */

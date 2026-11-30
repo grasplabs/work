@@ -51,6 +51,7 @@ const refreshAt = (
   modules: { [desk]: bytes, [part]: bytes },
   css: "",
   kit,
+  kitOpened: kit.length,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
