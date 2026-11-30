@@ -108,7 +108,7 @@ const opus = "anthropic/claude-opus-4-8";
 const opus46 = "anthropic/claude-opus-4-6";
 const sol = "openai/gpt-5.6-sol";
 const mistralSmall = "mistral/mistral-small-latest";
-/** A small model: GPT-4 on OpenRouter, which writes at most 4,096 tokens. */
+/** A model whose window is small: GPT-4's 8,191 tokens, on OpenRouter. */
 const smallModel = "openrouter/openai/gpt-4";
 /** A model whose catalog maximum is its window. */
 const wholeWindow = "mistral/magistral-medium-latest";
@@ -851,7 +851,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
     }
   );
 
-  it("refuses a call through a binding that asks for more than the model can answer", async () => {
+  it("refuses a call through a binding that asks for more than the model can promise beside its request, never cutting it short", async () => {
     const { provider, providerEnv } = await withProvider([answer("Hi.")], {
       models: [smallModel],
     });
@@ -874,13 +874,16 @@ describe("model gateway", { timeout: 30_000 }, () => {
         },
       });
 
-    // GPT-4 writes at most 4,096 tokens.
-    await expect(call(4097)).rejects.toMatchObject({
+    // A quarter of GPT-4's 8,191-token window, and one token more: a
+    // bound leaves the rest for the request, below GPT-4's own 4,096.
+    await expect(call(2048)).rejects.toMatchObject({
       code: "model.answer_too_long",
     });
     expect(provider.requests).toStrictEqual([]);
-    await call(4096);
-    expect(provider.requests).toHaveLength(1);
+    await call(2047);
+    expect(provider.requests.map(({ body }) => body)).toMatchObject([
+      { max_completion_tokens: 2047 },
+    ]);
   });
 
   it("keeps a paid answer when the audit log is down, and appends its event later", async () => {

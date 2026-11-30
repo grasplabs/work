@@ -562,16 +562,40 @@ export interface ModelAnswer<Output> {
 }
 
 /**
- * The longest answer model `<provider>/<model>` can give one request: its
- * maximum, as pi's catalog gives it; undefined for a model the gateway
- * doesn't offer. A model binding is approved only when its declaration's
- * longest request fits (resource-model.ts), and a call through a binding
- * that asks for more is refused. pi still fits the cap it sends into the
- * window its prompt leaves, so a prompt that nearly fills the window gets
- * a shorter answer, which says it was cut off (`truncated`).
+ * An App's bound takes at most one in this many of the model's window, so
+ * an approved bound leaves the rest for the request it answers.
  */
-export const usableAnswerTokens = (model: string): number | undefined =>
-  parseModelRef(model)?.catalog.maxTokens;
+const windowPerBound = 4;
+
+/**
+ * The longest answer `model` can promise an App's request: its own
+ * maximum, and no more than its share of the window (`windowPerBound`).
+ * The share is what a model whose catalog maximum is no limit of its own
+ * (`statesOwnMaximum`) is held to, and what keeps any bound from taking
+ * the room its request needs.
+ */
+const promisedAnswer = (model: Model<Api>): number =>
+  model.contextWindow > 0
+    ? Math.min(
+        model.maxTokens,
+        Math.floor(model.contextWindow / windowPerBound)
+      )
+    : model.maxTokens;
+
+/**
+ * The longest answer model `<provider>/<model>` can promise an App's
+ * request (`promisedAnswer`); undefined for a model the gateway doesn't
+ * offer. A model binding is approved only when its declaration's longest
+ * request fits (resource-model.ts), and a call through a binding that asks
+ * for more is refused, as its approval would be now. Each request is sent
+ * with its bound; pi still fits it into the window the prompt leaves, so
+ * only a prompt that takes more than the rest of the window gets a
+ * shorter answer, which says it was cut off (`truncated`).
+ */
+export const usableAnswerTokens = (model: string): number | undefined => {
+  const ref = parseModelRef(model);
+  return ref === undefined ? undefined : promisedAnswer(ref.catalog);
+};
 
 const noUsage: Usage = {
   input: 0,
@@ -1982,11 +2006,11 @@ const admit = async (
     throw modelErrors.create("model.invalid_call");
   }
   // A binding's bound is the App's to rely on: a request for more than
-  // the model can write is refused, as its approval would be now.
+  // the model can promise is refused, as its approval would be now.
   if (
     call.binding !== undefined &&
     call.maxTokens !== undefined &&
-    call.maxTokens > endpoint.model.maxTokens
+    call.maxTokens > promisedAnswer(endpoint.model)
   ) {
     return await refuse(env, call, { code: "model.answer_too_long" });
   }
