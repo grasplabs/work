@@ -619,8 +619,6 @@ export const createFromBlueprint = async (
     version: 1,
     parent: null,
     tree: tree.tree,
-    // The blueprint's code, which is the copy's whole.
-    code: takenCode.tree,
     definition: tree.definition.text,
     definitionHash: tree.definition.hash,
     files: files.size,
@@ -628,10 +626,7 @@ export const createFromBlueprint = async (
     // Unused (schema.ts).
     message: "",
     createdAt: now,
-    // Unused (schema.ts): what an admin grants is the access.
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,
@@ -1132,7 +1127,6 @@ export const acceptBlueprintUpdate = async (
     version: latest.version + 1,
     parent: latest.version,
     tree: tree.tree,
-    code: tree.tree,
     definition: tree.definition.text,
     definitionHash: tree.definition.hash,
     files: files.size,
@@ -1140,9 +1134,7 @@ export const acceptBlueprintUpdate = async (
     // Unused (schema.ts).
     message: "",
     createdAt: new Date(),
-    approved: null,
     pages: hasPages(files),
-    proposedBy: null,
     label: null,
     status: null,
     publishedManifestHash: null,

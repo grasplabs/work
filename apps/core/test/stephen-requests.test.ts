@@ -466,43 +466,6 @@ describe("the sweep of what sorting named", setUpTime, () => {
   });
 });
 
-describe("the sweep of weekly summaries", setUpTime, () => {
-  afterEach(cleanUp);
-
-  it("takes one still queued once no run holds it, and keeps what went until a quarter on", async () => {
-    const now = Date.now();
-    const day = 86_400_000;
-    await env.DB.batch(
-      (
-        [
-          // Queued and free: nothing will send it.
-          ["queued-free", "queued", now, null],
-          // Queued and held by a run mid-send: waits for its lease.
-          ["queued-held", "queued", now, now + 60_000],
-          // Sent this week: the record that it went.
-          ["sent-recent", "sent", now, null],
-          // Sent a quarter and more ago.
-          ["sent-old", "sent", now - 91 * day, null],
-        ] as const
-      ).map(([person, state, queuedAt, claimedUntil]) =>
-        env.DB.prepare(
-          "INSERT INTO stephen_summaries (week, person_id, via, state, attempts, queued_at, claimed_until) VALUES ('2026-10-19', ?, 'email', ?, 0, ?, ?)"
-        ).bind(person, state, queuedAt, claimedUntil)
-      )
-    );
-
-    await sweepStephenRequests(env, new Date(now));
-
-    const { results } = await env.DB.prepare(
-      "SELECT person_id AS person FROM stephen_summaries ORDER BY person_id"
-    ).all<{ person: string }>();
-    expect(results.map(({ person }) => person)).toStrictEqual([
-      "queued-held",
-      "sent-recent",
-    ]);
-  });
-});
-
 describe("a request a card's press belongs to", setUpTime, () => {
   afterEach(cleanUp);
 

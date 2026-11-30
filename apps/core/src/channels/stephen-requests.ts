@@ -8,7 +8,7 @@ import type {
   RequestRating,
   RequestToolCall,
 } from "@grasp-os/shared/stephen-requests";
-import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -16,12 +16,9 @@ import { activeMember } from "../auth/auth.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
 import {
   stephenRequestCards,
-  stephenRequestNeeds,
-  stephenRequestProposals,
   stephenRequestQuestions,
   stephenRequestTopics,
   stephenRequests,
-  stephenSummaries,
   teamMembers,
   teams,
 } from "../db/core/schema.ts";
@@ -568,51 +565,10 @@ export const sweepStephenRequests = async (
         AND NOT EXISTS (SELECT 1 FROM ${stephenRequestQuestions}
           WHERE ${stephenRequestQuestions.topicId} = ${stephenRequestTopics.id})`
   );
-  // Grasp's proposals for a question that is gone: what the model wrote
-  // from its wording (and its topic's name) goes with it; and what an
-  // owner set about it, which would otherwise keep Needs you reading
-  // requests back to its day. A quiet team's rests on no one's words. A
-  // need under five whose question is still kept keeps its status.
-  for (const [table, key] of [
-    [stephenRequestProposals, stephenRequestProposals.key],
-    [stephenRequestNeeds, stephenRequestNeeds.key],
-  ] as const) {
-    // oxlint-disable-next-line no-await-in-loop -- one table after the other
-    await db.delete(table).where(
-      sql`${key} NOT LIKE 'quietTeam:%'
-          AND NOT EXISTS (SELECT 1 FROM ${stephenRequestQuestions}
-            WHERE ${stephenRequestQuestions.id} = substr(${key}, instr(${key}, ':') + 1))`
-    );
-  }
   // Cards whose request is gone (swept or erased), a day on.
   await db.delete(stephenRequestCards).where(
     sql`${stephenRequestCards.createdAt} < ${now.getTime() - 86_400_000}
         AND NOT EXISTS (SELECT 1 FROM ${stephenRequests}
           WHERE ${stephenRequests.id} = ${stephenRequestCards.requestId})`
   );
-  // Weekly summaries sent or failed a quarter ago. Kept until then, they
-  // are the record of what went: a rollback to a release that still sends
-  // them finds the week's row there and doesn't queue it again.
-  await db
-    .delete(stephenSummaries)
-    .where(
-      sql`${stephenSummaries.state} <> 'queued' AND ${stephenSummaries.queuedAt} < ${now.getTime() - 90 * 86_400_000}`
-    );
-  // And one still queued, as soon as no run holds it: nothing sends them
-  // since Workflows › Requests went, so left queued it would go out stale
-  // after a rollback, weeks on. Gone, it was never sent; a rolled-back
-  // sender queues the week afresh on a Monday, once. One a run still holds
-  // (an earlier release's, mid-send as this one deploys) waits for its
-  // lease to end, so a send in flight is never followed by a second.
-  await db
-    .delete(stephenSummaries)
-    .where(
-      and(
-        eq(stephenSummaries.state, "queued"),
-        or(
-          isNull(stephenSummaries.claimedUntil),
-          lt(stephenSummaries.claimedUntil, now)
-        )
-      )
-    );
 };

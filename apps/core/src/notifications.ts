@@ -521,7 +521,6 @@ export const markNotificationsRead = async (
                 and(
                   eq(brainRecords.id, notifications.gapId),
                   eq(brainRecords.type, "gap"),
-                  isNull(brainRecords.retiredAt),
                   isNull(brainRecords.forgottenAt),
                   isNull(brainGapStates.closedAt)
                 )
