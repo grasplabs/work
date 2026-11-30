@@ -10,6 +10,7 @@ import type { Acting } from "./auth/identity.ts";
 import type {
   ChatWriter,
   DraftChange,
+  DraftFile,
   DraftFiles,
   DraftMeta,
   DraftState,
@@ -36,6 +37,7 @@ import { callObject } from "./durable-objects.ts";
 export interface DraftObject {
   draft: (live: Live) => Promise<DraftMeta>;
   files: (live: Live) => Promise<DraftFiles>;
+  file: (live: Live, path: string) => Promise<DraftFile>;
   state: (live: Live) => Promise<DraftState>;
   checkpointState: (live: Live, number: number) => Promise<DraftState>;
   write: (
@@ -135,6 +137,13 @@ export const filesOfObject = async ({
   object,
 }: Drafted): Promise<DraftFiles> =>
   await callDraft(async () => await object().files(live));
+
+/** The file at `path` of `drafted`'s draft, read at one revision (draft-store.ts `file`). */
+export const fileOfObject = async (
+  { live, object }: Drafted,
+  path: string
+): Promise<DraftFile> =>
+  await callDraft(async () => await object().file(live, path));
 
 /**
  * Writes `changes` (and, given, an App's own `definition`) into the draft

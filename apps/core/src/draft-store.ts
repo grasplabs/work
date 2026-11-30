@@ -142,6 +142,18 @@ export interface DraftMeta {
   updatedBy: string | null;
 }
 
+/**
+ * One file of the draft, read at one revision: its content (null for
+ * none), whether the draft changes it over its base, and, for none, every
+ * path the draft has, sorted.
+ */
+export interface DraftFile {
+  revision: number;
+  content: string | null;
+  changed: boolean;
+  paths: string[] | null;
+}
+
 /** The draft whole: every file, and an App's own definition. */
 export interface DraftFiles extends DraftMeta {
   files: Record<string, string>;
@@ -427,6 +439,52 @@ export class DraftStore {
           ...meta,
           files: Object.fromEntries(files),
           definition: held.definition,
+        };
+      }
+      if (tried >= followTries) {
+        throw conflict();
+      }
+    }
+  }
+
+  /**
+   * The draft's file at `path` (`DraftFile`), read at one revision: the
+   * draft's own content when it changes it, else its base's, with no
+   * other content read.
+   */
+  async file(live: Live, path: string): Promise<DraftFile> {
+    await this.#follow(live);
+    for (let tried = 1; ; tried += 1) {
+      const { base: over, revision } = this.#meta();
+      // oxlint-disable-next-line no-await-in-loop -- read again after a change meanwhile
+      const tree = await this.#tree(over);
+      const row = this.#row();
+      if (row?.base === over && row.revision === revision) {
+        const changes = this.#head(row)?.files ?? {};
+        const changed = Object.hasOwn(changes, path);
+        const hash = changes[path];
+        let content = tree.files.get(path) ?? null;
+        if (changed) {
+          content =
+            hash === null || hash === undefined ? null : this.#blob(hash);
+        }
+        return {
+          revision,
+          content,
+          changed,
+          paths:
+            content === null
+              ? [
+                  ...new Set([
+                    ...[...tree.files.keys()].filter(
+                      (each) => changes[each] !== null
+                    ),
+                    ...Object.keys(changes).filter(
+                      (each) => changes[each] !== null
+                    ),
+                  ]),
+                ].toSorted(byPath)
+              : null,
         };
       }
       if (tried >= followTries) {
@@ -1019,19 +1077,22 @@ export class DraftStore {
       .run();
   }
 
+  /** The content stored as `hash`, which a checkpoint names. */
+  #blob(hash: string): string {
+    const found = this.#db
+      .select({ content: blobs.content })
+      .from(blobs)
+      .where(eq(blobs.sha256, hash))
+      .get();
+    if (found === undefined) {
+      throw new Error("A checkpoint names a content the draft doesn't hold.");
+    }
+    return found.content;
+  }
+
   /** The contents checkpoint `held` holds, by path, and its definition. */
   #held(held: Checkpoint | undefined): Held {
-    const contentOf = (hash: string): string => {
-      const found = this.#db
-        .select({ content: blobs.content })
-        .from(blobs)
-        .where(eq(blobs.sha256, hash))
-        .get();
-      if (found === undefined) {
-        throw new Error("A checkpoint names a content the draft doesn't hold.");
-      }
-      return found.content;
-    };
+    const contentOf = (hash: string): string => this.#blob(hash);
     return {
       changes: new Map(
         Object.entries(held?.files ?? {}).map(([path, hash]) => [

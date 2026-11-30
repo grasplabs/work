@@ -77,6 +77,7 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
   return {
     draft: async (live) => await stub().draftMeta(live),
     files: async (live) => await stub().files(live),
+    file: async (live, path) => await stub().file(live, path),
     state: async (live) => await stub().state(live),
     checkpointState: async (live, number) =>
       await stub().checkpointState(live, number),

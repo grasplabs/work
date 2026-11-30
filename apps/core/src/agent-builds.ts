@@ -10,6 +10,7 @@ import type {
   DefinitionOperation,
 } from "@grasp-os/runtime/definition";
 import type { WorkflowEventContract } from "@grasp-os/runtime/host";
+import { appLimits } from "@grasp-os/shared/app-limits";
 import { appErrors, fileChangesSchema } from "@grasp-os/shared/apps";
 import type {
   App,
@@ -53,7 +54,7 @@ import {
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
-import { draftOf, saveDraft } from "./app-drafted.ts";
+import { appDraftedAt, draftOf, saveDraft } from "./app-drafted.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
 import {
@@ -77,10 +78,11 @@ import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
-import type { DraftState } from "./draft-store.ts";
+import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview, chatSession } from "./durable-objects.ts";
+import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
@@ -644,6 +646,9 @@ const tidied = async (
     ])
   );
 };
+
+/** A path `file` reads: any the draft may have, generated ones included. */
+const filePathSchema = z.string().min(1).max(appLimits.pathLength);
 
 /** The draft revision a `write` must be over: the one its writer read. */
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });
@@ -1309,6 +1314,29 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       (found) => ({
         app: typeof app === "string" ? app : null,
         base: found.base,
+      })
+    );
+  }
+
+  /**
+   * One file of the App's draft of `app`, at `path`, read in the App's
+   * object with no other content read (draft-store.ts `file`): its
+   * content, null for none (with every path the draft has), whether the
+   * draft changes it, and the revision it was read at.
+   */
+  async file(app: unknown, path: unknown): Promise<DraftFile> {
+    return await this.#build(
+      "build.file",
+      async (by) => {
+        const id = await this.#readable(by, app);
+        // Any path, the generated ones too, which the draft has but never
+        // takes from a writer.
+        const at = appErrors.parse("app.invalid", filePathSchema, path);
+        return await fileOfObject(await appDraftedAt(this.env, id), at);
+      },
+      (found) => ({
+        app: typeof app === "string" ? app : null,
+        found: found.content !== null,
       })
     );
   }
