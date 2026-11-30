@@ -35,9 +35,14 @@ import type {
   Diagnostic as TscDiagnostic,
 } from "@tsrs/wasm/core";
 
-import { generatedModules, serverSdkImports, testExpect } from "./app-code.ts";
+import {
+  appCodeKind,
+  generatedModules,
+  serverSdkImports,
+  testExpect,
+} from "./app-code.ts";
 import type { Diagnostic } from "./diagnostic.ts";
-import { hostGeneratedFolder } from "./inputs.ts";
+import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
@@ -404,6 +409,99 @@ const stopped = (message: string): Diagnostic[] => [
   { rule: "check", severity: "error", message },
 ];
 
+/**
+ * The most memory a check may grow to: tsrs.wasm's maximum
+ * (tsrs-wasm/patches/max-memory.patch, which wasm.test.ts holds to this).
+ */
+export const checkMemoryCeiling = 94 * 1024 * 1024;
+
+/**
+ * What Rust's allocator says, before the module traps, of memory it
+ * couldn't have: `bytes` more.
+ */
+const allocationFailed = /^memory allocation of (?<bytes>\d+) bytes failed$/mu;
+
+/**
+ * Whether a run that crashed ran into the ceiling: its allocator failed
+ * for more memory than was left under it. A failure below it (the host
+ * refused memory.grow for a reason of its own) isn't the App's limit, and
+ * nor is a stack run out: how deep V8's stack lets a check go depends on
+ * how far the isolate has compiled the module, and running past the
+ * module's own stack is an access out of bounds, as a fault of tsrs's
+ * would be. Those are stops (`stopped`), never kept, so the next build
+ * checks again.
+ */
+const atTheCeiling = (stderr: string, memoryBytes: number): boolean => {
+  const failed = allocationFailed.exec(stderr);
+  return (
+    failed !== null &&
+    memoryBytes + Number(failed.groups?.bytes) > checkMemoryCeiling
+  );
+};
+
+/** The folder `paths` share, `src/routes/` for `src/routes/a.tsx` and `src/routes/b/c.tsx`: empty when none. */
+const sharedFolder = (paths: readonly string[]): string => {
+  const [first, ...rest] = paths.map((path) => path.split("/").slice(0, -1));
+  let shared = first ?? [];
+  for (const folders of rest) {
+    const differs = shared.findIndex((name, at) => folders[at] !== name);
+    shared = differs === -1 ? shared : shared.slice(0, differs);
+  }
+  return shared.map((name) => `${name}/`).join("");
+};
+
+/** What a check of an App's own `checked` files was, by their kind: its pages, its server code, or neither. */
+const checkedPart = (
+  checked: readonly string[]
+): "pages" | "server" | undefined => {
+  if (checked.length === 0) {
+    return undefined;
+  }
+  // Server code is checked with its tests, migrations and schema.
+  if (checked.some((path) => appCodeKind(path) !== undefined)) {
+    return "server";
+  }
+  return checked.every(
+    (path) => path.startsWith("src/") || path.endsWith(".d.ts")
+  )
+    ? "pages"
+    : undefined;
+};
+
+/**
+ * The one finding of a check of the App's own `checked` files that ran
+ * into the ceiling: an App's limit, as its files' sizes are (inputs.ts
+ * `limitErrors`), so the build fails, the App runs its last build that
+ * passed and publishing waits, and the same files with the same release
+ * need as much again, so it is a verdict, kept like any. It names what
+ * was checked, by the folder those files share, and what to do about it.
+ */
+const tooHeavy = (
+  checked: readonly string[],
+  part: "pages" | "server"
+): Diagnostic[] => {
+  const folder = sharedFolder(checked);
+  const files =
+    checked.length === 1
+      ? "1 file and what it imports"
+      : `${checked.length.toLocaleString("en-US")} files and what they import`;
+  const what =
+    folder === ""
+      ? `the App's ${part === "pages" ? "pages" : "server code"} (${files})`
+      : `${folder} (${files})`;
+  const advice =
+    part === "pages"
+      ? "Split the pages, or simplify the types they share."
+      : "Simplify the types the server code and its tests share.";
+  return [
+    {
+      rule: "limits",
+      severity: "error",
+      message: `The type check of ${what} needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. ${advice}`,
+    },
+  ];
+};
+
 /** Where JavaScript ends a line, as TypeScript counts lines. */
 const lineBreak = /\r\n?|[\n\u2028\u2029]/u;
 
@@ -430,21 +528,25 @@ const lineAndColumn = (
   };
 };
 
-/** One run of tsc as `typeCheck` reads it: its exit, its JSON reply, and what it said on stderr. */
+/** One run of tsc as `typeCheck` reads it: its exit, its JSON reply, what it said on stderr and the memory it grew to. */
 export interface TscRun {
   readonly exitCode: number;
   readonly reply: Uint8Array;
   readonly stderr: string;
+  readonly memoryBytes: number;
 }
 
 /**
  * What a run of tsc says of the App's `files`, the kit's files under
- * `root` left out. A run that crashed (a type that recurses past the
- * stack), ended otherwise than tsc ends, or failed without one error to
- * say why is a refused check, never a pass.
+ * `root` left out. A run of the App's own pages or server code that ran
+ * into the ceiling is the App's limit (`tooHeavy`); one that crashed
+ * otherwise (a type that recurses past the stack), ended otherwise than
+ * tsc ends, or failed without one error to say why is a refused check,
+ * never a pass. So is a check of only the host's code (a generated
+ * workflow's) that ran into the ceiling: no verdict on the App's.
  */
 export const diagnosticsOfRun = (
-  { exitCode, reply, stderr }: TscRun,
+  { exitCode, reply, stderr, memoryBytes }: TscRun,
   {
     files,
     root,
@@ -457,7 +559,15 @@ export const diagnosticsOfRun = (
 ): Diagnostic[] => {
   const said = stderr.trim().split("\n")[0] ?? "";
   const because = said === "" ? "" : `: ${said}`;
+  const others = new Set(unreported.map((path) => `/${path}`));
   if (exitCode === EXIT_CRASHED) {
+    const checked = Object.keys(files).filter(
+      (path) => !others.has(`/${path}`) && !isGeneratedPath(path)
+    );
+    const part = checkedPart(checked);
+    if (part !== undefined && atTheCeiling(stderr, memoryBytes)) {
+      return tooHeavy(checked, part);
+    }
     return stopped(
       `The type check stopped before it finished${because}. Simplify the App's types (a type that recurses without end overflows the type checker).`
     );
@@ -480,7 +590,6 @@ export const diagnosticsOfRun = (
     );
   }
   const own = new Set(Object.keys(files).map((path) => `/${path}`));
-  const others = new Set(unreported.map((path) => `/${path}`));
   return all.flatMap((diagnostic): Diagnostic[] => {
     const severity = severities[diagnostic.category];
     const { fileName } = diagnostic;
@@ -524,7 +633,7 @@ export interface TypeCheckRun {
   readonly diagnostics: Diagnostic[];
   /** How many files it read: the App's, the kit's it reached, its tsconfig. */
   readonly files: number;
-  /** tsrs's peak WebAssembly memory, in bytes, its 8 MiB shadow stack included (tsrs-wasm/build.sh). */
+  /** tsrs's peak WebAssembly memory, in bytes, its 4 MiB shadow stack included (tsrs-wasm/build.sh): at most `checkMemoryCeiling`. */
   readonly memoryBytes: number;
 }
 
@@ -533,8 +642,8 @@ export interface TypeCheckRun {
  * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
  * own declaration files among them, which are checked too. Only the App
  * files' diagnostics and the program's own count, never the kit's. A run
- * that crashed (a type that recurses past the stack) or ended otherwise
- * than tsc ends is a failed check, never a pass.
+ * that ran into the ceiling, crashed or ended otherwise than tsc ends is
+ * a failed check, never a pass (`diagnosticsOfRun`).
  */
 export const typeCheck = (
   module: WebAssembly.Module,
@@ -623,7 +732,7 @@ export const typeCheck = (
   );
   return {
     diagnostics: diagnosticsOfRun(
-      { exitCode, reply, stderr: errors.join("") },
+      { exitCode, reply, stderr: errors.join(""), memoryBytes },
       { files, root, ...(unreported === undefined ? {} : { unreported }) }
     ),
     files: read.size,
