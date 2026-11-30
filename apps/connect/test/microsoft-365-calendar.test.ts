@@ -174,7 +174,6 @@ describe("the Microsoft 365 connector's view of the person's own calendar", () =
     expect(first).toStrictEqual({
       items: [
         {
-          id: "held-0",
           start: { dateTime: "2026-10-26T08:00:00.0000000", timeZone: "UTC" },
           end: { dateTime: "2026-10-26T09:00:00.0000000", timeZone: "UTC" },
           isAllDay: false,
@@ -182,7 +181,6 @@ describe("the Microsoft 365 connector's view of the person's own calendar", () =
           showAs: "busy",
         },
         {
-          id: "held-1",
           start: { dateTime: "2026-10-26T11:00:00.0000000", timeZone: "UTC" },
           end: { dateTime: "2026-10-26T12:00:00.0000000", timeZone: "UTC" },
           isAllDay: false,
@@ -200,13 +198,15 @@ describe("the Microsoft 365 connector's view of the person's own calendar", () =
         })
       )
     ).resolves.toMatchObject({
-      items: [{ id: "held-2", showAs: "free" }],
+      items: [{ showAs: "free" }],
       next: null,
     });
     expect(requests()).toMatchObject([
       {
         path: "/v1.0/me/calendarView",
-        query: range,
+        // When each event is and whether it takes her time: nothing of
+        // what it is about, or who is in it.
+        query: { ...range, $select: "start,end,isAllDay,isCancelled,showAs" },
         headers: { prefer: 'outlook.timezone="UTC"' },
       },
       { path: "/v1.0/me/calendarView", query: { $skiptoken: "2" } },

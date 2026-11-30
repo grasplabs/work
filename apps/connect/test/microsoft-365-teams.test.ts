@@ -171,11 +171,14 @@ describe("the Microsoft 365 connector's meeting tools", () => {
 
   it("list only the Teams meetings the person was in: online, held and not declined", async () => {
     const connection = await connected();
+    const own = connection.person.email;
     const listed = await outputOf(
-      call(connection, "me.calendarView.list", {
-        ...window,
-        isOnlineMeeting: true,
-      })
+      call(
+        connection,
+        "users.calendarView.list",
+        { mailbox: own, ...window, isOnlineMeeting: true },
+        { resource: own }
+      )
     );
     expect(listed).toMatchObject({
       items: [
@@ -196,23 +199,16 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     expect(listed).toHaveProperty("items.length", 3);
     const view = requests().find(({ path }) => path.endsWith("/calendarView"));
     expect(view).toMatchObject({
-      path: "/v1.0/me/calendarView",
+      path: `/v1.0/users/${encodeURIComponent(own)}/calendarView`,
       query: window,
     });
-  });
-
-  it("list no more than a month at once", async () => {
-    const connection = await connected();
+    // A meeting found so is one the transcript tool reads by its ID.
+    const [found] = z
+      .object({ items: z.array(z.object({ id: z.string() })) })
+      .parse(listed).items;
     await expect(
-      toolError(
-        call(connection, "me.calendarView.list", {
-          startDateTime: "2026-09-01T00:00:00Z",
-          endDateTime: "2026-10-26T00:00:00Z",
-          isOnlineMeeting: true,
-        })
-      )
-    ).resolves.toMatchObject({ error: { code: "invalid" } });
-    expect(graphPaths()).toStrictEqual([]);
+      outputOf(call(connection, transcriptTool, { event: found?.id ?? "" }))
+    ).resolves.toMatchObject({ id: meetingIds.review });
   });
 
   it("read a meeting's transcript as Teams gives it, each line with its time and speaker", async () => {

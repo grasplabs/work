@@ -111,12 +111,30 @@ const viewFields = {
 };
 
 /**
- * An event of the person's own calendar view, with what says whether it
- * is a Teams meeting they were in (`wasIn`).
+ * An event of a calendar view, with what says whether it is a Teams
+ * meeting its mailbox's person was in (`wasIn`).
  */
 export const ViewEvent = v.object(viewFields);
 
 export const viewSelect = Object.keys(viewFields).join(",");
+
+const busyFields = {
+  start: DateTimeTimeZone,
+  end: DateTimeTimeZone,
+  isAllDay: v.boolean().nullable().optional(),
+  isCancelled: v.boolean().nullable().optional(),
+  showAs: v.string().nullable().optional(),
+};
+
+/**
+ * An event of the person's own calendar as free time reads it: when it is,
+ * and whether it takes their time. Nothing of what it is about or who is
+ * in it: that is the person's calendar read as the company's
+ * (`users.calendarView.list`).
+ */
+const BusyEvent = v.object(busyFields);
+
+const busySelect = Object.keys(busyFields).join(",");
 
 /** Times in UTC, whatever the mailbox's own time zone. */
 export const inUtc = { prefer: 'outlook.timezone="UTC"' };
@@ -320,7 +338,7 @@ const checkedEtag = async (
 export const calendarTools = {
   "users.calendarView.list": tool({
     description:
-      "Lists the events of a mailbox's calendar between startDateTime and endDateTime, recurring ones as their occurrences, earliest first, a page at a time. Times are in UTC.",
+      "Lists the events of a mailbox's calendar between startDateTime and endDateTime, recurring ones as their occurrences, earliest first, a page at a time, each with whether it is a Microsoft Teams meeting and its link. With isOnlineMeeting, only the Teams meetings the mailbox's person was in: online, held and not declined (in the person's own mailbox, what me.onlineMeetings.transcripts.content.getContent reads by its ID). Times are in UTC.",
     readOnly: true,
     reach: "company",
     scopes: ["Calendars.Read.Shared"],
@@ -330,10 +348,11 @@ export const calendarTools = {
       mailbox,
       startDateTime: v.string().datetime(),
       endDateTime: v.string().datetime(),
+      isOnlineMeeting: v.literal(true).optional(),
       top,
       next,
     },
-    returns: page(Event),
+    returns: page(ViewEvent),
     handler: async (args, api) => {
       checkRange(args.startDateTime, args.endDateTime);
       const answer = await api.get(usersViewRoute, {
@@ -341,15 +360,21 @@ export const calendarTools = {
         query: {
           startDateTime: args.startDateTime,
           endDateTime: args.endDateTime,
-          $select: select,
+          $select: viewSelect,
           $orderby: "start/dateTime",
           $top: args.top ?? 25,
           ...positionOf(args.next),
         },
         headers: inUtc,
-        returns: graphPage(Event),
+        returns: graphPage(ViewEvent),
       });
-      return { items: answer.value, next: nextOf(answer["@odata.nextLink"]) };
+      return {
+        items:
+          args.isOnlineMeeting === true
+            ? answer.value.filter(wasIn)
+            : answer.value,
+        next: nextOf(answer["@odata.nextLink"]),
+      };
     },
   }),
   "users.events.get": tool({
@@ -516,43 +541,37 @@ export const calendarTools = {
     },
   }),
   "me.calendarView.list": tool({
-    description: `Lists the events in the person's own calendar between startDateTime and endDateTime, at most ${maxViewDays} days apart, recurring ones as their occurrences, earliest first, a page at a time: what to read to find their free time. With isOnlineMeeting, only the Microsoft Teams meetings they were in: online, held and not declined. Times are in UTC.`,
+    description: `Lists when the person's own calendar is taken between startDateTime and endDateTime, at most ${maxViewDays} days apart: each event's start and end, whether it is all day or cancelled, and how it shows their time (showAs; free and workingElsewhere leave it free), recurring ones as their occurrences, earliest first, a page at a time. What to read to find their free time; what an event is about is users.calendarView.list's. Times are in UTC.`,
     readOnly: true,
-    // The person's own calendar, free time and all: what Read own reads.
-    // Which Teams meetings they were in is their calendar too; what was
-    // said in one is others' words, read by its own tool (meetings.ts).
+    // Free time needs no more: when the person's own events are and
+    // whether they take their time. What an event is about, and the
+    // Teams meetings they were in, is the calendar read as the company's
+    // (users.calendarView.list).
     reach: "own",
     scopes: ["Calendars.Read"],
     routes: [`GET ${meViewRoute}`],
     args: {
       startDateTime: v.string().datetime(),
       endDateTime: v.string().datetime(),
-      isOnlineMeeting: v.literal(true).optional(),
       top,
       next,
     },
-    returns: page(ViewEvent),
+    returns: page(BusyEvent),
     handler: async (args, api) => {
       checkRange(args.startDateTime, args.endDateTime, maxViewDays);
       const answer = await api.get(meViewRoute, {
         query: {
           startDateTime: args.startDateTime,
           endDateTime: args.endDateTime,
-          $select: viewSelect,
+          $select: busySelect,
           $orderby: "start/dateTime",
           $top: args.top ?? 25,
           ...positionOf(args.next),
         },
         headers: inUtc,
-        returns: graphPage(ViewEvent),
+        returns: graphPage(BusyEvent),
       });
-      return {
-        items:
-          args.isOnlineMeeting === true
-            ? answer.value.filter(wasIn)
-            : answer.value,
-        next: nextOf(answer["@odata.nextLink"]),
-      };
+      return { items: answer.value, next: nextOf(answer["@odata.nextLink"]) };
     },
   }),
 };

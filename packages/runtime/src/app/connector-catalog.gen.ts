@@ -140,8 +140,8 @@ export interface ConnectorCatalog {
   };
   readonly "microsoft-365.me.calendarView@1": {
     readonly list: {
-      readonly input: { endDateTime: string; isOnlineMeeting?: true; next?: string; startDateTime: string; top?: number };
-      readonly output: { items: Array<{ bodyPreview?: string | null; end: { dateTime: string; timeZone: string }; id: string; isAllDay?: boolean | null; isCancelled?: boolean | null; isOnlineMeeting?: boolean | null; location?: { displayName?: string | null } | null; onlineMeeting?: { joinUrl?: string | null } | null; organizer?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; responseStatus?: { response?: string | null } | null; showAs?: string | null; start: { dateTime: string; timeZone: string }; subject?: string | null; webLink?: string | null }>; next: string | null };
+      readonly input: { endDateTime: string; next?: string; startDateTime: string; top?: number };
+      readonly output: { items: Array<{ end: { dateTime: string; timeZone: string }; isAllDay?: boolean | null; isCancelled?: boolean | null; showAs?: string | null; start: { dateTime: string; timeZone: string } }>; next: string | null };
     };
   };
   readonly "microsoft-365.me.chats.messages@1": {
@@ -240,8 +240,8 @@ export interface ConnectorCatalog {
   };
   readonly "microsoft-365.users.calendarView@1": {
     readonly list: {
-      readonly input: { endDateTime: string; mailbox: string; next?: string; startDateTime: string; top?: number };
-      readonly output: { items: Array<{ bodyPreview?: string | null; end: { dateTime: string; timeZone: string }; id: string; isAllDay?: boolean | null; isCancelled?: boolean | null; location?: { displayName?: string | null } | null; organizer?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; showAs?: string | null; start: { dateTime: string; timeZone: string }; subject?: string | null; webLink?: string | null }>; next: string | null };
+      readonly input: { endDateTime: string; isOnlineMeeting?: true; mailbox: string; next?: string; startDateTime: string; top?: number };
+      readonly output: { items: Array<{ bodyPreview?: string | null; end: { dateTime: string; timeZone: string }; id: string; isAllDay?: boolean | null; isCancelled?: boolean | null; isOnlineMeeting?: boolean | null; location?: { displayName?: string | null } | null; onlineMeeting?: { joinUrl?: string | null } | null; organizer?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; responseStatus?: { response?: string | null } | null; showAs?: string | null; start: { dateTime: string; timeZone: string }; subject?: string | null; webLink?: string | null }>; next: string | null };
     };
   };
   readonly "microsoft-365.users.events@1": {
