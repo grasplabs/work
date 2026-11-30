@@ -13,6 +13,7 @@ import { chatSession, workspace } from "../src/durable-objects.ts";
 import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
 import {
+  askIn,
   codeStep,
   model,
   personalChatsOf,
@@ -356,7 +357,7 @@ describe("a chat outside its Workspace object", () => {
       }),
     ]);
     await chatUnder(ben, chatId);
-    await chats.stub.ask(chatId, { text: "Find the invoice.", model });
+    await askIn(chats.stub, chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
       ben.api.chats.connectionRequests(chatId),
       ann.api.chats.connectionRequests(chatId),

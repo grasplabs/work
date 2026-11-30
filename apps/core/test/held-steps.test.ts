@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  askIn,
   chatOf,
   codeResults,
   codeStep,
@@ -730,7 +731,7 @@ describe("a step that held calls", setUpTime, () => {
 
     // Another chat of theirs knows no step of this one's.
     const other = await chat.stub.createChat("Questions", person.userId);
-    await chat.stub.ask(other.id, { text: "Hi.", model }).catch(() => null);
+    await askIn(chat.stub, other.id, { text: "Hi.", model }).catch(() => null);
     const refused = await person.api.chats.decide(other.id, step.step, [
       { id: crypto.randomUUID(), decision: "decline" },
     ]);

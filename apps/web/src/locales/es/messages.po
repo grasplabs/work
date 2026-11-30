@@ -4467,6 +4467,11 @@ msgstr "Chat"
 msgid "Chat accounts, invitations and notifications"
 msgstr "Cuentas de chat, invitaciones y notificaciones"
 
+#: src/brain/sources-page.tsx
+msgctxt "a source of the Brain"
+msgid "Chat app"
+msgstr "App de chat"
+
 #: src/settings/chat-accounts.tsx
 msgid "Chat apps"
 msgstr "Aplicaciones de chat"
@@ -7811,6 +7816,10 @@ msgstr "De {from}"
 #: src/agents/agent-share.tsx
 msgid "From {from} · {job}"
 msgstr "De {from} · {job}"
+
+#: src/brain/memories-page.tsx
+msgid "From a chat app, version {version}"
+msgstr "De una app de chat, versión {version}"
 
 #: src/brain/memories-page.tsx
 msgid "From a chat, version {version}"

@@ -1,17 +1,15 @@
 import { chatAskLimits } from "@grasp-os/shared/chat";
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { chatObjectOf, chatOf, model, says } from "./agent-chat.ts";
+import { chatObjectOf, chatOf, says } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 
 // The chat's agent asking the person questions with options (its threat
 // model): the questions end the agent's turn and are kept with
@@ -200,13 +198,6 @@ describe(
 
     it("aren't offered in a chat app's chat, which can't show them, and its turn answers in words when its model asks anyway", async () => {
       const personId = await someone();
-      const stub = workspace(env, personalWorkspaceId(personId));
-      const chat = await stub.createChat(
-        "Questions",
-        personId,
-        undefined,
-        "teams"
-      );
       // Its model asks anyway, with the tool it wasn't offered.
       const provider = await fakeProvider(
         askStep([cadence]),
@@ -215,10 +206,7 @@ describe(
 
       // No page of Grasp shows a chat app's chat (GRA-1919): what its
       // person reads is the answer the chat app is sent.
-      const { answer } = await stub.ask(chat.id, {
-        text: "Set up the sales report.",
-        model,
-      });
+      const { answer } = await teamsTurn(personId, "Set up the sales report.");
 
       expect({
         offered: offersAsking(provider.requests[0]?.body),

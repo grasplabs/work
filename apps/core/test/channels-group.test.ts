@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { codeStep, model, returnedText, says } from "./agent-chat.ts";
+import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -196,7 +196,7 @@ describe("in a group chat", setUpTime, () => {
     const own = workspace(env, personalWorkspaceId(ada.userId));
     const web = await own.createChat("In Grasp", ada.userId);
     await workedOn(web.id);
-    await own.ask(web.id, { text: "And here?", model });
+    await askIn(own, web.id, { text: "And here?", model });
 
     const told = (index: number) =>
       JSON.stringify(provider.requests[index]?.body ?? null).includes(

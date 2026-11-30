@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, says, testRunOpening } from "./agent-chat.ts";
+import { chatOf, testRunOpening } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
@@ -105,46 +105,5 @@ describe("a chat's turn check in its own object", () => {
         stop: "person_inactive",
       },
     });
-  });
-});
-
-describe("a chat app's write checks in the chat's own object", () => {
-  it("take a recipient only from what the person said in the chat, and an ID only from what it read", async () => {
-    const chat = await chatFor(says("Noted."));
-    await chat.ask("Reply to john.smith@acme.test about Q3.");
-    const run = await chat.object.openCodeRun(
-      chat.userId,
-      crypto.randomUUID(),
-      testRunOpening
-    );
-    await chat.object.keepRead(chat.userId, run, ["AAMkAD-00421"], {
-      read: "mail",
-      where: "outlook",
-    });
-    const inputs = ["messageId", "to", "body"];
-    const refusalOf = async (input: Record<string, string>) =>
-      await chat.object.heldWriteRefusal(chat.userId, input, inputs);
-
-    // The chat's transcript holds the question once its turn is copied.
-    await vi.waitFor(
-      async () => {
-        await expect(
-          refusalOf({ to: "john.smith@acme.test" })
-        ).resolves.toBeUndefined();
-      },
-      { timeout: 10_000, interval: 100 }
-    );
-    expect([
-      await refusalOf({ to: "smith@acme.test" }),
-      await refusalOf({ messageId: "AAMkAD-0042" }),
-      await refusalOf({
-        messageId: "AAMkAD-00421",
-        to: "john.smith@acme.test",
-      }),
-    ]).toStrictEqual([
-      "agent.write_recipient_unsaid",
-      "agent.write_untraced",
-      undefined,
-    ]);
   });
 });

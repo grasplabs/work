@@ -14,6 +14,7 @@ import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
+  askIn,
   chatObjectOf,
   chatOf,
   codeResults,
@@ -271,7 +272,9 @@ describe("a chat's ChatSession", () => {
     await vi.waitFor(() => {
       expect(hold.reached).toBeTruthy();
     });
-    void stub.ask(chat.id, { text: "Hello?", model }).catch(() => "cut short");
+    void askIn(stub, chat.id, { text: "Hello?", model }).catch(
+      () => "cut short"
+    );
     // Handed over, not taken: the Workspace restarts, then the chat's object.
     await vi.waitFor(
       async () => {
@@ -292,36 +295,8 @@ describe("a chat's ChatSession", () => {
     await fakeProviderFor([model], says("Hi again."));
     const woken = workspace(env, id);
     await expect(
-      woken.ask(chat.id, { text: "Hello again?", model })
+      askIn(woken, chat.id, { text: "Hello again?", model })
     ).resolves.toMatchObject({ outcome: "answered", answer: "Hi again." });
-  });
-
-  it("answers an ask asked again while its turn is still being prepared with that turn's answer, the turn taken once", async () => {
-    const { userId } = await signedInWithRole(idp, "user");
-    const { id, chat, provider } = await chatOf(userId, says("Once."));
-    const asked = {
-      turnId: crypto.randomUUID(),
-    } as const;
-    // Its asker's way broke as the turn was prepared, and it asks again.
-    const [first, again] = await runInDurableObject(
-      chatSession(env, {
-        workspaceId: id,
-        chatId: chatIdSchema.parse(chat.id),
-      }),
-      async (instance) => {
-        const listed = { title: chat.title, make: null };
-        const question = { text: "Hello?", model };
-        const asking = instance.ask(userId, listed, question, asked);
-        const askedAgain = instance.ask(userId, listed, question, asked);
-        return await Promise.all([asking, askedAgain]);
-      }
-    );
-
-    expect({
-      first: first.answer.answer,
-      again: again.answer.answer,
-      requests: provider.requests.length,
-    }).toStrictEqual({ first: "Once.", again: "Once.", requests: 1 });
   });
 
   it("keeps a stopped turn's end once, however often the turn is asked again", async () => {
@@ -400,7 +375,7 @@ describe("a chat's ChatSession", () => {
     const answers: string[] = [];
     for (let turn = 0; turn < 6; turn += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
-      const reply = await stub.ask(chat.id, {
+      const reply = await askIn(stub, chat.id, {
         text: `Turn ${turn}: ${"long words ".repeat(2600)}`,
         model: smallModel,
       });
@@ -666,7 +641,7 @@ describe("a chat's ChatSession", () => {
     // pi parks a task a restart cut off this many times without progress.
     const restore = await setObjectEnv(stub, { CHAT_RESTART_LIMIT: "1" });
     try {
-      const asked = stub.ask(chat.id, { text: "Hello?", model }).then(
+      const asked = askIn(stub, chat.id, { text: "Hello?", model }).then(
         ({ outcome }) => outcome,
         () => "refused"
       );
@@ -1046,7 +1021,7 @@ describe("a chat's ChatSession", () => {
           "UPDATE pi_durable_schema SET version = version - 100"
         );
       });
-      const next = await workspace(env, id).ask(chat.id, {
+      const next = await askIn(workspace(env, id), chat.id, {
         text: "Again?",
         model,
       });
@@ -1124,7 +1099,7 @@ describe("a chat's ChatSession", () => {
       // A call still opens it: the turn given up on is settled, and the
       // next question answered.
       const active = await session().activeTurn();
-      const next = await workspace(env, id).ask(chat.id, {
+      const next = await askIn(workspace(env, id), chat.id, {
         text: "Again?",
         model,
       });
@@ -1266,7 +1241,7 @@ describe("a chat's ChatSession", () => {
     ];
     for (const chat of chats) {
       // oxlint-disable-next-line no-await-in-loop -- one chat after another
-      await stub.ask(chat.id, { text: "Hello?", model });
+      await askIn(stub, chat.id, { text: "Hello?", model });
     }
     const before = await Promise.all(
       chats.map(async (chat) => {

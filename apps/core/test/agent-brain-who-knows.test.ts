@@ -33,6 +33,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 
 // Who knows about a topic, for a chat's code (GRA-1744; the design note
 // and threat model are on the issue): `env.brain.whoKnows` names the
@@ -272,13 +273,7 @@ const askedInDirectMessage = async (
 ): Promise<WhoKnowsAnswer | undefined> => {
   await fakeProvider(askingCode(question), says("Asked."));
   const stub = workspace(env, personalWorkspaceId(person.userId));
-  const { chatId } = await stub.askThrough(
-    person.userId,
-    "teams",
-    word(),
-    undefined,
-    { kind: "direct" }
-  );
+  const { chatId } = await teamsTurn(person.userId, word(), { kind: "direct" });
   const [answer] = await answersIn(stub, chatId);
   return answer;
 };

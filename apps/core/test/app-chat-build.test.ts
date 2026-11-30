@@ -4,16 +4,17 @@ import { z } from "zod";
 
 import {
   callsInto,
+  askIn,
   chatObjectOf,
   codeResults,
   codeStep,
   model,
   personalChatsOf,
+  returnedOf,
   says,
   toolResults,
   toolStep,
   turnChecks,
-  returnedOf,
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -303,7 +304,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
     );
     const chat = await startedChat(builder, "App changes");
 
-    await stub.ask(chat.id, {
+    await askIn(stub, chat.id, {
       text: "Build a kanban with four columns.",
       model,
     });

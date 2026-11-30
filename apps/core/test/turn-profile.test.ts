@@ -15,8 +15,7 @@ import {
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -27,7 +26,8 @@ import {
 } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
-import { signedInWithRole, unique } from "./sign-in.ts";
+import { signedInWithRole } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 
 // The profile a chat's turn starts with (GRA-1745, turn-recall.ts
 // `profileOf`): what the Brain holds about the person themselves, in
@@ -138,14 +138,11 @@ describe("the profile a chat starts with", setUpTime, () => {
     await aboutThemselves(personId, theirs);
     const sent = async (sharedThread: boolean) => {
       const provider = await fakeProvider(says("Noted."));
-      await workspace(env, personalWorkspaceId(personId)).askThrough(
+      await teamsTurn(
         personId,
-        "slack",
         `What about ${word()}?`,
-        undefined,
         sharedThread
           ? {
-              thread: `C${unique()}`,
               kind: "group",
               audience: { members: [personId], outsiders: false },
             }

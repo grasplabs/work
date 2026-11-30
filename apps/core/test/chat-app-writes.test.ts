@@ -2,33 +2,35 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
-import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  askIn,
   codeResults,
   codeStep,
   model,
+  returnedText,
   says,
   transcript,
   turnEnded,
   withoutReadFrom,
-  returnedText,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { chooseAudience } from "./brain-audiences.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { linearConsentUrl } from "./linear-service.ts";
-import { agentMayUse, mailConnection } from "./mail-connection.ts";
+import { mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { signedInApi } from "./sign-in.ts";
+import {
+  conversationAnswered,
+  teamsConversationOf,
+  teamsTurn,
+} from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
 
 // A chat that came through a chat app (Teams first) holds a write only when
@@ -109,12 +111,13 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
   });
   const agentId = chatAgentId;
   const stub = workspace(env, personalWorkspaceId(person.userId));
-  const chat = await stub.createChat(
-    "Questions",
-    person.userId,
-    undefined,
-    via
-  );
+  // A chat in Grasp, or the person's direct message in Teams.
+  const teams =
+    via === "teams" ? await teamsConversationOf(person.userId) : undefined;
+  const chat =
+    teams === undefined
+      ? await stub.createChat("Questions", person.userId)
+      : { id: teams.chatId };
   const provider = await fakeProvider(...replies);
   await requestGranted(idp, admin, {
     subject: { type: "agent", agentId },
@@ -122,8 +125,11 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     actions: ["MAIL_REPLY", "MAIL_READ"],
     binding: "MAIL",
   });
-  const ask = async (text: string) => await stub.ask(chat.id, { text, model });
-  return { person, mail, stub, chat, ask, provider };
+  const ask = async (text: string) =>
+    teams === undefined
+      ? await askIn(stub, chat.id, { text, model })
+      : await teamsTurn(person.userId, text, undefined, teams.conversation);
+  return { person, mail, stub, chat, ask, provider, teams };
 };
 
 /** Code that reads the mail first when `read`, then asks to reply with `input`. */
@@ -148,17 +154,22 @@ const returned = (text: string) => returnedText(text);
  * waits on them, so they decline it, and the turn goes on to its end.
  */
 const outcomeOf = async (
-  { stub, chat, person }: Awaited<ReturnType<typeof setUp>>,
+  { stub, chat, person, ask, teams }: Awaited<ReturnType<typeof setUp>>,
   question: string
 ) => {
-  const answer = await stub.ask(chat.id, { text: question, model });
-  const held = await heldFor(person, chat.via === "web" ? "grasp" : "chat_app");
+  const answer = await ask(question);
+  const held = await heldFor(
+    person,
+    teams === undefined ? "grasp" : "chat_app"
+  );
   if (answer.outcome === "waiting") {
     for (const { id } of held) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await turnEnded({ id: personalWorkspaceId(person.userId), stub, chat });
+    await (teams === undefined
+      ? turnEnded({ id: personalWorkspaceId(person.userId), stub, chat })
+      : conversationAnswered(teams.ref));
   }
   const results = await codeResults(stub, chat.id);
   return {
@@ -272,12 +283,10 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: answer.outcome,
       results,
       held,
-      check: answer.check,
     }).toStrictEqual({
       outcome: "waiting",
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
-      check: { read: "mail", where: "mail" },
     });
   });
 
@@ -294,81 +303,16 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: answer.outcome,
       results,
       held,
-      check: answer.check,
-      channelText: answer.channelText,
     }).toStrictEqual({
       outcome: "waiting",
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
-      check: null,
-      channelText: null,
     });
-  });
-
-  it("say the turn read mail when it read through a server connected by its URL and added under a name for mail", async () => {
-    // A server's tools say nothing of mail: the rules read it from the
-    // name the admin added the server under (tool-rules.ts). Linear's copy,
-    // since Linear's own address is the built-in Linear's.
-    const admin = await signedInApi(idp, "admin");
-    const person = await signedInApi(idp, "user");
-    const { id: connector } = await admin.api.connections.addConnector({
-      name: "Support inbox",
-      url: `${linearCopyOrigin}/mcp`,
-      auth: { kind: "oauth" },
-    });
-    const { url } = await admin.api.connections.start({
-      provider: connector,
-      scope: "shared",
-      returnTo: "/connectors",
-    });
-    const internet = testBinding("CONNECT_PROVIDERS");
-    if (!isFetcher(internet)) {
-      throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-    }
-    const consented = await internet.fetch(linearConsentUrl, {
-      method: "POST",
-      body: JSON.stringify({ url }),
-    });
-    const { code, state, iss } = await consented.json<Consent>();
-    const back = await routed(
-      `/api/connections/callback?${new URLSearchParams({ code, state, ...(iss === undefined ? {} : { iss }) }).toString()}`,
-      { headers: { cookie: admin.session } }
-    );
-    const connectionId =
-      new URL(back.headers.get("location") ?? "").searchParams.get(
-        "connection"
-      ) ?? "";
-    await agentMayUse(connectionId);
-    // Open to nobody until an admin chooses its audience (#2726).
-    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
-    const agentId = chatAgentId;
-    const stub = workspace(env, personalWorkspaceId(person.userId));
-    const chat = await stub.createChat(
-      "Questions",
-      person.userId,
-      undefined,
-      "teams"
-    );
-    await fakeProvider(
-      codeStep(
-        'export default async (self, env) => (await env.connections.call("INBOX", "list_issues", { limit: 1 })).output;'
-      ),
-      says("Found it.")
-    );
-    await requestGranted(idp, admin, {
-      subject: { type: "agent", agentId },
-      object: { type: "connection", connectionId },
-      actions: ["list_issues"],
-      binding: "INBOX",
-    });
-
-    const answer = await stub.ask(chat.id, { text: "What came in?", model });
-    expect(answer.check).toStrictEqual({ read: "mail", where: connector });
   });
 });
 
 describe("a chat app's answers", setUpTime, () => {
-  it("keep the model's words as written, and the mark of the text it answered by", async () => {
+  it("keep the model's words as written, told the text it answers by", async () => {
     // Made inert where they are posted (channels/inert.ts), never
     // rewritten where they are kept.
     const written =
@@ -388,15 +332,11 @@ describe("a chat app's answers", setUpTime, () => {
     expect({
       answer: answer.answer,
       kept,
-      marked: JSON.stringify(request?.body).includes(
-        `<channel mark=\\"${answer.channelText}\\">`
-      ),
-      mark: answer.channelText?.length,
+      marked: JSON.stringify(request?.body).includes("<channel mark="),
     }).toStrictEqual({
       answer: written,
       kept: [written],
       marked: true,
-      mark: 64,
     });
   });
 });

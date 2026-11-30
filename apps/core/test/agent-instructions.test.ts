@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { installShippedSkills } from "../src/brain-skills.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
-import { chatOf, model, says } from "./agent-chat.ts";
+import { askIn, chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -142,7 +142,7 @@ describe("a chat's instructions", setUpTime, () => {
     await saveFile(ben, { scope: "person", personId: ben.userId }, `Ben ${u}`);
     const { id: appId } = await ada.api.apps.create({ name: `Desk ${u}` });
     await saveFile(ada, { scope: "app", appId }, `App ${u}`);
-    const askIn = async (personId: string, onApp: boolean) => {
+    const instructedIn = async (personId: string, onApp: boolean) => {
       const {
         id: workspaceId,
         stub,
@@ -157,7 +157,7 @@ describe("a chat's instructions", setUpTime, () => {
           id: appId,
         });
       }
-      await stub.ask(chat.id, { text: "Hi.", model });
+      await askIn(stub, chat.id, { text: "Hi.", model });
       const system = systemOf(provider.requests.at(-1)?.body);
       return [`Ada ${u}`, `Ben ${u}`, `App ${u}`].filter((marker) =>
         system.includes(marker)
@@ -165,12 +165,12 @@ describe("a chat's instructions", setUpTime, () => {
     };
 
     expect({
-      ada: await askIn(ada.userId, false),
-      adaOnApp: await askIn(ada.userId, true),
+      ada: await instructedIn(ada.userId, false),
+      adaOnApp: await instructedIn(ada.userId, true),
       // Ben doesn't build the App: its file is left out, and he still
       // gets an answer.
-      benOnApp: await askIn(ben.userId, true),
-      admin: await askIn(admin.userId, false),
+      benOnApp: await instructedIn(ben.userId, true),
+      admin: await instructedIn(admin.userId, false),
     }).toStrictEqual({
       ada: [`Ada ${u}`],
       adaOnApp: [`Ada ${u}`, `App ${u}`],
@@ -209,7 +209,7 @@ describe("a chat's instructions", setUpTime, () => {
     );
     const chat = await stub.createChat("Work", ada.userId);
     const held = async () => {
-      await stub.ask(chat.id, { text: "Hi.", model });
+      await askIn(stub, chat.id, { text: "Hi.", model });
       const system = systemOf(provider.requests.at(-1)?.body);
       return [`Desk ${u}`, `Ledger ${u}`].filter((marker) =>
         system.includes(marker)
@@ -271,7 +271,7 @@ describe("a chat's instructions", setUpTime, () => {
       id: appId,
     });
     const asked = async () => {
-      await stub.ask(chat.id, { text: "Hi.", model });
+      await askIn(stub, chat.id, { text: "Hi.", model });
       return systemOf(provider.requests.at(-1)?.body).includes(`Desk ${u}`);
     };
 

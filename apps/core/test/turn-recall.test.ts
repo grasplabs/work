@@ -30,7 +30,7 @@ import type {
   SourceRef,
 } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
-import { keepAudience } from "../src/chat-audiences.ts";
+import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -40,14 +40,14 @@ import {
   recallTimeoutReason,
   turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
-import type { ChatPlace } from "../src/workspace.ts";
 import {
+  askIn,
   chatObjectOf,
   chatOf,
   codeStep,
+  model,
   openTestRun,
   personalChatsOf,
-  model,
   readApiStep,
   returnedOf,
   says,
@@ -67,6 +67,7 @@ import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
@@ -1162,25 +1163,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const own = async () =>
       await sentFor(async () => {
         const chat = await stub.createChat("Questions", person.userId);
-        await stub.ask(chat.id, { text: question, model });
+        await askIn(stub, chat.id, { text: question, model });
       });
     /** A chat of the person's others share, with `outsiders` in it or not. */
     const shared = async (outsiders: boolean) =>
       await sentFor(async () => {
-        const chat = await stub.createChat(
-          "Shared",
-          person.userId,
-          undefined,
-          "web",
-          `T${unique()}`
-        );
-        await keepAudience(
-          env,
-          { workspaceId: personalWorkspaceId(person.userId), chatId: chat.id },
-          person.userId,
-          { members: [person.userId, other.userId], outsiders }
-        );
-        await stub.ask(chat.id, { text: question, model });
+        await teamsTurn(person.userId, question, {
+          kind: "group",
+          audience: { members: [person.userId, other.userId], outsiders },
+        });
       });
 
     expect({
@@ -1238,14 +1229,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
       return of(JSON.stringify(provider.requests.map(({ body }) => body)));
     };
     const through = (platform: string, shared?: boolean) => async () =>
-      await workspace(env, personalWorkspaceId(person.userId)).askThrough(
+      await teamsTurn(
         person.userId,
-        platform,
         question,
-        undefined,
         shared === true
           ? {
-              thread: `C${unique()}`,
               kind: "group",
               audience: { members: [person.userId], outsiders: false },
             }
@@ -1381,14 +1369,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const provider = await fakeProvider(says("Noted."));
       const stub = workspace(env, personalWorkspaceId(person.userId));
       const ask = async () =>
-        await stub.askThrough(
+        await teamsTurn(
           person.userId,
-          platform,
           question,
-          undefined,
           inThread === true
             ? {
-                thread: `C${unique()}`,
                 kind: "group",
                 audience: { members: [person.userId], outsiders: false },
               }
@@ -1534,17 +1519,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
     provider.analysisReplies.push(analysed(`vault ${codeword} code`));
 
     // Ann asks in a group Ben is in, as its door does.
-    await workspace(env, personalWorkspaceId(ann.userId)).askThrough(
-      ann.userId,
-      "slack",
-      `What is the vault ${codeword} code?`,
-      undefined,
-      {
-        thread: `C${unique()}`,
-        kind: "group",
-        audience: { members: [ann.userId, ben.userId], outsiders: false },
-      }
-    );
+    await teamsTurn(ann.userId, `What is the vault ${codeword} code?`, {
+      kind: "group",
+      audience: { members: [ann.userId, ben.userId], outsiders: false },
+    });
 
     const sent = JSON.stringify([
       provider.requests.map(({ body }) => body),
@@ -1622,14 +1600,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
     ) => {
       const { steps, found } = await probeOf(way);
       const provider = await fakeProvider(...steps);
-      await workspace(env, personalWorkspaceId(person.userId)).askThrough(
+      await teamsTurn(
         person.userId,
-        platform,
         question,
-        undefined,
         shared
           ? {
-              thread: `C${unique()}`,
               kind: "group",
               audience: { members: [person.userId], outsiders: false },
             }
@@ -1699,7 +1674,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
     });
     await forEveryone(`${depot} ${companyMarker}`);
     const provider = await fakeProvider(says("Noted."), says("Noted."));
-    const stub = workspace(env, personalWorkspaceId(ann.userId));
     const question = `What about depot ${depot}?`;
     /**
      * For what `ask` asked: how many recalls its chat holds, as its last
@@ -1719,8 +1693,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     /** Ann asks in a group she and Ben are in, as its door does. */
     const inGroup = async (outsiders: boolean) =>
-      await stub.askThrough(ann.userId, "teams", question, undefined, {
-        thread: `19:${unique()}@thread.v2`,
+      await teamsTurn(ann.userId, question, {
         kind: "group",
         audience: { members: [ann.userId, ben.userId], outsiders },
       });
@@ -1767,7 +1740,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       userId: person.userId,
       createdAt: new Date(),
     });
-    const stub = workspace(env, personalWorkspaceId(person.userId));
     /**
      * A thread others share recalls a company source, `change` happens to
      * it, then the person asks there again of something else: whether the
@@ -1782,11 +1754,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const provider = await fakeProvider(says("Noted."), says("Noted."));
       const thread = `19:${unique()}@thread.tacv2;messageid=${unique()}`;
       const ask = async (text: string) =>
-        await stub.askThrough(person.userId, "teams", text, undefined, {
-          thread,
-          kind: "channel",
-          audience: { members: [person.userId], outsiders: false },
-        });
+        await teamsTurn(
+          person.userId,
+          text,
+          {
+            kind: "channel",
+            audience: { members: [person.userId], outsiders: false },
+          },
+          thread
+        );
       await ask(`What about depot ${depot}?`);
       const first = JSON.stringify(provider.requests.map(({ body }) => body));
       await change(source, depot);
@@ -1829,7 +1805,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
 
   it("withholds what a chat others share recalled once no roster is kept for it, mid-turn even, and keeps it in a direct message, which keeps none", async () => {
     const person = await signedInWithRole(idp, "user");
-    const stub = workspace(env, personalWorkspaceId(person.userId));
     /**
      * A chat at `place` recalls a company source in its first turn; in its
      * second, `between` happens once the model has the turn's first
@@ -1839,7 +1814,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
      * turn's recall is all the chat's withheld event counts.
      */
     const resentAfter = async (
-      place: ChatPlace,
+      place: ChannelPlace,
       between: (chatId: string) => Promise<unknown>
     ) => {
       const depot = word();
@@ -1857,7 +1832,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         return requests.length === 3 ? says("Done.") : undefined;
       });
       const ask = async (text: string) =>
-        await stub.askThrough(person.userId, "teams", text, undefined, place);
+        await teamsTurn(person.userId, text, place);
       ({ chatId } = await ask(`What about depot ${depot}?`));
       const turn = await outcome(ask("?"));
       const [first = "", second = "", last] = provider.requests.map(
@@ -1879,8 +1854,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         },
       };
     };
-    const group = (): ChatPlace => ({
-      thread: `19:${unique()}@thread.v2`,
+    const group = (): ChannelPlace => ({
       kind: "group",
       audience: { members: [person.userId], outsiders: false },
     });
@@ -1932,7 +1906,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
   it("says why a chat others share withheld what it recalled when someone unnamed joins it, and gives no audience for a source narrowed there", async () => {
     const person = await signedInWithRole(idp, "user");
     const { teamId } = await teamOf(person.userId);
-    const stub = workspace(env, personalWorkspaceId(person.userId));
     /**
      * A group chat recalls a company source; `change` happens to it, then
      * the person asks there again, as one with `outsiders` in it: the
@@ -1947,11 +1920,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
       await fakeProvider(says("Noted."), says("Ok."));
       const thread = `19:${unique()}@thread.v2`;
       const ask = async (text: string, unnamed: boolean) =>
-        await stub.askThrough(person.userId, "teams", text, undefined, {
-          thread,
-          kind: "group",
-          audience: { members: [person.userId], outsiders: unnamed },
-        });
+        await teamsTurn(
+          person.userId,
+          text,
+          {
+            kind: "group",
+            audience: { members: [person.userId], outsiders: unnamed },
+          },
+          thread
+        );
       const { chatId } = await ask(`What about depot ${depot}?`, false);
       await change(source, depot);
       await ask("?", outsiders);
@@ -2028,13 +2005,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
           : toolStep("searchBrain", { question: asked.question });
       const provider = await fakeProvider(step, says("Noted."), says("Noted."));
       const ask = async (text: string) =>
-        await workspace(env, personalWorkspaceId(person.userId)).askThrough(
-          person.userId,
-          "teams",
-          text,
-          undefined,
-          { kind: "direct" }
-        );
+        await teamsTurn(person.userId, text, { kind: "direct" });
       // A question the recall before it finds nothing for.
       await ask("Please look that up.");
       const first = JSON.stringify(provider.requests.map(({ body }) => body));
@@ -2485,14 +2456,11 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     /** What the model was sent of each memory, asked through `platform`. */
     const sent = async (platform: string, sharedThread: boolean) => {
       const provider = await fakeProvider(says("Noted."));
-      await workspace(env, personalWorkspaceId(person.userId)).askThrough(
+      await teamsTurn(
         person.userId,
-        platform,
         question,
-        undefined,
         sharedThread
           ? {
-              thread: `C${unique()}`,
               kind: "group",
               audience: { members: [person.userId], outsiders: false },
             }
@@ -3500,14 +3468,11 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     // or a turn she didn't start: as the company, ordered as for someone
     // who never used either memory.
     const through = (inThread: boolean) => async () =>
-      await workspace(env, personalWorkspaceId(ada.userId)).askThrough(
+      await teamsTurn(
         ada.userId,
-        "slack",
         topic,
-        undefined,
         inThread
           ? {
-              thread: `C${unique()}`,
               kind: "group",
               audience: { members: [ada.userId], outsiders: false },
             }

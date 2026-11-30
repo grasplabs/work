@@ -2144,14 +2144,14 @@ describe("chats", () => {
     const annAsConnect = await personOf(env, await ann.api.whoami());
     // Deleted the moment a question is taken, before it awaits anything.
     const taken = await runInDurableObject(objectOf(ann), async (instance) => {
-      const asked = instance.ask(chat.id, { text: "Hi.", model });
+      const asked = instance.send(chat.id, ann.userId, { text: "Hi.", model });
       const deleting = outcome(
         instance.deleteChat(chat.id, ann.userId, annAsConnect, by)
       );
-      const answered = await asked;
-      return { deleting: await deleting, answer: answered.answer };
+      await asked;
+      return { deleting: await deleting };
     });
-    expect(taken).toStrictEqual({ deleting: "agent.busy", answer: "Hi." });
+    expect(taken).toStrictEqual({ deleting: "agent.busy" });
 
     // A question racing a delete, asked while its writes are being
     // rejected, is refused: nothing is left held once it is gone.

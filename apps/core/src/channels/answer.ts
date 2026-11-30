@@ -12,7 +12,7 @@ import { channelConversation } from "../durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import { ownMicrosoftNeed, takeKeptAsk } from "./connect-own.ts";
 import type { Conversation } from "./connect-own.ts";
-import type { ChannelHandoff } from "./door.ts";
+import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
@@ -210,8 +210,14 @@ export const channelPoster = async (
  * wrong, never silence.
  */
 export const answerInChat =
-  (env: Env): ChannelHandoff =>
-  async (accepted) => {
+  (env: Env) =>
+  async (
+    accepted: Pick<ChannelMessage, "platform" | "userId" | "kept" | "place"> & {
+      /** Where it was written: its ID, and a line posted there. */
+      thread: { id: string; post: (line: string) => Promise<unknown> };
+      message: Pick<ChannelMessage["message"], "id" | "text" | "raw">;
+    }
+  ): Promise<void> => {
     const { message, thread, kept, platform, userId, place } = accepted;
     const fallback = appLocale(message.raw);
     const text = message.text.trim();

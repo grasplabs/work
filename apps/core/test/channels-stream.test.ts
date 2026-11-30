@@ -1,10 +1,7 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { inTeams } from "../src/channels/inert.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
 import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
@@ -15,6 +12,7 @@ import {
   post,
   providers,
   reached,
+  teamsTurn,
   watched,
 } from "./teams-door.ts";
 
@@ -380,13 +378,7 @@ describe("an answer written into its card", setUpTime, () => {
     // person's message is refused as the chat being busy.
     const { reply, release } = pausedReply(says("Still on it."), 3);
     const { userId, teams, provider } = await member(idp, reply);
-    const first = workspace(env, personalWorkspaceId(userId)).askThrough(
-      userId,
-      "teams",
-      "What's on today?",
-      undefined,
-      { kind: "direct" }
-    );
+    const first = teamsTurn(userId, "What's on today?", { kind: "direct" });
     await expect
       .poll(() => provider.requests.length, { timeout: 15_000 })
       .toBe(1);

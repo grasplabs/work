@@ -11,6 +11,7 @@ import { saveInstructions } from "./instruction-saves.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 
 // Every chat, in Grasp and in a chat app, runs as the platform's assistant
 // (`chatAgentId`) with Grasp's own instructions: the company's agents don't
@@ -235,17 +236,10 @@ describe("a chat's assistant", setUpTime, () => {
       await nextTurn(
         provider,
         async () =>
-          await workspace(env, personalWorkspaceId(member.userId)).askThrough(
-            member.userId,
-            "teams",
-            "Hello there",
-            undefined,
-            {
-              thread: `19:${unique()}@thread.v2`,
-              kind: "group",
-              audience: { members: [member.userId], outsiders: false },
-            }
-          )
+          await teamsTurn(member.userId, "Hello there", {
+            kind: "group",
+            audience: { members: [member.userId], outsiders: false },
+          })
       );
     const before = { web: await web(), teams: await teams() };
 
@@ -322,13 +316,7 @@ describe("a chat's assistant", setUpTime, () => {
       await nextTurn(
         provider,
         async () =>
-          await workspace(env, personalWorkspaceId(member.userId)).askThrough(
-            member.userId,
-            "teams",
-            "Hello there",
-            undefined,
-            { kind: "direct" }
-          )
+          await teamsTurn(member.userId, "Hello there", { kind: "direct" })
       ),
       member
     );

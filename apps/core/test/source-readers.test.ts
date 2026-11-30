@@ -18,8 +18,7 @@ import {
   workBrain,
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
 import {
   claimConnectedTokens,
@@ -60,6 +59,7 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model is
@@ -357,13 +357,7 @@ const findsInDirectMessage = async (
   secret: string
 ): Promise<boolean> => {
   const provider = await fakeProvider(says("Noted."));
-  await workspace(env, personalWorkspaceId(personId)).askThrough(
-    personId,
-    "slack",
-    `What about ${topic}?`,
-    undefined,
-    { kind: "direct" }
-  );
+  await teamsTurn(personId, `What about ${topic}?`, { kind: "direct" });
   return JSON.stringify(provider.requests.map(({ body }) => body)).includes(
     secret
   );

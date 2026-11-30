@@ -24,8 +24,19 @@ import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
+import type { TurnStop } from "../src/chat-harness.ts";
+import { turnStopError } from "../src/chat-turn.ts";
+import type { Question } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  channelConversation,
+  chatSession,
+  workspace,
+} from "../src/durable-objects.ts";
+import {
+  channelWorkspaceId,
+  personOfWorkspace,
+} from "../src/personal-workspace.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -129,6 +140,148 @@ export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
   });
 
 /**
+ * The object of `stub`'s person's conversation `chatId`: their chat app
+ * conversation's, when one of theirs has that ID (channel-threads.ts),
+ * else their chat's in Grasp.
+ */
+const objectOf = async (stub: WorkspaceStub, chatId: string) => {
+  const personId = personOfWorkspace(stub.id.name) ?? "";
+  const channel = await env.DB.prepare(
+    "SELECT 1 FROM channel_threads WHERE user_id = ? AND chat_id = ?"
+  )
+    .bind(personId, chatId)
+    .first();
+  return channel === null
+    ? chatObjectOf(stub, chatId)
+    : channelConversation(env, {
+        workspaceId: channelWorkspaceId(personId),
+        chatId: chatIdSchema.parse(chatId),
+      });
+};
+
+/** A message as pi keeps it, told apart by its role. */
+const messageSchema = z.custom<Message>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    isMessage(z.object({ role: z.unknown() }).parse(value))
+);
+
+/**
+ * The chat's transcript, oldest first, as its own object keeps it
+ * (chat-transcript.ts): what its person reads of it.
+ */
+export const transcript = async (
+  stub: WorkspaceStub,
+  chatId: string
+): Promise<Message[]> =>
+  await runInDurableObject(await objectOf(stub, chatId), (_instance, state) =>
+    state.storage.sql
+      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
+      .toArray()
+      .map(({ message }) => messageSchema.parse(JSON.parse(message)))
+  );
+
+/** How a question a test asked ended (`askIn`), as its turn's record has it. */
+export interface Asked {
+  outcome: string;
+  /** The answer, when it answered; what it said so far, when its step waits. */
+  answer: string;
+  /** Why it failed: the gateway's code, as its turn's record keeps it. */
+  error?: string;
+  /** What the chat's answers rest on: every source its runs read. */
+  provenance: { sources: string[] };
+}
+
+/** What stops a turn short of an answer, as its record names it (`TurnStop`). */
+const stops = new Set<string>([
+  "history_revoked",
+  "history_unchecked",
+  "person_inactive",
+  "unreadable",
+  "overdue",
+  "lost",
+] satisfies TurnStop[]);
+
+const isStop = (code: string | null): code is TurnStop =>
+  code !== null && stops.has(code);
+
+/** The records of chat `chatId`'s turns in workspace `workspaceId` (turn-records.ts). */
+const turnRecordsOf = async (workspaceId: string, chatId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT id, outcome, code FROM chat_turns WHERE workspace_id = ? AND chat_id = ?"
+  )
+    .bind(workspaceId, chatId)
+    .all<{ id: string; outcome: string; code: string | null }>();
+  return results;
+};
+
+/** The words of the last answer in `messages`. */
+const lastAnswerIn = (messages: readonly Message[]): string => {
+  const last = messages.findLast(({ role }) => role === "assistant");
+  return last?.role === "assistant"
+    ? last.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("")
+    : "";
+};
+
+/**
+ * Asks `question` in chat `chatId` of `stub`'s person, as their page sends
+ * it (`Workspace.send`), and waits for its turn to end, or for its step
+ * to wait on them: how it ended, from its turn's record, with the answer
+ * the transcript holds. Refused as `send` refuses one that can't start; a
+ * turn its guard stopped throws what stopped it, as the page shows it.
+ */
+export const askIn = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  question: Question
+): Promise<Asked> => {
+  const workspaceId = stub.id.name ?? "";
+  const personId = personOfWorkspace(workspaceId) ?? "";
+  const earlier = await turnRecordsOf(workspaceId, chatId);
+  const before = new Set(earlier.map(({ id }) => id));
+  await stub.send(chatId, personId, question);
+  const object = chatObjectOf(stub, chatId);
+  const ended = await vi.waitFor(
+    async () => {
+      const records = await turnRecordsOf(workspaceId, chatId);
+      const record = records.find(({ id }) => !before.has(id));
+      if (record !== undefined) {
+        return record;
+      }
+      if ((await object.heldStep(personId)) !== null) {
+        return "waiting" as const;
+      }
+      throw new Error("The turn is still under way");
+    },
+    { timeout: 30_000, interval: 20 }
+  );
+  const said = lastAnswerIn(await transcript(stub, chatId));
+  const provenance = {
+    sources: await runInDurableObject(object, (_instance, state) =>
+      state.storage.sql
+        .exec<{ source_id: string }>("SELECT source_id FROM sources")
+        .toArray()
+        .map((row) => row.source_id)
+    ),
+  };
+  if (ended === "waiting") {
+    return { outcome: "waiting", answer: said, provenance };
+  }
+  if (isStop(ended.code)) {
+    throw turnStopError(ended.code);
+  }
+  return {
+    outcome: ended.outcome,
+    answer: ended.outcome === "answered" ? said : "",
+    ...(ended.code === null ? {} : { error: ended.code }),
+    provenance,
+  };
+};
+
+/**
  * A new chat of `personId`'s in their own workspace (`id`), answered by
  * `replies`, with the platform's assistant (`chatAgentId`), the subject its
  * permissions are granted to.
@@ -139,7 +292,8 @@ export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
   const agent = { type: "agent" as const, agentId: chatAgentId };
   const chat = await stub.createChat("Questions", personId);
   const provider = await fakeProvider(...replies);
-  const ask = async (text: string) => await stub.ask(chat.id, { text, model });
+  const ask = async (text: string) =>
+    await askIn(stub, chat.id, { text, model });
   return { id, stub, chat, personId, provider, ask, agent };
 };
 
@@ -159,7 +313,7 @@ export const personalChatsOf = async (
   const newChat = async () => {
     const chat = await stub.createChat("Questions", personId);
     const ask = async (text: string) =>
-      await stub.ask(chat.id, { text, model });
+      await askIn(stub, chat.id, { text, model });
     return { chat, ask };
   };
   return { id, stub, provider, agent, newChat };
@@ -214,29 +368,6 @@ interface AskedChat {
   stub: WorkspaceStub;
   chat: { id: string };
 }
-
-/** A message as pi keeps it, told apart by its role. */
-const messageSchema = z.custom<Message>(
-  (value) =>
-    typeof value === "object" &&
-    value !== null &&
-    isMessage(z.object({ role: z.unknown() }).parse(value))
-);
-
-/**
- * The chat's transcript, oldest first, as its own object keeps it
- * (chat-transcript.ts): what its person reads of it.
- */
-export const transcript = async (
-  stub: WorkspaceStub,
-  chatId: string
-): Promise<Message[]> =>
-  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
-      .toArray()
-      .map(({ message }) => messageSchema.parse(JSON.parse(message)))
-  );
 
 /**
  * The last words of chat `chat`'s agent once its Workspace no longer shows

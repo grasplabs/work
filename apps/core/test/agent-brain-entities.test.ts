@@ -25,6 +25,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { teamsTurn } from "./teams-door.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
 // the issue): `env.brain.findEntities` and `.getEntity`, the operations an
@@ -200,13 +201,7 @@ const directMessageOf = async (
   const provider = await fakeProvider(...replies);
   const stub = workspace(env, personalWorkspaceId(personId));
   const ask = async (text: string) => {
-    const { chatId } = await stub.askThrough(
-      personId,
-      "teams",
-      text,
-      undefined,
-      { kind: "direct" }
-    );
+    const { chatId } = await teamsTurn(personId, text, { kind: "direct" });
     return chatId;
   };
   return { provider, stub, ask };
@@ -403,14 +398,11 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
     const through = async (sharedThread: boolean) => {
       const provider = await fakeProvider(readingCode(allNames), says("Read."));
       const stub = workspace(env, personalWorkspaceId(person.userId));
-      const { chatId } = await stub.askThrough(
+      const { chatId } = await teamsTurn(
         person.userId,
-        "teams",
         word(),
-        undefined,
         sharedThread
           ? {
-              thread: `19:${unique()}@thread.v2`,
               kind: "group",
               audience: { members: [person.userId], outsiders: false },
             }

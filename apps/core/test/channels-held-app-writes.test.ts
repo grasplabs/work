@@ -11,7 +11,7 @@ import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { chatObjectOf, codeStep, model, says } from "./agent-chat.ts";
+import { askIn, chatObjectOf, codeStep, model, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -640,7 +640,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         "Questions",
         held.person.userId
       );
-      await held.ownWorkspace.ask(web.id, {
+      await askIn(held.ownWorkspace, web.id, {
         text: `When does depot ${depot} open? Note it.`,
         model,
       });

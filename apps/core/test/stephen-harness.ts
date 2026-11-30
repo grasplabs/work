@@ -41,7 +41,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
+import { askIn, chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
 import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -952,7 +952,7 @@ const observeCase = async (
   let latencyMs = 0;
   let pending: PendingAction[] = [];
   try {
-    const asked = place.stub.ask(chat.id, {
+    const asked = askIn(place.stub, chat.id, {
       text: item.text,
       model: setup.model,
     });
@@ -1032,7 +1032,7 @@ const judgeCase = async (
   const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
-    const reply = await stub.ask(chat.id, {
+    const reply = await askIn(stub, chat.id, {
       text: judgePrompt(item, seen),
       model: setup.model,
     });

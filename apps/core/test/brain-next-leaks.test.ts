@@ -54,7 +54,7 @@ import {
 import { captureRead, captureRunRead } from "../src/connection-capture.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { instructionFilesFor } from "../src/instruction-files.ts";
-import { codeStep, says, toolStep } from "./agent-chat.ts";
+import { askIn, codeStep, says, toolStep } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
@@ -1575,7 +1575,8 @@ describe(
       const runSource: SourceRef = { producer: "run", id: runId ?? "" };
       await answeringProvider(() => says(`${sharedWord} ${answerMarker}`));
       const chat = await startedChat(holderApi, "Questions");
-      await workspace(env, personalWorkspaceId(holder)).ask(
+      await askIn(
+        workspace(env, personalWorkspaceId(holder)),
         chatIdSchema.parse(chat.id),
         { text: `${sharedWord} ${askedMarker}?`, model: testModel }
       );

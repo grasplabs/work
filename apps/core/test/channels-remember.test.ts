@@ -14,6 +14,7 @@ import {
   workspace,
 } from "../src/durable-objects.ts";
 import {
+  askIn,
   model,
   pausedReply,
   says,
@@ -243,7 +244,7 @@ describe("the agent remembering in a person's Teams direct message", () => {
       const stub = workspace(env, personalWorkspaceId(ann.userId));
       const own = await stub.createChat("Questions", ann.userId);
       const beforeWeb = ann.provider.requests.length;
-      await stub.ask(own.id, { text: question, model });
+      await askIn(stub, own.id, { text: question, model });
       const inGrasp = JSON.stringify(
         ann.provider.requests.slice(beforeWeb).map(({ body }) => body)
       );
