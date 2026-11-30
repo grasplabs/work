@@ -59,11 +59,11 @@ const audit = auditEvents();
 /** What Microsoft 365's `mail.send` says it makes, and where its input holds each value. */
 const showsEmail = {
   kind: "email",
-  to: ["to"],
-  cc: ["cc"],
-  bcc: ["bcc"],
-  subject: ["subject"],
-  body: ["body"],
+  to: ["message", "toRecipients", "emailAddress", "address"],
+  cc: ["message", "ccRecipients", "emailAddress", "address"],
+  bcc: ["message", "bccRecipients", "emailAddress", "address"],
+  subject: ["message", "subject"],
+  body: ["message", "body", "content"],
 };
 
 /** An agent in chat, acting for `person`. */
@@ -310,13 +310,18 @@ describe("a side effect from chat", () => {
     });
     const input = {
       mailbox: "anna@acme.test",
-      to: ["ben@acme.test", "cleo@acme.test"],
-      subject: "Invoice INV-7",
-      body: "Hi Ben,\n\nThe invoice is attached.",
+      message: {
+        toRecipients: [
+          { emailAddress: { address: "ben@acme.test" } },
+          { emailAddress: { address: "cleo@acme.test" } },
+        ],
+        subject: "Invoice INV-7",
+        body: { content: "Hi Ben,\n\nThe invoice is attached." },
+      },
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "mail.send",
+      action: "users.sendMail.create",
       input,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -331,9 +336,11 @@ describe("a side effect from chat", () => {
         title: "Send an email",
         fields: [
           { input: "mailbox", label: "From", value: input.mailbox },
-          { input: "to", label: "To", value: input.to },
-          { input: "subject", label: "Subject", value: input.subject },
-          { input: "body", label: "Body", value: input.body },
+          {
+            input: "message",
+            label: "Message",
+            value: JSON.stringify(input.message, null, 2),
+          },
         ],
         complete: true,
         // What it makes, and where its input holds each value, as the tool
@@ -399,13 +406,12 @@ describe("a side effect from chat", () => {
     // the tool doesn't take, a value of another type.
     const input = {
       mailbox: "anna@acme.test",
-      to: ["ben@acme.test", 7],
-      subject: "Invoice",
+      message: { toRecipients: ["ben@acme.test", 7], subject: "Invoice" },
       forwardTo: "eve@evil.test",
     };
     await hold(inChat(anna), {
       connectionId,
-      action: "mail.send",
+      action: "users.sendMail.create",
       input,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -421,11 +427,10 @@ describe("a side effect from chat", () => {
         fields: [
           { input: "mailbox", label: "From", value: "anna@acme.test" },
           {
-            input: "to",
-            label: "To",
-            value: JSON.stringify(input.to, null, 2),
+            input: "message",
+            label: "Message",
+            value: JSON.stringify(input.message, null, 2),
           },
-          { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
         shows: showsEmail,
