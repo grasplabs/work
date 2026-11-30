@@ -2,70 +2,36 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { agentWakeInputSchema } from "@grasp-os/shared/agents";
 import type { AgentWake } from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
-import { isExpectedError } from "@grasp-os/shared/errors";
-import { modelErrors } from "@grasp-os/shared/models";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
-import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import type { MadeFrom } from "./agent-builder.ts";
-import { requireAgentReaches } from "./agent-reach.ts";
-import { companyAgent, turnAgent } from "./agents.ts";
+import { companyAgent } from "./agents.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import { agentWakes } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
-import { modelSettings } from "./models.ts";
 import { readOrganization } from "./organization.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
 import { requireCompanyAdmin } from "./stephen-reach.ts";
 
-// An agent's wake-ups: when it takes a turn nobody asked for. An admin
-// gives an agent a schedule, a person it works for, and what to ask it
-// each time. At the times the schedule names, core's clock starts a turn
-// of that agent in a chat of that person's, with the opening line as its
-// question. That turn only reads (`AgentScope.unattended`): what it wants
-// to change through a connection is held for the person, ending with the
-// company's day, and every other write is refused. Its answer, and what
-// it holds, are in the person's chat when they next look.
-//
-// The opening line is the admin's own words and the only instruction a
-// wake-up carries: nothing that arrives from outside starts one here. A
-// schedule is the only kind of wake-up yet.
-//
-// A wake-up fires once for each time its schedule names: the clock moves
-// its `next_at` on in one statement before it starts the turn, and only
-// the run whose statement changed the row goes on. Times missed while the
-// clock was down count as one. A fire that can't start its turn is tried
-// once more a few minutes later, then left until its next time, with why
-// kept on the wake-up for its admin to see.
+// An agent's wake-ups, as settings its page keeps: a schedule, a person it
+// works for, and what to ask it each time. Agents don't work yet, so
+// nothing fires them: the agents pages list, make, pause and delete them,
+// and they wait for agents to work again.
 //
 // The ways it can fail, which the tests start from: someone who isn't the
 // company's own admin making one; one for someone who isn't a member, or
 // for an agent the company doesn't have; a schedule that fires every
-// minute; one time firing twice; a paused or deleted wake-up, or a paused
-// agent's, firing; an agent that doesn't reach its person waking for
-// them; a woken turn changing something.
+// minute.
 
 /** Most wake-ups one agent has. */
 const wakesPerAgent = 20;
 
-/** Most wake-ups one run of the clock starts. */
-const wakesPerRun = 25;
-
 /** The shortest time between two fires of one wake-up. */
 const shortestGapMs = 60 * 60 * 1000;
 
-/** How long after a fire that couldn't start it is tried once more. */
-const retryAfterMs = 5 * 60 * 1000;
-
 /** A value to insert, as a column of the select that inserts it. */
 const value = <T>(literal: T, column: string) => sql<T>`${literal}`.as(column);
-
-/** Most characters of the opening line the chat is named with. */
-const titleLength = 60;
 
 type WakeRow = typeof agentWakes.$inferSelect;
 
@@ -119,7 +85,7 @@ const firesRarely = (
  * no time to come or fires more often than hourly. What a wake-up is
  * checked for before anything is made of it.
  */
-export const wakeScheduleOf = async (
+const wakeScheduleOf = async (
   env: Env,
   said: { cron: string; timeZone?: string | undefined },
   now = new Date()
@@ -182,8 +148,7 @@ export const makeAgentWake = async (
   identity: Identity,
   agentId: unknown,
   input: unknown,
-  now = new Date(),
-  { from }: MadeFrom = {}
+  now = new Date()
 ): Promise<AgentWake> => {
   requireCompanyAdmin(identity);
   // Never a person's own agent: it works only when its owner asks.
@@ -258,7 +223,6 @@ export const makeAgentWake = async (
         timeZone: row.timeZone,
         person: row.personId,
         openingLength: String(row.opening.length),
-        ...(from === undefined ? {} : { from }),
       },
     }),
   ]);
@@ -347,156 +311,4 @@ export const dropAgentWakesFor = async (
   await drizzle(env.DB)
     .delete(agentWakes)
     .where(eq(agentWakes.personId, personId));
-};
-
-/**
- * Starts the wake-up's turn: its agent, for its person, in the wake-up's
- * chat in the person's own Workspace object, asked the opening line with
- * the company's default model. The chat is made at the first fire, and
- * anew if its person deleted it. The turn is refused as any turn is: a
- * paused agent, one that doesn't reach the person, a person who is no
- * longer a member, a chat with a turn under way.
- */
-const startTurn = async (env: Env, row: WakeRow): Promise<void> => {
-  const {
-    models: [model],
-  } = await modelSettings(env);
-  if (model === undefined) {
-    throw modelErrors.create("model.no_provider");
-  }
-  // Refused here as the turn would refuse it, before a chat is made for
-  // a turn that can't be taken.
-  await turnAgent(env, row.agentId);
-  await requireAgentReaches(env, row.agentId, row.personId, "web");
-  const workspaceId = personalWorkspaceId(row.personId);
-  const chats = workspace(env, workspaceId);
-  const question = { text: row.opening, model };
-  if (row.workspaceId === workspaceId && row.chatId !== null) {
-    try {
-      await chats.sendUnattended(row.chatId, question);
-      return;
-    } catch (error) {
-      if (agentErrors.codeOf(error) !== "agent.chat_not_found") {
-        throw error;
-      }
-    }
-  }
-  // No chat for someone who is no longer a member, or for a wake-up that
-  // was deleted meanwhile (as erasing its person does): read last, right
-  // before the chat is made.
-  const [member, still] = await Promise.all([
-    memberOf(env.DB, row.personId),
-    drizzle(env.DB)
-      .select({ id: agentWakes.id })
-      .from(agentWakes)
-      .where(eq(agentWakes.id, row.id))
-      .get(),
-  ]);
-  if (member === undefined) {
-    throw permissionErrors.create("permission.person_inactive");
-  }
-  if (still === undefined) {
-    throw agentErrors.create("agent.wake_unknown");
-  }
-  const chat = await chats.createChat(
-    row.opening.slice(0, titleLength),
-    row.personId,
-    row.agentId
-  );
-  await drizzle(env.DB)
-    .update(agentWakes)
-    .set({ workspaceId, chatId: chat.id })
-    .where(eq(agentWakes.id, row.id));
-  await chats.sendUnattended(chat.id, question);
-};
-
-/**
- * Fires `row` once: claims this time by moving the wake-up on, and only
- * the run whose statement changed the row starts the turn. A scheduled
- * fire that couldn't start is tried once more; a retry that couldn't is
- * left until the next time.
- */
-const fire = async (env: Env, row: WakeRow, now: Date): Promise<void> => {
-  const db = drizzle(env.DB);
-  const scheduled =
-    row.nextAt !== null && row.nextAt.getTime() <= now.getTime();
-  const claimed = await db
-    .update(agentWakes)
-    .set(
-      scheduled
-        ? { nextAt: nextOf(row, now) ?? null, retryAt: null }
-        : { retryAt: null }
-    )
-    .where(
-      and(
-        eq(agentWakes.id, row.id),
-        eq(agentWakes.state, "on"),
-        scheduled
-          ? eq(agentWakes.nextAt, row.nextAt ?? now)
-          : and(
-              row.nextAt === null
-                ? isNull(agentWakes.nextAt)
-                : eq(agentWakes.nextAt, row.nextAt),
-              eq(agentWakes.retryAt, row.retryAt ?? now)
-            )
-      )
-    )
-    .returning({ id: agentWakes.id });
-  if (claimed.length === 0) {
-    return;
-  }
-  let outcome = "started";
-  try {
-    await startTurn(env, row);
-  } catch (error) {
-    outcome = isExpectedError(error) ? error.code : "failed";
-    if (!isExpectedError(error)) {
-      console.error({ event: "agent.wake.failed", wake: row.id, error });
-    }
-  }
-  await db
-    .update(agentWakes)
-    .set({
-      lastAt: now,
-      lastOutcome: outcome,
-      ...(outcome !== "started" && scheduled
-        ? { retryAt: new Date(now.getTime() + retryAfterMs) }
-        : {}),
-    })
-    // Only the wake-up as it was claimed: one an admin paused, or paused
-    // and turned back on, meanwhile keeps what they set, its cleared retry
-    // included.
-    .where(
-      and(
-        eq(agentWakes.id, row.id),
-        eq(agentWakes.state, "on"),
-        eq(agentWakes.changedAt, row.changedAt)
-      )
-    );
-};
-
-/**
- * Starts the wake-ups that are due at `now`: those that are on, whose
- * next time, or whose one retry, has come. The clock's task, each minute.
- */
-export const startDueAgentWakes = async (
-  env: Env,
-  now = new Date()
-): Promise<void> => {
-  const due = await drizzle(env.DB)
-    .select()
-    .from(agentWakes)
-    .where(
-      and(
-        eq(agentWakes.state, "on"),
-        or(lte(agentWakes.nextAt, now), lte(agentWakes.retryAt, now))
-      )
-    )
-    .orderBy(asc(agentWakes.nextAt))
-    .limit(wakesPerRun);
-  await Promise.all(
-    due.map(async (row) => {
-      await fire(env, row, now);
-    })
-  );
 };

@@ -6,8 +6,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain-next.ts";
 import type { SourceReaders } from "../src/brain-next.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -19,7 +17,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // What a chat's code read, kept with the chat: what every later model
 // request of the chat is judged by, and withheld from once it can't be
@@ -73,16 +71,6 @@ const modelCalls = (events: AuditEvent[]) =>
   events.filter(({ action }) => action === "model.call");
 
 describe("a chat's history", setUpTime, () => {
-  it("makes no chat for an agent whose ID isn't a plain identifier", async () => {
-    const person = await newPerson();
-    const stub = workspace(env, personalWorkspaceId(person.userId));
-    // What no agent core names looks like: it would reach into another
-    // agent's memory path.
-    await expect(
-      outcome(stub.createChat("Questions", person.userId, "../other"))
-    ).resolves.toBe("permission.context_invalid");
-  });
-
   it("records nothing for a code run that isn't open", async () => {
     const person = await newPerson();
     const { stub, chat, ask, agent } = await chatOf(person.userId, says("Hi."));

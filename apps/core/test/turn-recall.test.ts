@@ -271,17 +271,19 @@ const analysed = (
   ...more,
 });
 
-/** The audit events of `agentId`'s, once `done` holds for them. */
+/** The audit events of the chats' agent (`chatAgentId`). */
+const chatAgentEvents = async (): Promise<AuditEvent[]> => {
+  const events = await allEvents();
+  return events.filter(
+    ({ actor }) => actor.type === "agent" && actor.agentId === chatAgentId
+  );
+};
+
+/** The audit events of the chats' agent, once `done` holds for them. */
 const eventsOf = async (
-  agentId: string,
   done: (events: AuditEvent[]) => boolean
 ): Promise<AuditEvent[]> => {
-  const mine = async () => {
-    const events = await allEvents();
-    return events.filter(
-      ({ actor }) => actor.type === "agent" && actor.agentId === agentId
-    );
-  };
+  const mine = chatAgentEvents;
   await vi.waitFor(
     async () => {
       expect(done(await mine())).toBeTruthy();
@@ -732,12 +734,17 @@ describe("the recall before a chat's question", setUpTime, () => {
       // The first message asked none: nothing before it.
       analyses: chat.provider.analyses.length,
     }).toStrictEqual({ answer: "You're welcome.", answers: 2, analyses: 1 });
-    const events = await eventsOf(
-      chat.agent.agentId,
-      (all) => all.filter(({ action }) => action === "model.call").length >= 3
-    );
+    /** The model calls made for the chat's person. */
+    const callsOf = (all: AuditEvent[]) =>
+      all.filter(
+        ({ action, actor }) =>
+          action === "model.call" &&
+          "onBehalfOf" in actor &&
+          actor.onBehalfOf === chat.personId
+      );
+    const events = await eventsOf((all) => callsOf(all).length >= 3);
     // Each with its spend, the analysis's under its own purpose.
-    const calls = events.filter(({ action }) => action === "model.call");
+    const calls = callsOf(events);
     expect({
       calls: calls.length,
       purposes: new Set(calls.map(({ detail }) => detail.purpose)),
@@ -877,7 +884,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     );
 
     const events = await eventsOf(
-      chat.agent.agentId,
       (all) => recallsIn(all, chat.chat.id).length >= 2
     );
     expect({
@@ -926,7 +932,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
 
     const body = chat.provider.requests[0]?.body;
     const events = await eventsOf(
-      chat.agent.agentId,
       (all) => recallsIn(all, chat.chat.id).length > 0
     );
     expect({
@@ -962,7 +967,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
 
     const [asked, next] = chat.provider.requests.map(({ body }) => body);
     const events = await eventsOf(
-      chat.agent.agentId,
       (all) => recallsIn(all, chat.chat.id).length > 0
     );
     expect({
@@ -1098,7 +1102,6 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     );
 
     const events = await eventsOf(
-      chat.agent.agentId,
       (all) => recallsIn(all, chat.chat.id).length >= 2
     );
     const runs = new Set(
@@ -1127,8 +1130,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
 });
 
 describe("what the recall before a question may reach", setUpTime, () => {
-  it("recalls for every agent with no grant: what the person said about themselves in their own chat, whichever agent they ask, and only what everyone may read in a chat others share or a woken turn, and nothing with an outsider in it", async () => {
-    const admin = await signedInApi(idp, "admin");
+  it("recalls with no grant: what the person said about themselves in their own chat, and only what everyone may read in a chat others share or a woken turn, and nothing with an outsider in it", async () => {
     const [person, other] = await Promise.all([
       signedInWithRole(idp, "user"),
       signedInWithRole(idp, "user"),
@@ -1142,16 +1144,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       quote: "Pizza is my favourite food",
     });
     await forEveryone(`The canteen's favourite food is ${canteen}`);
-    // An agent an admin made, which nobody granted anything.
-    const claire = await admin.api.connections.makeAgent({
-      name: "Claire",
-      face: "pen",
-      job: "Claire's job.",
-      modelRole: null,
-    });
-    await admin.api.connections.setAgentReach(claire.id, true, {
-      who: "everyone",
-    });
     const stub = workspace(env, personalWorkspaceId(person.userId));
     const provider = await fakeProvider(
       ...Array.from({ length: 5 }, () => says("Noted."))
@@ -1166,10 +1158,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
       );
       return { own: sent.includes("Pizza"), company: sent.includes(canteen) };
     };
-    /** A new chat of the person's with `agentId`, asked the question. */
-    const own = async (agentId: string) =>
+    /** A new chat of the person's, asked the question. */
+    const own = async () =>
       await sentFor(async () => {
-        const chat = await stub.createChat("Questions", person.userId, agentId);
+        const chat = await stub.createChat("Questions", person.userId);
         await stub.ask(chat.id, { text: question, model });
       });
     /** A chat of the person's others share, with `outsiders` in it or not. */
@@ -1178,7 +1170,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
         const chat = await stub.createChat(
           "Shared",
           person.userId,
-          claire.id,
           undefined,
           "web",
           `T${unique()}`
@@ -1193,21 +1184,15 @@ describe("what the recall before a question may reach", setUpTime, () => {
       });
 
     expect({
-      grasps: await own(chatAgentId),
-      claires: await own(claire.id),
+      grasps: await own(),
       shared: await shared(false),
       withOutsider: await shared(true),
       woken: await sentFor(async () => {
-        const chat = await stub.createChat(
-          "Questions",
-          person.userId,
-          claire.id
-        );
+        const chat = await stub.createChat("Questions", person.userId);
         await stub.askUnattended(chat.id, { text: question, model });
       }),
     }).toStrictEqual({
       grasps: { own: true, company: true },
-      claires: { own: true, company: true },
       shared: { own: false, company: true },
       withOutsider: { own: false, company: false },
       woken: { own: false, company: true },
@@ -1252,30 +1237,25 @@ describe("what the recall before a question may reach", setUpTime, () => {
       company: bodies.includes(companyMarker),
     });
     /** What the model was sent of each source, the turn asked through `ask`. */
-    const sent = async (
-      ask: (agentId: string) => Promise<unknown>,
-      agentId = crypto.randomUUID()
-    ) => {
+    const sent = async (ask: () => Promise<unknown>) => {
       const provider = await fakeProvider(says("Noted."));
-      await ask(agentId);
+      await ask();
       return of(JSON.stringify(provider.requests.map(({ body }) => body)));
     };
-    const through =
-      (platform: string, shared?: boolean) => async (agentId: string) =>
-        await workspace(env, personalWorkspaceId(person.userId)).askThrough(
-          person.userId,
-          agentId,
-          platform,
-          question,
-          undefined,
-          shared === true
-            ? {
-                thread: `C${unique()}`,
-                kind: "group",
-                audience: { members: [person.userId], outsiders: false },
-              }
-            : { kind: "direct" }
-        );
+    const through = (platform: string, shared?: boolean) => async () =>
+      await workspace(env, personalWorkspaceId(person.userId)).askThrough(
+        person.userId,
+        platform,
+        question,
+        undefined,
+        shared === true
+          ? {
+              thread: `C${unique()}`,
+              kind: "group",
+              audience: { members: [person.userId], outsiders: false },
+            }
+          : { kind: "direct" }
+      );
 
     const ownChat = await chatOf(person.userId, says("Noted."));
     await ownChat.ask(question);
@@ -1414,15 +1394,13 @@ describe("what the recall before a question may reach", setUpTime, () => {
       model,
     });
     const unattended = named(ownChat.provider.requests);
+    // The platform's assistant, granted already: every chat's agent.
     const through = async (platform: string, inThread?: boolean) => {
-      const agentId = crypto.randomUUID();
-      await granted(agentId);
       const provider = await fakeProvider(says("Noted."));
       const stub = workspace(env, personalWorkspaceId(person.userId));
       const ask = async () =>
         await stub.askThrough(
           person.userId,
-          agentId,
           platform,
           question,
           undefined,
@@ -1576,13 +1554,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
     ]);
     await added(`Vault ${codeword}: the code is ${marker}`, owner(ann.userId));
     const provider = await fakeProvider(says("Ask Ann."));
-    const agent = { type: "agent" as const, agentId: crypto.randomUUID() };
     provider.analysisReplies.push(analysed(`vault ${codeword} code`));
 
     // Ann asks in a group Ben is in, as its door does.
     await workspace(env, personalWorkspaceId(ann.userId)).askThrough(
       ann.userId,
-      agent.agentId,
       "slack",
       `What is the vault ${codeword} code?`,
       undefined,
@@ -1670,11 +1646,9 @@ describe("what the recall before a question may reach", setUpTime, () => {
       shared: boolean
     ) => {
       const { steps, found } = await probeOf(way);
-      const agentId = crypto.randomUUID();
       const provider = await fakeProvider(...steps);
       await workspace(env, personalWorkspaceId(person.userId)).askThrough(
         person.userId,
-        agentId,
         platform,
         question,
         undefined,
@@ -1752,7 +1726,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       teamId,
     });
     await forEveryone(`${depot} ${companyMarker}`);
-    const agentId = crypto.randomUUID();
     const provider = await fakeProvider(
       says("Noted."),
       says("Noted."),
@@ -1778,7 +1751,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     };
     /** Ann asks in a group she and Ben are in, as its door does. */
     const inGroup = async (outsiders: boolean) =>
-      await stub.askThrough(ann.userId, agentId, "teams", question, undefined, {
+      await stub.askThrough(ann.userId, "teams", question, undefined, {
         thread: `19:${unique()}@thread.v2`,
         kind: "group",
         audience: { members: [ann.userId, ben.userId], outsiders },
@@ -1796,7 +1769,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const withOutsider = await sentFor(async () => await inGroup(true));
     // What the shared chat's recall was recorded as reading: never who.
     const [recorded] = recallsIn(
-      await eventsOf(agentId, (events) => recallsIn(events, chatId).length > 0),
+      await eventsOf((events) => recallsIn(events, chatId).length > 0),
       chatId
     );
 
@@ -1833,7 +1806,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       userId: person.userId,
       createdAt: new Date(),
     });
-    const agentId = crypto.randomUUID();
     const stub = workspace(env, personalWorkspaceId(person.userId));
     /**
      * A thread others share recalls a company source, `change` happens to
@@ -1849,18 +1821,11 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const provider = await fakeProvider(says("Noted."), says("Noted."));
       const thread = `19:${unique()}@thread.tacv2;messageid=${unique()}`;
       const ask = async (text: string) =>
-        await stub.askThrough(
-          person.userId,
-          agentId,
-          "teams",
-          text,
-          undefined,
-          {
-            thread,
-            kind: "channel",
-            audience: { members: [person.userId], outsiders: false },
-          }
-        );
+        await stub.askThrough(person.userId, "teams", text, undefined, {
+          thread,
+          kind: "channel",
+          audience: { members: [person.userId], outsiders: false },
+        });
       await ask(`What about depot ${depot}?`);
       const first = JSON.stringify(provider.requests.map(({ body }) => body));
       await change(source, depot);
@@ -1919,7 +1884,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const depot = word();
       const marker = word();
       await forEveryone(`${depot} ${marker}`);
-      const agentId = crypto.randomUUID();
       let chatId = "";
       const provider = await answeringProvider(async (requests) => {
         if (requests.length === 1) {
@@ -1932,14 +1896,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         return requests.length === 3 ? says("Done.") : undefined;
       });
       const ask = async (text: string) =>
-        await stub.askThrough(
-          person.userId,
-          agentId,
-          "teams",
-          text,
-          undefined,
-          place
-        );
+        await stub.askThrough(person.userId, "teams", text, undefined, place);
       ({ chatId } = await ask(`What about depot ${depot}?`));
       const turn = await outcome(ask("?"));
       const [first = "", second = "", last] = provider.requests.map(
@@ -1947,7 +1904,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       );
       return {
         chatId,
-        agentId,
         said: {
           recalled: first.includes(marker),
           resentFirst: second.includes(marker),
@@ -1975,7 +1931,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
 
     // Audited for the chat as one event, with its cause: no roster kept.
     const events = await eventsOf(
-      dropped.agentId,
       (all) => withheldIn(all, dropped.chatId).length > 0
     );
 
@@ -2028,27 +1983,18 @@ describe("what the recall before a question may reach", setUpTime, () => {
     ) => {
       const depot = word();
       const source = await forEveryone(`${depot} ${word()}`);
-      const agentId = crypto.randomUUID();
       await fakeProvider(says("Noted."), says("Ok."));
       const thread = `19:${unique()}@thread.v2`;
       const ask = async (text: string, unnamed: boolean) =>
-        await stub.askThrough(
-          person.userId,
-          agentId,
-          "teams",
-          text,
-          undefined,
-          {
-            thread,
-            kind: "group",
-            audience: { members: [person.userId], outsiders: unnamed },
-          }
-        );
+        await stub.askThrough(person.userId, "teams", text, undefined, {
+          thread,
+          kind: "group",
+          audience: { members: [person.userId], outsiders: unnamed },
+        });
       const { chatId } = await ask(`What about depot ${depot}?`, false);
       await change(source, depot);
       await ask("?", outsiders);
       const events = await eventsOf(
-        agentId,
         (all) => withheldIn(all, chatId).length > 0
       );
       return { chatId, events };
@@ -2109,7 +2055,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
         userId: person.userId,
         createdAt: new Date(),
       });
-      const agentId = crypto.randomUUID();
       const depot = word();
       const marker = word();
       const source = await forEveryone(`${depot} ${marker}`);
@@ -2124,7 +2069,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const ask = async (text: string) =>
         await workspace(env, personalWorkspaceId(person.userId)).askThrough(
           person.userId,
-          agentId,
           "teams",
           text,
           undefined,
@@ -2315,12 +2259,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
       afterErase: { fact: false, withheld: true },
       afterLeaving: { fact: false, withheld: true },
     });
-    const events = await eventsOf(erased.agent.agentId, (all) =>
-      all.some(({ action }) => action === "chat.history_withheld")
+    const events = await eventsOf(
+      (all) => withheldIn(all, erased.chat.id).length > 0
     );
-    const withheld = events.filter(
-      ({ action }) => action === "chat.history_withheld"
-    );
+    const withheld = withheldIn(events, erased.chat.id);
     expect({
       details: withheld.map(({ detail }) => detail),
       namesSource: JSON.stringify(withheld).includes(erased.source.id),
@@ -2379,7 +2321,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         )
         .toArray()
     );
-    const events = await eventsOf(chat.agent.agentId, (all) =>
+    const events = await eventsOf((all) =>
       all.some(({ action }) => action === "chat.history_withheld")
     );
     expect({
@@ -2608,11 +2550,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const question = `What about depot ${depot}?`;
     /** What the model was sent of each memory, asked through `platform`. */
     const sent = async (platform: string, sharedThread: boolean) => {
-      const agentId = crypto.randomUUID();
       const provider = await fakeProvider(says("Noted."));
       await workspace(env, personalWorkspaceId(person.userId)).askThrough(
         person.userId,
-        agentId,
         platform,
         question,
         undefined,
@@ -2793,12 +2733,10 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       corrected: { sent: [true], withheld: false },
       erased: { sent: [false], withheld: true },
     });
-    const events = await eventsOf(retired.agent.agentId, (all) =>
-      all.some(({ action }) => action === "chat.history_withheld")
+    const events = await eventsOf(
+      (all) => withheldIn(all, retired.chat.id).length > 0
     );
-    const withheld = events.filter(
-      ({ action }) => action === "chat.history_withheld"
-    );
+    const withheld = withheldIn(events, retired.chat.id);
     expect({
       details: withheld.map(({ detail }) => detail),
       namesMemory: JSON.stringify(withheld).includes(retired.memory),
@@ -2848,10 +2786,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     });
     await chat.ask("Thanks!");
     // In the log: the outbox drained.
-    await eventsOf(
-      chat.agent.agentId,
-      (events) => withheldIn(events, chat.chat.id).length > 0
-    );
+    await eventsOf((events) => withheldIn(events, chat.chat.id).length > 0);
     // Checked again, as the chat's object does before every request (a
     // turn a restart cut short set up again among them), then a turn.
     await chatObjectOf(chat.stub, chat.chat.id).turnGuard(chat.personId);
@@ -3576,13 +3511,12 @@ const handedOrder = (
 // others read (a channel, a group chat, a turn they didn't start); a
 // recall of the past is ordered by a use that came later; a faded memory
 // is lost; a failed lookup fails the recall.
-/** The first request of a turn `asked` asks a new agent of its own. */
+/** The first request of a turn `asked` asks. */
 const firstRequestOf = async (
-  asked: (agentId: string) => Promise<unknown>
+  asked: () => Promise<unknown>
 ): Promise<unknown> => {
-  const agentId = crypto.randomUUID();
   const provider = await fakeProvider(says("Noted."));
-  await asked(agentId);
+  await asked();
   return provider.requests[0]?.body;
 };
 
@@ -3631,10 +3565,9 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     // (GRA-1821): ordered by her use. Everywhere the answer reaches others,
     // or a turn she didn't start: as the company, ordered as for someone
     // who never used either memory.
-    const through = (inThread: boolean) => async (agentId: string) =>
+    const through = (inThread: boolean) => async () =>
       await workspace(env, personalWorkspaceId(ada.userId)).askThrough(
         ada.userId,
-        agentId,
         "slack",
         topic,
         undefined,

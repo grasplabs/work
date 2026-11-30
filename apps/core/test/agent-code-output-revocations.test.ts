@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -131,15 +132,9 @@ describe("chat agent code output", () => {
 
   it("names the chat platform a chat came through in the record of a run's output it withheld", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const agentId = crypto.randomUUID();
+    const agentId = chatAgentId;
     const stub = workspace(env, personalWorkspaceId(userId));
-    const chat = await stub.createChat(
-      "Questions",
-      userId,
-      agentId,
-      undefined,
-      "teams"
-    );
+    const chat = await stub.createChat("Questions", userId, undefined, "teams");
     await fakeProvider(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"

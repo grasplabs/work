@@ -46,8 +46,6 @@ import {
   makeQuestionsLeft,
   offersPlans,
   pictureLine,
-  draftAgent,
-  draftAgentChange,
   proposePlan,
   readApi,
   resultRunId,
@@ -867,7 +865,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   const asksLeft =
     agent.context.make === undefined
       ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history, agent.context.make.kind);
+      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context, scope.unattended === true);
   const tools: ToolRegistration[] = [
     executeCode(agent),
@@ -886,16 +884,6 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       ? [askQuestions(Math.min(asksLeft, chatAskLimits.questions))]
       : []),
     ...(plans ? [proposePlan()] : []),
-    // An agent drafted for the person, only in a turn they asked for in
-    // their own chat in Grasp (`TurnContext.drafts`).
-    ...(agent.context.drafts === undefined
-      ? []
-      : [
-          draftAgent(agent.context.drafts, {
-            appsNamed: agent.context.make?.kind === "agent",
-          }),
-          draftAgentChange(agent.context.drafts),
-        ]),
   ];
   return defineExtension({
     name: chatAgentName(scope.chatId),

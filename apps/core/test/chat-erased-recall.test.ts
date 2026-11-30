@@ -18,7 +18,7 @@ import {
   workBrain,
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
   chatSession,
@@ -249,7 +249,6 @@ const refusingErasedOf = (namespace: object): object =>
  */
 const teamsDirect = async () => {
   const person = await signedInApi(idp, "user");
-  const agentId = crypto.randomUUID();
   const depot = word();
   const marker = word();
   const text = `${depot} ${marker}`;
@@ -265,14 +264,9 @@ const teamsDirect = async () => {
   );
   const stub = workspace(env, personalWorkspaceId(person.userId));
   const ask = async (question: string) =>
-    await stub.askThrough(
-      person.userId,
-      agentId,
-      "teams",
-      question,
-      undefined,
-      { kind: "direct" }
-    );
+    await stub.askThrough(person.userId, "teams", question, undefined, {
+      kind: "direct",
+    });
   await ask("Please look that up.");
   const narrow = async () => {
     await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
@@ -1193,7 +1187,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           } satisfies ToolkitServer),
         }
       );
-      const agentId = crypto.randomUUID();
+      const agentId = chatAgentId;
       await requestGranted(idp, admin, {
         subject: { type: "agent", agentId },
         object: { type: "connection", connectionId: mail.id },
@@ -1213,7 +1207,6 @@ describe("what a chat shows of what it read from the Brain", () => {
       const chat = await stub.createChat(
         "Questions",
         person.userId,
-        agentId,
         undefined,
         "teams"
       );
@@ -1627,14 +1620,9 @@ describe("what a chat shows of what it read from the Brain", () => {
       const written = await recalled("written");
       const twin = await recalled("twin");
       const teamsAsk = async (question: string) =>
-        await chats.stub.askThrough(
-          ben,
-          chats.agent.agentId,
-          "teams",
-          question,
-          undefined,
-          { kind: "direct" }
-        );
+        await chats.stub.askThrough(ben, "teams", question, undefined, {
+          kind: "direct",
+        });
       await teamsAsk(`What do we know about ${topic.teams}?`);
       const teamsBefore = await chatsHold(chats.stub, mark.teams);
       const before = await copyOfStore();
@@ -2242,7 +2230,7 @@ describe("what a chat's code read of an erased member's card", () => {
       const { chat, ask } = await chats.newChat();
       // The chat's object refuses to keep a memory's pin with a run, its
       // tables made as it first serves the chat.
-      await chatObjectOf(chats.stub, chat.id).chatState();
+      await chatObjectOf(chats.stub, chat.id).holdsChat();
       await runInDurableObject(
         chatObjectOf(chats.stub, chat.id),
         (_instance, state) => {

@@ -6,7 +6,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import type {
   ChatChannel,
   ChatFileType,
-  ChatMakeKind,
+  ChatPlanKind,
   ChatPictureType,
 } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
@@ -88,11 +88,11 @@ export const chats = sqliteTable(
      */
     appId: text("app_id"),
     /**
-     * What "Make something" started the chat to make (`ChatMake`): an App,
-     * a workflow or an agent; null for any other chat. Kept for good, so a reload
+     * What "Make something" started the chat to make (`ChatMake`): an App
+     * or a workflow; null for any other chat. Kept for good, so a reload
      * offers what it came for.
      */
-    makeKind: text("make_kind").$type<ChatMakeKind>(),
+    makeKind: text("make_kind").$type<ChatPlanKind>(),
     /**
      * The project Build it makes things in, shared with everyone in it,
      * for a chat "Make something" started in one; null otherwise.

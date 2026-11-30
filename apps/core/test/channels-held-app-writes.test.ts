@@ -638,8 +638,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       await ownSource(held.person.userId, `Depot ${depot} opens at nine.`);
       const web = await held.ownWorkspace.createChat(
         "Questions",
-        held.person.userId,
-        chatAgentId
+        held.person.userId
       );
       await held.ownWorkspace.ask(web.id, {
         text: `When does depot ${depot} open? Note it.`,

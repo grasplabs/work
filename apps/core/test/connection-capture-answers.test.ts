@@ -517,11 +517,7 @@ describe("what a chat's agent reads through a toolkit", setUpTime, () => {
 
     // The send waits on its person, in a chat of its own: declined, so its
     // turn goes on to its end before the next is asked.
-    const sending = await chat.stub.createChat(
-      "Questions",
-      chat.personId,
-      chat.agent.agentId
-    );
+    const sending = await chat.stub.createChat("Questions", chat.personId);
     await askSettled(
       {
         ...chat,

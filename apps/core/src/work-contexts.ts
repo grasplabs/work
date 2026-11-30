@@ -3,6 +3,7 @@ import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { chatAgentId } from "./agent-scope.ts";
 import { apps, workflowResourceRuns } from "./db/core/schema.ts";
 import { chatSession } from "./durable-objects.ts";
 
@@ -27,8 +28,9 @@ const contextInvalid = () =>
  * Refuses `context` as `permission.context_invalid` when `authority` can't
  * work in it, or it doesn't exist: an App that isn't the App `authority`
  * names or isn't in the registry, a run that isn't one of the workflow
- * `authority` names, or a chat that isn't the agent's of `authority`, as
- * the chat stored it, whichever object holds it (a person's own, say).
+ * `authority` names, or a chat its object doesn't hold, or for any agent
+ * but the platform's assistant, whichever object holds it (a person's own,
+ * say).
  */
 export const requireWorkContext = async (
   env: WorkContextEnv,
@@ -75,8 +77,12 @@ export const requireWorkContext = async (
   if (subject.type !== "agent") {
     throw contextInvalid();
   }
-  const chat = await chatSession(env, context).chatState();
-  if (chat === undefined || chat.agentId !== subject.agentId) {
+  // Every chat runs as the platform's assistant, and no other agent works
+  // in one (chat-turn.ts `turnScopeOf`).
+  if (
+    subject.agentId !== chatAgentId ||
+    !(await chatSession(env, context).holdsChat())
+  ) {
     throw contextInvalid();
   }
 };

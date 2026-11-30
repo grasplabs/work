@@ -10,7 +10,7 @@ import { shippedSkills } from "../src/shipped-skills.ts";
 import { chatOf, model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { keptAgent, saveInstructions } from "./instruction-saves.ts";
+import { saveInstructions } from "./instruction-saves.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // What a chat's agent reads before each question, and what its answer is
@@ -66,7 +66,7 @@ describe("a chat's instructions", setUpTime, () => {
     await installShippedSkills(env);
   });
 
-  it("give the agent the company's, its own and its person's instruction files, the skills it may read and how to build, and an edit from the next turn", async () => {
+  it("give the agent the company's and its person's instruction files, never the first agent's, the skills it may read and how to build, and an edit from the next turn", async () => {
     const admin = await signedInApi(idp, "admin");
     // A builder: only a turn that builds is told how.
     const person = await signedInApi(idp, "builder");
@@ -80,7 +80,7 @@ describe("a chat's instructions", setUpTime, () => {
       says("Kort."),
       says("Nog steeds kort.")
     );
-    await keptAgent(agent.agentId);
+    // Written for the first agent on the agents pages: no chat reads it.
     await saveFile(
       admin,
       { scope: "agent", agentId: agent.agentId },
@@ -124,9 +124,9 @@ describe("a chat's instructions", setUpTime, () => {
       // Nothing changed since: the same prompt as the turn before.
       unchanged: third === second,
     }).toStrictEqual({
-      first: [rule, `Facts ${u}`, `Agent ${u}`, `Prefers long answers ${u}.`],
+      first: [rule, `Facts ${u}`, `Prefers long answers ${u}.`],
       // The person's edit, from the very next turn.
-      second: [rule, `Facts ${u}`, `Agent ${u}`, `Prefers short answers ${u}.`],
+      second: [rule, `Facts ${u}`, `Prefers short answers ${u}.`],
       skills: true,
       builds: true,
       unchanged: true,
@@ -148,11 +148,7 @@ describe("a chat's instructions", setUpTime, () => {
         stub,
         provider,
       } = await chatOf(personId, says("Hi."));
-      const chat = await stub.createChat(
-        "About the App",
-        personId,
-        crypto.randomUUID()
-      );
+      const chat = await stub.createChat("About the App", personId);
       if (onApp) {
         // Ben's too, though no write of his could name it: the turn checks
         // who builds it whatever the chat's work says.
@@ -197,11 +193,7 @@ describe("a chat's instructions", setUpTime, () => {
       stub,
       provider,
     } = await chatOf(ada.userId, says("Woken."), says("Asked."));
-    const chat = await stub.createChat(
-      "About the App",
-      ada.userId,
-      crypto.randomUUID()
-    );
+    const chat = await stub.createChat("About the App", ada.userId);
     await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
       kind: "app",
       id: appId,
@@ -252,7 +244,7 @@ describe("a chat's instructions", setUpTime, () => {
       ada.userId,
       ...Array.from({ length: 6 }, () => says("Noted."))
     );
-    const chat = await stub.createChat("Work", ada.userId, crypto.randomUUID());
+    const chat = await stub.createChat("Work", ada.userId);
     const held = async () => {
       await stub.ask(chat.id, { text: "Hi.", model });
       const system = systemOf(provider.requests.at(-1)?.body);
@@ -310,11 +302,7 @@ describe("a chat's instructions", setUpTime, () => {
       stub,
       provider,
     } = await chatOf(owner.userId, says("Noted."), says("Noted."));
-    const chat = await stub.createChat(
-      "Work",
-      owner.userId,
-      crypto.randomUUID()
-    );
+    const chat = await stub.createChat("Work", owner.userId);
     await workedOn({ workspaceId, chatId: chat.id }, owner.userId, {
       kind: "app",
       id: appId,
@@ -374,7 +362,8 @@ describe("a chat's instructions", setUpTime, () => {
             action === "agent.call" &&
             actor.type === "agent" &&
             actor.agentId === agent.agentId &&
-            detail.turn === true
+            detail.turn === true &&
+            detail.chat === chat.id
         );
         expect(found).toHaveLength(2);
         return found;

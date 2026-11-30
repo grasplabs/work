@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
+import { chatAgentId } from "../src/chats-rpc.ts";
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -67,15 +68,21 @@ const setUp = async (...replies: Parameters<typeof chatOf>[1][]) => {
   return { person, admin, mail, chat, grant };
 };
 
-/** The audit events of the chat's agent, once `done` holds for them. */
+/**
+ * The audit events of the chats' agent acting for `personId`, whose chat
+ * a test asks in, once `done` holds for them.
+ */
 const eventsOf = async (
-  agentId: string,
+  personId: string,
   done: (events: AuditEvent[]) => boolean
 ): Promise<AuditEvent[]> => {
   const mine = async () => {
     const events = await allEvents();
     return events.filter(
-      ({ actor }) => actor.type === "agent" && actor.agentId === agentId
+      ({ actor }) =>
+        actor.type === "agent" &&
+        actor.agentId === chatAgentId &&
+        actor.onBehalfOf === personId
     );
   };
   await vi.waitFor(
@@ -457,7 +464,7 @@ describe("a chat's connections", setUpTime, () => {
     // refused before connect as the agent's, the calls connect took by
     // connect.
     const events = await eventsOf(
-      chat.agent.agentId,
+      chat.personId,
       (all) =>
         all.filter(
           ({ action, detail }) =>
@@ -569,7 +576,7 @@ describe("a chat's connections", setUpTime, () => {
     // The one refused before connect, by core, once; the one connect took,
     // by connect alone.
     const events = await eventsOf(
-      chat.agent.agentId,
+      chat.personId,
       (all) =>
         all.filter(
           ({ action, detail }) =>
@@ -926,7 +933,7 @@ describe("a chat's connections", setUpTime, () => {
     ]);
     // Audited by the agent for its person, as one event: the read the
     // revoked grant held, counted, never what it found.
-    const events = await eventsOf(chat.agent.agentId, (found) =>
+    const events = await eventsOf(chat.personId, (found) =>
       found.some(({ action }) => action === "chat.history_withheld")
     );
     expect(
@@ -976,7 +983,6 @@ describe("a chat's connections", setUpTime, () => {
     const teams = await chat.stub.createChat(
       "Questions",
       person.userId,
-      chat.agent.agentId,
       undefined,
       "teams"
     );

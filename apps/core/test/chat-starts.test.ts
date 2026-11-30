@@ -8,7 +8,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
@@ -155,7 +155,10 @@ describe("a chat a page starts", () => {
     // only a new chat.
     await ann.api.chats.send(chatId, {
       ...question,
-      start: { ...question.start, agentId: crypto.randomUUID() },
+      start: {
+        ...question.start,
+        make: { kind: "app", project: crypto.randomUUID() },
+      },
     });
     expect({
       said: said(follower.messages()),
@@ -206,7 +209,7 @@ describe("a chat a page starts", () => {
     }).toMatchObject({
       outcomes: ["agent.chat_not_found", "ok"],
       own: "agent.chat_not_found",
-      ownNow: { id: own.id, title: "Own", agentId: chatAgentId },
+      ownNow: { id: own.id, title: "Own" },
       deleted: "agent.chat_not_found",
       attached: "agent.chat_not_found",
     });
@@ -266,7 +269,6 @@ describe("a chat a page starts", () => {
     const corenamed = await objectOf(ben).createChat(
       "Ben in Teams",
       ben.userId,
-      chatAgentId,
       undefined,
       "teams"
     );
@@ -363,30 +365,8 @@ describe("a chat a page starts", () => {
     });
   });
 
-  it("is checked as a new chat is, and refused past the person's most, making nothing", async () => {
+  it("is refused past the person's most, making nothing", async () => {
     const ann = await person();
-    // Only an agent the person may talk to, and only an admin sets one up.
-    const unknownAgent = crypto.randomUUID();
-    const agentSetup = crypto.randomUUID();
-    expect({
-      agent: await outcome(
-        ann.api.chats.send(
-          unknownAgent,
-          startingWith({ ...startOf("Hello"), agentId: crypto.randomUUID() })
-        )
-      ),
-      setup: await outcome(
-        ann.api.chats.send(
-          agentSetup,
-          startingWith({ ...startOf("An agent"), make: { kind: "agent" } })
-        )
-      ),
-      listed: await ann.api.chats.list(),
-    }).toStrictEqual({
-      agent: "agent.unknown",
-      setup: "role.forbidden",
-      listed: [],
-    });
     const kept = objectOf(ann);
     const old: string[] = [];
     for (let batch = 0; batch < maxChatsPerPerson / 50; batch += 1) {
@@ -394,7 +374,7 @@ describe("a chat a page starts", () => {
       const made = await Promise.all(
         Array.from(
           { length: 50 },
-          async () => await kept.createChat("Old", ann.userId, chatAgentId)
+          async () => await kept.createChat("Old", ann.userId)
         )
       );
       old.push(...made.map(({ id }) => id));

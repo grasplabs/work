@@ -812,7 +812,6 @@ describe("the agent remembering in a person's own chat", () => {
       const chat = await stub.createChat(
         "Shared",
         member.userId,
-        crypto.randomUUID(),
         undefined,
         "web",
         `T${unique()}`
@@ -1348,7 +1347,6 @@ describe("the agent remembering in a person's own chat", () => {
     const chat = await stub.createChat(
       "Shared",
       member.userId,
-      crypto.randomUUID(),
       undefined,
       "web",
       `T${unique()}`
@@ -1383,7 +1381,6 @@ describe("the agent remembering in a person's own chat", () => {
       ]);
       const said = "I always want answers in Dutch.";
       const stub = workspace(env, personalWorkspaceId(member.userId));
-      const agentId = crypto.randomUUID();
       const provider = await fakeProvider(
         savesPreference(),
         says("Shared."),
@@ -1392,7 +1389,6 @@ describe("the agent remembering in a person's own chat", () => {
       );
       const shared = await stub.askThrough(
         member.userId,
-        agentId,
         "slack",
         said,
         undefined,
@@ -1405,8 +1401,8 @@ describe("the agent remembering in a person's own chat", () => {
           },
         }
       );
-      const own = await stub.createChat("Questions", member.userId, agentId);
-      await stub.sendUnattended(own.id, { text: said, model });
+      const own = await stub.createChat("Questions", member.userId);
+      await stub.askUnattended(own.id, { text: said, model });
       await vi.waitFor(
         async () => {
           await expect(toolResults(stub, own.id)).resolves.toHaveLength(1);

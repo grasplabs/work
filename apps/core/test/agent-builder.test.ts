@@ -1,14 +1,11 @@
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { agentFor } from "../src/agent-reach.ts";
 import { readAgent } from "../src/agents.ts";
 import { chatAgentId } from "../src/chats-rpc.ts";
-import { model, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import {
   auditedDuring,
   openRpc,
@@ -17,19 +14,16 @@ import {
   signedInApi,
   staffPerson,
 } from "./sign-in.ts";
-import { startedChat, startedThrough } from "./started-chats.ts";
 
 // The agent builder over `/rpc`, as an admin's page reaches it. These
-// start from the ways it can fail: an agent that answers or acts before
-// an admin gave it anyone; someone who isn't the company's own admin
-// making or changing one; two agents under one name; the first agent's
-// reach changed here, around Settings › Stephen; a change to an agent the
+// start from the ways it can fail: an agent made for anyone before an
+// admin gave it anyone; someone who isn't the company's own admin making
+// or changing one; two agents under one name; the first agent's reach
+// changed here, around Settings › Stephen; a change to an agent the
 // company doesn't have; a change left unaudited, or one that keeps an
-// agent's instructions in the log; a deleted agent that still answers in
-// a chat made with it, still reaches someone, or still wakes; the first
-// agent deleted, which every chat falls back to; an agent given a model
-// the organization never chose, or one whose turns ask another model
-// than its own.
+// agent's instructions in the log; a deleted agent that still has an
+// audience or a wake-up; the first agent deleted; an agent given a model
+// the organization never chose.
 
 const idp = mockIdp();
 
@@ -71,8 +65,14 @@ const classesOf = async (agentId: string) => {
   return Object.fromEntries(results.map((row) => [row.tool_class, row.who]));
 };
 
-const nothing = { reaches: false, acts: false };
-const reachesActs = { reaches: true, acts: true };
+/** Whom the agent `agentId` is for, and whether it is on, as an admin's page reads it. */
+const reachOf = async (
+  admin: Awaited<ReturnType<typeof signedInApi>>,
+  agentId: string
+) => {
+  const { on, audience } = await admin.api.connections.agentSettings(agentId);
+  return { on, audience };
+};
 
 describe("the agent builder", setUpTime, () => {
   beforeEach(async () => {
@@ -88,17 +88,13 @@ describe("the agent builder", setUpTime, () => {
 
   it("makes an agent that reaches nobody and has every class for nobody, until an admin says otherwise", async () => {
     const admin = await signedInApi(idp, "admin");
-    const person = await signedInApi(idp, "user");
     const made = await admin.api.connections.makeAgent(said());
 
     expect(made).toMatchObject({ ...said(), state: "on" });
-    await expect(
-      Promise.all([
-        agentFor(env, made.id, person.userId),
-        agentFor(env, made.id, person.userId, "teams"),
-        agentFor(env, made.id, admin.userId),
-      ])
-    ).resolves.toStrictEqual([nothing, nothing, nothing]);
+    await expect(reachOf(admin, made.id)).resolves.toStrictEqual({
+      on: true,
+      audience: { who: "nobody" },
+    });
     await expect(classesOf(made.id)).resolves.toStrictEqual(
       Object.fromEntries(
         companyToolClasses.toSorted().map((toolClass) => [toolClass, "nobody"])
@@ -211,9 +207,10 @@ describe("the agent builder", setUpTime, () => {
       { name: "Stephen", job: listed[0]?.job, state: "on" },
       { name: "Claire", job: "Chases unpaid invoices.", state: "on" },
     ]);
-    await expect(agentFor(env, made.id, member.userId)).resolves.toStrictEqual(
-      nothing
-    );
+    await expect(reachOf(admin, made.id)).resolves.toStrictEqual({
+      on: true,
+      audience: { who: "nobody" },
+    });
   });
 
   it("gives no two agents one name, however it is written, and takes only what is an agent's", async () => {
@@ -261,30 +258,6 @@ describe("the agent builder", setUpTime, () => {
       decomposed: "agent.name_taken",
       another: "ok",
     });
-  });
-
-  it("stops a paused agent answering, before the model is asked, until it is turned back on", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const member = await signedInApi(idp, "user");
-    const gateway = await fakeProvider(says("Back."));
-    const chat = await startedChat(member, "Paused");
-    await admin.api.connections.setAgentPaused(chatAgentId, true);
-    await expect(
-      outcome(member.api.chats.send(chat.id, { text: "Hi.", model }))
-    ).resolves.toBe("agent.paused");
-    expect(gateway.requests).toHaveLength(0);
-    await admin.api.connections.setAgentPaused(chatAgentId, false);
-    await expect(
-      outcome(member.api.chats.send(chat.id, { text: "Hi.", model }))
-    ).resolves.toBe("ok");
-    // Answered before the test ends: nothing of its turn lands in the next.
-    await vi.waitFor(
-      async () => {
-        const listed = await member.api.chats.list();
-        expect(listed.find(({ id }) => id === chat.id)?.running).toBeFalsy();
-      },
-      { timeout: 10_000 }
-    );
   });
 
   it("writes and records nothing for a change that leaves the first agent as Grasp ships it", async () => {
@@ -336,7 +309,6 @@ describe("the agent builder", setUpTime, () => {
   it("lets an admin say whom an agent reaches and for whom it has a class, and leaves the first agent's to Settings › Stephen", async () => {
     const admin = await signedInApi(idp, "admin");
     const inTeam = await signedInApi(idp, "user");
-    const outside = await signedInApi(idp, "user");
     const team = await teamOf(inTeam.userId);
     const { setAgentReach, setAgentToolClass } = admin.api.connections;
     const made = await admin.api.connections.makeAgent(said());
@@ -345,12 +317,6 @@ describe("the agent builder", setUpTime, () => {
 
     await setAgentReach(made.id, true, theTeam);
     await setAgentToolClass(made.id, "read-own", { who: "asClass" });
-    await expect(
-      Promise.all([
-        agentFor(env, made.id, inTeam.userId),
-        agentFor(env, made.id, outside.userId),
-      ])
-    ).resolves.toStrictEqual([reachesActs, nothing]);
     await expect(classesOf(made.id)).resolves.toMatchObject({
       "read-own": "asClass",
       "change-own": "nobody",
@@ -397,9 +363,10 @@ describe("the agent builder", setUpTime, () => {
       noSuchClass: "agent.record_invalid",
     });
     // The refused changes changed nothing.
-    await expect(agentFor(env, made.id, outside.userId)).resolves.toStrictEqual(
-      nothing
-    );
+    await expect(reachOf(admin, made.id)).resolves.toStrictEqual({
+      on: true,
+      audience: { who: "teams", teams: [team] },
+    });
   });
 
   it("records each change in the audit log, never an agent's instructions, and nothing for a change to nothing", async () => {
@@ -447,10 +414,9 @@ describe("the agent builder", setUpTime, () => {
     expect(JSON.stringify(events)).not.toContain(secret);
   });
 
-  it("deletes an agent for good: no turn in a chat made with it, nobody reached, no wake-up left, its name free", async () => {
+  it("deletes an agent for good: nobody reached, no wake-up left, its name free", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
-    const gateway = await fakeProvider(says("Hello."));
     const { id } = await admin.api.connections.makeAgent(said());
     await admin.api.connections.setAgentReach(id, true, { who: "everyone" });
     await admin.api.connections.setAgentToolClass(id, "read-own", {
@@ -461,33 +427,26 @@ describe("the agent builder", setUpTime, () => {
       personId: member.userId,
       opening: "Look.",
     });
-    const chat = await startedThrough(member.api.chats, "With Claire", {
-      agentId: id,
-    });
 
     const events = await auditedDuring(async () => {
       await admin.api.connections.deleteAgent(id);
     });
 
     await expect(
-      outcome(member.api.chats.send(chat.id, { text: "Hi.", model }))
-    ).resolves.toBe("agent.unknown");
-    expect(gateway.requests).toHaveLength(0);
-    await expect(
       Promise.all([
-        agentFor(env, id, member.userId),
+        env.DB.prepare('SELECT "on", who FROM agent_reach WHERE agent_id = ?')
+          .bind(id)
+          .first(),
         readAgent(env, id),
         classesOf(id),
         env.DB.prepare("SELECT count(*) AS left FROM agent_wakes").first(),
         admin.api.connections.agents(),
-        member.api.chats.agents(),
       ])
     ).resolves.toMatchObject([
-      nothing,
+      { on: 0, who: "nobody" },
       undefined,
       { "read-own": "nobody" },
       { left: 0 },
-      [{ id: chatAgentId }],
       [{ id: chatAgentId }],
     ]);
     expect(
@@ -497,20 +456,14 @@ describe("the agent builder", setUpTime, () => {
     ).toStrictEqual([
       { target: { type: "agent", id }, detail: { name: "Claire" } },
     ]);
-    // The name is free, and a new chat can't be made with the one deleted.
+    // The name is free, and the one deleted is no agent any more.
     await expect(
       Promise.all([
         outcome(admin.api.connections.makeAgent(said())),
-        outcome(startedThrough(member.api.chats, "Again", { agentId: id })),
         outcome(admin.api.connections.deleteAgent(id)),
         outcome(admin.api.connections.setAgentPaused(id, false)),
       ])
-    ).resolves.toStrictEqual([
-      "ok",
-      "agent.unknown",
-      "agent.unknown",
-      "agent.unknown",
-    ]);
+    ).resolves.toStrictEqual(["ok", "agent.unknown", "agent.unknown"]);
   });
 
   it("never deletes the company's first agent, and lets only the company's own admin delete any", async () => {
@@ -524,61 +477,6 @@ describe("the agent builder", setUpTime, () => {
       ])
     ).resolves.toStrictEqual(["agent.first_stays", "role.forbidden"]);
     await expect(readAgent(env, id)).resolves.toMatchObject({ id });
-  });
-
-  it("asks an agent's own model for its turns, whichever the question names, and takes only a model the organization chose", async () => {
-    const own = "anthropic/claude-opus-4-6";
-    const admin = await signedInApi(idp, "admin");
-    const member = await signedInApi(idp, "user");
-    const gateway = await fakeProviderFor(
-      [model, own],
-      says("One."),
-      says("Two.")
-    );
-    await expect(
-      outcome(
-        admin.api.connections.makeAgent(
-          said({ model: "anthropic/claude-opus-4-8" })
-        )
-      )
-    ).resolves.toBe("agent.model_unknown");
-    const { id } = await admin.api.connections.makeAgent(said({ model: own }));
-    await admin.api.connections.setAgentReach(id, true, { who: "everyone" });
-    const [withAgent, withFirst] = await Promise.all([
-      startedThrough(member.api.chats, "With Claire", { agentId: id }),
-      startedChat(member, "With the first"),
-    ]);
-
-    await member.api.chats.send(withAgent.id, { text: "Hi.", model });
-    await vi.waitFor(
-      () => {
-        expect(gateway.requests.length).toBeGreaterThan(0);
-      },
-      { timeout: 10_000 }
-    );
-    const asked = gateway.requests.map(({ body }) => JSON.stringify(body));
-    await member.api.chats.send(withFirst.id, { text: "Hi.", model });
-    await vi.waitFor(
-      () => {
-        expect(gateway.requests.length).toBeGreaterThan(asked.length);
-      },
-      { timeout: 10_000 }
-    );
-    const then = gateway.requests
-      .slice(asked.length)
-      .map(({ body }) => JSON.stringify(body));
-
-    expect({
-      agent: asked.every((body) => body.includes("claude-opus-4-6")),
-      agentAsked: asked.length > 0,
-      first: then.every((body) => body.includes("claude-sonnet-4-5")),
-      firstAsked: then.length > 0,
-    }).toStrictEqual({
-      agent: true,
-      agentAsked: true,
-      first: true,
-      firstAsked: true,
-    });
   });
 
   it("keeps an agent deleted whatever is changed of it as it is deleted", async () => {
@@ -601,7 +499,11 @@ describe("the agent builder", setUpTime, () => {
         ]);
         return {
           agent: await readAgent(env, id),
-          reaches: await agentFor(env, id, admin.userId),
+          reach: await env.DB.prepare(
+            'SELECT "on", who FROM agent_reach WHERE agent_id = ?'
+          )
+            .bind(id)
+            .first(),
           classes: await classesOf(id),
           nameFree: await outcome(connections.makeAgent(said({ name }))),
         };
@@ -610,7 +512,7 @@ describe("the agent builder", setUpTime, () => {
     expect(settled).toStrictEqual(
       ["Ada", "Bea", "Cas", "Dee"].map(() => ({
         agent: undefined,
-        reaches: nothing,
+        reach: { on: 0, who: "nobody" },
         classes: Object.fromEntries(
           companyToolClasses
             .toSorted()

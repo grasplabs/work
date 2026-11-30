@@ -3,7 +3,6 @@ import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { AgentChangeDraft, AgentDraft } from "@grasp-os/shared/agents";
 import type {
   AuditActor,
   AuditDetailValue,
@@ -12,7 +11,6 @@ import type {
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import {
   chatHeldDecisionSchema,
-  chatMakeSchema,
   isChatPictureType,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
@@ -36,7 +34,6 @@ import { internalErrors } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelEfforts } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -45,9 +42,9 @@ import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { requireAgentReaches } from "./agent-reach.ts";
 import {
   auditAgentCall,
+  chatAgentId,
   chatAuthority,
   chatContext,
   revokedSince,
@@ -59,7 +56,6 @@ import type {
 } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { CodeRunEnd, QuestionBuilt, TurnContext } from "./agent.ts";
-import { turnAgent } from "./agents.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import {
@@ -129,14 +125,12 @@ import {
   answersAlone,
   answerOf,
   askerOf,
-  followUpText,
   liveTurnOf,
   mayTakeTurn,
   proposedTitle,
   questionSchema,
   stopReason,
   turnContext,
-  turnModel,
   turnQuestion,
   turnScopeOf,
   turnStopError,
@@ -294,27 +288,6 @@ const turnToldKey = "turnTold";
  */
 const titledKey = "titled";
 
-/**
- * The agents a question `send` was asked still addresses after the one
- * answering it now (`#sentTurns`): each by its ID and name, with the
- * question's model and effort, and the chat as its list had it, by the
- * ID of the asking (`chain`), so an asking a later question replaced
- * stops rather than ask the later one's agents. Kept through restarts,
- * so a turn whose code step waits on its person, which may be days,
- * still has them asked once it settles (`#askFollowUps`); none once its
- * person stops it (`cancel`).
- */
-const followUpKey = "follow-up";
-
-const followUpsSchema = z.object({
-  chain: z.string(),
-  agents: z.array(z.object({ id: z.string(), name: z.string() })),
-  model: z.string(),
-  effort: z.enum(modelEfforts).optional(),
-  listed: z.object({ title: z.string(), make: chatMakeSchema.nullable() }),
-});
-
-type FollowUps = z.infer<typeof followUpsSchema>;
 const listTriesKey = "listTries";
 
 /** The first pause before the list is told again, doubling, and the longest. */
@@ -457,14 +430,6 @@ export class ChatSession extends DurableObject<Env> {
     Promise<{ answer: Answer; calls: ToolCall[] }>
   >();
 
-  /**
-   * How many askings of the agents a question still addresses this
-   * object makes now (`followUpKey`), each from the first agent's turn to
-   * the last's: while any does, no other asks them, and its person's list
-   * shows the chat running.
-   */
-  #followingUps = 0;
-
   readonly #host: ChatHost = {
     storage: async () =>
       await openDurableObjectSqliteStorage(this.ctx.storage, {
@@ -511,10 +476,9 @@ export class ChatSession extends DurableObject<Env> {
         this.#tellList();
       }
       // Settled: what a chat app's turn ended in is posted where its reply
-      // is kept, and the agents its question still addresses are asked.
+      // is kept.
       if (now.running === false) {
         this.#postReply();
-        this.#askFollowUps();
       }
     },
     parked: (step) => {
@@ -1071,7 +1035,7 @@ export class ChatSession extends DurableObject<Env> {
     }
     return {
       ...this.#ref(),
-      agentId: facts.agentId,
+      agentId: chatAgentId,
       personId: facts.personId,
       via: facts.via,
       ...(facts.thread === null ? {} : { shared: true }),
@@ -1946,8 +1910,7 @@ export class ChatSession extends DurableObject<Env> {
     }
   }
 
-  // Build it, Make it and Change it (chats-rpc.ts): each takes a call of
-  // the chat's agent once, for its person in their own chat in Grasp,
+  // Build it (chats-rpc.ts): takes a call of the chat's agent once, for its person in their own chat in Grasp,
   // never while its agent works, as its question would be refused; given
   // back when nothing was made of it. What the chat was started to make is
   // its person's list's (`ChatSummary.make`).
@@ -1968,46 +1931,6 @@ export class ChatSession extends DurableObject<Env> {
     return takenSchemas.proposePlan.parse(args);
   }
 
-  /**
-   * The agent the call `callId` drafted (`draftAgent`), taken for Make it,
-   * with the agent an earlier Make it made of it without its instructions
-   * (`made`): refused as `takePlan` refuses, as `agent.draft_not_found`.
-   */
-  async takeAgentDraft(
-    personId: string,
-    callId: unknown
-  ): Promise<{ draft: AgentDraft; made: string | null }> {
-    const { args } = await this.#take(
-      personId,
-      "draftAgent",
-      callId,
-      "agent.draft_not_found"
-    );
-    // `#take` took a string call alone.
-    return {
-      draft: takenSchemas.draftAgent.parse(args),
-      made: this.#taken.draftMade(String(callId)),
-    };
-  }
-
-  /**
-   * The change to an agent the call `callId` drafted (`draftAgentChange`),
-   * taken for Change it, and when it was drafted (`at`): refused as
-   * `takeAgentDraft` refuses.
-   */
-  async takeAgentChange(
-    personId: string,
-    callId: unknown
-  ): Promise<{ change: AgentChangeDraft; at: Date }> {
-    const { args, at } = await this.#take(
-      personId,
-      "draftAgentChange",
-      callId,
-      "agent.draft_not_found"
-    );
-    return { change: takenSchemas.draftAgentChange.parse(args), at };
-  }
-
   /** Gives back the call `callId` to `tool` a press took, of which nothing was made. */
   async releaseCall(
     personId: string,
@@ -2019,23 +1942,6 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * Gives back the draft `callId` Make it took, of which it made the agent
-   * `agentId` but couldn't save its instructions: taken again, it names
-   * that agent, so Make it saves them to it and makes no second. In one
-   * step, so it is never given back without it.
-   */
-  async keepAgentDraftMade(
-    personId: string,
-    callId: string,
-    agentId: string
-  ): Promise<void> {
-    await this.#ownChat(personId);
-    this.ctx.storage.transactionSync(() => {
-      this.#taken.keepDraftMade(callId, agentId);
-    });
-  }
-
-  /**
    * Takes the call `callId` to `tool` for `personId`'s press
    * (`ChatTakenCalls.take`), never while the chat's agent works.
    */
@@ -2043,7 +1949,7 @@ export class ChatSession extends DurableObject<Env> {
     personId: string,
     tool: TakenTool,
     callId: unknown,
-    notFound: "agent.plan_not_found" | "agent.draft_not_found"
+    notFound: "agent.plan_not_found"
   ): Promise<Taken> {
     await this.#ownChat(personId);
     if (this.#live !== undefined || (await this.activeTurn()) !== undefined) {
@@ -2057,10 +1963,9 @@ export class ChatSession extends DurableObject<Env> {
   // chat its object doesn't have answers `undefined`, and whatever asked
   // is refused.
 
-  /** The agent that works in the chat, which only it works in (work-contexts.ts). */
-  async chatState(): Promise<{ agentId: string } | undefined> {
-    const facts = await this.#factsOrNone();
-    return facts === undefined ? undefined : { agentId: facts.agentId };
+  /** Whether this object holds its chat, which its turns work in (work-contexts.ts). */
+  async holdsChat(): Promise<boolean> {
+    return (await this.#factsOrNone()) !== undefined;
   }
 
   /**
@@ -2447,20 +2352,13 @@ export class ChatSession extends DurableObject<Env> {
 
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
-   * under way (`#turn`) to its end in pi, and the agent the chat answers
-   * as. None before the chat knows what it is (`#factsOrNone`).
+   * under way (`#turn`) to its end in pi. None before the chat knows what
+   * it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
-    const { facts } = this.#host.transcript;
-    return facts === undefined
+    return this.#host.transcript.facts === undefined
       ? undefined
-      : {
-          running:
-            this.#live?.started === true ||
-            this.#shown.running ||
-            this.#followingUps > 0,
-          agentId: facts.agentId,
-        };
+      : { running: this.#live?.started === true || this.#shown.running };
   }
 
   /** When the alarm tells the list again; `undefined` while it is told. */
@@ -3169,8 +3067,7 @@ export class ChatSession extends DurableObject<Env> {
       return undefined;
     }
     // The first ask's record went with a restart: this asker hears it now.
-    const live =
-      taking ?? liveTurnOf(turnId, chat.agentId, false, askerOf(asker));
+    const live = taking ?? liveTurnOf(turnId, false, askerOf(asker));
     this.#live = live;
     this.#lastTurn = turnId;
     try {
@@ -3381,21 +3278,6 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * As `ask` unattended, but resolves once the turn is under way, as
-   * `send` does: what wakes an agent doesn't wait for its answer.
-   */
-  async sendUnattended(
-    personId: string,
-    listed: TurnListed,
-    question: Question
-  ): Promise<void> {
-    const chat = await this.#turnChat(personId);
-    const started = Promise.withResolvers<boolean>();
-    this.ctx.waitUntil(this.#sentTurn(chat, listed, question, started, true));
-    await started.promise;
-  }
-
-  /**
    * Whether the question `personId`'s chat took at `at` (ms) is still
    * there: its turn under way, or something of it kept. A key outlives a
    * restart, and a turn that had only just started may not: its question
@@ -3431,9 +3313,6 @@ export class ChatSession extends DurableObject<Env> {
     if (turnId === undefined) {
       return false;
     }
-    // Nor do the agents its question addressed after it answer: dropped
-    // before the stop, which settles the turn that would ask them.
-    this.ctx.storage.kv.delete(followUpKey);
     return { dropped: await this.abort(turnId) };
   }
 
@@ -3454,9 +3333,9 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * The chat as `personId`'s turn reads it (chat-turn.ts `TurnChat`),
-   * under its agent now: refused as no such chat for anyone else, and for
-   * one erased or being erased.
+   * The chat as `personId`'s turn reads it (chat-turn.ts `TurnChat`):
+   * refused as no such chat for anyone else, and for one erased or being
+   * erased.
    */
   async #turnChat(personId: string): Promise<TurnChat> {
     await this.#ownedBy(personId);
@@ -3467,7 +3346,6 @@ export class ChatSession extends DurableObject<Env> {
     return {
       ref: this.#ref(),
       personId,
-      agentId: facts.agentId,
       via: facts.via,
       thread: facts.thread,
     };
@@ -3521,13 +3399,13 @@ export class ChatSession extends DurableObject<Env> {
       throw agentErrors.create("agent.busy");
     }
     // Taken before the first await, so a second question waits its turn.
-    const live = liveTurnOf(turnId, chat.agentId, unattended, askerOf(asker));
+    const live = liveTurnOf(turnId, unattended, askerOf(asker));
     this.#live = live;
     this.#lastTurn = turnId;
     try {
       // The checks before anything is prepared, each only a read, at once
       // and refused in this order, as one after another would be.
-      const [, role, agent] = await allInOrder([
+      const [, role] = await allInOrder([
         // Refused while pi has a turn under way: one a restart left there,
         // which pi refuses again as it claims the turn.
         (async () => {
@@ -3536,27 +3414,7 @@ export class ChatSession extends DurableObject<Env> {
           }
         })(),
         mayTakeTurn(this.env, personId),
-        // The chat's agent as the company has it now: a paused one takes
-        // no turn, nor one an admin deleted, and nothing is read for
-        // either. Refused before its reach, so each for what it is.
-        turnAgent(this.env, chat.agentId),
-        // Another of the company's agents answers only those an admin let
-        // it answer, and in a chat app only where it works (agent-reach.ts).
-        requireAgentReaches(this.env, chat.agentId, personId, via),
       ]);
-      // The agent this turn runs as becomes the chat's, before anything is
-      // read for the turn: the chat is the context its reads and code work
-      // in (work-contexts.ts), which is its agent's alone. A next question
-      // that addresses none then goes to it, and a turn a restart cut
-      // short keeps its answers under it. After the checks above, so no
-      // turn under way loses its chat to another agent. Put back if the
-      // turn is refused before it starts (`#endLive`).
-      const { transcript } = this.#host;
-      const was = transcript.facts?.agentId ?? chat.agentId;
-      live.unstarted = () => {
-        transcript.setFacts({ agentId: was });
-      };
-      transcript.setFacts({ agentId: chat.agentId });
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
       // carried, refuses it.
@@ -3570,8 +3428,8 @@ export class ChatSession extends DurableObject<Env> {
       // own chat (`AgentScope.ownChat`): never a thread others share, nor
       // a turn nobody was there for.
       const scope = turnScopeOf(chat, unattended);
-      // The organization's agent, acting for the chat's person, in this chat:
-      // the audit log's actor, and the rules' context.
+      // The platform's assistant, acting for the chat's person, in this
+      // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
       const work = chatContext(scope);
       // A chat others share reads for all of them, as they were last
@@ -3593,31 +3451,23 @@ export class ChatSession extends DurableObject<Env> {
           chat,
           scope,
           authority,
-          { shared, personal, unattended },
-          agent,
+          { shared, personal },
           role
         ),
         // Refuses a model the deployment or its rules don't allow before
         // anything is kept or shown as started. pi admits it again for its
         // turn, as it sets up a turn a restart cut short on its own, with
         // nobody here to admit it; and every request by the rules then.
-        // The agent's own model, where an admin gave it one the
-        // organization still has: else the one the question names.
         this.#admitModel(
-          await turnModel(
-            this.env,
-            agent?.model ?? undefined,
-            parsed.data.model
-          ),
+          parsed.data.model,
           parsed.data.effort,
           authority,
           work,
           via
         ),
       ]);
-      // Under way: the chat keeps the agent it answers as, and its list
-      // shows it running before its asker hears it started.
-      delete live.unstarted;
+      // Under way: its list shows it running before its asker hears it
+      // started.
       live.started = true;
       live.underWay.resolve(true);
       // A chat app's turn before it ended, though its end was never told
@@ -3702,8 +3552,6 @@ export class ChatSession extends DurableObject<Env> {
     }
     Object.assign(this.#shown, { partial: null, waiting: null });
     this.#watchChanged();
-    // Refused before it started: the chat stays with the agent it had.
-    live.unstarted?.();
     live.underWay.resolve(false);
     live.ended.resolve();
     this.#live = undefined;
@@ -3761,7 +3609,7 @@ export class ChatSession extends DurableObject<Env> {
    * Takes the question `send` was asked, and tells `started` once it is
    * taken, or why it wasn't: queued into the chat's turn while one runs
    * here (`#queueInto`), or into the one a restart left running in pi
-   * (`#queueIntoLeft`), else asked in a turn of its own (`#sentTurns`), as
+   * (`#queueIntoLeft`), else asked in a turn of its own (`#sentTurn`), as
    * it is once the turn it was meant for takes no more. Whether a turn
    * runs is decided with nothing awaited before the new one claims the
    * chat, so of two questions at once one starts it and the other queues.
@@ -3795,7 +3643,7 @@ export class ChatSession extends DurableObject<Env> {
         }
         if (live === undefined) {
           this.ctx.waitUntil(
-            this.#sentTurns(chat, listed, question, started, key)
+            this.#sentTurn(chat, listed, question, started, key)
           );
           return;
         }
@@ -3803,11 +3651,7 @@ export class ChatSession extends DurableObject<Env> {
           // oxlint-disable-next-line no-await-in-loop -- once more only when that turn ended meanwhile
           await this.#queueInto(
             chat,
-            {
-              id: live.id,
-              agentId: live.agentId,
-              underWay: live.underWay.promise,
-            },
+            { id: live.id, underWay: live.underWay.promise },
             { id, key },
             question
           )
@@ -3830,15 +3674,13 @@ export class ChatSession extends DurableObject<Env> {
    * agent works: shown queued until the agent takes it as its current step
    * ends, then answered in order, in the same turn, by the same model.
    * Checked as a question of a turn of its own is, for what still holds of
-   * it (its person, the chat's room, its files). One that addresses
-   * another agent, which answers in a turn of its own, is refused as
-   * before (`agent.busy`), as pi refuses one sent while a turn nobody
-   * asked for runs (a wake), which only reads, so never answers in the
-   * person's own scope. False when the turn takes no more.
+   * it (its person, the chat's room, its files). pi refuses one sent while
+   * a turn nobody asked for runs, which only reads, so never answers in
+   * the person's own scope. False when the turn takes no more.
    */
   async #queueInto(
     chat: TurnChat,
-    live: Pick<LiveTurn, "id" | "agentId"> & { underWay: Promise<boolean> },
+    live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
     /** Its own ID in the turn, and the page's key, which goes with it. */
     { id, key }: QueuedAs,
     question: Question
@@ -3847,20 +3689,7 @@ export class ChatSession extends DurableObject<Env> {
     if (!parsed.success) {
       throw agentErrors.create("agent.invalid_question");
     }
-    const {
-      text,
-      files = [],
-      subject,
-      mentions,
-      built,
-      followUp,
-    } = parsed.data;
-    if (
-      followUp === true ||
-      mentions?.some(({ kind }) => kind === "agent") === true
-    ) {
-      throw agentErrors.create("agent.busy");
-    }
+    const { text, files = [], subject, mentions, built } = parsed.data;
     if (!(await live.underWay)) {
       return false;
     }
@@ -3868,13 +3697,9 @@ export class ChatSession extends DurableObject<Env> {
     if (this.#erasing || this.#erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // Its person still a member, and the turn's agent not paused or
-    // deleted since it started: checked as a turn's are; the chat with
+    // Its person still a member, checked as a turn's is; the chat with
     // room as it admits the question (`#admitQuestion`).
-    await allInOrder([
-      mayTakeTurn(this.env, chat.personId),
-      turnAgent(this.env, live.agentId),
-    ]);
+    await mayTakeTurn(this.env, chat.personId);
     const carried = await this.#admitQuestion(chat.personId, files);
     const queued: QueuedQuestion = {
       id,
@@ -3891,8 +3716,7 @@ export class ChatSession extends DurableObject<Env> {
   /**
    * Queues `question` into the chat's turn that runs in pi though this
    * object holds none (`#live`): one a restart left there, which goes on
-   * answering. As `#queueInto` does, the turn under way and running as
-   * the chat's agent, which it became as the turn began. That turn's ID;
+   * answering. As `#queueInto` does, the turn under way. That turn's ID;
    * `undefined` when there is none, or it takes no more: the question is
    * then asked in a turn of its own, refused while that one settles
    * (`agent.busy`), as before.
@@ -3908,199 +3732,11 @@ export class ChatSession extends DurableObject<Env> {
     }
     const queued = await this.#queueInto(
       chat,
-      {
-        id: turnId,
-        agentId: this.#host.transcript.facts?.agentId ?? chat.agentId,
-        underWay: Promise.resolve(true),
-      },
+      { id: turnId, underWay: Promise.resolve(true) },
       as,
       question
     );
     return queued ? turnId : undefined;
-  }
-
-  /**
-   * The turns of a question `send` was asked: one for each agent the
-   * person addressed in it (an agent `mentions` names, as core found each
-   * one they may ask, chats-rpc.ts), in the order they named them, each
-   * answering as itself, with its own reach, classes and documents; else
-   * one for the chat's agent. The first takes the question; each next one
-   * takes it again, after the answers before it, which the person doesn't
-   * see twice. The chat's agent becomes each in turn as its turn starts,
-   * so a next question that addresses none goes to the last that answered.
-   * The agents after the first are kept (`followUpKey`) and asked as
-   * `#followUps` says.
-   */
-  async #sentTurns(
-    chat: TurnChat,
-    listed: TurnListed,
-    question: Question,
-    started: PromiseWithResolvers<boolean>,
-    /** The page's key for the question, which the first turn keeps with it. */
-    key: string | undefined
-  ): Promise<void> {
-    const addressed = (question.mentions ?? []).flatMap((mention) =>
-      mention.kind === "agent" ? [mention] : []
-    );
-    const [first, ...rest] = addressed;
-    if (rest.length === 0) {
-      await this.#sentTurn(
-        first === undefined ? chat : { ...chat, agentId: first.id },
-        listed,
-        question,
-        started,
-        false,
-        key
-      );
-      return;
-    }
-    // Erased since it was taken: its asker hears so, as `send` waits on it.
-    if (this.#erased()) {
-      started.reject(agentErrors.create("agent.chat_not_found"));
-      return;
-    }
-    const chain = crypto.randomUUID();
-    this.ctx.storage.kv.put(followUpKey, {
-      chain,
-      agents: rest.map(({ id, name }) => ({ id, name })),
-      model: question.model,
-      ...(question.effort === undefined ? {} : { effort: question.effort }),
-      listed,
-    } satisfies FollowUps);
-    await this.#following(async () => {
-      const ended = await this.#sentTurn(
-        { ...chat, agentId: first?.id ?? chat.agentId },
-        listed,
-        question,
-        started,
-        false,
-        key
-      );
-      await this.#followUps(chat, ended, chain);
-    });
-  }
-
-  /**
-   * Runs `asking`, which asks the agents a question still addresses, as
-   * one that does (`#followingUps`): the list shows the chat running
-   * until it is done, and is told once it is.
-   */
-  async #following(asking: () => Promise<void>): Promise<void> {
-    this.#followingUps += 1;
-    try {
-      await asking();
-    } finally {
-      this.#followingUps -= 1;
-      // A turn that waited and settled meanwhile asks those it left now.
-      if (!this.#shown.running) {
-        this.#askFollowUps();
-      }
-      this.#tellList();
-      await this.#listing;
-    }
-  }
-
-  /**
-   * Asks each agent the chat's question still addresses (`followUpKey`)
-   * in asking `chain`, in its own turn, after the turn before it ended as
-   * `ended`: only after one that answered, as one that failed or stopped
-   * says why on the chat, and the rest are dropped. Once one's code step
-   * waits on its person, those after it stay kept, and are asked once its
-   * turn settles (`#askFollowUps`), however long that takes and whatever
-   * restarts meanwhile. Stops, leaving them, once a later question's
-   * asking replaced them.
-   */
-  async #followUps(
-    chat: TurnChat,
-    ended: Answer["outcome"],
-    chain: string
-  ): Promise<void> {
-    let before = ended;
-    while (before !== "waiting") {
-      const kept = followUpsSchema.safeParse(
-        this.ctx.storage.kv.get(followUpKey)
-      ).data;
-      if (kept?.chain !== chain || this.#erased()) {
-        return;
-      }
-      const [agent, ...rest] = kept.agents;
-      if (agent === undefined || before !== "answered") {
-        this.ctx.storage.kv.delete(followUpKey);
-        return;
-      }
-      if (rest.length === 0) {
-        this.ctx.storage.kv.delete(followUpKey);
-      } else {
-        this.ctx.storage.kv.put(followUpKey, {
-          ...kept,
-          agents: rest,
-        } satisfies FollowUps);
-      }
-      // Nobody waits on a next turn's start: one refused before it
-      // starts (an agent paused meanwhile) says why on the chat, as one
-      // stopped short does (`#sentTurn`, with no `started`).
-      // oxlint-disable-next-line no-await-in-loop -- each agent answers after the one before it
-      before = await this.#sentTurn(
-        { ...chat, agentId: agent.id },
-        kept.listed,
-        {
-          text: followUpText(agent.name),
-          model: kept.model,
-          ...(kept.effort === undefined ? {} : { effort: kept.effort }),
-          followUp: true,
-        },
-        undefined,
-        false
-      );
-    }
-  }
-
-  /**
-   * Asks the agents kept to answer after the chat's turn that waited
-   * (`#followUps`), in the background, once that turn settled and while
-   * nothing else asks them or takes a turn here. Whether it began to.
-   */
-  #askFollowUps(): boolean {
-    const { facts } = this.#host.transcript;
-    if (
-      this.#followingUps > 0 ||
-      this.#live !== undefined ||
-      facts === undefined ||
-      this.#erasing ||
-      this.#erased()
-    ) {
-      return false;
-    }
-    const kept = followUpsSchema.safeParse(
-      this.ctx.storage.kv.get(followUpKey)
-    ).data;
-    if (kept === undefined) {
-      return false;
-    }
-    this.ctx.waitUntil(
-      this.#following(async () => {
-        try {
-          await this.#followUps(
-            await this.#turnChat(facts.personId),
-            "answered",
-            kept.chain
-          );
-        } catch (error) {
-          // The chat taken from its person meanwhile: nobody to answer.
-          if (
-            followUpsSchema.safeParse(this.ctx.storage.kv.get(followUpKey)).data
-              ?.chain === kept.chain
-          ) {
-            this.ctx.storage.kv.delete(followUpKey);
-          }
-          log.warn("chat.follow_ups_unasked", {
-            chatSession: this.ctx.id.name,
-            ...errorFields(error),
-          });
-        }
-      })
-    );
-    return true;
   }
 
   /**
@@ -4112,31 +3748,25 @@ export class ChatSession extends DurableObject<Env> {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    /**
-     * Told once the turn is under way, or why it couldn't start; none for
-     * a turn nobody waits on, whose reason goes on the chat instead.
-     */
-    started: PromiseWithResolvers<boolean> | undefined,
-    unattended: boolean,
+    started: PromiseWithResolvers<boolean>,
     /** The page's key for the question (`send`). */
-    key?: string
-  ): Promise<Answer["outcome"]> {
+    key: string | undefined
+  ): Promise<void> {
     let underWay = false;
     const turnId = crypto.randomUUID();
     try {
-      const { end } = await this.#turn(chat, listed, question, unattended, {
+      await this.#turn(chat, listed, question, false, {
         turnId,
         started: () => {
           underWay = true;
-          started?.resolve(true);
+          started.resolve(true);
         },
         ...(key === undefined ? {} : { key }),
       });
-      return end.outcome;
     } catch (error) {
-      if (!underWay && started !== undefined) {
+      if (!underWay) {
         started.reject(error);
-        return "failed";
+        return;
       }
       // Shown only while no later turn took the chat, as one may have as
       // this one ended (`#endLive`): that one's stop is the chat's now.
@@ -4144,7 +3774,6 @@ export class ChatSession extends DurableObject<Env> {
         this.#shown.stopped = stopReason(chat.ref.chatId, error);
         this.#watchChanged();
       }
-      return "failed";
     }
   }
 
@@ -4155,8 +3784,7 @@ export class ChatSession extends DurableObject<Env> {
 
   /**
    * Whether a turn of the chat works now: one this object prepares or
-   * runs, a next agent's still to come (`#followingUps`, or kept to ask
-   * now, `#askFollowUps`), or pi's, unless pi's only waits on its person
+   * runs, or pi's, unless pi's only waits on its person
    * (`ChatHarness.waitsOnPerson`): that one never keeps its chat from
    * being deleted or its person from being erased, which stop it and
    * decline what still waits. What its person's object asks before it
@@ -4169,17 +3797,11 @@ export class ChatSession extends DurableObject<Env> {
     if ((await this.#factsOrNone()) === undefined) {
       return false;
     }
-    const turn = await this.#work((harness) => {
-      if (harness.activeTurn() === undefined) {
-        return "none";
-      }
-      return harness.waitsOnPerson() ? "waits" : "works";
-    });
-    const underWay =
-      this.#live !== undefined ||
-      this.#followingUps > 0 ||
-      turn === "works" ||
-      (turn === "none" && this.#askFollowUps());
+    const works = await this.#work(
+      (harness) =>
+        harness.activeTurn() !== undefined && !harness.waitsOnPerson()
+    );
+    const underWay = this.#live !== undefined || works;
     if (!underWay) {
       this.#tellList();
     }

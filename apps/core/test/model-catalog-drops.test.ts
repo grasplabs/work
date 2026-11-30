@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { keptAnswersOf, says } from "./agent-chat.ts";
@@ -23,29 +22,16 @@ describe(
   "a saved model pi's catalog no longer has",
   { timeout: 60_000 },
   () => {
-    it("leaves out a saved model pi's catalog no longer has, the default or an agent's own, and answers a chat turn with the first model still allowed", async () => {
+    it("leaves out a saved model pi's catalog no longer has, and answers a chat turn with the first model still allowed", async () => {
       // Saved on an earlier catalog, which had them; pi's has neither now.
       const goneDefault = "openai/gpt-4o-2024-05-13";
-      const goneOwn = "openai/o1";
+      const goneOther = "openai/o1";
       const gateway = await fakeProviderFor(
-        [goneDefault, goneOwn, anthropic, mistral],
+        [goneDefault, goneOther, anthropic, mistral],
         says("Still here.")
       );
       const admin = await signedInApi(idp, "admin");
       const member = await signedInApi(idp, "user");
-      const agent = await admin.api.connections.makeAgent({
-        name: `Claire ${crypto.randomUUID().slice(0, 8)}`,
-        face: "claire",
-        job: "Chases unpaid invoices.",
-        modelRole: null,
-        model: anthropic,
-      });
-      await env.DB.prepare("UPDATE agents SET model = ? WHERE id = ?")
-        .bind(goneOwn, agent.id)
-        .run();
-      await admin.api.connections.setAgentReach(agent.id, true, {
-        who: "everyone",
-      });
 
       const [{ models: offered }, { choice }] = await Promise.all([
         admin.api.models.settings(),
@@ -60,9 +46,7 @@ describe(
       };
       // The model the chat offers first, as the composer asks it.
       const [first = ""] = settings.chat;
-      const chat = await startedThrough(member.api.chats, "With Claire", {
-        agentId: agent.id,
-      });
+      const chat = await startedThrough(member.api.chats, "Hello");
       await member.api.chats.send(chat.id, { text: "Hi.", model: first });
       await vi.waitFor(
         async () => {

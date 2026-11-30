@@ -21,6 +21,7 @@ import {
   findApp,
   latestVersion,
 } from "../src/apps.ts";
+import { chatAgentId } from "../src/chats-rpc.ts";
 import { draftOf, filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { publish } from "../src/publish.ts";
@@ -326,6 +327,28 @@ export const grantReviewed = async (
   await api.permissions.grant(id, await reviewedOf(api, id));
 
 /**
+ * Ends the grants of the platform's assistant (`chatAgentId`, every chat's
+ * agent) under `binding` that an earlier test of the file left: each test
+ * grants it afresh, as one admin's change, and one name is one binding.
+ */
+export const endEarlierChatGrants = async (
+  request: Pick<PermissionRequest, "subject" | "binding">
+) => {
+  if (
+    request.subject.type !== "agent" ||
+    request.subject.agentId !== chatAgentId ||
+    request.binding === undefined
+  ) {
+    return;
+  }
+  await env.DB.prepare(
+    "UPDATE permissions SET status = 'revoked', revoked_at = ? WHERE subject_type = 'agent' AND subject_id = ? AND binding = ? AND status <> 'revoked'"
+  )
+    .bind(Date.now(), chatAgentId, request.binding)
+    .run();
+};
+
+/**
  * Asks for `request` as `requester`, who may be a builder, and has an
  * admin, signed in for it, grant it. Returns its ID.
  */
@@ -334,6 +357,7 @@ export const requestGranted = async (
   requester: Builder,
   request: PermissionRequest
 ): Promise<string> => {
+  await endEarlierChatGrants(request);
   const { id } = await requester.api.permissions.request(request);
   const admin = await signedInApi(idp, "admin");
   try {

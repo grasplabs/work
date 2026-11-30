@@ -31,7 +31,7 @@ import {
   producersOf,
   relayHandOvers,
 } from "../src/brain-sources.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { codeStep, model, says, storedInChat } from "./agent-chat.ts";
@@ -622,8 +622,7 @@ describe("a person's chat turn", () => {
     const marker = word();
     const person = await signedInApi(idp, "user");
     const stub = workspace(env, personalWorkspaceId(person.userId));
-    const agentId = crypto.randomUUID();
-    const made = await stub.createChat("Questions", person.userId, agentId);
+    const made = await stub.createChat("Questions", person.userId);
     const teamId = crypto.randomUUID();
     const db = drizzle(env.DB);
     await db.insert(teams).values({
@@ -678,7 +677,6 @@ describe("a person's chat turn", () => {
     // share is not, though its roster holds them alone.
     const direct = await stub.askThrough(
       person.userId,
-      chatAgentId,
       "teams",
       `Direct ${marker}?`,
       undefined,
@@ -686,7 +684,6 @@ describe("a person's chat turn", () => {
     );
     await stub.askThrough(
       person.userId,
-      chatAgentId,
       "slack",
       `Shared ${marker}?`,
       undefined,

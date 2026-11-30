@@ -271,12 +271,10 @@ const askedInDirectMessage = async (
   person: Person,
   question: string
 ): Promise<WhoKnowsAnswer | undefined> => {
-  const agentId = crypto.randomUUID();
   await fakeProvider(askingCode(question), says("Asked."));
   const stub = workspace(env, personalWorkspaceId(person.userId));
   const { chatId } = await stub.askThrough(
     person.userId,
-    agentId,
     "teams",
     word(),
     undefined,

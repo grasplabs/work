@@ -687,7 +687,6 @@ describe("writing and sharing skills", setUpTime, () => {
     const groupProvider = await fakeProvider(selectsForATender, says("Done."));
     const { chatId } = await group.askThrough(
       author.userId,
-      crypto.randomUUID(),
       "slack",
       "Quote a tender.",
       undefined,
@@ -708,12 +707,11 @@ describe("writing and sharing skills", setUpTime, () => {
      */
     const askedIn = async (
       platform: string,
-      place: Parameters<typeof group.askThrough>[5]
+      place: Parameters<typeof group.askThrough>[4]
     ) => {
       const provider = await fakeProvider(selectsForATender, says("Done."));
       const asked = await group.askThrough(
         author.userId,
-        crypto.randomUUID(),
         platform,
         "Quote a tender.",
         undefined,
@@ -1297,7 +1295,6 @@ describe("sharing a skill with a team", setUpTime, () => {
     const groupProvider = await fakeProvider(selectsThis, says("Done."));
     const { chatId } = await group.askThrough(
       author.userId,
-      crypto.randomUUID(),
       "slack",
       "Quote a tender.",
       undefined,

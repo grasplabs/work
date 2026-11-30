@@ -52,18 +52,13 @@ const columnsIn = (create: string): string[] =>
   );
 
 /** `person`'s chat under ID `chatId`, as a page starts one. */
-const chatUnder = async (
-  someone: Person,
-  chatId: string,
-  agentId = chatAgentId
-): Promise<ChatRef> => {
+const chatUnder = async (someone: Person, chatId: string): Promise<ChatRef> => {
   await workspace(env, personalWorkspaceId(someone.userId)).startChat(
     chatId,
     someone.userId,
     {
       key: crypto.randomUUID(),
       title: "Under one ID",
-      agentId,
       by: actorOf({ userId: someone.userId, staff: false }),
     }
   );
@@ -354,7 +349,7 @@ describe("a chat outside its Workspace object", () => {
     );
     // Ann's chat under the ID holds as many waiting requests as a chat
     // may, and turned the same request down.
-    const anns = await chatUnder(ann, chatId, chats.agent.agentId);
+    const anns = await chatUnder(ann, chatId);
     await env.DB.batch([
       ...Array.from({ length: 5 }, () =>
         chatPermission({
@@ -373,7 +368,7 @@ describe("a chat outside its Workspace object", () => {
         status: "revoked",
       }),
     ]);
-    await chatUnder(ben, chatId, chats.agent.agentId);
+    await chatUnder(ben, chatId);
     await chats.stub.ask(chatId, { text: "Find the invoice.", model });
     const [bens, annsWaiting] = await Promise.all([
       ben.api.chats.connectionRequests(chatId),
@@ -509,7 +504,7 @@ describe("a chat's Workspace object", () => {
     const by = actorOf({ userId: ben.userId, staff: false });
 
     expect({
-      made: await anns.createChat("Ben's", ben.userId, chatAgentId).then(
+      made: await anns.createChat("Ben's", ben.userId).then(
         () => "made",
         (error: unknown) => (error instanceof Error ? error.message : "")
       ),
@@ -517,7 +512,6 @@ describe("a chat's Workspace object", () => {
         .startChat(crypto.randomUUID(), ben.userId, {
           key: crypto.randomUUID(),
           title: "Ben's",
-          agentId: chatAgentId,
           by,
         })
         .then(

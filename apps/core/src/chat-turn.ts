@@ -20,12 +20,10 @@ import { canBuild, roleSchema } from "@grasp-os/shared/roles";
 import { subjectSchema } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
-import { documentsOf } from "./agent-documents.ts";
-import { auditAgentCall } from "./agent-scope.ts";
+import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
 import type { TurnContext, TurnResult } from "./agent.ts";
-import type { turnAgent } from "./agents.ts";
 import { accountNameOf, memberRole } from "./auth/identity.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
 import { channelText, turnCheckOf } from "./channels/stephen-rules.ts";
@@ -36,7 +34,6 @@ import { chatSession } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
-import { modelSettings } from "./models.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn
@@ -47,8 +44,6 @@ import { modelSettings } from "./models.ts";
 export interface TurnChat {
   ref: ChatRef;
   personId: string;
-  /** The agent the turn runs as: the chat's, or the one its question addressed. */
-  agentId: string;
   via: ChatChannel;
   /** The thread of a chat app it is the person's chat for; null for none. */
   thread: string | null;
@@ -73,15 +68,8 @@ export interface TurnListed {
  */
 export interface LiveTurn {
   id: string;
-  /** The agent it runs as: the one its answers are kept under. */
-  agentId: string;
   /** Whether nobody asked for it there and then (`askUnattended`): it only reads. */
   unattended: boolean;
-  /**
-   * Gives the chat back the agent it had before this turn: set while the
-   * turn may still be refused before it starts, and run as it ends then.
-   */
-  unstarted?: () => void;
   /**
    * Whether its asker takes each memory its agent saved for the person
    * (agent-remember.ts), as their notices show them: a chat app's asker,
@@ -216,7 +204,7 @@ export const questionSchema = z.strictObject({
     .array(
       z.discriminatedUnion("kind", [
         z.strictObject({
-          kind: z.enum(["app", "workflow", "agent"]),
+          kind: z.enum(["app", "workflow"]),
           id: z.string().min(1),
           name: z.string().min(1),
         }),
@@ -232,11 +220,6 @@ export const questionSchema = z.strictObject({
     .max(chatMentionsMax)
     .optional(),
   /**
-   * The person's question again, for the next agent they addressed in it:
-   * kept for the model, never shown as a question of its own (`send`).
-   */
-  followUp: z.literal(true).optional(),
-  /**
    * Build it, said to the chat's plan (by its call): what core made of it
    * (`ChatsApi.build`), never the page's word.
    */
@@ -246,20 +229,11 @@ export const questionSchema = z.strictObject({
       app: z.strictObject({ id: z.string(), name: z.string() }).optional(),
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
       project: z.string().optional(),
-      agent: z.strictObject({ id: z.string(), name: z.string() }).optional(),
-      agentAction: z.enum(["made", "changed"]).optional(),
       unfinished: z.literal(true).optional(),
     })
     .optional(),
 });
 export type Question = z.input<typeof questionSchema>;
-
-/**
- * What the next agent the person addressed in a question reads, after the
- * answers before it: core's words, with its name as the chat lists it.
- */
-export const followUpText = (name: string): string =>
-  `The person addressed you too, ${JSON.stringify(name)}, in their question above. Answer it now as yourself, from what you know and may do. Don't repeat what another agent already said: add to it, or say where you differ.`;
 
 /**
  * How a question sent while its chat's turn runs goes into that turn
@@ -284,13 +258,11 @@ export const turnQuestion = (
     subject,
     mentions,
     built,
-    followUp,
   }: z.output<typeof questionSchema>,
   files: { id: string; type: string }[],
   make: ChatMake | null,
   key: string | undefined
 ): TurnRequest["question"] => ({
-  ...(followUp === undefined ? {} : { followUp }),
   ...(key === undefined ? {} : { key }),
   text,
   model,
@@ -393,28 +365,6 @@ const buildsIn = ({
 }): boolean => !shared && role !== undefined && canBuild(role);
 
 /**
- * Which agents a turn may draft for its person (`TurnContext.drafts`):
- * only one they asked for, in their own chat in Grasp; one of the
- * company's for its admins, else one of their own.
- */
-const draftsOf = ({
-  shared,
-  unattended,
-  via,
-  role,
-}: {
-  shared: boolean;
-  unattended: boolean;
-  via: ChatChannel;
-  role: Role | undefined;
-}): TurnContext["drafts"] => {
-  if (shared || unattended || via !== "web" || role === undefined) {
-    return undefined;
-  }
-  return role === "admin" ? "company" : "own";
-};
-
-/**
  * Whether a turn of `chat` answers its person alone, so its recall may
  * hold what only they may read (their own store): only in a chat of
  * theirs that no thread others share is in, in a turn they started.
@@ -445,12 +395,10 @@ export const answersAlone = (
  */
 export const liveTurnOf = (
   id: string,
-  agentId: string,
   unattended: boolean,
   asker: Pick<LiveTurn, "onText" | "remembers">
 ): LiveTurn => ({
   id,
-  agentId,
   unattended,
   started: false,
   ...asker,
@@ -521,19 +469,22 @@ export const mayTakeTurn = async (
   return role;
 };
 
-/** The agent's scope in `chat`: where it is, whose agent, for whom. */
+/**
+ * The agent's scope in `chat`: where it is, for whom. Always the platform's
+ * assistant (`chatAgentId`), never one of the company's agents.
+ */
 export const turnScopeOf = (
   chat: TurnChat,
   unattended: boolean
 ): Omit<AgentScope, "runId"> => {
-  const { personId, agentId, via, ref } = chat;
+  const { personId, via, ref } = chat;
   // A turn whose answer reaches its person alone (`answersAlone`), in
   // Grasp or their direct message on a chat app: the only scope their
   // own skills steer (`AgentScope.ownChat`).
   const ownChat = answersAlone(chat, unattended);
   return {
     workspaceId: ref.workspaceId,
-    agentId,
+    agentId: chatAgentId,
     chatId: ref.chatId,
     personId,
     via,
@@ -541,23 +492,6 @@ export const turnScopeOf = (
     ...(ownChat ? { ownChat: true } : {}),
     ...(chat.thread === null ? {} : { shared: true }),
   };
-};
-
-/**
- * The model a turn asks: its agent's own (`agentModel`) while the
- * organization still has it among the models it chose, else the one the
- * question names. An agent whose model was taken away keeps answering.
- */
-export const turnModel = async (
-  env: Env,
-  agentModel: string | undefined,
-  named: string
-): Promise<string> => {
-  if (agentModel === undefined || agentModel === named) {
-    return named;
-  }
-  const { models: chosen } = await modelSettings(env);
-  return chosen.includes(agentModel) ? agentModel : named;
 };
 
 /**
@@ -647,23 +581,16 @@ export const turnContext = async (
   chat: TurnChat,
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
-  {
-    shared,
-    personal,
-    unattended,
-  }: { shared: boolean; personal: boolean; unattended: boolean },
-  agent: Awaited<ReturnType<typeof turnAgent>>,
+  { shared, personal }: { shared: boolean; personal: boolean },
   /** The chat's person's role now (`mayTakeTurn`). */
   role: Role
 ): Promise<TurnContext> => {
   const { via } = chat;
-  const [instructions, skills, channel, kept, person] = await allInOrder([
+  const [instructions, skills, channel, person] = await allInOrder([
     turnInstructions(env, chat, scope, authority, shared, personal),
     turnSkills(env, scope, authority, shared),
     // A chat that came through a chat platform: how to answer there.
     via === "web" ? undefined : channelText(),
-    // The documents an admin gave the chat's agent, by name.
-    agent === undefined ? [] : documentsOf(env, agent.id),
     namedPerson(env, scope.personId, personal),
   ]);
   // Only who builds is told how, reads Grasp's docs and gets the APIs
@@ -672,27 +599,12 @@ export const turnContext = async (
   // of no use to anyone else. Building, an App included, needs a role
   // that builds (app-access.ts).
   const builds = buildsIn({ shared, role });
-  // Who drafts an agent for its person to make (`draftAgent`).
-  const drafts = draftsOf({ shared, unattended, via, role });
-  const documents = kept.map(({ id, name, type }) => ({ id, name, type }));
   return {
     ...person,
     instructions: instructions.map(({ file, text }) => ({ file, text })),
     skills,
     channel,
     builds,
-    ...(drafts === undefined ? {} : { drafts }),
-    // The first agent as Grasp ships it, with no document, is told
-    // nothing more.
-    ...(agent === undefined ||
-    (agent.changedAt === null && documents.length === 0)
-      ? {}
-      : {
-          agent: {
-            name: agent.name,
-            ...(documents.length === 0 ? {} : { documents }),
-          },
-        }),
   };
 };
 

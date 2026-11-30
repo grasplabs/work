@@ -1,28 +1,26 @@
 import { z } from "zod";
 
 import type { ChatFileInput, ChatFileType } from "./chat.ts";
-import { companyToolClasses, toolClassAudienceSchema } from "./connect.ts";
+import { toolClassAudienceSchema } from "./connect.ts";
 import type { CompanyToolClass } from "./connect.ts";
 import { modelRoles } from "./deployment-config.ts";
 import type { ModelRole } from "./deployment-config.ts";
-import {
-  instructionsMaxLength,
-  instructionsTooLong,
-} from "./instruction-files.ts";
-import type { ModelEffort } from "./models.ts";
 import type { AppClassAudience } from "./stephen-reach.ts";
 
 // The company's agents, as its admins make and change them: each has its
 // own name and job, its own audience and its own classes of tools. What it
 // is told is its instruction file in the Brain (instruction-files.ts),
-// edited as other instruction files are (`session.instructions`). The organization's own agent, the one every company starts with,
-// is the first of them; who reaches it and what it may do stays in
-// Settings › Stephen (stephen-reach.ts).
+// edited as other instruction files are (`session.instructions`). The
+// organization's own agent, the one every company starts with, is the
+// first of them.
+//
+// Agents don't answer yet: every chat and chat app's conversation runs as
+// the platform's assistant (core's `chatAgentId`), whatever is set here.
+// These are their records and settings, kept until agents work again.
 
 /**
  * The ID of the company's first agent, the one every company starts with:
- * the organization's own, which every chat's agent was before there were
- * others (core's `firstAgentId`).
+ * the organization's own (core's `firstAgentId`).
  */
 export const firstAgentId = "organization";
 
@@ -138,9 +136,8 @@ export const agentDocumentsTextMaxBytes = 10 * 1024 * 1024;
 
 /**
  * A document an admin gave an agent to answer from: a file whose text
- * core read once and keeps, never the file itself. The agent reads it in
- * any chat it answers, as the company's word on its job, so whoever may
- * ask the agent may learn what it says.
+ * core read once and keeps, never the file itself, for when agents answer
+ * again.
  */
 export interface AgentDocument {
   id: string;
@@ -173,27 +170,6 @@ export interface AgentApp {
 /** An agent's app by a catalog entry's source and ID. */
 export const agentAppOf = (source: string, id: string): string =>
   `${source}:${id}`;
-
-/** What working an agent's apps out from its instructions did. */
-export interface AgentAppsWorkedOut {
-  /** The apps it added, now on. */
-  added: AgentApp[];
-  /**
-   * Kinds of work its instructions call for that change or send things,
-   * which it doesn't have: never turned on by this, for a person to.
-   */
-  suggested: CompanyToolClass[];
-  /** Kinds of work that only read, turned on by this. */
-  turnedOn: CompanyToolClass[];
-  /** Apps its instructions name that the company doesn't offer. */
-  missing: string[];
-  /**
-   * When its instructions say it works on its own, for one of the
-   * company's agents: a wake-up proposed, never made by this, for an
-   * admin to make (`makeAgentWake`) with the opening line it is asked.
-   */
-  schedule?: { cron: string; opening: string };
-}
 
 /** Most characters a wake-up's opening line holds. */
 export const agentWakeOpeningMax = 2000;
@@ -312,16 +288,9 @@ export interface AgentsApi {
   agentApps: (agentId: string) => Promise<AgentApp[]>;
   /**
    * Gives an agent an app the company offers (`app`, `<source>:<id>`), or
-   * takes it off, for good: working its apps out never adds it back.
+   * takes it off, for good.
    */
   setAgentApp: (agentId: string, app: string, on: boolean) => Promise<void>;
-  /**
-   * Works out from an agent's name, job and instructions which of the
-   * company's apps it needs and adds them, and turns on the kinds of work
-   * that only read that they call for. What changes or sends things is
-   * only suggested. Never an app someone took off.
-   */
-  workOutAgentApps: (agentId: string) => Promise<AgentAppsWorkedOut>;
   /** Changes an agent's name, face, job or model role. */
   changeAgent: (agentId: string, input: AgentInput) => Promise<void>;
   /** Pauses an agent, which then takes no turn, or turns it back on. */
@@ -379,180 +348,13 @@ export interface AgentsApi {
   /** An agent's wake-ups, the oldest first. */
   agentWakes: (agentId: string) => Promise<AgentWake[]>;
   /**
-   * Makes a wake-up: at the times its schedule names, the agent takes a
-   * turn nobody asked for, for the person named, which only reads. What it
-   * wants to change waits for that person.
+   * Makes a wake-up: a schedule, the person it works for and what it is
+   * asked each time. Kept as a setting: nothing fires it until agents work
+   * again.
    */
   makeAgentWake: (agentId: string, input: AgentWakeInput) => Promise<AgentWake>;
   /** Pauses a wake-up, which then doesn't fire, or turns it back on. */
   setAgentWakePaused: (wakeId: string, paused: boolean) => Promise<void>;
   /** Deletes a wake-up. The chat its turns were in stays its person's. */
   deleteAgentWake: (wakeId: string) => Promise<void>;
-}
-
-/** Most apps a drafted agent names. */
-export const agentDraftAppsMax = 20;
-
-/** Apps a draft names, each as `env.connections.available` lists it. */
-const draftAppsSchema = z
-  .array(
-    z.strictObject({
-      source: z.enum(["native", "composio"]),
-      provider: z.string().trim().min(1).max(100),
-      name: z.string().trim().min(1).max(100),
-    })
-  )
-  .max(agentDraftAppsMax);
-
-/**
- * An agent Grasp's chat drafted for the person (`draftAgent`), shown as a
- * card: nothing is made until they press Make it on it
- * (`ChatsApi.makeDraftedAgent`), and then only what the card shows, by the
- * same checks as the Agents page. One of the company's (`whose:
- * "company"`) is for its admins alone, and only one of those says who may
- * ask it (`audience`), what it may do (`classes`, each turned on as the
- * company has it) and when it works on its own (`schedule`, for the
- * person who made it); a person's own reaches only them and never wakes.
- */
-export const agentDraftSchema = z
-  .strictObject({
-    name: agentInputSchema.shape.name,
-    job: agentInputSchema.shape.job,
-    // What its instruction file's save takes, measured as that save
-    // measures it: a draft it would refuse is refused as it is drafted,
-    // before Make it makes anything.
-    instructions: z
-      .string()
-      .trim()
-      .min(1)
-      .max(instructionsMaxLength)
-      .refine((text) => !instructionsTooLong(text), {
-        message: `At most ${instructionsMaxLength} characters, counting each &, < and > as its escape`,
-      }),
-    whose: z.enum(["company", "own"]),
-    audience: agentAudienceSchema.optional(),
-    classes: z
-      .array(z.enum(companyToolClasses))
-      .max(companyToolClasses.length)
-      .optional(),
-    schedule: agentWakeInputSchema
-      .pick({ cron: true, timeZone: true, opening: true })
-      .optional(),
-    /**
-     * The apps it uses, each as `env.connections.available` lists it and
-     * by the name the person knows it by; none, and it uses any app its
-     * kinds of work allow. Only apps the company offers are made.
-     */
-    apps: draftAppsSchema.optional(),
-  })
-  .refine(
-    ({ whose, audience, classes = [], schedule }) =>
-      whose === "company" ||
-      (audience === undefined &&
-        classes.length === 0 &&
-        schedule === undefined),
-    {
-      message:
-        "An agent of the person's own has no audience, classes or schedule: it reaches only them and never wakes.",
-    }
-  );
-export type AgentDraft = z.infer<typeof agentDraftSchema>;
-
-/** A drafted agent as the thread shows it, by the call that drafted it. */
-export interface AgentDrafted extends AgentDraft {
-  callId: string;
-}
-
-/** Make it, for an agent the chat drafted (`ChatsApi.makeDraftedAgent`). */
-export interface AgentDraftMake {
-  /** The draft, by the call that drafted it (`AgentDrafted.callId`). */
-  draft: string;
-  /** What the person said, in their words: their message in the chat. */
-  text: string;
-  /** One of `ChatsApi.models()`, as a question names it. */
-  model: string;
-  effort?: ModelEffort;
-}
-
-/** What Make it made: the agent, by its ID and name. */
-export interface AgentDraftMade {
-  id: string;
-  name: string;
-  /**
-   * Made, but what the card said beyond it (who may ask it, what it may
-   * do, when it wakes) couldn't all be set: its page says what it has.
-   */
-  unfinished?: true;
-}
-
-/**
- * A change to one of the person's agents that Grasp's chat drafted
- * (`draftAgentChange`), shown as a card with what it is and what it
- * becomes: nothing changes until they press Change it
- * (`ChatsApi.changeDraftedAgent`), and then only what the card shows, by
- * the agent page's own checks. The agent is named as the person knows it
- * (`agent`), one of the company's (an admin's to change) or their own.
- * Only one of the company's changes whom it reaches (`audience`), what it
- * may do (`turnOn`, each kind of work as the company has it) and when it
- * wakes (`schedule`, a wake-up more, for the person).
- */
-export const agentChangeDraftSchema = z
-  .strictObject({
-    agent: agentInputSchema.shape.name,
-    whose: z.enum(["company", "own"]),
-    job: agentInputSchema.shape.job.optional(),
-    /**
-     * What its instructions gain, added after what they say now: never a
-     * rewrite of instructions the chat can't read, which would drop them.
-     */
-    addInstructions: z
-      .string()
-      .trim()
-      .min(1)
-      .max(instructionsMaxLength)
-      .optional(),
-    addApps: draftAppsSchema.optional(),
-    removeApps: draftAppsSchema.optional(),
-    audience: agentAudienceSchema.optional(),
-    turnOn: z
-      .array(z.enum(companyToolClasses))
-      .max(companyToolClasses.length)
-      .optional(),
-    schedule: agentWakeInputSchema
-      .pick({ cron: true, timeZone: true, opening: true })
-      .optional(),
-  })
-  .refine(
-    ({ whose, audience, turnOn = [], schedule }) =>
-      whose === "company" ||
-      (audience === undefined && turnOn.length === 0 && schedule === undefined),
-    {
-      message:
-        "An agent of the person's own has no audience, kinds of work or schedule to change.",
-    }
-  )
-  .refine(
-    ({
-      job,
-      addInstructions,
-      addApps = [],
-      removeApps = [],
-      audience,
-      turnOn = [],
-      schedule,
-    }) =>
-      job !== undefined ||
-      addInstructions !== undefined ||
-      addApps.length > 0 ||
-      removeApps.length > 0 ||
-      audience !== undefined ||
-      turnOn.length > 0 ||
-      schedule !== undefined,
-    { message: "A change changes something." }
-  );
-export type AgentChangeDraft = z.infer<typeof agentChangeDraftSchema>;
-
-/** A drafted change as the thread shows it, by the call that drafted it. */
-export interface AgentChangeDrafted extends AgentChangeDraft {
-  callId: string;
 }

@@ -27,7 +27,6 @@
  */
 import { createHash } from "node:crypto";
 
-import { firstAgentId } from "@grasp-os/shared/agents";
 import {
   brainSourceErrors,
   brainUploadErrors,
@@ -211,20 +210,13 @@ export const instructionFiles: InstructionSeed[] = [
     file: { scope: "company", name: "instructions" },
     by: "sanne",
     text: `
-Answer in the language the question is asked in, in plain words: most of us are not lawyers or accountants.
-
-Name the document you answer from.
-
-Client data stays in the EU, in the tools the company approved. A person approves anything that leaves the company: an offer, a compensation, a letter to a lender.
-`.trim(),
-  },
-  {
-    file: { scope: "agent", agentId: firstAgentId },
-    by: "sanne",
-    text: `
 You help the people of Noordkade Finance, a mortgage and lending adviser, with their work: client files, mortgage advice, customer service, finance and compliance.
 
-When a question is about a client file, look in the CRM first, never answer from memory. Hand a question only an adviser can answer to the adviser, through the service desk.
+Answer in the language the question is asked in, in plain words: most of us are not lawyers or accountants.
+
+Name the document you answer from. When a question is about a client file, look in the CRM first, never answer from memory. Hand a question only an adviser can answer to the adviser, through the service desk.
+
+Client data stays in the EU, in the tools the company approved. A person approves anything that leaves the company: an offer, a compensation, a letter to a lender.
 `.trim(),
   },
 ];

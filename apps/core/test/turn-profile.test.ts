@@ -137,11 +137,9 @@ describe("the profile a chat starts with", setUpTime, () => {
     const theirs = `Prefers answers about ${word()} in Dutch`;
     await aboutThemselves(personId, theirs);
     const sent = async (sharedThread: boolean) => {
-      const agentId = crypto.randomUUID();
       const provider = await fakeProvider(says("Noted."));
       await workspace(env, personalWorkspaceId(personId)).askThrough(
         personId,
-        agentId,
         "slack",
         `What about ${word()}?`,
         undefined,

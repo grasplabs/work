@@ -35,11 +35,20 @@ import type { OutsideTextNote } from "./outside-text.ts";
 // run is still open. Core sets it in each stub's props; the code can call
 // the stub but never read or change them.
 
+/**
+ * The platform's assistant, which every chat and every chat app's
+ * conversation runs as: the organization's ID, the subject admins grant
+ * to, audit events name and held starts are kept under. Never one of the
+ * company's agents (agents.ts): nothing on the agents pages changes what
+ * a chat does.
+ */
+export { organizationId as chatAgentId } from "./auth/membership-sql.ts";
+
 /** Whom and where an agent's code acts for, as core sets it. */
 export interface AgentScope extends ChatRef {
   /**
-   * The agent that acts, as the chat stored it: the organization's agent
-   * admins grant to, whichever object holds the chat (a person's own, say).
+   * The agent that acts: the platform's assistant (`chatAgentId`) in a
+   * chat, the one admins grant to, whichever object holds the chat.
    */
   agentId: string;
   /** The person the chat belongs to, whom the agent acts for. */
@@ -112,8 +121,8 @@ export const workspaceAgentIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/u);
 /**
  * The chat's agent, acting for the chat's person: the one acting on every
  * call its code makes, in the audit log and in every permission check. One
- * agent for the whole organization (`chatAgentId` in chats-rpc.ts), so
- * what an admin grants it holds in everyone's chats, whichever person's
+ * agent for the whole organization (`chatAgentId`), so what an admin
+ * grants it holds in everyone's chats, whichever person's
  * Workspace object holds them; each chat still keeps
  * its own sources and code runs (the chat is the context,
  * `chatContext`). Its permissions are the agent's own, and every one

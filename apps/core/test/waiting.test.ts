@@ -2,6 +2,7 @@ import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { chatOf, codeStep, says } from "./agent-chat.ts";
+import { endEarlierChatGrants } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -60,12 +61,14 @@ const heldMail = async (person: Person, admin: Person) => {
     ),
     says("It waits for you to approve it.")
   );
-  const { id } = await admin.api.permissions.request({
+  const asked = {
     subject: chat.agent,
-    object: { type: "connection", connectionId: mail.id },
+    object: { type: "connection" as const, connectionId: mail.id },
     actions: ["mail.send", "mail.search"],
     binding: "MAIL",
-  });
+  };
+  await endEarlierChatGrants(asked);
+  const { id } = await admin.api.permissions.request(asked);
   return { mail, chat, permission: id };
 };
 

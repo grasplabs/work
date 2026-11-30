@@ -1,12 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { agentAppOf } from "@grasp-os/shared/agents";
-import type {
-  Agent,
-  AgentChangeDraft,
-  AgentDraft,
-  AgentDraftMade,
-  AgentDraftMake,
-} from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatMentionsSchema,
@@ -34,7 +26,6 @@ import type {
   ChatHeldDecision,
   ChatHeldStep,
   ChatStopped,
-  ChatAgent,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
@@ -48,7 +39,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
+import type { ModelEfforts } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -56,26 +47,8 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
-import { setAgentApp } from "./agent-app-access.ts";
-import { offeredApps } from "./agent-apps-offered.ts";
-import {
-  agentChangedAt,
-  changeAgent,
-  listAgents,
-  listOwnAgents,
-  readAgentSettings,
-  makeAgent,
-  makeOwnAgent,
-  setAgentPaused,
-  setAgentReach,
-  setAgentToolClass,
-} from "./agent-builder.ts";
-import { makeAgentWake, wakeScheduleOf } from "./agent-wakes.ts";
-import type { QuestionBuilt } from "./agent.ts";
-import { firstAgentId, turnAgent } from "./agents.ts";
 import { createFromBlueprint } from "./app-blueprints.ts";
 import { appKind, createApp, editableApp } from "./apps.ts";
-import { chatAgentOf, chatAgentsFor } from "./chat-agents.ts";
 import { chatRequests, decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
@@ -89,10 +62,6 @@ import {
   declineHeldAppCall,
   heldAppCallsOf,
 } from "./held-app-calls.ts";
-import {
-  instructionFileToEdit,
-  saveInstructionFile,
-} from "./instruction-files.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
@@ -108,7 +77,6 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { requireNotStaff } from "./sharing.ts";
 import { watchEnds } from "./socket-watchers.ts";
-import { requireCompanyAdmin, requireKnownTeams } from "./stephen-reach.ts";
 import { Subscription } from "./subscription.ts";
 import { followObject } from "./upstream.ts";
 import type { UpstreamWatch } from "./upstream.ts";
@@ -152,59 +120,11 @@ const buildSchema = lazy(() =>
     .extend({ plan: z.string().min(1).max(256) })
 );
 
-/** Instructions with `added` after them, as a change from the chat adds them. */
-const instructionsWith = (now: string, added: string | undefined): string =>
-  added === undefined ? now : `${now.trimEnd()}\n\n${added}`.trim();
-
-/** Whether a change touches more than the agent itself: its apps, access or schedule. */
-const settingsIn = ({
-  addApps = [],
-  removeApps = [],
-  audience,
-  turnOn = [],
-  schedule,
-}: AgentChangeDraft): boolean =>
-  addApps.length > 0 ||
-  removeApps.length > 0 ||
-  audience !== undefined ||
-  turnOn.length > 0 ||
-  schedule !== undefined;
-
 /** Chat `chatId` of `userId`'s: the reference its own object goes by. */
 const refOf = (userId: string, chatId: ChatId): ChatRef => ({
   workspaceId: personalWorkspaceId(userId),
   chatId,
 });
-
-/**
- * After a card's press made something: the chat goes on in the person's
- * words, its agent told what was made (`built`), as after Build it. A
- * turn that can't start keeps their words with what was made and why it
- * stopped (`keepBuilt`), so the card waits no more and nothing is made
- * twice.
- */
-const carryOn = async (
-  env: Env,
-  chats: ReturnType<typeof workspace>,
-  chatId: ChatId,
-  personId: string,
-  asked: { text: string; model: string; effort?: ModelEffort | undefined },
-  built: QuestionBuilt
-): Promise<void> => {
-  try {
-    await chats.send(chatId, personId, { ...asked, built });
-  } catch (error) {
-    await chatSession(env, refOf(personId, chatId)).keepBuilt(personId, {
-      text: asked.text,
-      built,
-      stopped: stopReason(chatId, error),
-    });
-  }
-};
-
-const draftMakeSchema = questionSchema
-  .pick({ text: true, model: true, effort: true })
-  .extend({ draft: z.string().min(1).max(256) });
 
 /** The longest part of a new workflow's name taken from its plan. */
 const wordsAtMost = 40;
@@ -245,16 +165,10 @@ const workflowNameOf = (planned: string): string => {
 // renaming and deleting one is audited, and so is deciding a connection
 // its agent asked for (chat-connections.ts).
 
-/**
- * The agent every chat's agent is: the organization workspace's, so
- * admins grant to it once, whoever's chat it answers in. Named as agents
- * must be (`workspaceAgentIdSchema` in agent-scope.ts). The first of the
- * company's agents (agents.ts), under the ID it always had.
- */
 // Where it is: the leaf module, which what this module imports can import.
 export { personalWorkspaceId } from "./personal-workspace.ts";
 
-export { firstAgentId as chatAgentId } from "./agents.ts";
+export { chatAgentId } from "./agent-scope.ts";
 
 /**
  * Most chats one connection follows at once: a page shows one, and a page
@@ -449,31 +363,26 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * The chat `start` names, as its object makes it (`startChat`): with an
-   * agent the person may talk to (`chatAgentOf`), or the company's first;
-   * from "Make something", what it came to make, for a builder, and the
+   * The chat `start` names, as its object makes it (`startChat`): from
+   * "Make something", what it came to make, for a builder, and the
    * project, for a builder of it, checked now: Build it makes things
-   * there. One to set up an agent only for the company's own admins, who
-   * alone make one; Grasp staff never set one up.
+   * there.
    */
-  async #startOf(person: Identity, { key, title, agentId, make }: ChatStart) {
-    if (make?.kind === "agent") {
-      requireCompanyAdmin(person);
-    } else if (make !== undefined) {
+  async #startOf(person: Identity, { key, title, make }: ChatStart) {
+    if (make !== undefined) {
       requireBuilder(person);
       if (make.project !== undefined) {
         requireNotStaff(person);
         await requireProjectRole(this.#env, person, make.project, "builder");
       }
     }
-    const agent = await chatAgentOf(this.#env, person.userId, agentId);
-    return { key, title, agentId: agent, make, by: actorOf(person) };
+    return { key, title, make, by: actorOf(person) };
   }
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
    * already: what it is checked for (`#startOf`) only for a new one, as
-   * its agent or project may be gone since the first call made it.
+   * its project may be gone since the first call made it.
    */
   async #start(
     person: Identity,
@@ -557,13 +466,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           await this.#idOf(chatId),
           userId
         )
-    );
-  }
-
-  async agents(): Promise<ChatAgent[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) => await chatAgentsFor(this.#env, userId)
     );
   }
 
@@ -906,7 +808,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const chats = this.#chatsOf(person.userId);
       const session = chatSession(this.#env, chat);
       // What it was started to make, which stays with its row in the list.
-      const { agentId, make } = await chats.chatSummary(id, person.userId);
+      const { make } = await chats.chatSummary(id, person.userId);
       const plan = await session.takePlan(person.userId, callId);
       const project = make?.project;
       const appPart = plan.parts.find(({ kind }) => kind === "app");
@@ -916,9 +818,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const madeIn = { chat, personId: person.userId, callId };
       let failure: unknown;
       try {
-        // No App or workflow made for a chat whose paused agent couldn't
-        // build them.
-        await turnAgent(this.#env, agentId);
         await this.#requireNeeds(person, plan);
         if (appPart !== undefined) {
           const named = { name: appPart.name, description: appPart.does };
@@ -1043,391 +942,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       );
       return made;
     });
-  }
-
-  /**
-   * Make it: the agent the chat drafted, as its card showed it, by the
-   * Agents page's own checks (`makeAgent` for an admin, `makeOwnAgent`
-   * for anyone the company lets), recorded as made from a chat. A first
-   * refusal leaves the draft to make again. Once the agent is made, what
-   * the card said it is told is saved as its instruction file; a save
-   * that fails gives the draft back naming that agent, so the next Make it
-   * tells it and makes no second. Told, the draft stays taken, so no retry
-   * makes it twice, and what the card said of whom it reaches, what it may
-   * do and when it wakes is set by the same checks, each refused as on its
-   * page. Then the chat's agent goes on, in the person's words.
-   */
-  async makeDraftedAgent(
-    chatId: string,
-    make: AgentDraftMake
-  ): Promise<AgentDraftMade> {
-    return await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
-      const parsed = draftMakeSchema.safeParse(make);
-      if (!parsed.success) {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      const { draft: callId, ...asked } = parsed.data;
-      const chats = this.#chatsOf(person.userId);
-      const session = chatSession(this.#env, refOf(person.userId, id));
-      const { draft, made } = await session.takeAgentDraft(
-        person.userId,
-        callId
-      );
-      // The agent an earlier Make it made of this draft, whose instructions
-      // it couldn't save; otherwise one made now.
-      let agentId = made;
-      if (agentId === null) {
-        try {
-          // None made for a chat whose paused agent couldn't go on with it,
-          // as Build it makes none.
-          await this.#requireChatAgentOn(chats, id, person.userId);
-          const madeNow = await this.#makeDrafted(person, draft);
-          agentId = madeNow.id;
-        } catch (error) {
-          await session.releaseCall(person.userId, "draftAgent", callId);
-          throw error;
-        }
-      }
-      // What it is told: its instruction file's first version, saved as on
-      // its page, under a change named by the agent, so a second Make it
-      // after an answer that never came saves it once. Not saved, the
-      // draft is given back, its instructions on its card, naming the
-      // agent made, which Make it then tells them and never makes again.
-      try {
-        await saveInstructionFile(this.#env, person, {
-          file: { scope: "agent", agentId },
-          change: `made-${agentId}`,
-          text: draft.instructions,
-          after: 0,
-        });
-      } catch (error) {
-        await session.keepAgentDraftMade(person.userId, callId, agentId);
-        throw error;
-      }
-      const agent = { id: agentId, name: draft.name };
-      // Told: it stays made and the draft taken, whatever fails next, and
-      // the person lands on its page to finish it there.
-      let unfinished = false;
-      try {
-        await this.#setDrafted(person, agent.id, draft);
-      } catch (error) {
-        log.warn("agent.drafted_unfinished", errorFields(error));
-        // Never left answering with less narrowed than its card: with no
-        // app saved it would use any app. Paused, it answers nothing until
-        // its page is finished.
-        await this.#pauseQuietly(person, agent.id);
-        unfinished = true;
-      }
-      await carryOn(this.#env, chats, id, person.userId, asked, {
-        plan: callId,
-        agent,
-        agentAction: "made",
-        ...(unfinished ? { unfinished: true } : {}),
-      });
-      return { ...agent, ...(unfinished ? { unfinished: true } : {}) };
-    });
-  }
-
-  /**
-   * Makes the agent `draft` is of, by the Agents page's own checks, what
-   * its card says beyond the agent checked first, so a schedule or teams
-   * core won't take make nothing.
-   */
-  async #makeDrafted(person: Identity, draft: AgentDraft): Promise<Agent> {
-    const said = {
-      name: draft.name,
-      face: "pen",
-      job: draft.job,
-      modelRole: null,
-    };
-    await this.#checkDrafted(draft);
-    if (draft.whose !== "company") {
-      return await makeOwnAgent(this.#env, person, said, { from: "chat" });
-    }
-    return await makeAgent(this.#env, person, said, { from: "chat" });
-  }
-
-  /** Refuses while the chat's own agent is paused: it couldn't go on with what a card made. */
-  async #requireChatAgentOn(
-    chats: ReturnType<typeof workspace>,
-    chatId: ChatId,
-    personId: string
-  ): Promise<void> {
-    const { agentId } = await chats.chatSummary(chatId, personId);
-    await turnAgent(this.#env, agentId);
-  }
-
-  /** Pauses an agent whose card couldn't all be set; a failure is only logged. */
-  async #pauseQuietly(person: Identity, agentId: string): Promise<void> {
-    try {
-      await setAgentPaused(this.#env, person, agentId, true);
-    } catch (error) {
-      log.warn("agent.drafted_unpaused", errorFields(error));
-    }
-  }
-
-  /**
-   * Change it: the change to one of the person's agents the chat drafted,
-   * as its card showed it, by the agent page's own checks. The agent is
-   * the one by the card's name among those the person may change: one of
-   * the company's for an admin, else their own. Refused with nothing
-   * changed for one they may not change (`agent.unknown`), one changed
-   * since the chat drafted it (`agent.draft_stale`), and anything its page
-   * would refuse; then the draft is theirs to press again. Once something
-   * changed, the draft stays taken and a later failure says the change is
-   * unfinished.
-   */
-  async changeDraftedAgent(
-    chatId: string,
-    make: AgentDraftMake
-  ): Promise<AgentDraftMade> {
-    return await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
-      const parsed = draftMakeSchema.safeParse(make);
-      if (!parsed.success) {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      const { draft: callId, ...asked } = parsed.data;
-      const chats = this.#chatsOf(person.userId);
-      const session = chatSession(this.#env, refOf(person.userId, id));
-      const { change, at } = await session.takeAgentChange(
-        person.userId,
-        callId
-      );
-      let agent: Agent;
-      try {
-        // Nothing changed for a chat whose paused agent couldn't go on with
-        // it, as Build it makes nothing.
-        await this.#requireChatAgentOn(chats, id, person.userId);
-        agent = await this.#changedAgent(person, change, at);
-        await this.#checkDrafted({
-          ...(change.addApps === undefined ? {} : { apps: change.addApps }),
-          ...(change.audience === undefined
-            ? {}
-            : { audience: change.audience }),
-          ...(change.schedule === undefined
-            ? {}
-            : { schedule: change.schedule }),
-        });
-      } catch (error) {
-        await session.releaseCall(person.userId, "draftAgentChange", callId);
-        throw error;
-      }
-      let unfinished = false;
-      try {
-        await this.#setChanged(person, agent, change, callId);
-      } catch (error) {
-        log.warn("agent.change_unfinished", errorFields(error));
-        // An app the card took off may still be on: paused, it answers
-        // nothing until its page is finished.
-        await this.#pauseQuietly(person, agent.id);
-        unfinished = true;
-      }
-      const changed = { id: agent.id, name: agent.name };
-      await carryOn(this.#env, chats, id, person.userId, asked, {
-        plan: callId,
-        agent: changed,
-        agentAction: "changed",
-        ...(unfinished ? { unfinished: true } : {}),
-      });
-      return { ...changed, ...(unfinished ? { unfinished: true } : {}) };
-    });
-  }
-
-  /**
-   * The agent a change names, among those `person` may change, as it is
-   * now: never one changed since `at`, when the chat drafted the change.
-   */
-  async #changedAgent(
-    person: Identity,
-    change: AgentChangeDraft,
-    at: Date
-  ): Promise<Agent> {
-    const { agent: name, whose } = change;
-    const among =
-      whose === "company"
-        ? await this.#companyAgentsFor(person)
-        : await listOwnAgents(this.#env, person.userId);
-    const key = name.trim().toLowerCase();
-    const agent = among.find((each) => each.name.toLowerCase() === key);
-    if (agent === undefined) {
-      throw agentErrors.create("agent.unknown");
-    }
-    // The first agent's apps and access are set elsewhere: only its job and
-    // instructions change here, refused before anything is written.
-    if (agent.id === firstAgentId && settingsIn(change)) {
-      throw agentErrors.create("agent.settings_elsewhere");
-    }
-    // Changed since: itself, or any setting a card could change.
-    const changedAt = await agentChangedAt(this.#env, agent);
-    if (changedAt !== null && changedAt > at) {
-      throw agentErrors.create("agent.draft_stale");
-    }
-    return agent;
-  }
-
-  /** The company's agents, for its own admins alone. */
-  async #companyAgentsFor(person: Identity): Promise<Agent[]> {
-    requireCompanyAdmin(person);
-    return await listAgents(this.#env);
-  }
-
-  /** What a change's card said, set as on the agent's page. */
-  async #setChanged(
-    person: Identity,
-    agent: Agent,
-    {
-      job,
-      addInstructions,
-      addApps = [],
-      removeApps = [],
-      audience,
-      turnOn = [],
-      schedule,
-    }: AgentChangeDraft,
-    callId: string
-  ): Promise<void> {
-    if (job !== undefined) {
-      await changeAgent(
-        this.#env,
-        person,
-        agent.id,
-        {
-          name: agent.name,
-          face: agent.face,
-          job,
-          modelRole: agent.modelRole,
-          model: agent.model,
-        },
-        { from: "chat" }
-      );
-    }
-    if (addInstructions !== undefined) {
-      // Added after what its instruction file says now, saved as on its
-      // page: from the version read, under a change this card names, so a
-      // second press saves it once and one saved meanwhile refuses it.
-      const file = { scope: "agent" as const, agentId: agent.id };
-      const now = await instructionFileToEdit(this.#env, person, file);
-      await saveInstructionFile(this.#env, person, {
-        file,
-        change: `chat-change-${callId}`,
-        text: instructionsWith(now?.text ?? "", addInstructions),
-        after: now?.version ?? 0,
-      });
-    }
-    for (const [apps, on] of [
-      [addApps, true],
-      [removeApps, false],
-    ] as const) {
-      for (const { source, provider } of apps) {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-        await setAgentApp(
-          this.#env,
-          person,
-          agent.id,
-          agentAppOf(source, provider),
-          on,
-          { from: "chat" }
-        );
-      }
-    }
-    if (audience !== undefined) {
-      // Whom it reaches, and nothing else: whether it answers at all stays
-      // as it is, which the card never showed.
-      const { on } = await readAgentSettings(this.#env, agent.id);
-      await setAgentReach(this.#env, person, agent.id, on, audience, {
-        from: "chat",
-      });
-    }
-    await this.#setDrafted(person, agent.id, {
-      classes: turnOn,
-      ...(schedule === undefined ? {} : { schedule }),
-    });
-  }
-
-  /**
-   * Refuses what a card said that the agent's page would refuse: an app
-   * the company doesn't offer, and for a company agent teams it doesn't
-   * have or a schedule no wake-up takes.
-   */
-  async #checkDrafted({
-    apps = [],
-    audience,
-    schedule,
-  }: Pick<AgentDraft, "apps" | "audience" | "schedule">): Promise<void> {
-    if (apps.length > 0) {
-      const offered = await offeredApps(this.#env);
-      if (
-        apps.some(
-          ({ source, provider }) => !offered.has(agentAppOf(source, provider))
-        )
-      ) {
-        throw agentErrors.create("agent.app_unknown");
-      }
-    }
-    if (audience?.who === "teams") {
-      await requireKnownTeams(this.#env, JSON.stringify(audience.teams));
-    }
-    if (schedule !== undefined) {
-      await wakeScheduleOf(this.#env, schedule);
-    }
-  }
-
-  /** What a card said beyond the agent itself, set as on its page. */
-  async #setDrafted(
-    person: Identity,
-    agentId: string,
-    {
-      apps = [],
-      audience,
-      classes = [],
-      schedule,
-    }: Pick<AgentDraft, "apps" | "audience" | "classes" | "schedule">
-  ): Promise<void> {
-    // Exactly the apps the card showed, and no other.
-    for (const { source, provider } of apps) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-      await setAgentApp(
-        this.#env,
-        person,
-        agentId,
-        agentAppOf(source, provider),
-        true,
-        { from: "chat" }
-      );
-    }
-    if (audience !== undefined) {
-      await setAgentReach(this.#env, person, agentId, true, audience, {
-        from: "chat",
-      });
-    }
-    for (const toolClass of classes) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-      await setAgentToolClass(
-        this.#env,
-        person,
-        agentId,
-        toolClass,
-        {
-          who: "asClass",
-        },
-        { from: "chat" }
-      );
-    }
-    if (schedule !== undefined) {
-      await makeAgentWake(
-        this.#env,
-        person,
-        agentId,
-        {
-          ...schedule,
-          personId: person.userId,
-        },
-        new Date(),
-        { from: "chat" }
-      );
-    }
   }
 
   /**

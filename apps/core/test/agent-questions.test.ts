@@ -200,12 +200,10 @@ describe(
 
     it("aren't offered in a chat app's chat, which can't show them, and its turn answers in words when its model asks anyway", async () => {
       const personId = await someone();
-      const agentId = crypto.randomUUID();
       const stub = workspace(env, personalWorkspaceId(personId));
       const chat = await stub.createChat(
         "Questions",
         personId,
-        agentId,
         undefined,
         "teams"
       );

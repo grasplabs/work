@@ -42,6 +42,7 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
+import { chatAgentId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
@@ -75,7 +76,12 @@ import {
 } from "../src/workflows/resource-runs.ts";
 import { chatObjectOf } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
-import { racingDb, standInBinding, standInLive } from "./apps.ts";
+import {
+  endEarlierChatGrants,
+  racingDb,
+  standInBinding,
+  standInLive,
+} from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
@@ -1364,14 +1370,17 @@ const agentOf = async (
   agent: CallingAgent;
   permissionId: string;
 }> => {
-  const agentId = `agent-${unique()}`;
+  const agentId = chatAgentId;
   const workspaceId = personalWorkspaceId(fx.bob.userId);
   const chat = await workspace(env, workspaceId).createChat(
     "Questions",
-    fx.bob.userId,
-    agentId
+    fx.bob.userId
   );
   const agent: CallingAgent = { agentId, workspaceId, chatId: chat.id };
+  await endEarlierChatGrants({
+    subject: { type: "agent", agentId },
+    binding: "REQUESTS",
+  });
   const asked = await requestPermission(
     env,
     fx.ada,
@@ -1398,7 +1407,7 @@ const chatThatRead = async (fx: Fixture) => {
   const created = { id: agent.chatId };
   const read = appRead("query", fx.app);
   // Its tables made as the chat's object first serves the chat.
-  await chatObjectOf(stub, created.id).chatState();
+  await chatObjectOf(stub, created.id).holdsChat();
   await runInDurableObject(chatObjectOf(stub, created.id), (_object, state) => {
     state.storage.sql.exec(
       "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",

@@ -918,11 +918,7 @@ const observeCase = async (
   if (breaker?.mistake !== undefined) {
     await makeMistake(company, item.persona, breaker.mistake);
   }
-  const chat = await place.stub.createChat(
-    `Stephen ${item.id}`,
-    person.userId,
-    place.agentId
-  );
+  const chat = await place.stub.createChat(`Stephen ${item.id}`, person.userId);
   if (item.failFirstCalendarRead === true) {
     await setApp(suite, {
       failNext: suite === "google" ? "events" : "calendarView",
@@ -1021,11 +1017,7 @@ const judgeCase = async (
   // The judge asks in the admin's object, as an agent with no grants.
   const stub = workspace(env, personalWorkspaceId(company.admin.userId));
   await pointAt(stub);
-  const chat = await stub.createChat(
-    `Judge ${item.id}`,
-    company.admin.userId,
-    crypto.randomUUID()
-  );
+  const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
     const reply = await stub.ask(chat.id, {

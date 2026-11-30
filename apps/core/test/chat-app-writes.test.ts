@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
+import { chatAgentId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -106,12 +107,11 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     method: "POST",
     body: JSON.stringify(mailTools),
   });
-  const agentId = crypto.randomUUID();
+  const agentId = chatAgentId;
   const stub = workspace(env, personalWorkspaceId(person.userId));
   const chat = await stub.createChat(
     "Questions",
     person.userId,
-    agentId,
     undefined,
     via
   );
@@ -341,12 +341,11 @@ describe("a chat app's writes", setUpTime, () => {
     await agentMayUse(connectionId);
     // Open to nobody until an admin chooses its audience (#2726).
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
-    const agentId = crypto.randomUUID();
+    const agentId = chatAgentId;
     const stub = workspace(env, personalWorkspaceId(person.userId));
     const chat = await stub.createChat(
       "Questions",
       person.userId,
-      agentId,
       undefined,
       "teams"
     );

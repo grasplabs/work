@@ -8,31 +8,23 @@ import { drizzle } from "drizzle-orm/d1";
 import { workspaceAgentIdSchema } from "./agent-scope.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { agents } from "./db/core/schema.ts";
-import { ownAgentsOn } from "./own-agents-switch.ts";
 
-// The company's agents, as records. Until now there was one agent for
-// the whole organization, known only by its ID (`chatAgentId` in
-// chats-rpc.ts): admins grant to it, audit events name it, and its
-// instruction file is kept under it. That agent is the first record here,
-// under the same ID, so every grant, chat and file made before agents
-// were records still names it. What an agent is told is its instruction
-// file in the Brain (instruction-files.ts), never its row: the row's
-// `instructions` column is no longer read or written, and goes in a later
-// release (expand, then contract).
+// The company's agents, as records the agents pages list and edit. The
+// first of them, Stephen, has the organization's ID. What an agent is told
+// is its instruction file in the Brain (instruction-files.ts), never its
+// row: the row's `instructions` column is no longer read or written, and
+// goes in a later release (expand, then contract).
 //
 // Core keeps a row only for an agent an admin made or changed, as its
 // other settings do. The first agent has none until then and reads as
-// Grasp ships it. Any other ID without a row is no agent at all: nothing
-// may run, be granted to or be remembered under an ID nobody made.
+// Grasp ships it. Any other ID without a row is no agent at all.
 //
-// A chat's turn reads its agent here before the model is asked
-// (`turnAgent`): one that is paused takes no turn. Nothing makes or
-// changes an agent yet.
+// Agents don't answer yet: every chat and chat app's conversation runs as
+// the platform's assistant (`chatAgentId` in agent-scope.ts), which shares
+// the organization's ID with the first agent but reads nothing of it. No
+// record here, the first agent's included, changes what a chat does.
 
-/**
- * The first agent's ID: the organization's, which every chat's agent has
- * been all along.
- */
+/** The first agent's ID: the organization's, which it has had all along. */
 export const firstAgentId = organizationId;
 
 /** The first agent until an admin changes it: as Grasp ships it. */
@@ -105,35 +97,6 @@ export const readAgent = async (
 ): Promise<Agent | undefined> => {
   const found = await kept(env, id);
   return found === "deleted" ? undefined : found;
-};
-
-/**
- * The agent a chat's turn runs as, or undefined for an ID the company
- * keeps no agent under. Throws `agent.paused` for one an admin paused and
- * `agent.unknown` for one an admin deleted: neither takes a turn.
- *
- * An ID nobody ever made still takes its turn, told nothing more: a
- * Workspace object is free to name its own agent, as it always was. A
- * deleted agent's row stays for this, so a chat that still names it is
- * told apart from that.
- */
-export const turnAgent = async (
-  env: Env,
-  id: string
-): Promise<Agent | undefined> => {
-  const agent = await kept(env, id);
-  if (agent === "deleted") {
-    throw agentErrors.create("agent.unknown");
-  }
-  if (agent?.state === "paused") {
-    throw agentErrors.create("agent.paused");
-  }
-  // A person's own takes no turn while the company has them off.
-  const own = agent !== undefined && agent.ownerId !== null;
-  if (own && !(await ownAgentsOn(env))) {
-    throw agentErrors.create("agent.own_off");
-  }
-  return agent;
 };
 
 // Whose an agent is. One of the company's is made and changed by the

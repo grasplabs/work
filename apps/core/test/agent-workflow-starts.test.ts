@@ -660,9 +660,9 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       shown?.argsHash ?? ""
     );
     const pinned = await env.DB.prepare(
-      "SELECT DISTINCT source_id AS source FROM run_chat_sources WHERE agent_id = ?"
+      "SELECT DISTINCT source_id AS source FROM run_chat_sources WHERE agent_id = ? AND chat_id = ?"
     )
-      .bind(chats.agent.agentId)
+      .bind(chats.agent.agentId, chatId)
       .all<{ source: string }>();
 
     expect({
