@@ -189,7 +189,7 @@ const main = async (): Promise<void> => {
     }
     // The fake IdP names people by their email's first word: Stephen
     // greets the admin by their own name.
-    const core = localD1("workflow_runs");
+    const core = localD1("workflow_resource_runs");
     try {
       core
         .prepare("UPDATE users SET name = ? WHERE id = ?")

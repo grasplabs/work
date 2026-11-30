@@ -466,13 +466,12 @@ describe("the company's groups of teams", { timeout: 120_000 }, () => {
       env.DB.prepare("DELETE FROM brain_team_groups"),
       ...regions(false).map((region, position) =>
         env.DB.prepare(
-          "INSERT INTO brain_team_groups (id, name, team_ids, position, confirmed_at, saved_at) VALUES (?, ?, ?, ?, ?, ?)"
+          "INSERT INTO brain_team_groups (id, name, team_ids, position, saved_at) VALUES (?, ?, ?, ?, ?)"
         ).bind(
           region.id,
           region.name,
           JSON.stringify(region.teamIds),
           position,
-          now,
           now
         )
       ),

@@ -364,12 +364,9 @@ const requireRoom = async (
   env: Env,
   fresh: readonly BrainRecord[]
 ): Promise<void> => {
-  // Live records alone: a retired one (a replaced kickoff's) is kept but
-  // read by no one, so it takes no room from what replaces it.
   const counts = await drizzle(env.DB)
     .select({ type: brainRecords.type, held: count() })
     .from(brainRecords)
-    .where(isNull(brainRecords.retiredAt))
     .groupBy(brainRecords.type);
   for (const type of types) {
     const adding = fresh.filter((record) => record.type === type).length;
@@ -844,8 +841,6 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       forgottenAt: brainRecords.forgottenAt,
     })
     .from(brainRecords)
-    // A retired record is kept, but no longer counts.
-    .where(isNull(brainRecords.retiredAt))
     .orderBy(asc(brainRecords.position));
   const forgotten = new Set<string>();
   for (const { id, body, forgottenAt } of rows) {

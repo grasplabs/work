@@ -142,12 +142,6 @@ export const links = sqliteTable("links", {
   sentAt: text("sent_at").notNull(),
   openedAt: text("opened_at"),
   remindedAt: text("reminded_at"),
-  /**
-   * No longer read or written: a link belongs to an account now
-   * (`account`), not to a device. Dropped in a later release, as a
-   * schema contracts only after the code that read it is gone.
-   */
-  keyMark: text("key_mark"),
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
@@ -421,12 +415,6 @@ export const documents = sqliteTable("documents", {
   by: text().notNull(),
   reading: text().notNull(),
   answer: text(),
-  /**
-   * No longer written or read since GRA-1889 (a reading waited here to be
-   * checked against Knowledge's erasures while the file was Knowledge's).
-   * Dropped in a later release: expand, then contract.
-   */
-  checkMark: integer("check_mark"),
 });
 
 /**
@@ -552,12 +540,6 @@ export const brainSent = sqliteTable(
     type: text().notNull(),
     team: text().notNull(),
     person: text().notNull(),
-    /**
-     * The old brain's workflow a drawing belonged to (GRA-1748): written
-     * and read by nothing since the onboarding keeps its drawings itself.
-     * Dropped in a later release (expand, then contract).
-     */
-    parent: text(),
   },
   (table) => [
     primaryKey({ columns: [table.record, table.person] }),

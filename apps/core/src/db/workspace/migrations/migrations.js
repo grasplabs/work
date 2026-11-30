@@ -50,6 +50,7 @@ import m0047 from './0047_chat_deletes.sql';
 import m0048 from './0048_dead_draft_tables.sql';
 import m0049 from './0049_chat_list_and_search.sql';
 import m0050 from './0050_drop_restricted_column.sql';
+import m0051 from './0051_unused_dropped.sql';
 
   export default {
     journal,
@@ -104,7 +105,8 @@ m0046,
 m0047,
 m0048,
 m0049,
-m0050
+m0050,
+m0051
     }
   }
   

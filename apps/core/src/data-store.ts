@@ -206,8 +206,8 @@ export class DataStore extends DurableObject<Env> {
   }
 
   /** `StoreHost.forgetPerson`. */
-  forgetPerson(storeId: StoreId, personId: string): { forgotten: number } {
-    return this.#live().forgetPerson(storeId, personId);
+  forgetPerson(storeId: StoreId, personId: string): void {
+    this.#live().forgetPerson(storeId, personId);
   }
 
   /**

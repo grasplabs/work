@@ -173,9 +173,6 @@ export const makeAgentWake = async (
     opening: parsed.data.opening,
     state: "on",
     nextAt,
-    retryAt: null,
-    workspaceId: null,
-    chatId: null,
     lastAt: null,
     lastOutcome: null,
     madeBy: identity.userId,
@@ -197,9 +194,6 @@ export const makeAgentWake = async (
           opening: value(row.opening, "opening"),
           state: value(row.state, "state"),
           nextAt: value(nextAt.getTime(), "next_at"),
-          retryAt: value(null, "retry_at"),
-          workspaceId: value(null, "workspace_id"),
-          chatId: value(null, "chat_id"),
           lastAt: value(null, "last_at"),
           lastOutcome: value(null, "last_outcome"),
           madeBy: value(row.madeBy, "made_by"),
@@ -269,7 +263,6 @@ export const setAgentWakePaused = async (
         // Paused, it has no next time; on again, its schedule's next one,
         // never the ones it slept through.
         nextAt: paused ? null : (nextOf(row, now) ?? null),
-        retryAt: null,
         changedBy: identity.userId,
         changedAt: now,
       })

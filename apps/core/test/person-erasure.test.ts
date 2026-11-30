@@ -3265,9 +3265,6 @@ describe("erasing a person", () => {
       env.DB.prepare(
         "INSERT INTO stephen_requests (id, day, place, person_id, kind, outcome, tools, missing) VALUES (?, '2026-10-01', 'teams', ?, 'answered', 'done', '[]', '[]')"
       ).bind(`teams:${crypto.randomUUID()}`, userId),
-      env.DB.prepare(
-        "INSERT INTO stephen_summary_readers (person_id, via, updated_at) VALUES (?, 'email', ?)"
-      ).bind(userId, now),
     ]);
     // A team of theirs that came back.
     const team = crypto.randomUUID();
@@ -3299,7 +3296,6 @@ describe("erasing a person", () => {
       notifications: await rowsOf("notifications", "person_id", userId),
       teams: await rowsOf("team_members", "user_id", userId),
       requests: await rowsOf("stephen_requests", "person_id", userId),
-      summaries: await rowsOf("stephen_summary_readers", "person_id", userId),
       invitedThem: await invitedOf(email),
       invitedOther: await invitedOf(other),
     }).toStrictEqual({
@@ -3311,7 +3307,6 @@ describe("erasing a person", () => {
       notifications: 0,
       teams: 0,
       requests: 0,
-      summaries: 0,
       invitedThem: 0,
       invitedOther: 1,
     });
@@ -3628,19 +3623,13 @@ describe("erasing a person", () => {
     });
   });
 
-  it("forgets what App preferences kept of them and what their forms sent in every App's store, and leaves everyone else's", async () => {
+  it("forgets what their forms sent in every App's store, and leaves everyone else's", async () => {
     const { admin, person } = await removedPerson();
     const other = await signedInApi(idp, "user");
     const { storeId } = await appWithStore();
     const later = Date.now() + 3_600_000;
     await inStore(storeId, (sql) => {
       for (const who of [person.userId, other.userId]) {
-        sql.exec(
-          "INSERT INTO sdk_preferences (person_id, revision, value_json, updated_at) VALUES (?, 1, ?, ?)",
-          who,
-          JSON.stringify({ theme: "dark" }),
-          Date.now()
-        );
         // A form each sent, committed and still to be handed to the App's
         // webhooks, with what it held.
         const receipt = `receipt-${who}`;
@@ -3668,17 +3657,6 @@ describe("erasing a person", () => {
     });
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const preferencesOf = async (who: string) =>
-      await inStore(
-        storeId,
-        (sql) =>
-          sql
-            .exec<{ count: number }>(
-              "SELECT count(*) AS count FROM sdk_preferences WHERE person_id = ?",
-              who
-            )
-            .one().count
-      );
     const formSentBy = async (who: string) =>
       await inStore(
         storeId,
@@ -3691,13 +3669,9 @@ describe("erasing a person", () => {
             .one().sent
       );
     expect({
-      theirs: await preferencesOf(person.userId),
-      others: await preferencesOf(other.userId),
       theirForm: await formSentBy(person.userId),
       otherForm: await formSentBy(other.userId),
     }).toStrictEqual({
-      theirs: 0,
-      others: 1,
       theirForm: null,
       otherForm: JSON.stringify({ note: `from ${other.userId}` }),
     });

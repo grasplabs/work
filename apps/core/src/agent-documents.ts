@@ -220,7 +220,7 @@ export const addAgentDocument = async (
     await auditedBatch(env, db, [
       db.insert(agentDocuments).select(
         sql`SELECT ${document.id}, ${id}, ${document.name}, ${document.type},
-            ${document.bytes}, ${read.text.length}, ${read.text}, ${identity.userId},
+            ${document.bytes}, ${read.text}, ${identity.userId},
             ${document.addedAt.getTime()} WHERE ${holds}`
       ),
       outboxedIfChanged(db, {

@@ -578,9 +578,6 @@ export class Workspace extends DurableObject<Env> {
           createdAt: now,
           lastAt: now,
           personId,
-          // Read by nothing: written for the release before this one, whose
-          // rows need it. Goes in a later release (expand, then contract).
-          agentId: chatAgentId,
           via: channel,
           thread: thread ?? null,
           makeKind: make?.kind ?? null,
@@ -1438,7 +1435,7 @@ export class Workspace extends DurableObject<Env> {
    * when newer than what is kept; and what its messages said (`said`),
    * in the search index, each once. So a late or repeated call changes
    * nothing. With its turn (`turn`): whether one runs, from under way to
-   * its end, and the agent it runs as, both as of the call; and a title
+   * its end, as of the call; and a title
    * for its first question, kept only while the chat is still called
    * after that question (`TurnTold.title`). `listed` is null while the
    * chat holds no message. `false` for a chat not here (gone, being
@@ -1919,13 +1916,15 @@ export class Workspace extends DurableObject<Env> {
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
    * (chat-session.ts `#factsOrNone`): whose it is, where it came through,
-   * and its thread, with the platform's assistant as its agent, never the
-   * one its row names. `undefined` for a chat this object isn't, doesn't
-   * hold or is deleting, and while its person is being erased.
+   * and its thread, with the platform's assistant as its agent.
+   * `undefined` for a chat this object isn't, doesn't hold or is deleting,
+   * and while its person is being erased.
    */
   chatFacts(
     ref: ChatRef
-  ): Pick<Chat, "personId" | "via" | "agentId" | "thread"> | undefined {
+  ):
+    | (Pick<Chat, "personId" | "via" | "thread"> & { agentId: string })
+    | undefined {
     const chat = this.#heldChat(ref);
     if (chat === undefined) {
       return undefined;

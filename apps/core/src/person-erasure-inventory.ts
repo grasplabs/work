@@ -54,14 +54,6 @@ export type ErasureClass =
 /** A table that holds no person at all. */
 export const noPerson = { none: "holds no person" } as const;
 
-/**
- * The tables App visitors left (GRA-2235): a migration emptied them, and
- * nothing writes them, until a later release drops them (GRA-2253).
- */
-const appVisitorsGone = {
-  none: "emptied when App visitors went, and nothing writes it",
-} as const;
-
 /** Every table of core's and the Brain's databases, by `<database>.<table>`. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Core's database.
@@ -79,15 +71,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The groups copied reader lists name (source-readers.ts, GRA-1761): a
   // provider's group IDs, which name no person.
   "core.source_reader_groups": noPerson,
-  // No longer written (GRA-2207), kept until a later release drops it:
-  // pairs of a picked shared place and a reader, an account by its random
-  // token (`core.source_reader_tokens`), never by an address or an object
-  // ID, as the Brain's sets do (`brainStore.reader_set_members`): an
-  // erased person's token goes with their accounts, and a pair names one
-  // nobody holds again.
-  "core.source_reader_pairs": {
-    company: "who a picked place's documents are shared with, by token",
-  },
   // Every address a person's sign-ins proved, for their erasure alone
   // (source-readers.ts): forgotten with their accounts.
   "core.sign_in_addresses": { erased: "identity" },
@@ -192,18 +175,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "draftStore.gate_results": {
     company: "drafts of Apps and workflows they wrote",
   },
-  "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },
   "core.app_test_decisions": {
     company: "a test run's decisions, deleted with their run",
   },
-  "core.resource_templates": { company: "templates they published" },
   "core.app_resource_bindings": { company: "bindings they approved" },
   "core.workflow_runs": { company: "runs they started (D3)" },
   "core.run_lineage_attempts": { kept: "accounting of a run's attempts" },
-  "core.build_leases": { kept: "admission, by ID" },
-  "core.workflow_model_waits": { kept: "a step's wait, no longer written" },
   // Spend is recorded by ID: a person's usage is keyed by their user ID,
   // never their name or address.
   "core.model_usage": { kept: "accounting, by ID" },
@@ -212,23 +191,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // words, swept with the usage rows (model-usage.ts).
   "core.chat_turns": { kept: "accounting of a chat's turns, by ID" },
   "core.provider_health": noPerson,
-  "core.run_mail_stamps": { company: "mail a run sent (D3)" },
   "core.run_inboxes": noPerson,
-  "core.run_mail_calls": { company: "mail a run sent (D3)" },
   "core.resource_run_mail_calls": {
     company: "mail an independent workflow's run sent (D3)",
   },
-  "core.workflow_run_controls": { company: "controls of runs (D3)" },
   "core.workflow_decisions": { company: "decisions they answered (D3)" },
   "core.workflow_decision_recipients": { company: "who a decision asked" },
   "core.workflow_decision_confirmations": { erased: "runs" },
   "core.dependency_requests": { company: "package requests and decisions" },
-  "core.dependency_approvers": { company: "package approvers" },
-  "core.dependency_locks": { none: "subject is an App or workflow" },
-  "core.dependency_build_leases": { none: "subject is an App or workflow" },
-  "core.dependency_admission_refusals": {
-    none: "subject is an App or workflow",
-  },
   "core.hidden_connectors": { company: "connectors an admin hid" },
   "core.tool_class_settings": { company: "settings an admin changed" },
   "core.app_pointers": { company: "settings an admin changed" },
@@ -265,7 +235,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.agent_apps": { erased: "workspace" },
   "core.agent_reach": { company: "settings an admin changed" },
   "core.agent_wakes": { erased: "workspace" },
-  "core.agent_places": { company: "settings an admin changed" },
   "core.agent_tool_classes": { company: "settings an admin changed" },
   "core.app_requests": { company: "Apps they asked Grasp for" },
   // Who else asked for an app after the first to ask: the same record as
@@ -291,15 +260,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (written by no release since Workflows › Requests went).
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
-  "core.stephen_summaries": { erased: "channels" },
-  "core.stephen_summary_readers": { erased: "channels" },
-  "core.stephen_request_needs": {
-    company: "what an owner or admin did about something Needs you listed",
-  },
   "core.agent_held_starts": { erased: "workspace" },
-  "core.preview_fixture_stores": {
-    none: "nothing writes or reads it; dropped by the next contract migration",
-  },
   // A source is a pin (history-access.ts): a memory's pin names other
   // people by ID, its writer and the person whose word it is. Their
   // erasure removes neither; the IDs stay, as the company's records keep
@@ -310,9 +271,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.org_settings": {
     none: "the organization's billing and Pulse settings",
-  },
-  "core.run_brain_evidence": {
-    none: "nothing writes or reads it since GRA-1941; dropped by the next contract migration",
   },
   "core.run_brain_versions": {
     company:
@@ -329,13 +287,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company:
       "which Brain memories a run's entity reads rested on, identifiers only, no person's, as runs are (D3)",
   },
-  // Unused since GRA-2234, kept for a rollback to the release before.
-  "core.guest_chats": { company: "guest chats they opened for an App" },
-  // Unused since GRA-2235, kept for a rollback to the release before.
-  "core.app_visitor_entries": appVisitorsGone,
-  "core.app_visitor_grants": appVisitorsGone,
-  "core.app_visitor_codes": appVisitorsGone,
-  "core.app_visitor_sessions": appVisitorsGone,
   // An App's webhooks (app-webhooks.ts): the company's settings, naming
   // the builder who added each and the admin who approved its URL, as
   // other settings name who changed them.
@@ -353,7 +304,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "which forms were told, as hashes, forgotten once no repeat can come",
   },
   "core.business_stores": { company: "stores they created" },
-  "core.business_store_members": { company: "who has a role in a store" },
   "core.workflow_resources": { company: "workflows they own" },
   "core.workflow_resource_versions": { company: "versions they wrote" },
   "core.workflow_resource_members": { company: "who has a role in a workflow" },
@@ -386,13 +336,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.kept_event_takes": {
     none: "which run took a kept event; deleted with it",
   },
-  "core.trigger_resource_versions": { none: "a binding's name" },
   "core.trigger_schedules": noPerson,
   "core.trigger_hour_slots": noPerson,
   "core.workflow_start_receipts": { company: "runs started for them (D3)" },
   "core.workflow_resource_runs": { company: "runs for them (D3)" },
   "core.workflow_run_files": { company: "files of runs (D3)" },
-  "core.workflow_emitted_events": { company: "events of runs (D3)" },
   "core.workflow_resource_run_controls": { company: "controls of runs (D3)" },
   "core.workflow_catalog_contracts": { company: "contracts they published" },
   "core.workflow_binding_approvals": { company: "bindings they approved" },
@@ -404,18 +352,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company:
       "who uploaded which file into the Brain for a team or everyone, by ID and the file's name; their uploads for themselves alone, by ID with no name, go with brain_sources once the Brain erased them; a file's text is the Brain's",
   },
-  "core.uploads": {
-    none: "nothing writes or reads it since GRA-1941; dropped by the next contract migration",
-  },
-  "core.knowledge_signals": {
-    none: "nothing writes or reads it since GRA-1941; dropped by the next contract migration",
-  },
   "core.verifications": {
     kept: "a sign-in's state for its minutes, by a random identifier; a guest's codes sent, by their ID; a guest's outstanding code, by their address, deleted with their removal and erasure",
   },
   "core.audit_outbox": { kept: "audit events on their way to the log (D2)" },
   "core.audit_outbox_rejected": { kept: "audit events the log refused (D2)" },
-  "core.brain_capture_intents": { company: "outcomes of runs (D3), by run" },
   // What core has still to hand over to the new Brain, by a source's kind
   // and id, until its hand-over ends. A chat turn's id names its person
   // (`<person>/<chat>/<answer>`); a run's names nobody. Their erasure ends
@@ -436,53 +377,32 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_records": {
     company: "agreed facts naming roles; a gap's answer names who gave it",
   },
-  // Unused since GRA-2234, kept for a rollback to the release before.
-  "core.guest_messages": { company: "guest chats they opened for an App" },
-  "core.app_statistics": { company: "an App's aggregates, by its dimensions" },
-  "core.app_statistic_steps": {
-    company: "an App's aggregates, by its dimensions",
-  },
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
   "core.app_default_stores": noPerson,
   "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
-  "core.build_receipts": noPerson,
   "core.business_store_versions": noPerson,
   "core.channel_signals": noPerson,
-  "core.dependency_policy": noPerson,
   "core.improvement_signal_computations": noPerson,
-  "core.jwks": noPerson,
-  "core.knowledge_signal_computations": noPerson,
-  "core.mail_domains": noPerson,
   "core.onboarding_gate": noPerson,
   "core.organizations": noPerson,
-  "core.package_cleanups": noPerson,
   "core.platform_versions": noPerson,
   "core.run_lineage_accounts": noPerson,
   "core.run_lineage_children": noPerson,
   "core.run_lineages": noPerson,
-  "core.run_mail_stamp_refusals": noPerson,
   "core.screen_policies": noPerson,
-  "core.sdk_artifact_candidates": noPerson,
   "core.sdk_artifact_refs": noPerson,
   "core.sdk_artifacts": noPerson,
-  "core.sdk_release_artifacts": noPerson,
   "core.sdk_release_manifests": noPerson,
   "core.sdk_release_pins": noPerson,
-  "core.sdk_release_tombstones": noPerson,
   "core.sdk_resource_bindings": noPerson,
-  "core.sdk_store_owners": noPerson,
-  "core.upload_cleanups": noPerson,
   "core.workflow_resource_run_control_keys": noPerson,
   "core.workflow_resource_run_terminations": noPerson,
   "core.workflow_run_wakes": noPerson,
   "core.admin_commands": noPerson,
   "core.brain_team_group_saves": noPerson,
   "core.brain_team_groups": noPerson,
-  // Never written; GRA-1589 drops it.
-  "core.run_evidence_holds": noPerson,
-  "core.stephen_request_proposals": noPerson,
   "core.stephen_request_questions": {
     none: "Grasp's own wording, without names or details",
   },
@@ -490,8 +410,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "Grasp's own wording, without names or details",
   },
   "core.workflow_ai_waits": noPerson,
-  // Nothing writes it since GRA-1552; dropped in GRA-1613.
-  "core.workflow_stores": noPerson,
   // A key may hold what its run read of a person's card: read only while
   // what that run read holds (workflow-state.ts, GRA-1996), so withheld
   // for good once their erasure took it.
@@ -507,7 +425,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "a workflow's test runs, by whom they ran as (D3)",
   },
   "core.workflow_resource_lifecycles": {
-    company: "who approved, paused or asked to take a workflow live (D3)",
+    company: "who paused a workflow (D3)",
   },
   "core.workflow_resource_processes": {
     company: "who set the business process a workflow belongs to (D3)",
@@ -540,33 +458,13 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // A chat being deleted, with who asked, as connect knows them: goes
   // with the chat, or with the whole object.
   "workspace.chat_deletes": { erased: "workspace" },
-  "workspace.dashboards": { erased: "workspace" },
-  "workspace.custom_widgets": { erased: "workspace" },
-  "workspace.dashboard_widgets": { erased: "workspace" },
   "workspace.audit_outbox": { erased: "workspace" },
-  "workspace.brain_capture_intents": { erased: "workspace" },
-  "workspace.chat_build_jobs": { erased: "workspace" },
-  "workspace.chat_code_runs": { erased: "workspace" },
-  "workspace.chat_documents": { erased: "workspace" },
-  "workspace.chat_draft_contents": { erased: "workspace" },
-  "workspace.chat_draft_files": { erased: "workspace" },
-  "workspace.chat_draft_version_files": { erased: "workspace" },
-  "workspace.chat_draft_versions": { erased: "workspace" },
-  "workspace.chat_drafts": { erased: "workspace" },
-  // A picture's bytes, kept with its file in the person's own Workspace.
-  "workspace.chat_file_parts": { erased: "workspace" },
-  "workspace.chat_files": { erased: "workspace" },
   "workspace.chat_messages": { erased: "workspace" },
   "workspace.chat_request_keys": { erased: "workspace" },
   // Its person's alone, erased with their workspace. A memory's pin also
   // names other people by ID (its writer, the person whose word it is):
   // their erasure removes neither, and the IDs stay in this person's chat,
   // as the company's records keep an erased person's ID (D3).
-  "workspace.chat_run_sources": { erased: "workspace" },
-  "workspace.chat_search_text": { erased: "workspace" },
-  "workspace.chat_sources": { erased: "workspace" },
-  "workspace.chat_tool_events": { erased: "workspace" },
-  "workspace.held_app_calls": { erased: "workspace" },
   "workspace.memory_uses": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
@@ -640,14 +538,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Each App's store.
   "dataStore.sdk_store": { none: "who deleted the store, a process" },
   "dataStore.sdk_records": { company: "the App's records they own (D1)" },
-  "dataStore.sdk_abandoned_targets": { company: "migration work" },
-  "dataStore.sdk_schema_backfills": { none: "a backfill's process" },
-  "dataStore.sdk_migration_work": { company: "migration work" },
   "dataStore.sdk_mutation_receipts": { company: "writes of the App's records" },
-  "dataStore.sdk_commit_writers": { company: "writes of the App's records" },
   "dataStore.sdk_files": { company: "the App's files they own" },
   "dataStore.sdk_file_delete_keys": { company: "the App's files they own" },
-  "dataStore.sdk_preferences": { erased: "apps" },
   // A store's change history (store-changes.ts): the values of changes
   // made for or by them go with their erasure (`forgetPerson`); who acted,
   // when and which fields changed stay, the company's record of its
@@ -667,11 +560,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "dataStore.sdk_file_chunks": noPerson,
   "dataStore.sdk_file_refs": noPerson,
   "dataStore.sdk_record_refs": noPerson,
-  "dataStore.sdk_reserved_fields": noPerson,
   // The resource, version and schema whose rules the store owes.
-  "dataStore.sdk_rules_owed": noPerson,
-  "dataStore.sdk_schema_activations": noPerson,
-  "dataStore.sdk_schemas": noPerson,
   // Record IDs and the number each has in the search indexes. The indexes
   // themselves (`sdk_fts_*`, store-search.ts) are no Drizzle tables: they
   // hold a copy of `sdk_records`' text fields, kept in step by triggers
@@ -855,14 +744,12 @@ export const reviewedPersonColumns: Readonly<
   "auditLog.active_weeks": ["user_id"],
   "core.accounts": ["user_id", "verified_email", "verified_email_at"],
   "core.source_reader_tokens": ["person"],
-  "core.source_reader_pairs": ["principal"],
   "core.sign_in_addresses": ["user_id"],
   "core.action_invocations": ["person_id"],
   "core.agent_held_starts": ["person_id"],
   "core.agents": ["changed_by", "made_by", "owner_id"],
   "core.agent_documents": ["added_by"],
   "core.agent_apps": ["changed_by"],
-  "core.agent_places": ["changed_by"],
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
@@ -879,9 +766,7 @@ export const reviewedPersonColumns: Readonly<
   "core.app_test_decisions": ["decided_by", "recipients"],
   "core.app_test_runs": ["deciders", "principal"],
   "core.app_tool_classes": ["changed_by"],
-  "core.app_versions": ["author_id", "proposed_by"],
-  "core.app_visitor_entries": ["added_by"],
-  "core.app_visitor_grants": ["granted_by"],
+  "core.app_versions": ["author_id"],
   "core.app_webhook_deliveries": ["person_id"],
   "core.app_webhooks": ["approved_by", "created_by"],
   "core.app_workflow_bindings": ["bound_by", "removed_by"],
@@ -898,7 +783,6 @@ export const reviewedPersonColumns: Readonly<
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
-  "core.business_store_members": ["added_by", "member_id", "member_type"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
   "core.business_stores": ["closing_owner", "owner_id"],
@@ -911,15 +795,6 @@ export const reviewedPersonColumns: Readonly<
   "core.connection_brain_erasures": ["actor"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
-  "core.dependency_admission_refusals": ["subject_id", "subject_type"],
-  "core.dependency_approvers": [
-    "granted_by",
-    "revoked_by",
-    "subject_id",
-    "subject_type",
-  ],
-  "core.dependency_build_leases": ["subject_id", "subject_type"],
-  "core.dependency_locks": ["subject_id", "subject_type"],
   "core.dependency_requests": [
     "decided_by",
     "ended_by",
@@ -929,11 +804,9 @@ export const reviewedPersonColumns: Readonly<
   ],
   "core.erased_subjects": ["subject_hash", "user_id"],
   "core.event_sources": ["created_by"],
-  "core.guest_chats": ["invited_by"],
   "core.hidden_connectors": ["hidden_by"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
-  "core.knowledge_signals": ["owner", "subject"],
   "core.member_removals": ["user_id"],
   // `suspended_by` names what suspended the member (the directory's read),
   // never a person; the row goes with the removal erasure needs first.
@@ -953,25 +826,17 @@ export const reviewedPersonColumns: Readonly<
     "requested_by",
     "user_id",
   ],
-  "core.preview_fixture_stores": ["person_id"],
   "core.project_items": ["added_by"],
   "core.project_members": ["added_by", "member_id", "member_type"],
   "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
-  "core.resource_templates": ["published_by"],
   "core.run_chat_sources": ["person_id"],
-  "core.run_mail_calls": ["recipients", "senders"],
-  "core.run_mail_stamps": ["senders"],
-  "core.sdk_artifact_deletions": ["owner"],
   "core.sessions": ["user_agent", "user_id"],
   "core.shared_mailbox_pointers": ["changed_by"],
   "core.sso_providers": ["user_id"],
   "core.stephen_places": ["changed_by"],
   "core.stephen_reach": ["changed_by"],
-  "core.stephen_request_needs": ["status_by"],
   "core.stephen_requests": ["person_id"],
-  "core.stephen_summaries": ["person_id"],
-  "core.stephen_summary_readers": ["person_id"],
   "core.team_members": ["user_id"],
   // The member a row is tied to; `account_id` names the person too, by
   // the provider's ID, and goes with them as well (directory-ties.ts).
@@ -979,9 +844,7 @@ export const reviewedPersonColumns: Readonly<
   "core.team_pins": ["user_id"],
   "core.teams": ["member_count"],
   "core.tool_class_settings": ["changed_by"],
-  "core.trigger_resource_versions": ["principal_binding"],
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
-  "core.uploads": ["actor", "uploaded_by"],
   "core.users": ["email", "email_verified"],
   "core.workflow_binding_approvals": ["approved_by", "revoked_by"],
   "core.workflow_candidate_runs": ["principal_id"],
@@ -989,15 +852,9 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_decision_confirmations": ["user_id"],
   "core.workflow_decision_recipients": ["deciders"],
   "core.workflow_decisions": ["decided_by", "deciders"],
-  "core.workflow_emitted_events": ["subject"],
   "core.workflow_item_tests": ["principal_id"],
-  "core.workflow_model_waits": ["owner"],
   "core.model_usage": ["person_id"],
-  "core.workflow_resource_lifecycles": [
-    "go_live_requested_by",
-    "live_approved_by",
-    "paused_by",
-  ],
+  "core.workflow_resource_lifecycles": ["paused_by"],
   "core.workflow_resource_members": ["added_by", "member_id", "member_type"],
   "core.workflow_resource_params": ["set_by"],
   "core.workflow_resource_processes": ["set_by"],
@@ -1010,21 +867,16 @@ export const reviewedPersonColumns: Readonly<
     "name_released_by",
     "owner_id",
   ],
-  "core.workflow_run_controls": ["requested_by"],
   "core.workflow_run_files": ["opened_by"],
   "core.workflow_runs": ["started_by"],
   "core.workflow_start_receipts": ["principal_id"],
-  "dataStore.sdk_abandoned_targets": ["abandoned_by"],
   "dataStore.sdk_cascade_jobs": ["actor", "principal"],
-  "dataStore.sdk_commit_writers": ["principal"],
   "dataStore.sdk_file_delete_keys": ["owner_id"],
   "dataStore.sdk_files": ["owner_id"],
   "dataStore.sdk_mutation_receipts": ["principal"],
   "dataStore.sdk_import_rows": ["principal"],
-  "dataStore.sdk_preferences": ["person_id"],
   "dataStore.sdk_record_changes": ["actor", "principal"],
   "dataStore.sdk_records": ["owner_id"],
-  "dataStore.sdk_schema_backfills": ["cursor_owner"],
   "dataStore.sdk_store": ["deleted_by"],
   "draftStore.checkpoints": ["person_id"],
   "draftStore.draft": ["updated_by"],
@@ -1049,11 +901,7 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.referrals": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
-  "workspace.custom_widgets": ["person_id"],
-  "workspace.dashboard_widgets": ["person_id"],
-  "workspace.dashboards": ["person_id"],
   "chat.held_app_calls": ["person_id"],
   // An App or a workflow, never a person.
   "chat.work": ["subject_id", "subject_kind"],
-  "workspace.held_app_calls": ["person_id"],
 };

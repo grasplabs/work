@@ -455,7 +455,7 @@ const fixture = async (
       "INSERT INTO apps (id, name, description, owner_id, status, created_at) VALUES (?, 'Requests', '', ?, 'published', ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 1, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
@@ -1907,7 +1907,7 @@ describe("what a start rechecks, and records", () => {
   it("recovers an action's start under its key after an App upgrade that changed nothing of the start", async () => {
     const fx = await fixture();
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, message, created_at, approved) VALUES (?, 2, 'tree', 0, ?, 'Version', ?, 1)"
+      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 2, 'tree', 0, ?, ?)"
     )
       .bind(fx.app, fx.ada.userId, Date.now())
       .run();

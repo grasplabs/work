@@ -46,9 +46,7 @@ import { modelForRole, modelSettings, models } from "./models.ts";
 //   earlier set can be put back; its audit event names that save. The
 //   names stay out of the audit log, which holds identifiers only.
 //
-// Every group counts: `confirmed` is always true, and `confirmed_at` is set
-// on every row, kept for the release before, which reads a row without it
-// as a proposal (expand, then contract).
+// Every group counts: `confirmed` is always true.
 
 const storedIdsSchema = z.array(z.string());
 
@@ -113,7 +111,7 @@ const keepGroups = async (
     db
       .insert(brainTeamGroups)
       .select(
-        sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt}, ${savedAt} FROM json_each(${rows})`
+        sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt} FROM json_each(${rows})`
       ),
     outboxed(db, {
       actor: { type: "system" },

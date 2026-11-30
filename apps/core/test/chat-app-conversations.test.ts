@@ -5,7 +5,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { inertOn } from "../src/channels/inert.ts";
@@ -382,12 +381,11 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       (_instance, state) => {
         for (let at = 0; at < maxChatsPerPerson; at += 1) {
           state.storage.sql.exec(
-            "INSERT INTO chats (id, title, created_at, last_at, person_id, agent_id, via, thread) VALUES (?, 'Microsoft Teams group chat', ?, ?, ?, ?, 'teams', ?)",
+            "INSERT INTO chats (id, title, created_at, last_at, person_id, via, thread) VALUES (?, 'Microsoft Teams group chat', ?, ?, ?, 'teams', ?)",
             crypto.randomUUID(),
             Date.now(),
             Date.now(),
             userId,
-            chatAgentId,
             `19:${at}@thread.v2`
           );
         }
