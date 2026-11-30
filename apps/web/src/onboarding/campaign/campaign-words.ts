@@ -1,4 +1,3 @@
-import { minTalkedShown } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
   CampaignTeam,
@@ -83,21 +82,16 @@ export const rowName = (
 ): MessageDescriptor | string => (grouped ? each.name : msg`Everyone`);
 
 /**
- * What a team's row says under its name, as the admin may see it: how many
- * talked of how many asked; while too few talked, only that; and for a
- * team under five, whether its lead talked, or nothing where it has none.
+ * What a team's row says under its name: how many talked of how many
+ * asked; before anyone in it was asked, whether its lead talked, or
+ * nothing where it has none.
  */
 export const talkedWords = (each: CampaignTeam): MessageDescriptor | null => {
-  if (each.asked === null) {
+  if (each.asked === 0) {
     if (!each.led) {
       return null;
     }
     return each.leadTalked ? msg`Lead talked` : msg`Lead not yet`;
-  }
-  if (each.talked === null) {
-    const least = minTalkedShown;
-    const of = each.asked;
-    return msg`Fewer than ${least} of ${of}`;
   }
   const { talked, asked: invited } = each;
   return msg`${talked} of ${invited} talked`;

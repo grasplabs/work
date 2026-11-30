@@ -292,8 +292,8 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   to: the first whose verified address it was sent to (`#heldAt`).
 //   What each person does on their link is in the onboarding's own log,
 //   which only staff read, never in the audit log, which the company's
-//   admin reads: it would tell them who talked, and when. A delete from
-//   the link too: the admin sees each lead's status, so its moment alone
+//   admin reads: what someone does with what they said is theirs. A
+//   delete from the link too: the admin sees each lead's status, so its moment alone
 //   would tell them which lead it was (GRA-368).
 // - A deleted interview left anywhere (GRA-368): deleting one, from its
 //   link, by staff, with a new start or by taking someone off the roster,
@@ -2762,8 +2762,7 @@ export class Onboarding extends DurableObject<Env> {
    * withdrew, for a moment that isn't ahead or is past the interviews'
    * last day, and for someone the list has no address for. Only the
    * onboarding's own log has that they asked, as everything someone does
-   * on their link: the audit log, which their company reads, would say
-   * who hasn't talked yet.
+   * on their link.
    */
   remindLater(
     secretMark: string,
@@ -4536,22 +4535,15 @@ export class Onboarding extends DurableObject<Env> {
    * address, not finished, not withdrawn). The admin's own doing, apart
    * from the one reminder Grasp sends by itself: it neither uses that up
    * (`links.remindedAt`) nor waits for it. So nobody is mailed over and
-   * over, a team takes one nudge a day. Only a team whose numbers the
-   * admin sees (`minTeamShown`): how many a nudge mailed is in its answer
-   * and the audit log, which would otherwise say how many of a small team
-   * haven't finished. The audit log has the team and how many, never who.
+   * over, a team takes one nudge a day. The audit log has the team and
+   * how many.
    */
   async nudge(
     team: string,
     by: AuditActor,
     now: string = new Date().toISOString()
   ): Promise<
-    | { mailed: number }
-    | "no_team"
-    | "not_now"
-    | "too_small"
-    | "nudged_today"
-    | "nobody"
+    { mailed: number } | "no_team" | "not_now" | "nudged_today" | "nobody"
   > {
     const said = await this.#mailContext();
     const roster = this.#roster();
@@ -4561,10 +4553,6 @@ export class Onboarding extends DurableObject<Env> {
     }
     if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
       return "not_now";
-    }
-    const shown = progressOf(roster, this.#interviews(), this.#counts(), now);
-    if (shown.teams.find(({ id }) => id === team)?.asked === null) {
-      return "too_small";
     }
     const day = dayOf(now);
     const [row] = this.#db
@@ -4612,9 +4600,7 @@ export class Onboarding extends DurableObject<Env> {
   /**
    * How the interviews are going, for the page the company's admin watches
    * them on: what `view()` tells them of each team that takes part
-   * (`progressOf`, by its rules: a team's numbers once `minTeamShown` were
-   * asked, how many talked once `minTalkedShown` did, all as of the start
-   * of today), and beside it, by the same rules, how many are under way,
+   * (`progressOf`, as of the start of today), and beside it how many are under way,
    * the talks finished day by day, which team is quiet, and whose link
    * mail failed (`linksToSend`). Null before the list and the plan are in.
    */
@@ -4673,29 +4659,22 @@ export class Onboarding extends DurableObject<Env> {
           .filter(({ asked }) => asked > 0)
           .map(({ day }) => day)
           .toSorted();
-        // Only beside how many talked: each would give that number away.
-        const told =
-          team.asked === null || team.talked === null
-            ? null
-            : {
-                inProgress,
-                notStarted: Math.max(team.asked - team.talked - inProgress, 0),
-                byDay,
-              };
+        // A team that takes part has its numbers (`progressOf`).
+        const asked = team.asked ?? 0;
+        const talked = team.talked ?? 0;
         return {
           id: team.id,
           name: team.name,
           led: led.has(team.id),
           leadTalked: team.leadTalked,
-          asked: team.asked,
-          talked: team.talked,
-          inProgress: told?.inProgress ?? null,
-          notStarted: told?.notStarted ?? null,
-          byDay: told?.byDay ?? null,
+          asked,
+          talked,
+          inProgress,
+          notStarted: Math.max(asked - talked - inProgress, 0),
+          byDay,
           // The reminder's own wait: by then whoever meant to start has.
           quiet:
             running &&
-            team.asked !== null &&
             first !== undefined &&
             today >= addWorkingDays(first, remindAfterWorkingDays) &&
             finished === 0 &&
@@ -4721,7 +4700,7 @@ export class Onboarding extends DurableObject<Env> {
             kind: "quiet",
             team: team.id,
             name: team.name,
-            waiting: team.asked ?? 0,
+            waiting: team.asked,
             nudged: nudged.get(team.id) === today,
           })),
         ...roster.people
@@ -5094,8 +5073,8 @@ export class Onboarding extends DurableObject<Env> {
    * side share one budget rather than each finding it untouched, and a
    * socket whose close is never counted keeps what it held. With a
    * `note`, the onboarding's own: on someone's link it is noted in the
-   * onboarding's own log, which only staff read, never in the audit log,
-   * which would tell the company who talked, and when; for Grasp's staff
+   * onboarding's own log, which only staff read, never in the audit log;
+   * for Grasp's staff
    * in the audit log, with the session's ID and nothing heard. Without
    * one, a member's dictation, only the seconds are held. The seconds
    * held, and the day they are held on; none, and nothing noted, when the

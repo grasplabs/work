@@ -12,7 +12,6 @@
  */
 
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import { MIN_GROUP } from "@grasp-os/shared/admin/interviews";
 import { DELETE_DAYS, peopleOf } from "@grasp-os/shared/admin/onboarding-admin";
 import type { OrgState } from "@grasp-os/shared/admin/onboarding-admin";
 import {
@@ -140,30 +139,28 @@ const Deleted = ({ view }: { view: AdminView }) => {
   );
 };
 
-/** A row's numbers: its people, and how many completed and stopped, none for a team too small to show. */
+/** A row's numbers: its people, and how many completed and stopped. */
 const Figures = ({
   people,
   completed,
   stopped,
 }: {
   people: number;
-  completed: number | null;
-  stopped: number | null;
+  completed: number;
+  stopped: number;
 }) => (
   <>
     <TableCell align="end" hideBelow="sm">
       <span {...stylex.props(styles.figure)}>{people}</span>
     </TableCell>
     <TableCell align="end">
-      <span {...stylex.props(styles.figure)}>{completed ?? "–"}</span>
+      <span {...stylex.props(styles.figure)}>{completed}</span>
     </TableCell>
     <TableCell align="end" hideBelow="md">
-      <span {...stylex.props(styles.figure)}>{stopped ?? "–"}</span>
+      <span {...stylex.props(styles.figure)}>{stopped}</span>
     </TableCell>
     <TableCell align="end" hideBelow="sm">
-      <span {...stylex.props(styles.figure)}>
-        {completed === null ? "–" : share(completed, people)}
-      </span>
+      <span {...stylex.props(styles.figure)}>{share(completed, people)}</span>
     </TableCell>
   </>
 );
@@ -172,7 +169,7 @@ const CompanySees = ({ view }: { view: AdminView }) => {
   const sees = companySees(view);
   return (
     <PagePart
-      description={`Numbers per team, only where ${MIN_GROUP} or more in a team are asked to talk, and for everyone only the teams that show theirs. Never a name, never anyone’s words, and never who stopped or did not start.`}
+      description="Numbers per team that takes part, and for everyone. Never anyone’s words."
       title="What the company itself sees"
     >
       {sees.teams.length === 0 ? (
@@ -212,17 +209,12 @@ const CompanySees = ({ view }: { view: AdminView }) => {
                     >
                       {peopleWords(team.people)}
                     </span>
-                    {team.shown ? null : (
-                      <span {...stylex.props(styles.small)}>
-                        Too small to show
-                      </span>
-                    )}
                   </span>
                 </TableCell>
                 <Figures
-                  completed={team.shown ? team.completed : null}
+                  completed={team.completed}
                   people={team.people}
-                  stopped={team.shown ? team.stopped : null}
+                  stopped={team.stopped}
                 />
               </TableRow>
             ))}

@@ -2150,10 +2150,6 @@ msgstr "Un equipo con el que ya no se comparte"
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "Un equipo de la lista de personal tiene este nombre. Aparece aquí en cuanto se confirme la lista de personal."
 
-#: src/settings/interview-teams.tsx
-msgid "A team shows its numbers once {leastAsked} people in it were asked and {leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said."
-msgstr "Un equipo muestra sus cifras cuando se ha invitado a {leastAsked} personas y {leastTalked} han hablado, para que no se pueda identificar a nadie. Aquí nadie ve quién habló ni qué dijo cada uno."
-
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "Una casilla: sí o no"
@@ -7632,14 +7628,6 @@ msgstr "Obtenido de una conexión"
 msgid "Fetched from a connection, version {version}"
 msgstr "Obtenido de una conexión, versión {version}"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Fewer than {least} of {of}"
-msgstr "Menos de {least} de {of}"
-
-#: src/settings/interview-teams.tsx
-msgid "Fewer than {leastAsked} people in this team are counted so far, so no reminder goes to it yet."
-msgstr "En este equipo se han contado hasta ahora menos de {leastAsked} personas, así que todavía no se le envía ningún recordatorio."
-
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Mínimo de caracteres"
@@ -12005,12 +11993,21 @@ msgid "Nobody has an agent of their own yet."
 msgstr "Nadie tiene todavía un agente propio."
 
 #: src/onboarding/campaign/campaign-words.ts
+#: src/settings/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Todavía no se ha preguntado a nadie."
+
+#: src/settings/interviews.tsx
+msgid "Nobody has talked yet."
+msgstr "Todavía no ha hablado nadie."
 
 #: src/workflows/start-run.tsx
 msgid "Nobody has that name."
 msgstr "Nadie tiene ese nombre."
+
+#: src/settings/interview-teams.tsx
+msgid "Nobody here sees what anyone said."
+msgstr "Aquí nadie ve lo que ha dicho alguien."
 
 #: src/apps/app-settings.tsx
 msgid "Nobody in particular"
@@ -19258,14 +19255,6 @@ msgstr "Mañana {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Mañana por la mañana"
-
-#: src/settings/interviews.tsx
-msgid "Too few have talked to show the days yet."
-msgstr "Aún han hablado muy pocos para mostrar los días."
-
-#: src/settings/interview-teams.tsx
-msgid "Too few to show"
-msgstr "Muy pocos para mostrar"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"

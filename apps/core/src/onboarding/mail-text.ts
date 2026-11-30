@@ -45,7 +45,6 @@ interface UpdateWords {
   asked: string;
   talked: string;
   leads: string;
-  note: string;
 }
 
 const LINK: Record<Locale, LinkWords> = {
@@ -170,7 +169,6 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "People asked so far: {asked}.",
     talked: "People who talked with Stephen: {talked}.",
     leads: "Team leads who talked: {leadsTalked} of {leads}.",
-    note: "A team shows numbers of its own only once five people in it were asked, so nobody can be singled out. These numbers count only those teams.",
   },
   nl: {
     subject: "Hoe de interviews bij {company} ervoor staan",
@@ -179,7 +177,6 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Tot nu toe gevraagd: {asked}.",
     talked: "Met Stephen gepraat: {talked}.",
     leads: "Teamleiders die gepraat hebben: {leadsTalked} van {leads}.",
-    note: "Een team toont pas eigen cijfers als er vijf mensen in gevraagd zijn, zodat niemand eruit te halen is. Deze cijfers tellen alleen die teams.",
   },
   de: {
     subject: "Wo die Interviews bei {company} stehen",
@@ -188,7 +185,6 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Bisher gefragt: {asked}.",
     talked: "Mit Stephen gesprochen: {talked}.",
     leads: "Teamleitungen, die gesprochen haben: {leadsTalked} von {leads}.",
-    note: "Ein Team zeigt eigene Zahlen erst, wenn fünf Personen darin gefragt wurden, damit niemand herausgegriffen werden kann. Diese Zahlen zählen nur solche Teams.",
   },
   fr: {
     subject: "Où en sont les entretiens chez {company}",
@@ -197,7 +193,6 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Personnes sollicitées jusqu’ici : {asked}.",
     talked: "Personnes qui ont parlé avec Stephen : {talked}.",
     leads: "Responsables d’équipe qui ont parlé : {leadsTalked} sur {leads}.",
-    note: "Une équipe n’affiche ses propres chiffres qu’une fois cinq personnes sollicitées, pour que personne ne puisse être identifié. Ces chiffres ne comptent que ces équipes.",
   },
   es: {
     subject: "Cómo van las entrevistas en {company}",
@@ -206,7 +201,6 @@ const UPDATE: Record<Locale, UpdateWords> = {
     asked: "Personas a las que se ha preguntado: {asked}.",
     talked: "Personas que han hablado con Stephen: {talked}.",
     leads: "Responsables de equipo que han hablado: {leadsTalked} de {leads}.",
-    note: "Un equipo solo muestra sus propias cifras cuando se ha preguntado a cinco personas de él, para que nadie pueda ser identificado. Estas cifras solo cuentan esos equipos.",
   },
 };
 
@@ -368,7 +362,6 @@ export const updateMail = (mail: {
       fill(words.talked, values),
       fill(words.leads, values),
       fill(link.until, values),
-      words.note,
     ],
     {}
   );

@@ -23,7 +23,7 @@ import { InterviewsPanel } from "./interviews.tsx";
 
 // Settings › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,
-// what stays hidden of a small team, and what the admin does from here: a
+// per team in numbers, and what the admin does from here: a
 // reminder to the teams ticked, a corrected address, a link marked as
 // sent. Core is a fake that keeps what it was asked and answers as the
 // real one would.
@@ -50,7 +50,16 @@ const team = (
   ...numbers,
 });
 
-/** Day 3 of 5: Sales well under way, Ops quiet, Legal too small to show. */
+/** Nobody in a team asked yet: its numbers, all none. */
+const unasked = {
+  asked: 0,
+  talked: 0,
+  inProgress: 0,
+  notStarted: 0,
+  byDay: [0, 0, 0, 0, 0],
+};
+
+/** Day 3 of 5: Sales well under way, Ops quiet, nobody in Legal asked yet. */
 const campaign: Campaign = {
   start: "2026-11-23",
   days: 5,
@@ -65,19 +74,13 @@ const campaign: Campaign = {
     team("ops", "Ops", {
       leadTalked: false,
       asked: 6,
-      talked: null,
-      inProgress: null,
-      notStarted: null,
-      byDay: null,
+      talked: 0,
+      inProgress: 0,
+      notStarted: 6,
+      byDay: [0, 0, 0, 0, 0],
       quiet: true,
     }),
-    team("legal", "Legal", {
-      asked: null,
-      talked: null,
-      inProgress: null,
-      notStarted: null,
-      byDay: null,
-    }),
+    team("legal", "Legal", unasked),
   ],
   asks: [
     { kind: "quiet", team: "ops", name: "Ops", waiting: 6, nudged: false },
@@ -444,18 +447,18 @@ describe("Settings › Interviews", () => {
 
     expect(rowsOf("Teams")).toStrictEqual([
       "Sales1064",
-      "OpsLea SmitHasn’t talked yetSend their links now6Too few to showQuiet",
-      "Fewer than 5 people in this team are counted so far, so no reminder goes to it yet.LegalToo few to show",
+      "OpsLea SmitHasn’t talked yetSend their links now606Quiet",
+      "Nobody has been asked yet.Legal000",
     ]);
   });
 
-  it("shows no numbers of a team too small, and lets nobody tick it, with why", async () => {
+  it("shows a team where nobody was asked yet with its numbers, and lets nobody tick it, with why", async () => {
     await shown(fakeOf());
     const tick = found('[role="checkbox"]', "Select Legal");
     const why = tick.getAttribute("aria-describedby");
 
     expect({
-      row: rowsOf("Teams").at(-1)?.endsWith("LegalToo few to show"),
+      row: rowsOf("Teams").at(-1)?.endsWith("Legal000"),
       off:
         tick.hasAttribute("disabled") ||
         tick.getAttribute("aria-disabled") === "true",
@@ -466,7 +469,7 @@ describe("Settings › Interviews", () => {
     }).toStrictEqual({
       row: true,
       off: true,
-      why: "Fewer than 5 people in this team are counted so far, so no reminder goes to it yet.",
+      why: "Nobody has been asked yet.",
     });
   });
 
@@ -609,18 +612,12 @@ describe("Settings › Interviews", () => {
     });
   });
 
-  it("starts with the team with most still to talk, what core hides last, and sorts by a column pressed", async () => {
+  it("starts with the team with most still to talk, and sorts by a column pressed", async () => {
     const fake = fakeOf({
       campaign: {
         ...campaign,
         teams: [
-          team("legal", "Legal", {
-            asked: null,
-            talked: null,
-            inProgress: null,
-            notStarted: null,
-            byDay: null,
-          }),
+          team("legal", "Legal", unasked),
           team("sales", "Sales"),
           team("finance", "Finance", { asked: 20, talked: 5 }),
         ],

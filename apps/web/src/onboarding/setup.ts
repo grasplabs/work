@@ -202,7 +202,7 @@ export const listeningOf = (
     days,
     leadsHeard: progress?.leadsTalked ?? 0,
     colleaguesHeard: progress?.talked ?? 0,
-    // A team under five shows only whether its lead talked: its own numbers are never shown.
+    // A team that takes part counts who talked, its lead apart; one that doesn't, only its lead.
     heard: teamsOf(roster).map(
       ({ id }) =>
         (byTeam.get(id)?.talked ?? 0) +
@@ -392,26 +392,6 @@ export const settledAs = (
  */
 export const keptAt = (kept: Kept, index: number): Kept =>
   index > kept.reached ? { ...kept, reached: index } : kept;
-
-/**
- * What a team's row says of how many talked, from what core shows of it:
- * the numbers; how many were asked but not yet how many talked, while too
- * few have; or nothing, while too few were asked.
- */
-export const teamNumbersOf = (team: {
-  talked: number | null;
-  asked: number | null;
-}):
-  | { shown: "both"; talked: number; asked: number }
-  | { shown: "asked"; asked: number }
-  | { shown: "none" } => {
-  if (team.asked === null) {
-    return { shown: "none" };
-  }
-  return team.talked === null
-    ? { shown: "asked", asked: team.asked }
-    : { shown: "both", talked: team.talked, asked: team.asked };
-};
 
 /**
  * The few parts the setup is told in, so it feels like a few steps, not a

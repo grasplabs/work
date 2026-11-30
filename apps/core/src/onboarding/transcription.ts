@@ -102,7 +102,7 @@ import type { Took, TranscriptionSessionNote } from "./store.ts";
 //   the rules as any model call; once it closed, it is charged the
 //   seconds it heard, and audited as a model call, never with anything
 //   heard.
-// - Tell the company who talked, and when: a session on a link is noted
+// - Name someone in the company's records: a session on a link is noted
 //   in the onboarding's own log, which only staff read; one of Grasp's
 //   staff is in the audit log, opened and closed, with its ID and
 //   seconds. The gateway's `model.call` for a session on a link is the

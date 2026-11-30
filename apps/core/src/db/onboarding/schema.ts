@@ -398,7 +398,7 @@ export const countedPeople = sqliteTable("counted", {
  * A person is counted once (`countedPeople`), in the team they were in when
  * their link first went out, and stays counted whatever the roster says
  * later, so editing it (someone marked away, moved, removed or added
- * again) can't tell the admin whether they talked.
+ * again) moves no number.
  */
 export const teamCounts = sqliteTable(
   "team_counts",

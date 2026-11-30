@@ -1,9 +1,5 @@
 import { failureText } from "@grasp-os/shared/errors";
-import {
-  leadsOfTeam,
-  minTalkedShown,
-  minTeamShown,
-} from "@grasp-os/shared/onboarding";
+import { leadsOfTeam } from "@grasp-os/shared/onboarding";
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
@@ -58,14 +54,12 @@ import { interviewStyles as styles } from "./interviews.styles.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 
 // Settings › Interviews › Teams: every team that takes part in one table,
-// in numbers by core's own rules (a team's numbers once `minTeamShown`
-// were asked, how many talked once `minTalkedShown` did), never who talked
-// or what anyone said. Its lead is named, as the staff list names them.
-// The admin ticks teams and sends them Grasp's reminder in one press
-// (`onboarding.nudge`, once per team): it goes to whoever in the team
-// hasn't finished, whom the admin never sees. Core takes one a day for a
-// team and none for a team under five; a team it would refuse can't be
-// ticked, and what it refuses all the same is said per team.
+// in numbers, never what anyone said. Its lead is named, as the staff
+// list names them. The admin ticks teams and sends them Grasp's reminder
+// in one press (`onboarding.nudge`, once per team): it goes to whoever in
+// the team hasn't finished. Core takes one a day for a team; a team it
+// would refuse can't be ticked, and what it refuses all the same is said
+// per team.
 
 /** One team as the table shows it. */
 interface TeamRow {
@@ -73,7 +67,7 @@ interface TeamRow {
   name: string;
   /** Its leads' names, as the staff list has them; none for an erased lead. */
   leads: string[];
-  waiting: number | null;
+  waiting: number;
   /** Someone in it whose link isn't out yet. */
   waitingLinks: boolean;
   remindedToday: boolean;
@@ -104,7 +98,7 @@ interface Sort {
   order: "ascending" | "descending";
 }
 
-/** What a row sorts by in a column; null where core hides it, or there is none. */
+/** What a row sorts by in a column; null where there is none. */
 const sortValue = (row: TeamRow, key: SortKey): string | number | null => {
   const { team } = row;
   switch (key) {
@@ -124,9 +118,7 @@ const sortValue = (row: TeamRow, key: SortKey): string | number | null => {
       return row.waiting;
     }
     case "progress": {
-      return team.asked === null || team.talked === null || team.asked === 0
-        ? null
-        : team.talked / team.asked;
+      return team.asked === 0 ? null : team.talked / team.asked;
     }
     default: {
       return null;
@@ -135,9 +127,10 @@ const sortValue = (row: TeamRow, key: SortKey): string | number | null => {
 };
 
 /**
- * The rows in order: by the column, and whatever core hides (or a team
- * without a lead, by lead) last either way. A hidden team with more asked
- * stands before one with fewer; the rest keep the staff list's order.
+ * The rows in order: by the column, and a row with nothing in it (a team
+ * without a lead, by lead; one nobody was asked in yet, by progress) last
+ * either way. Of those, one with more asked stands before one with fewer;
+ * the rest keep the staff list's order.
  */
 const sorted = (rows: readonly TeamRow[], sort: Sort): TeamRow[] => {
   const turn = sort.order === "ascending" ? 1 : -1;
@@ -151,7 +144,7 @@ const sorted = (rows: readonly TeamRow[], sort: Sort): TeamRow[] => {
       if (b !== null) {
         return 1;
       }
-      return (other.team.asked ?? -1) - (one.team.asked ?? -1);
+      return other.team.asked - one.team.asked;
     }
     if (typeof a === "string" || typeof b === "string") {
       return turn * String(a).localeCompare(String(b));
@@ -355,25 +348,11 @@ const LeadCell = ({
   );
 };
 
-/** A team's numbers: each in its column, or one muted line across what core hides. */
+/** A team's numbers, each in its column. */
 const NumberCells = ({ row }: { row: TeamRow }) => {
   const { t } = useLingui();
   const { team, name, waiting } = row;
   const { asked, talked } = team;
-  const hidden = (
-    <Text as="span" color="muted" size="sm">{t`Too few to show`}</Text>
-  );
-  if (asked === null) {
-    return <TableCell colSpan={4}>{hidden}</TableCell>;
-  }
-  if (talked === null || waiting === null) {
-    return (
-      <>
-        <TableCell align="end">{asked}</TableCell>
-        <TableCell colSpan={3}>{hidden}</TableCell>
-      </>
-    );
-  }
   return (
     <>
       <TableCell align="end">{asked}</TableCell>
@@ -466,8 +445,6 @@ export const InterviewTeams = ({
   // The teams this page reminded: core says so again only for a quiet team.
   const [reminded, setReminded] = useState<readonly string[]>([]);
   const [outcome, setOutcome] = useState<Outcome>();
-  const leastAsked = minTeamShown;
-  const leastTalked = minTalkedShown;
   const grouped = isGrouped(campaign);
   const runs = runsToday(campaign);
   const rows = campaign.teams.map((team): TeamRow => {
@@ -479,9 +456,9 @@ export const InterviewTeams = ({
     let refused: string | undefined;
     if (!runs) {
       refused = t`A reminder goes only on the days the interviews run.`;
-    } else if (team.asked === null) {
-      // Counted as of the start of today: a team asked today shows no numbers yet.
-      refused = t`Fewer than ${leastAsked} people in this team are counted so far, so no reminder goes to it yet.`;
+    } else if (team.asked === 0) {
+      // Counted as of the start of today: a team asked today shows no one yet.
+      refused = t`Nobody has been asked yet.`;
     } else if (everyoneTalked(team)) {
       refused = t`Everyone in this team has talked.`;
     } else if (remindedToday) {
@@ -553,7 +530,7 @@ export const InterviewTeams = ({
       }
       description={t`Tick teams to send Grasp’s reminder to everyone in them who hasn’t finished, once a day at most.`}
       flush
-      info={t`A team shows its numbers once ${leastAsked} people in it were asked and ${leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said.`}
+      info={t`Nobody here sees what anyone said.`}
       title={t`Teams`}
     >
       {outcome === undefined ? null : <OutcomeLines outcome={outcome} />}

@@ -2150,10 +2150,6 @@ msgstr "A team it is no longer shared with"
 msgid "A team on the staff list has this name. It appears here once the staff list is confirmed."
 msgstr "A team on the staff list has this name. It appears here once the staff list is confirmed."
 
-#: src/settings/interview-teams.tsx
-msgid "A team shows its numbers once {leastAsked} people in it were asked and {leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said."
-msgstr "A team shows its numbers once {leastAsked} people in it were asked and {leastTalked} have talked, so nobody can be singled out. Nobody here sees who talked or what anyone said."
-
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "A tick: yes or no"
@@ -7632,14 +7628,6 @@ msgstr "Fetched from a connection"
 msgid "Fetched from a connection, version {version}"
 msgstr "Fetched from a connection, version {version}"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Fewer than {least} of {of}"
-msgstr "Fewer than {least} of {of}"
-
-#: src/settings/interview-teams.tsx
-msgid "Fewer than {leastAsked} people in this team are counted so far, so no reminder goes to it yet."
-msgstr "Fewer than {leastAsked} people in this team are counted so far, so no reminder goes to it yet."
-
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Fewest characters"
@@ -12005,12 +11993,21 @@ msgid "Nobody has an agent of their own yet."
 msgstr "Nobody has an agent of their own yet."
 
 #: src/onboarding/campaign/campaign-words.ts
+#: src/settings/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Nobody has been asked yet."
+
+#: src/settings/interviews.tsx
+msgid "Nobody has talked yet."
+msgstr "Nobody has talked yet."
 
 #: src/workflows/start-run.tsx
 msgid "Nobody has that name."
 msgstr "Nobody has that name."
+
+#: src/settings/interview-teams.tsx
+msgid "Nobody here sees what anyone said."
+msgstr "Nobody here sees what anyone said."
 
 #: src/apps/app-settings.tsx
 msgid "Nobody in particular"
@@ -19258,14 +19255,6 @@ msgstr "Tomorrow {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Tomorrow morning"
-
-#: src/settings/interviews.tsx
-msgid "Too few have talked to show the days yet."
-msgstr "Too few have talked to show the days yet."
-
-#: src/settings/interview-teams.tsx
-msgid "Too few to show"
-msgstr "Too few to show"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"

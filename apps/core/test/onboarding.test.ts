@@ -258,12 +258,12 @@ describe("the admin's numbers", () => {
     return store;
   };
 
-  it("are shown for a team once five were asked, never for one with fewer, and never with a name", async () => {
+  it("are shown for every team that takes part, however few were asked, and never with a name", async () => {
     const store = await storeWithLinksOut();
     const { progress } = await store.view();
     expect(progress?.teams).toStrictEqual([
       expect.objectContaining({ id: "support", talked: 3, asked: 5 }),
-      expect.objectContaining({ id: "ops", talked: null, asked: null }),
+      expect.objectContaining({ id: "ops", talked: 1, asked: 1 }),
     ]);
     expect(JSON.stringify(progress)).not.toContain(sentinel);
   });
@@ -337,8 +337,8 @@ describe("the admin's numbers", () => {
     const { progress } = await store.view();
     expect(progress?.teams[1]).toMatchObject({
       id: "ops",
-      talked: null,
-      asked: null,
+      talked: 1,
+      asked: 1,
     });
   });
 

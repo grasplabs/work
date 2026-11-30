@@ -34,7 +34,7 @@ import type { Took, TurnContext } from "./store.ts";
 //   team, their lead and what Stephen knows come from the store
 //   (`turnContext`), on their own link and account. The page sends only
 //   the conversation, which it holds.
-// - Tell the company who talked, and when: every gateway call is made by
+// - Name someone in a model call: every gateway call is made by
 //   the system for `onboarding.interview`, never in anyone's name, and
 //   onboarding calls always count as carrying sensitive data
 //   (model-rules.ts), so only models the rules allow for that are used.

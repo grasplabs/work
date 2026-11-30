@@ -178,42 +178,28 @@ const ledSales = (
 ];
 
 describe("what the company's admin sees", () => {
-  it("shows a team its numbers once five were asked, and none before", () => {
+  it("shows every team that takes part its numbers, however few were asked or talked, and one left out none", () => {
     const progress = progressOf(
       roster,
       new Map(),
-      counts(["sales", "2026-10-12", 5, 3], ["ops", "2026-10-12", 2, 1]),
+      counts(
+        ["sales", "2026-10-12", 5, 3],
+        ["ops", "2026-10-12", 2, 1],
+        ["legal", "2026-10-12", 1, 1]
+      ),
       at("2026-10-14")
     );
-    const [sales, ops] = progress.teams;
-    expect(sales).toMatchObject({ people: 6, talked: 3, asked: 5 });
-    expect(ops).toMatchObject({ people: 2, talked: null, asked: null });
-    // Together, only the teams that are shown count.
-    expect(progress).toMatchObject({ talked: 3, asked: 5 });
+    const [sales, ops, legal] = progress.teams;
+    expect({ sales, ops, legal }).toMatchObject({
+      sales: { people: 6, talked: 3, asked: 5 },
+      ops: { people: 2, talked: 1, asked: 2 },
+      legal: { talked: null, asked: null },
+    });
+    // Together, the teams that take part.
+    expect(progress).toMatchObject({ talked: 4, asked: 7 });
   });
 
-  it("shows nothing of a team of five where fewer than five were asked: its lead and those away aren't asked", () => {
-    const progress = progressOf(
-      roster,
-      new Map(),
-      counts(["sales", "2026-10-12", 1, 1]),
-      at("2026-10-14")
-    );
-    expect(progress.teams[0]).toMatchObject({ talked: null, asked: null });
-  });
-
-  it("shows how many talked only once three did, so made-up people can't single one out", () => {
-    const progress = progressOf(
-      roster,
-      new Map(),
-      counts(["sales", "2026-10-12", 5, 2]),
-      at("2026-10-14")
-    );
-    expect(progress.teams[0]).toMatchObject({ talked: null, asked: 5 });
-    expect(progress).toMatchObject({ talked: 0, asked: 5 });
-  });
-
-  it("moves its numbers once a day, so two looks can't tell who just talked", () => {
+  it("moves its numbers once a day", () => {
     const tallies = counts(
       ["sales", "2026-10-12", 5, 3],
       ["sales", "2026-10-14", 0, 1]

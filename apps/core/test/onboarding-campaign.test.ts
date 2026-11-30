@@ -132,7 +132,7 @@ describe("the campaign the admin watches", () => {
   // Each test releases and delivers by hand, on the day it means.
   beforeEach(holdAlarm);
 
-  it("tells each team in numbers as the admin may see them, the talks day by day, which team is quiet and whose mail failed", async () => {
+  it("tells each team in numbers, however small, the talks day by day, which team is quiet and whose mail failed", async () => {
     const { id, ids, start } = await seeded();
     const { api } = await signedInApi(idp, "admin");
     const campaign = campaignSchema.parse(await api.onboarding.campaign());
@@ -145,9 +145,9 @@ describe("the campaign the admin watches", () => {
       salesByDay: sales?.byDay?.flatMap((count, index) =>
         count === 0 ? [] : [[index, count]]
       ),
-      hidden: campaign.teams
+      othersFinished: campaign.teams
         .filter((team) => team.id !== ids.sales)
-        .map((team) => team.byDay),
+        .map((team) => team.byDay.reduce((sum, count) => sum + count, 0)),
       asks: campaign.asks,
       totals: [
         campaign.asked,
@@ -165,9 +165,9 @@ describe("the campaign the admin watches", () => {
           led: false,
           leadTalked: false,
           asked: 5,
-          talked: null,
-          inProgress: null,
-          notStarted: null,
+          talked: 0,
+          inProgress: 0,
+          notStarted: 5,
           quiet: true,
         },
         {
@@ -181,30 +181,37 @@ describe("the campaign the admin watches", () => {
           notStarted: 2,
           quiet: false,
         },
-        // Two people: none of its numbers are the admin's.
+        // Two people: its numbers too.
         {
           id: ids.finance,
           name: "Finance",
           led: false,
           leadTalked: false,
-          asked: null,
-          talked: null,
-          inProgress: null,
-          notStarted: null,
-          quiet: false,
+          asked: 2,
+          talked: 0,
+          inProgress: 0,
+          notStarted: 2,
+          quiet: true,
         },
       ],
       salesByDay: [
         [7, 2],
         [8, 1],
       ],
-      hidden: [null, null],
+      othersFinished: [0, 0],
       asks: [
         {
           kind: "quiet",
           team: ids.ops,
           name: "Ops",
           waiting: 5,
+          nudged: false,
+        },
+        {
+          kind: "quiet",
+          team: ids.finance,
+          name: "Finance",
+          waiting: 2,
           nudged: false,
         },
         {
@@ -215,7 +222,7 @@ describe("the campaign the admin watches", () => {
           email: `oda-${id}@acme.test`,
         },
       ],
-      totals: [11, 3, 1, 1],
+      totals: [13, 3, 1, 1],
       go: [gate.known, gate.threshold, gate.ready],
     });
   });
@@ -244,8 +251,8 @@ describe("the campaign the admin watches", () => {
         detail,
       })),
       again,
-      // Finance's numbers aren't the admin's, so neither is how many a nudge would mail.
-      small: await outcome(api.onboarding.nudge(ids.finance)),
+      // A team of two takes a nudge as any other.
+      small: await api.onboarding.nudge(ids.finance),
       unknown: await outcome(api.onboarding.nudge(`nobody-${id}`)),
       stillOwed: ["s4", "s5", "s6"].every((key) =>
         owed.includes(`${key}-${id}`)
@@ -257,7 +264,7 @@ describe("the campaign the admin watches", () => {
       mailed: ["cleo", "s4", "s5", "s6"].map((key) => `${key}-${id}@acme.test`),
       events: [{ by: userId, detail: { team: ids.sales, count: 4 } }],
       again: "onboarding.nudged_today",
-      small: "onboarding.team_too_small",
+      small: { mailed: 2 },
       unknown: "onboarding.no_team",
       stillOwed: true,
       asks: [
@@ -266,6 +273,13 @@ describe("the campaign the admin watches", () => {
           team: ids.ops,
           name: "Ops",
           waiting: 5,
+          nudged: false,
+        },
+        {
+          kind: "quiet",
+          team: ids.finance,
+          name: "Finance",
+          waiting: 2,
           nudged: false,
         },
       ],
