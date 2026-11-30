@@ -660,16 +660,18 @@ describe("the Microsoft 365 connector's mail tools", () => {
     // The destination is looked up in the person's own mailbox, then the
     // root of its mail folders and the folders that delete what is moved
     // there, at once; the Archive is right under the root, so no more is
-    // read, and the message is moved to the folder it names.
+    // read, and the message is moved to the folder it names. The three are
+    // compared by ID and name alone.
     const folder = { query: { $select: "id,displayName,parentFolderId" } };
+    const known = { query: { $select: "id,displayName" } };
     expect(wellKnownSorted(requests())).toMatchObject([
       { method: "GET", path: `${ownPath}/mailFolders/archive`, ...folder },
-      { method: "GET", path: `${ownPath}/mailFolders/deleteditems`, ...folder },
-      { method: "GET", path: `${ownPath}/mailFolders/junkemail`, ...folder },
+      { method: "GET", path: `${ownPath}/mailFolders/deleteditems`, ...known },
+      { method: "GET", path: `${ownPath}/mailFolders/junkemail`, ...known },
       {
         method: "GET",
         path: `${ownPath}/mailFolders/msgfolderroot`,
-        ...folder,
+        ...known,
       },
       {
         method: "POST",
@@ -704,8 +706,9 @@ describe("the Microsoft 365 connector's mail tools", () => {
       folderIds.deletedItems,
       folderIds.junkEmail,
       // By the other form of their IDs, as a message's parentFolderId may
-      // hold it: Graph answers in the form asked by, so only their name in
-      // their parent tells them.
+      // hold it: Graph answers in the form asked by, so only their name
+      // right under the root tells them. Deleted Items' parent is in
+      // another form here than in its well-known lookup.
       long(folderIds.deletedItems),
       long(folderIds.junkEmail),
       // A folder deleted in Outlook, and one in Junk Email, in either form.

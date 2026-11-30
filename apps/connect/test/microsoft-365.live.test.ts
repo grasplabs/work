@@ -111,7 +111,7 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
   });
 
   it.runIf(config?.M365_SMOKE_WRITES === "1")(
-    "creates a draft, and moves it to the archive, but not to another mailbox or to Deleted Items",
+    "creates a draft and moves it to the archive, never to another mailbox's folder, Deleted Items or Junk Email",
     async () => {
       const id = await connection();
       const mailbox = config?.M365_SMOKE_MAILBOX ?? "";
@@ -123,7 +123,8 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
           mailbox,
           subject: "Grasp smoke test",
           body: {
-            content: "Created and removed by the connector's smoke test.",
+            content:
+              "Created by the connector's smoke test, which moves it to the Archive, where it stays.",
           },
           toRecipients: [{ emailAddress: { address: mailbox } }],
         },

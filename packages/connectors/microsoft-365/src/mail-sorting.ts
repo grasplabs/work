@@ -88,36 +88,27 @@ const Folder = v.object({
 
 type MailFolder = Infer<typeof Folder>;
 
-/** `inMailbox`'s folder `folder` names: a well-known name or an ID. */
+/**
+ * `inMailbox`'s folder `folder` names (a well-known name or an ID), with
+ * the folder it is in unless `withParent` is false.
+ */
 const folderOf = async (
   api: Api,
   inMailbox: string,
-  folder: string
+  folder: string,
+  withParent = true
 ): Promise<MailFolder> =>
   await api.get(folderRoute, {
     path: { mailbox: inMailbox, folder },
-    query: { $select: "id,displayName,parentFolderId" },
+    query: {
+      $select: withParent ? "id,displayName,parentFolderId" : "id,displayName",
+    },
     returns: Folder,
   });
 
 /** A folder's name as Outlook compares it: in any case, spaces aside. */
 const nameOf = ({ displayName }: MailFolder): string =>
   (displayName ?? "").trim().toLowerCase();
-
-/**
- * Whether `folder` is one of `these`: by its ID, or, as Graph gives one
- * folder's ID in more than one form (a well-known lookup's and a
- * message's can differ), by its name in the same parent, which no two
- * folders share.
- */
-const isOneOf = (folder: MailFolder, these: readonly MailFolder[]): boolean =>
-  these.some(
-    (each) =>
-      each.id === folder.id ||
-      (typeof folder.parentFolderId === "string" &&
-        folder.parentFolderId === each.parentFolderId &&
-        nameOf(folder) === nameOf(each))
-  );
 
 /**
  * How many folders above the destination are read at most, to find it
@@ -148,20 +139,28 @@ const requireKeeps = async (
 ): Promise<void> => {
   const [root, ...deleting] = await Promise.all(
     ["msgfolderroot", "deleteditems", "junkemail"].map(
-      async (name) => await folderOf(api, inMailbox, name)
+      async (name) => await folderOf(api, inMailbox, name, false)
     )
   );
+  const ids = new Set(deleting.map(({ id }) => id));
+  const names = new Set(deleting.map(nameOf));
   let folder = destination;
   for (let read = 0; ; read += 1) {
-    if (isOneOf(folder, deleting)) {
+    if (ids.has(folder.id)) {
       throw keepsNothing();
     }
-    // Right under the root, and neither of them: it keeps its mail. A
-    // parent named in another form than the root's fails closed.
+    // Only a folder right under the root is ever taken. Graph may give one
+    // folder's ID in more than one form, so there Deleted Items and Junk
+    // Email, both right under the root, are told by name too: no two
+    // folders in one parent share a name. A parent named in another form
+    // than the root's fails closed.
     if (
       typeof folder.parentFolderId === "string" &&
       folder.parentFolderId === root?.id
     ) {
+      if (names.has(nameOf(folder))) {
+        throw keepsNothing();
+      }
       return;
     }
     const parent = folder.parentFolderId;

@@ -513,12 +513,20 @@ export const mailFolder = (id: string) => {
   if (found === undefined) {
     return null;
   }
+  // Deleted Items read by its well-known name gives its parent in the long
+  // form, and read by its ID in the short one: forms differ across answers.
+  const parentFolderId =
+    found.name === "deleteditems" &&
+    found.parentFolderId !== null &&
+    id.trim().toLowerCase() === found.name
+      ? longFolderId(found.parentFolderId)
+      : found.parentFolderId;
   return {
     "@odata.context":
       "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName,parentFolderId)/$entity",
     id: id === longFolderId(found.id) ? id : found.id,
     displayName: found.displayName,
-    parentFolderId: found.parentFolderId,
+    parentFolderId,
   };
 };
 
