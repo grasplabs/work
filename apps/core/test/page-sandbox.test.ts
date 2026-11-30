@@ -151,7 +151,7 @@ export const classes = ["mt-7","${"(".repeat(400)}"];`
   it("stops a check whose types need more memory than one may use with the App's limit, and checks the next build in the same isolate", async () => {
     // Eight modules, each a map from 90,000 keys of its own to themselves
     // (just under TypeScript's 100,000 members of a union): about 17 MiB
-    // of the checker's memory each, past its 94 MiB.
+    // of the checker's memory each, past its 90 MiB.
     const keys = Object.fromEntries(
       Array.from({ length: 8 }, (_, at) => [
         `src/lib/keys-${at}.ts`,
@@ -201,7 +201,7 @@ export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
         },
       ],
     });
-    expect(stages.pagesTypeCheckMb).toBeLessThanOrEqual(94);
+    expect(stages.pagesTypeCheckMb).toBeLessThanOrEqual(90);
     expect(built.ok).toBeTruthy();
     expect(next.pagesChecker).toBe("warm");
   });

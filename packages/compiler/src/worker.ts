@@ -1,3 +1,4 @@
+import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 /**
  * The App compiler, as it runs in its own isolate (a Dynamic Worker, one
  * per build). It has no bindings and no network: it reads the files it is
@@ -669,7 +670,11 @@ const pagesCheck = (
   }
 ): TypeCheckPlan => ({
   request: typeCheckRequest(
-    app,
+    // The release's functions as what their module exports: the route
+    // tree hands them on, and their descriptors are data no type reads.
+    Object.hasOwn(app, pageFunctions.path)
+      ? { ...app, [pageFunctions.path]: pageFunctionsDeclaration }
+      : app,
     pagesTarget,
     Object.keys(app).filter((path) => isTypeOnlyFile(path))
   ),

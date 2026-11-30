@@ -92,6 +92,21 @@ export const serverReferencesText = (
 };
 
 /**
+ * What `.grasp/functions.ts` exports: the release's functions as data,
+ * which the page runtime reads and checks (page-functions.ts), so a type
+ * says nothing of them.
+ */
+export const pageFunctionsExport = "functions: unknown";
+
+/**
+ * `.grasp/functions.ts` as a pages check reads it: what it exports and
+ * no more. Its descriptors are one string the check gains nothing from,
+ * as the export's type is the same either way, and megabytes in a large
+ * App, which the checker's memory would hold.
+ */
+export const pageFunctionsDeclaration = `export declare const ${pageFunctionsExport};\n`;
+
+/**
  * `.grasp/functions.ts`: the release's public functions by name, as data
  * (page-functions.ts), built into its pages beside their route tree: the
  * App's own, and the queries and mutations of each workflow it declares
@@ -122,7 +137,7 @@ export const pageFunctionsText = (
       workflows: pageWorkflowsOf(workflows),
     })
   );
-  return `${banner}export const functions: unknown = JSON.parse(${data});\n`;
+  return `${banner}export const ${pageFunctionsExport} = JSON.parse(${data});\n`;
 };
 /** `@server/_generated/api`: the public api and everything else a browser may hold. */
 export const referencesText = (
