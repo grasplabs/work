@@ -76,7 +76,7 @@ import { AgentLook } from "./agent-look.tsx";
 import { AgentOverview } from "./agent-overview.tsx";
 import { ShareAgent } from "./agent-share.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
-import { AgentsOff } from "./agents-off.tsx";
+import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -653,7 +653,11 @@ export const AgentPage = ({
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
         <Container size="sm">
-          <AgentsOff />
+          {first && shownTab === "access" ? (
+            <AssistantSettingsNote />
+          ) : (
+            <AgentsOff />
+          )}
           {shownTab === "overview" ? null : (
             <AgentHead
               agent={agent}

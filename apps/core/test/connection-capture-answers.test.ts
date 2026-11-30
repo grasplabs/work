@@ -4,8 +4,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { erasePerson, recallAs } from "../src/brain-next.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { answerCaptureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";

@@ -168,8 +168,6 @@ const workflowNameOf = (planned: string): string => {
 // Where it is: the leaf module, which what this module imports can import.
 export { personalWorkspaceId } from "./personal-workspace.ts";
 
-export { chatAgentId } from "./agent-scope.ts";
-
 /**
  * Most chats one connection follows at once: a page shows one, and a page
  * that watches over and over holds no more than this in the object.

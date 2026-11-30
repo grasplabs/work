@@ -5,9 +5,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
 import { newTeam } from "./admin-teams.ts";
 import {

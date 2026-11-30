@@ -17,7 +17,8 @@ import { z } from "zod";
 
 import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";

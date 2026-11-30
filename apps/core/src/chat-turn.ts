@@ -229,7 +229,6 @@ export const questionSchema = z.strictObject({
       app: z.strictObject({ id: z.string(), name: z.string() }).optional(),
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
       project: z.string().optional(),
-      unfinished: z.literal(true).optional(),
     })
     .optional(),
 });

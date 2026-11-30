@@ -138,6 +138,13 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
+  /**
+   * The agent a chat object of the release before this one still says it
+   * answers as: taken and ignored, so its list row isn't refused while old
+   * and new objects overlap. Goes with the contract step that drops
+   * `chats.agent_id`.
+   */
+  agentId: z.string().optional(),
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),

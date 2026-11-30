@@ -11,7 +11,7 @@ import type {
 import type { Role } from "@grasp-os/shared/roles";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatAgentId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { requestGranted } from "./apps.ts";
 import {
   actingFor,

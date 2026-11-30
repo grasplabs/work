@@ -5,10 +5,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { appKind } from "../src/apps.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { inertOn } from "../src/channels/inert.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { keepMadeInChat } from "../src/drafts.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";

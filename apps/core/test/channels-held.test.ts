@@ -8,6 +8,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   cancelAction,
   confirmAction,
@@ -15,7 +16,7 @@ import {
 } from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";

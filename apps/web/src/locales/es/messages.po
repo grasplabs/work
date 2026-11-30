@@ -20322,6 +20322,10 @@ msgstr "Lo que elegiste"
 msgid "What you get each time"
 msgstr "Lo que recibes cada vez"
 
+#: src/agents/agents-off.tsx
+msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
+msgstr "Lo que configuras aquí es lo que el asistente de Grasp puede hacer en cada chat y en Teams."
+
 #: src/brain/memories-page.tsx
 msgid "What you shared"
 msgstr "Lo que has compartido"

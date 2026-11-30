@@ -2,8 +2,8 @@ import { companyToolClasses } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { readAgent } from "../src/agents.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import {

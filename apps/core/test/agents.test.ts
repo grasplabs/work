@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { readAgent } from "../src/agents.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 
 // The company's agents as core reads them. These start from the ways the
 // move from one unnamed agent to records can fail: a deployment that had

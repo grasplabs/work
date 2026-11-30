@@ -636,6 +636,37 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
   });
 
+  it("refuses a start held under another agent than the chat's, before chats ran as the platform's assistant alone, and starts nothing", async () => {
+    const person = await signedInApi(idp, "user");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const { workflows } = await chatOf(chats, person);
+    const held = await workflows.start(workflow.id, { who: "Ada" }, "kept");
+    // As the release before kept one an agent of the company's asked for.
+    await env.DB.prepare(
+      "UPDATE agent_held_starts SET agent_id = 'agent-claire' WHERE id = ?"
+    )
+      .bind(held.held)
+      .run();
+    const listed = await person.api.heldStarts.list();
+    const shown = listed.find(({ id }) => id === held.held);
+
+    const confirmed = await outcome(
+      person.api.heldStarts.confirm(held.held, shown?.argsHash ?? "")
+    );
+    const kept = await env.DB.prepare(
+      "SELECT decision, start_id AS start FROM agent_held_starts WHERE id = ?"
+    )
+      .bind(held.held)
+      .first();
+
+    expect({ confirmed, kept }).toStrictEqual({
+      confirmed: "permission.context_invalid",
+      kept: { decision: null, start: null },
+    });
+  });
+
   it("runs a confirmed start to its end when its chat's run carries the Brain grant's pin an earlier release wrote", async () => {
     const person = await signedInApi(idp, "user");
     const { workflow, builder } = await workflowFor(person.userId);

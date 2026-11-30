@@ -329,7 +329,7 @@ const instructionsSection = (
     ? null
     : [
         "<instructions>",
-        "What the people who may write them want from you here: the company's, the person's own, the App's they work on and yours. Follow them.",
+        "What the people who may write them want from you here: the company's, the person's own and the App's they work on. Follow them.",
         ...files.map(
           ({ file, text }) =>
             `<file of="${whoseFile(file)}">\n${promptTextOf(text)}\n</file>`

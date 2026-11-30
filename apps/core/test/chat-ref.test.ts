@@ -4,10 +4,10 @@ import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { revokedSince } from "../src/agent-scope.ts";
+import { chatAgentId, revokedSince } from "../src/agent-scope.ts";
 import { keepAudience } from "../src/chat-audiences.ts";
 import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
 import type { chatsWorkedOn } from "../src/drafts.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";

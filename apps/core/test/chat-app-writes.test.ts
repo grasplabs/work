@@ -4,8 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {

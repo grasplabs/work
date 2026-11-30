@@ -294,3 +294,23 @@ describe("Workspace schema", () => {
     });
   });
 });
+
+describe("a chat's row in its person's list", () => {
+  it("keeps what a chat's object of the release before tells of its turn, the agent it names ignored", async () => {
+    const { stub, person } = newWorkspace();
+    const chat = await stub.createChat("Plans", person);
+    const ref = { workspaceId: personalWorkspaceId(person), chatId: chat.id };
+
+    const told = await stub.chatChanged(ref, null, [], {
+      running: true,
+      agentId: "agent-claire",
+    });
+
+    const listed = await stub.chats(person);
+
+    expect({
+      told,
+      listed: listed.map(({ id, running }) => ({ id, running })),
+    }).toStrictEqual({ told: true, listed: [{ id: chat.id, running: true }] });
+  });
+});

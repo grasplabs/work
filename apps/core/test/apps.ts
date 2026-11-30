@@ -11,6 +11,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { defineDraft, writeAppDraft } from "../src/app-review.ts";
 import {
   appKind,
@@ -21,7 +22,6 @@ import {
   findApp,
   latestVersion,
 } from "../src/apps.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { draftOf, filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { publish } from "../src/publish.ts";

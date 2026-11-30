@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { chatAgentId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { mockIdp } from "./idp.ts";
 import {
   openRpc,
