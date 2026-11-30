@@ -6,7 +6,11 @@ import { z } from "zod";
 import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain-next.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
-import { brainVersionRead } from "../src/history-access.ts";
+import {
+  appRead,
+  brainMemoryRead,
+  brainVersionRead,
+} from "../src/history-access.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -17,7 +21,7 @@ import {
   turnEnded,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
-import { requestGranted } from "./apps.ts";
+import { failingDb, requestGranted } from "./apps.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -98,6 +102,36 @@ const readablePin = async (): Promise<string> =>
  */
 const brainAway = async (stub: WorkspaceStub, chatId: string) =>
   await setObjectEnv(chatObjectOf(stub, chatId), { BRAIN_STORE: undefined });
+
+/**
+ * The Brain's binding with each person's own store failing `method`, as
+ * an own store away does, the shared store answering.
+ */
+const ownStoresFailing = (method: string): object =>
+  new Proxy(env.BRAIN_STORE, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name !== "getByName" || typeof value !== "function") {
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      }
+      return (storeName: string): unknown => {
+        const store: unknown = Reflect.apply(value, target, [storeName]);
+        return storeName.startsWith("person:") && typeof store === "object"
+          ? new Proxy(store ?? {}, {
+              get: (own, property): unknown =>
+                property === method
+                  ? async () => {
+                      await Promise.resolve();
+                      throw new Error("The person's own store is away");
+                    }
+                  : Reflect.get(own, property),
+            })
+          : store;
+      };
+    },
+  });
 
 /** The whole of each request the provider got from `from` on, as sent. */
 const sentFrom = (provider: FakeProvider, from = 0): string[] =>
@@ -465,4 +499,73 @@ describe("a check of what the chat read that fails", setUpTime, () => {
       withheld: false,
     });
   });
+
+  // Each reader the check asks that used to answer a failure as "not
+  // readable": a failure now refuses the turn and withholds nothing, and
+  // the same read refusing (a pin nothing answers: no such version,
+  // memory or App) still withholds the run once the reader is back.
+  it.each([
+    {
+      name: "the person's own store, for a version",
+      pin: () =>
+        brainVersionRead({
+          source: { producer: "upload", id: crypto.randomUUID() },
+          version: 1,
+        }),
+      away: { BRAIN_STORE: ownStoresFailing("readableVersions") },
+    },
+    {
+      name: "the person's own store, for a memory",
+      pin: () =>
+        brainMemoryRead({
+          store: "own",
+          memory: crypto.randomUUID(),
+          basis: null,
+        }),
+      away: { BRAIN_STORE: ownStoresFailing("readableMemories") },
+    },
+    {
+      name: "the App a run built",
+      pin: () => appRead("build", crypto.randomUUID()),
+      away: { DB: failingDb(/from "apps"/u) },
+    },
+  ])(
+    "refuses the turn when $name fails, and withholds once it refuses",
+    async (reader) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const suffix = unique();
+      const canary = canaryOf(suffix);
+      const { stub, chat, provider, ask } = await chatOf(
+        userId,
+        reads(suffix),
+        says(`It departs ${canary}.`),
+        says("I can't read that any more.")
+      );
+      await ask("When does the route plan depart?");
+      await unreadable(stub, chat.id, -1, reader.pin());
+      const before = provider.requests.length;
+      const back = await setObjectEnv(chatObjectOf(stub, chat.id), reader.away);
+      let refused: string;
+      try {
+        refused = await outcome(ask("And now?"));
+      } finally {
+        await back();
+      }
+      const whileAway = provider.requests.length - before;
+
+      await ask("And now?");
+      const sent = JSON.stringify(provider.requests.at(-1)?.body);
+      expect({
+        refused,
+        whileAway,
+        canary: sent.includes(canary),
+        withheld: sent.includes(withheldResult),
+      }).toStrictEqual({
+        refused: "agent.history_unchecked",
+        whileAway: 0,
+        canary: false,
+        withheld: true,
+      });
+    }
+  );
 });

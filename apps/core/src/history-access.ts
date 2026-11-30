@@ -29,6 +29,7 @@ import { audienceOf } from "./chat-audiences.ts";
 import { connectionOwnersOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { grantedPermissions } from "./permissions.ts";
+import { refusedOr } from "./refused.ts";
 import {
   readsWithoutGrant,
   sharedFor,
@@ -786,14 +787,12 @@ const readableApps = async (
       if (!granted) {
         return [];
       }
-      try {
-        // Refused as a read would be: no such App, no role, or a shared
-        // App whose sources the person can't read.
+      // Refused as a read would be: no such App, no role, or a shared App
+      // whose sources the person can't read. A failure throws.
+      return await refusedOr(async () => {
         await appFor(env, person, appId, role);
         return [source];
-      } catch {
-        return [];
-      }
+      }, []);
     })
   );
   return readable.flat();

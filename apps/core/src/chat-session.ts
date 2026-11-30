@@ -1549,10 +1549,21 @@ export class ChatSession extends DurableObject<Env> {
   /** The check of the chat's own turn for its person (`turnGuard`). */
   async #guardOf(personId: string): Promise<TurnGuard> {
     const active = await memberRole(this.env.DB, personId);
+    // A person no longer a member reads nothing: every run that read
+    // anything goes unsent, unchecked, and the turn stops for them
+    // (`person_inactive`), which withholds nothing for good.
+    if (active === undefined) {
+      return {
+        withheld: [
+          ...new Set(this.#runs.runSourceRows().map(({ runId }) => runId)),
+        ],
+        sources: this.#runs.sources(),
+        stop: "person_inactive",
+      };
+    }
     return {
       withheld: [...(await this.#withheldRuns())],
       sources: this.#runs.sources(),
-      ...(active === undefined ? { stop: "person_inactive" as const } : {}),
     };
   }
 
