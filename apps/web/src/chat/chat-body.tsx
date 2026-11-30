@@ -18,6 +18,7 @@ import { AgentName, agentModelOf } from "./agent-choice.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import { useOlder } from "./chat-watch.ts";
+import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
@@ -123,6 +124,13 @@ const Loading = () => {
   );
 };
 
+/** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
+const thinkingShownIn = ({ composer, offered, summary }: GlobalChat): boolean =>
+  showsThinking({
+    ...composer,
+    agentModel: agentModelOf(offered?.agents ?? [], summary?.agentId),
+  });
+
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
@@ -218,6 +226,7 @@ export const ChatConversation = ({
             void ask(lastQuestion.text);
           }
         }}
+        thinkingControl={thinkingShownIn(chat)}
         output={view.output}
         partial={view.partial}
         queued={view.queued}

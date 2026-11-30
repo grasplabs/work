@@ -1083,6 +1083,8 @@ interface AnswerContext extends StepContext {
   worked: ReadonlyMap<number, number>;
   /** Asks the last question again: offered under its answer only. */
   onRetry: (() => void) | undefined;
+  /** The box shows how hard the model thinks, to choose a lower level. */
+  thinkingControl: boolean;
   /** Its thinking as a small picture, where it showed one. */
   card: ReactNode;
   /** The way to see its thinking again in the brain, on the brain's own page. */
@@ -1190,16 +1192,19 @@ interface Ending {
 /** Under an answer that did not simply finish: why, and the way on. */
 const AnswerEnding = ({
   ending,
+  thinkingControl,
   retry,
 }: {
   ending: Ending;
+  /** The box shows how hard the model thinks (`AnswerContext.thinkingControl`). */
+  thinkingControl: boolean;
   /** Asks the question again, once a provider is connected. */
   retry: (() => void) | undefined;
 }) => (
   <>
     {ending.cutOff ? (
       <Text as="p" color="muted" size="sm">
-        {ending.thought ? (
+        {ending.thought && thinkingControl ? (
           <Trans>
             The model used up its output limit before it finished. Ask it to
             continue, or choose a lower level under “How hard it thinks”.
@@ -1307,7 +1312,11 @@ const AnswerBody = ({
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
       )}
-      <AnswerEnding ending={ending} retry={context.onRetry} />
+      <AnswerEnding
+        ending={ending}
+        retry={context.onRetry}
+        thinkingControl={context.thinkingControl}
+      />
       {context.sources}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
@@ -1777,6 +1786,7 @@ export const ChatThread = ({
   modelWait = null,
   tools = noTools,
   onRetry,
+  thinkingControl = false,
   compact = false,
   build,
   newLineBefore,
@@ -1819,6 +1829,11 @@ export const ChatThread = ({
   tools?: readonly ChatToolEvent[];
   /** Asks the last question again. */
   onRetry: () => void;
+  /**
+   * Whether the box under it shows how hard the model thinks: a cut-off
+   * answer that thought then says to choose a lower level there.
+   */
+  thinkingControl?: boolean;
   /** In the chat dock: across its width; full screen, a column in the middle. */
   compact?: boolean;
   /**
@@ -1960,6 +1975,7 @@ export const ChatThread = ({
         turn.replies.includes(lastAnswer)
           ? onRetry
           : undefined,
+      thinkingControl,
       card: cardOf(turn),
       again: inBrain && !turn.live ? thinking : undefined,
       build,

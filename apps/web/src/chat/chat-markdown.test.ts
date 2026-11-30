@@ -95,17 +95,6 @@ describe(chatMarkdown, () => {
           answered(6, "", "cancelled"),
           asked(7, "d"),
           answered(8, "", "failed", "model.answer_too_long"),
-          asked(9, "e"),
-          {
-            id: 10,
-            role: "assistant",
-            text: "",
-            code: [],
-            tools: [],
-            reasoning: { text: "Think it through.", ms: 188_000 },
-            end: "cut_off",
-            at,
-          },
         ],
         provenance: none,
         names: new Map(),
@@ -122,9 +111,6 @@ describe(chatMarkdown, () => {
         "**Grasp:**\n\nStopped.",
         "**You:**\n\nd",
         "**Grasp:**\n\nThis model can't give an answer that long. Pick another model, or ask for less.",
-        "**You:**\n\ne",
-        // Its thinking spent the limit: a lower level leaves room.
-        "**Grasp:**\n\nThe model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”.",
       ].join("\n\n")
     );
   });

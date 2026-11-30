@@ -18073,7 +18073,6 @@ msgstr "Het model wilde hier geen antwoord op geven."
 msgid "The model picked in the chat"
 msgstr "Het model dat in de chat is gekozen"
 
-#: src/chat/chat-markdown.ts
 #: src/chat/thread.tsx
 msgid "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
 msgstr "Het model heeft zijn uitvoerlimiet opgebruikt voordat het klaar was. Vraag het om verder te gaan, of kies een lager niveau onder “Hoe grondig het nadenkt”."

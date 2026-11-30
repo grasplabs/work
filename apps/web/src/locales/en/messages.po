@@ -18073,7 +18073,6 @@ msgstr "The model declined to answer this."
 msgid "The model picked in the chat"
 msgstr "The model picked in the chat"
 
-#: src/chat/chat-markdown.ts
 #: src/chat/thread.tsx
 msgid "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
 msgstr "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
