@@ -35,6 +35,7 @@ import type {
   ApprovedFact,
   InterviewApproval,
   InterviewFact,
+  InterviewFeedback,
   InterviewLine,
   InterviewParticipation,
   InterviewProgress,
@@ -1309,7 +1310,7 @@ const lineWords = (line: InterviewLine | undefined): string =>
 /**
  * Whether `progress` records anything of theirs that `held` doesn't: a
  * line, or a line's words, marks or file; a fact's words; a line moved to
- * shared as how their team works; or how they rated it and what they wrote with it. Removing a line,
+ * shared as how their team works; or how they rated it. Removing a line,
  * taking a fact out, erasing it, or moving a line to only counted
  * anonymously records nothing new.
  */
@@ -1321,7 +1322,6 @@ const recordsNew = (
   const facts = new Map((held?.facts ?? []).map((fact) => [fact.id, fact]));
   return (
     (progress.rating !== undefined && progress.rating !== held?.rating) ||
-    (progress.feedback !== undefined && progress.feedback !== held?.feedback) ||
     progress.lines.some(
       (line, at) =>
         line.removed !== true && lineWords(line) !== lineWords(lines[at])
@@ -1375,7 +1375,8 @@ const bringsBack = (
 
 const countsOf = (
   progress: InterviewProgress,
-  kind: InterviewKind
+  kind: InterviewKind,
+  feedback: string | null
 ): InterviewCounts => ({
   state: progress.person,
   phase: progress.phase,
@@ -1388,10 +1389,7 @@ const countsOf = (
   out: takenOut(progress).length,
   confirmed: progress.confirmed,
   rating: progress.rating ?? null,
-  feedback:
-    progress.feedback === undefined || progress.feedback.trim() === ""
-      ? null
-      : progress.feedback,
+  feedback,
   typed: progress.mode === "type",
   interviewer: progress.interviewer ?? null,
 });
@@ -2502,6 +2500,7 @@ export class Onboarding extends DurableObject<Env> {
       closed: dayOf(now) > closes,
       readOnly: this.#pastItsDays(person.id, now),
       progress: this.#forSpeaker(person.id, this.#held(person.id)),
+      feedback: this.#feedbackOf(person.id),
       version: link.version,
       withdrawn: this.#withdrawnAt(person.id) !== null,
       // What the Brain kept of theirs, or of their team's claims, is still
@@ -2788,6 +2787,61 @@ export class Onboarding extends DurableObject<Env> {
     });
     this.ctx.waitUntil(this.#alarmBy(Date.parse(moment)));
     return answered({ at: moment });
+  }
+
+  /**
+   * What they write with their rating, on their own link once they
+   * finished: kept beside their interview (`interviews.feedback`), never in
+   * what the page saves, so a release that doesn't know it still reads
+   * their interview. Empty takes it away. It goes with their interview.
+   */
+  giveFeedback(
+    secretMark: string,
+    account: string,
+    feedback: string,
+    now: string = new Date().toISOString()
+  ): LinkAnswer<InterviewFeedback> {
+    const found = this.#onLink(secretMark, { account }, now, "save");
+    if (!found.ok) {
+      return found;
+    }
+    const { person } = found.value;
+    const taking = this.#participating(person.id);
+    if (taking !== null) {
+      return refused(taking);
+    }
+    const words = feedback.trim() === "" ? null : feedback.trim();
+    // Checked and written in one transaction: only a finished interview
+    // that is still kept takes it.
+    const kept = this.ctx.storage.transactionSync(() => {
+      const [state] = this.#db
+        .select({ completedAt: interviewStates.completedAt })
+        .from(interviewStates)
+        .where(eq(interviewStates.person, person.id))
+        .all();
+      if ((state?.completedAt ?? null) === null) {
+        return false;
+      }
+      return (
+        this.#db
+          .update(interviews)
+          .set({ feedback: words })
+          .where(eq(interviews.person, person.id))
+          .returning({ person: interviews.person })
+          .all().length > 0
+      );
+    });
+    return kept ? answered({ feedback: words }) : refused("interview.invalid");
+  }
+
+  /** What `person` wrote with their rating; null when nothing. */
+  #feedbackOf(person: string): string | null {
+    const [row] = this.#db
+      .select({ feedback: interviews.feedback })
+      .from(interviews)
+      .where(eq(interviews.person, person))
+      .all();
+    return row?.feedback ?? null;
   }
 
   /**
@@ -6961,7 +7015,11 @@ export class Onboarding extends DurableObject<Env> {
     let after = "";
     for (;;) {
       const page = this.#db
-        .select({ person: interviews.person, progress: interviews.progress })
+        .select({
+          person: interviews.person,
+          progress: interviews.progress,
+          feedback: interviews.feedback,
+        })
         .from(interviews)
         .where(gt(interviews.person, after))
         .orderBy(asc(interviews.person))
@@ -6974,7 +7032,11 @@ export class Onboarding extends DurableObject<Env> {
         if (progress.success) {
           countsBy.set(
             row.person,
-            countsOf(progress.data, kinds.get(row.person) ?? "own")
+            countsOf(
+              progress.data,
+              kinds.get(row.person) ?? "own",
+              row.feedback
+            )
           );
         } else {
           log.warn("onboarding.admin_facts.unreadable", { person: row.person });

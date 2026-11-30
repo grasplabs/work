@@ -400,7 +400,8 @@ export const Rating = ({
   value: number | undefined;
   feedback: string | undefined;
   onRate: (rating: number) => void;
-  onFeedback: (feedback: string) => void;
+  /** Sends their words: whether they were kept (when not, the card stays open with them). */
+  onFeedback: (feedback: string) => Promise<boolean>;
   /** The face under the pointer or the keyboard's focus, or none: for what answers it before a press (his orb). */
   onLean?: (rating: number | null) => void;
 }) => {
@@ -432,8 +433,10 @@ export const Rating = ({
     feedback === undefined ? "asking" : "gone"
   );
   const leaving = stage === "leaving";
-  const send = (): void => {
-    onFeedback(draft);
+  const send = async (): Promise<void> => {
+    if (!(await onFeedback(draft))) {
+      return;
+    }
     setWriting(false);
     if (draft.trim() !== "") {
       setStage("thanked");
@@ -563,7 +566,7 @@ export const Rating = ({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                send();
+                void send();
               }}
               {...stylex.props(styles.card)}
             >

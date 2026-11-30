@@ -161,7 +161,8 @@ export const Closed = ({
   rating: number | undefined;
   feedback: string | undefined;
   onRate: (rating: number) => void;
-  onFeedback: (feedback: string) => void;
+  /** Sends their words: whether core kept them. */
+  onFeedback: (feedback: string) => Promise<boolean>;
   onAdd: () => void;
 }) => {
   const { t } = useLingui();

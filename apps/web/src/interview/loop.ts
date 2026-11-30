@@ -493,7 +493,6 @@ const flushEarly = (): void => {
       from: "person",
       text: typed,
       typed: true,
-      at: Date.now(),
     })
   );
   // Told to him as what they typed before his question, never as its answer: "ok ready" was taken
@@ -778,7 +777,7 @@ const keepResting = (): void => {
   liveResting = [];
   for (const sentence of resting) {
     update((progress) =>
-      withSpoken(progress, { from: "person", text: sentence, at: Date.now() })
+      withSpoken(progress, { from: "person", text: sentence })
     );
   }
   if (resting.length > 0) {
@@ -907,11 +906,7 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
     const apart = hisFirst;
     hisFirst = false;
     update((progress) =>
-      withSpoken(
-        progress,
-        { from: "stephen", text: heardText, at: Date.now() },
-        apart
-      )
+      withSpoken(progress, { from: "stephen", text: heardText }, apart)
     );
     if (apart) {
       flushEarly();
@@ -993,9 +988,7 @@ const left = async (quick: boolean): Promise<void> => {
   // His line cut off: kept as far as it came, so he says it again when they come back.
   const cut = hisStretch === null ? "" : hisWords;
   if (session !== null && cut !== "") {
-    update((progress) =>
-      withSpoken(progress, { from: "stephen", text: cut, at: Date.now() })
-    );
+    update((progress) => withSpoken(progress, { from: "stephen", text: cut }));
   }
   hisStretch = null;
   hisWords = "";
@@ -1580,7 +1573,6 @@ export const sendTyped = (text: string): void => {
       from: "person",
       text: typed,
       typed: true,
-      at: Date.now(),
     })
   );
   if (live === null) {

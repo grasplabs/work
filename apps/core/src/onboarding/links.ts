@@ -258,6 +258,15 @@ export const interviewResponse = async (
       done(result);
       return answer(result, requestId, (value) => json(value));
     }
+    case "feedback": {
+      const result = await store.giveFeedback(
+        secretMark,
+        account,
+        body.feedback
+      );
+      done(result);
+      return answer(result, requestId, (value) => json(value));
+    }
     default: {
       return body satisfies never;
     }

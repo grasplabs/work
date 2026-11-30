@@ -250,6 +250,13 @@ export const interviews = sqliteTable("interviews", {
    * what an approval must name to count (`approvals`).
    */
   revisions: text().notNull().default("{}"),
+  /**
+   * What they wrote with their rating, once they finished (the `feedback`
+   * request); null when nothing. Beside `progress`, never in it: a release
+   * that doesn't know it saves `progress` without touching this, and goes
+   * with the row when the interview does.
+   */
+  feedback: text(),
 });
 
 /**
