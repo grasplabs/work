@@ -127,6 +127,7 @@ describe("the catalog", () => {
       ["native", "google", "Google Workspace"],
       ["connector", "linear", "Linear"],
       ["connector", "notion", "Notion"],
+      ["connector", "sentry", "Sentry"],
       ["connector", "sample-tracker", "Sample tracker"],
       ["composio", "hubspot", "HubSpot"],
       ["composio", "linear", "Linear"],
@@ -174,6 +175,7 @@ describe("the catalog", () => {
       ],
       ["linear", null, undefined, "Other"],
       ["notion", null, undefined, "Other"],
+      ["sentry", null, undefined, "Other"],
       ["sample-tracker", null, undefined, "Other"],
       [
         "hubspot",
@@ -206,6 +208,7 @@ describe("the catalog", () => {
       ["google", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
+      ["sentry", "managed"],
       ["sample-tracker", "key"],
       ["hubspot", "managed"],
       ["linear", "key"],
@@ -285,7 +288,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 5]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 6]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -298,7 +301,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 5,
+      entries: 6,
       readPastCap: false,
       readAll: false,
     });

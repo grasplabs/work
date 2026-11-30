@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { prepareBuiltIn } from "../src/connector-providers.ts";
+import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection } from "../src/oauth.ts";
@@ -140,11 +140,17 @@ describe("a built-in connector serving its vendor's MCP server", () => {
   it("is in the catalog by its name, offered to connect with a sign-in at its server", async () => {
     const { entries } = await exports.default.catalog();
     expect(
-      entries.filter(({ id }) => id === "linear" || id === "notion")
+      entries.filter(
+        ({ source, id }) => source === "connector" && id !== "sample-tracker"
+      )
     ).toStrictEqual(
-      ["Linear", "Notion"].map((name) => ({
+      [
+        ["linear", "Linear"],
+        ["notion", "Notion"],
+        ["sentry", "Sentry"],
+      ].map(([id, name]) => ({
         source: "connector",
-        id: name.toLowerCase(),
+        id,
         name,
         categories: [],
         toolCount: null,
@@ -266,6 +272,33 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     }).toStrictEqual({
       added: "connection.connector_built_in",
       asked: 0,
+      rows: [],
+    });
+  });
+
+  it("is refused at every built-in's server, its URL with or without a closing slash, and nothing is sent", async () => {
+    const urls = builtIns().flatMap(({ mcp }) => [
+      mcp.url,
+      mcp.url.endsWith("/") ? mcp.url.slice(0, -1) : `${mcp.url}/`,
+    ]);
+    const added = await Promise.all(
+      urls.map(
+        async (url) =>
+          await outcome(
+            exports.default.addConnector({
+              person: admin(),
+              name: "Again",
+              url,
+              origin: clientOrigin,
+              auth: { kind: "oauth" },
+            })
+          )
+      )
+    );
+    const { results } = await env.DB.prepare("SELECT id FROM connectors").all();
+    expect({ added, sent, rows: results }).toStrictEqual({
+      added: urls.map(() => "connection.connector_built_in"),
+      sent: [],
       rows: [],
     });
   });

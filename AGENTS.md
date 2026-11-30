@@ -27,7 +27,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
 | `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
-| `packages/connectors/*` | Native connectors, each loaded by connect into its own isolate. Linear and Notion use `@grasp-os/sdk/connector` |
+| `packages/connectors/*` | Native connectors, each loaded by connect into its own isolate. The built-ins serving a vendor's own MCP server use `@grasp-os/sdk/connector` |
 | `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod tool definitions, kept until Google Workspace and Microsoft 365 move to `@grasp-os/sdk/connector` |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
 | `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |
