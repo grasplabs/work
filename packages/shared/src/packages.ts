@@ -410,15 +410,24 @@ export const graspLockHash = async ({
  * What an App's code takes of each approved entry it imports, by entry,
  * sorted: the names it imports or re-exports by name, `default`, and `*`
  * where it takes the entry whole (`import * as`, `export *`, `import()`),
- * as no name says what it reads. An entry imported for its side effects
- * alone takes none; one nobody imports isn't listed. The builder builds
- * each entry down to these, as the bundler's tree shaking does for an App
- * bundled whole.
+ * as no name says what it reads, and `entryLoads` where the code imports
+ * it for what it does as it loads. One nobody imports isn't listed. The
+ * builder builds each entry down to these, as the bundler's tree shaking
+ * does for an App bundled whole.
  */
 export type PackageImports = Readonly<Record<string, readonly string[]>>;
 
 /** What `PackageImports` names for a whole entry: every name. */
 export const wholeEntry = "*";
+
+/**
+ * What `PackageImports` holds for an entry the code imports for what it
+ * does as it loads (`import "x"`, `import {} from "x"`, `export {} from
+ * "x"`), whatever names it takes besides: its side effects then run. A
+ * lone surrogate, which no import or export can name, as a module's
+ * names are well-formed Unicode (ECMA-262, IsStringWellFormedUnicode).
+ */
+export const entryLoads = "\uD800";
 
 /**
  * The text of a name an import or export statement takes or gives, as an

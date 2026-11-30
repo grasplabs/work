@@ -1,3 +1,4 @@
+import { entryLoads } from "@grasp-os/shared/packages";
 import { describe, expect, test } from "vite-plus/test";
 
 import { packageImportsOf } from "../src/app/package-imports.ts";
@@ -45,7 +46,7 @@ export const load = async () => await import("zod");
     });
   });
 
-  test("takes nothing of what only types name, and nothing more of an entry imported only for what it does as it loads", () => {
+  test("takes nothing of what only types name, and keeps that an entry is imported for what it does as it loads beside the names taken of it", () => {
     const taken = packageImportsOf(
       [
         [
@@ -55,7 +56,9 @@ import { type Duration, format } from "date-fns";
 import { type ZodType } from "zod";
 export type { Interval } from "date-fns";
 import "lodash";
+import { Missing } from "lodash";
 
+type Lacking = typeof Missing;
 type Loaded = typeof import("date-fns/format");
 
 export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
@@ -65,7 +68,10 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
       entries
     );
 
-    expect(taken).toStrictEqual({ "date-fns": ["format"], lodash: [] });
+    expect(taken).toStrictEqual({
+      "date-fns": ["format"],
+      lodash: ["Missing", entryLoads],
+    });
   });
 
   test("reads a specifier spelt with escapes, the JSX runtime a @jsxImportSource pragma names, and an export {} from as loading its module", () => {
@@ -85,7 +91,7 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
 
     expect(taken).toStrictEqual({
       "date-fns": ["addDays"],
-      lodash: [],
+      lodash: [entryLoads],
       "preact/jsx-runtime": ["*"],
     });
   });

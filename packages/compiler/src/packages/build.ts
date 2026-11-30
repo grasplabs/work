@@ -44,6 +44,7 @@
  * sandbox, or an App's server isolate.
  */
 import {
+  entryLoads,
   entryPackage,
   packageLimits,
   wholeEntry,
@@ -1269,7 +1270,7 @@ const quoted = (text: string): string => JSON.stringify(text);
  */
 const commonJsFacade = (entry: string, names: readonly string[]): string => {
   const named = names.filter(
-    (name) => name !== "default" && name !== wholeEntry
+    (name) => name !== "default" && name !== wholeEntry && name !== entryLoads
   );
   return [
     `const entry = require(${quoted(entry)});`,
@@ -1300,10 +1301,11 @@ const commonJsFacade = (entry: string, names: readonly string[]): string => {
  * of icon sets name thousands). A name the entry surely doesn't export is
  * left out: the compiler refuses an import of it, where the App's code
  * imports it. One that is ambiguous, or that this can't follow for sure,
- * is re-exported from the entry, for the bundler to resolve. Taking no
- * name, it imports the entry for what it does as it loads; taking only
- * names it surely lacks, nothing, so a misspelt name is refused as one
- * rather than read with the whole entry.
+ * is re-exported from the entry, for the bundler to resolve. Where the
+ * App imports the entry for what it does as it loads (`entryLoads`), it
+ * imports it so, whatever else it takes; else, taking only names it
+ * surely lacks, it is empty, so a misspelt name is refused as one rather
+ * than read with the whole entry.
  */
 const moduleFacade = (
   entry: string,
@@ -1315,6 +1317,9 @@ const moduleFacade = (
 ): string => {
   const resolveExport = exportResolver(entry, start, resolve, packages);
   const lines = names.flatMap((name) => {
+    if (name === entryLoads) {
+      return [`import ${quoted(entry)};`];
+    }
     const origin = resolveExport(name);
     if (origin === null) {
       return [];
@@ -1327,9 +1332,6 @@ const moduleFacade = (
         : `export { ${quoted(name)} } from ${quoted(entry)};`,
     ];
   });
-  if (names.length === 0) {
-    return `import ${quoted(entry)};`;
-  }
   return lines.join("\n");
 };
 

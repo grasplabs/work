@@ -1,4 +1,8 @@
-import { moduleExportNameOf, wholeEntry } from "@grasp-os/shared/packages";
+import {
+  entryLoads,
+  moduleExportNameOf,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 
 import { parseProgram } from "../common/oxc-parse.ts";
@@ -47,7 +51,8 @@ const isType = (node: Node, key: "importKind" | "exportKind"): boolean =>
 
 /**
  * What a top-level statement takes of the module it names: its specifier
- * and names, or nothing for a statement that names none, or only types.
+ * and names (none for one that imports it for what it does as it loads),
+ * or nothing for a statement that names none, or only types.
  */
 const statementTakes = (
   statement: Node
@@ -200,8 +205,14 @@ export const packageImportsOf = (
     }
     for (const statement of nodesOf(tree.body)) {
       const takes = statementTakes(statement);
+      // One that takes no name loads the entry, as compiling keeps it
+      // (`import {} from` as `import`): its side effects run, whatever
+      // other statements take of it.
       if (takes !== undefined) {
-        take(takes.specifier, takes.names);
+        take(
+          takes.specifier,
+          takes.names.length === 0 ? [entryLoads] : takes.names
+        );
       }
     }
     const dynamic: string[] = [];

@@ -993,6 +993,64 @@ const shown = deep();`)
     });
   });
 
+  it("run what an entry does as it loads wherever the code imports it so, beside a name it lacks that only a type uses, alone, or beside a name it has", async () => {
+    const page = await chart();
+    const [lacking, alone, beside] = [
+      named("setup-lacking"),
+      named("setup-alone"),
+      named("setup-beside"),
+    ];
+    for (const name of [lacking, alone, beside]) {
+      // oxlint-disable-next-line no-await-in-loop -- one package after another
+      await publish({
+        name,
+        version: "1.0.0",
+        // No `sideEffects`: its code runs as it loads.
+        manifest: { type: "module", main: "index.js", license: "MIT" },
+        files: {
+          "index.js": `globalThis[${JSON.stringify(name)}] = "set up";\nexport const used = () => "used";`,
+        },
+      });
+    }
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import ${JSON.stringify(lacking)};
+import { Missing } from ${JSON.stringify(lacking)};
+import ${JSON.stringify(alone)};
+import ${JSON.stringify(beside)};
+import { used } from ${JSON.stringify(beside)};
+
+export type Lacking = typeof Missing;
+
+export const setUp = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async () => [
+    ...[${[lacking, alone, beside].map((name) => JSON.stringify(name)).join(", ")}].map((name) =>
+      String(Reflect.get(globalThis, name))
+    ),
+    used(),
+  ],
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, lacking, alone, beside]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+
+    const called = await calledAs(fixture.owner, fixture.app, {
+      name: "points.setUp",
+      kind: "query",
+    });
+
+    expect(called).toMatchObject({
+      ok: true,
+      value: ["set up", "set up", "set up", "used"],
+    });
+  });
+
   it("refuse by name what still reads the whole entry past the limits, a barrel with side effects and a CommonJS graph, saying the names can't be traced", async () => {
     const [sided, cjs] = [named("sided"), named("required")];
     const limit = packageLimits.entryModules;
