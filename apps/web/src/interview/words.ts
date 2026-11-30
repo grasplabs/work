@@ -26,6 +26,12 @@ export interface LoopWords {
   backNote: string;
   /** The same, once his first line already asked the open question again. */
   backAskedNote: string;
+  /** His first line once they switched the language on screen mid-interview: in the new one. */
+  languageSwitched: string;
+  /** Told to the agent then: from now on only the new language, whatever the conversation before was in. */
+  languageNote: string;
+  /** Told to the agent once they asked to type from now on, and the conversation went on typed. */
+  typedNote: string;
   /**
    * Told to the agent once the interview's minutes are over, or as it comes back to one left at
    * its end: he sums up now, in the conversation, the one summary there is.
@@ -62,6 +68,11 @@ export const useLoopWords = (locale: Locale): LoopWords => {
       "The time for this interview is up. Finish the point you are on in at most one sentence, then go to the read-back now: sum up what they told you, as you always do at the end, and ask whether it is right. Do not ask any new question.",
     backNote:
       "They paused and just came back. You already asked if they are ready. When they say yes, ask your last open question again in a few words. Do not greet them and do not start over.",
+    languageSwitched: t`Sure, let’s go on in English.`,
+    languageNote:
+      "They just switched the language on screen, and this conversation is in the language they chose now (see the context). From now on speak only that language, even though the conversation before was in another one. Your first line already said you go on in it. Now ask your last open question again in that language, in a few words. Do not greet them again and do not start over.",
+    typedNote:
+      "They asked to type from now on: they now type their answers and read yours. Your first line already asked your last open question again, if there was one. Wait for their answer and go on from there. Do not greet them again, do not start over, and do not ask whether they want to type.",
     backAskedNote:
       "They paused and just came back. Your first line already asked your last open question again. Wait for their answer and go on from there. Do not greet them again and do not start over.",
     dropped: t`The conversation with Stephen was cut off. What you said is kept, and it goes on by itself in a moment.`,

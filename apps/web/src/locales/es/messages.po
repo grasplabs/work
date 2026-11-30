@@ -17359,6 +17359,10 @@ msgstr "Atención al cliente"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Perfecto, pega tu clave y comprobaré que funciona."
 
+#: src/interview/words.ts
+msgid "Sure, let’s go on in English."
+msgstr "Claro, sigamos en español."
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendido"

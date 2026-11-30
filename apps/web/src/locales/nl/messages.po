@@ -17359,6 +17359,10 @@ msgstr "Klantenservice"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Prima, plak je sleutel maar, dan controleer ik of hij werkt."
 
+#: src/interview/words.ts
+msgid "Sure, let’s go on in English."
+msgstr "Prima, we gaan verder in het Nederlands."
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Geschorst"

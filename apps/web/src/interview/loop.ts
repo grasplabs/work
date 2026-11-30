@@ -358,6 +358,11 @@ const openQuestion = (): string | null => {
 
 /** The conversation that opens next is told to sum up at once: it was left once its minutes were over. */
 let sumUpOnJoin = false;
+/**
+ * Why the next conversation opens mid-interview, when it is a switch: the language on screen, or
+ * typing from now on. He goes on at once, in it, without a welcome back.
+ */
+let switching: "language" | "type" | null = null;
 /** Whether he was told the minutes are over, in this conversation: once. */
 let toldTimeUp = false;
 
@@ -376,6 +381,23 @@ const openingFor = (
     // The minutes before this conversation: the agent counts its own on top.
     minutes_used: String(Math.floor(minutes)),
   };
+  const switched = switching;
+  switching = null;
+  if (back && switched === "language") {
+    // The question that was open is in the language before: he says he goes on in the new one,
+    // and asks it again in it himself.
+    return {
+      variables: { opening: told.languageSwitched, ...known },
+      note: told.languageNote,
+    };
+  }
+  if (back && switched === "type") {
+    const open = openQuestion();
+    return {
+      variables: { opening: open ?? told.welcomeBack, ...known },
+      note: told.typedNote,
+    };
+  }
   if (back) {
     // His first line is the agent's own, `{{opening}}`: back, it asks only whether they're ready.
     // Back to one whose minutes were over, he goes straight on to sum it up.
@@ -1272,6 +1294,13 @@ const notOpened = (message: string, again: boolean): void => {
   );
 };
 
+/** What a conversation's handlers do that is only defined further down: set there. */
+const further = {
+  typeFromNow: (): void => {
+    // Set below, once the loop's start and stop are.
+  },
+};
+
 /** What the conversation tells, while it is the one the page is in. */
 const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
   const mine = (): boolean => liveCount === count && on;
@@ -1311,6 +1340,11 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
         rest();
         show("idle", { line: "", said: null, sign: null });
         setNotThem(true);
+      }
+    },
+    typeInstead: () => {
+      if (mine()) {
+        further.typeFromNow();
       }
     },
     stopped: () => {
@@ -1461,10 +1495,16 @@ const converse = async (): Promise<void> => {
   const before = now.lines.filter(({ removed }) => removed !== true);
   sessionFrom = { lines: now.lines.length, facts: now.facts.length };
   hisFirst = true;
+  const event = eventOf(openingEvent(now), standing.locale);
+  // In another language than the last conversation, however the switch came (the page remounts
+  // on a new language): he goes on in it at once.
+  if (event === "language") {
+    switching = "language";
+  }
   const joined = await joinLive(
     {
       action: "open",
-      event: eventOf(openingEvent(now), standing.locale),
+      event,
       ...standing,
       // What a new session doesn't know: the conversation before.
       before: before
@@ -1721,4 +1761,19 @@ export const setLoopWords = (next: LoopWords): void => {
     stopLoop();
     startLoop();
   }
+};
+
+/**
+ * They asked to type from now on (Stephen's `type_instead`): the conversation goes on typed, as
+ * if they had chosen it, without sound, where it stood (Ruben, 2026-11-30).
+ */
+further.typeFromNow = (): void => {
+  if (!on || progressNow().mode === "type") {
+    return;
+  }
+  update((progress) => ({ ...progress, mode: "type" }));
+  setSound(false);
+  switching = "type";
+  stopLoop();
+  startLoop();
 };

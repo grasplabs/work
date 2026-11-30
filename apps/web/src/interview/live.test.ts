@@ -9,7 +9,12 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { joinAgent, notThemFunction, stopFunction } from "./live.ts";
+import {
+  joinAgent,
+  notThemFunction,
+  stopFunction,
+  typeFunction,
+} from "./live.ts";
 import type { LiveHandlers, LiveSegment, StartAgent } from "./live.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
@@ -85,6 +90,9 @@ const joined = async (textOnly = false) => {
     },
     stopped: () => {
       ends.push("stopped");
+    },
+    typeInstead: () => {
+      ends.push("typeInstead");
     },
     failed: () => {
       ends.push("failed");
@@ -324,6 +332,22 @@ describe("the live interview with the ElevenLabs agent", () => {
     );
     await vi.advanceTimersByTimeAsync(4500);
     expect(typed.ends).toStrictEqual(["notThem"]);
+  });
+
+  it("goes on typed once he said so, when they asked to type from now on", async () => {
+    const said = await joined();
+    said.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await said.options.clientTools?.[typeFunction]?.({});
+    said.options.onModeChange?.({ mode: "speaking" });
+    expect(said.ends).toStrictEqual([]);
+    said.options.onModeChange?.({ mode: "listening" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(said.ends).toStrictEqual(["typeInstead"]);
+    // His line never ends as a turn: it goes on typed all the same, a moment later.
+    const quiet = await joined();
+    await quiet.options.clientTools?.[typeFunction]?.({});
+    await vi.advanceTimersByTimeAsync(6500);
+    expect(quiet.ends).toStrictEqual(["typeInstead"]);
   });
 
   it("ends as stopped for now when they said yes to stopping, however the call ends", async () => {

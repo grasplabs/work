@@ -75,6 +75,11 @@ export interface LiveHandlers {
    */
   stopped: () => void;
   /**
+   * They asked to type from now on, and Stephen said he'd go on in writing (`typeFunction`): the
+   * page goes on typed, once his line is said.
+   */
+  typeInstead: () => void;
+  /**
    * It began, but Stephen never said his first line: the provider refused
    * part of it, or said nothing in time. The session is closed already.
    */
@@ -135,6 +140,13 @@ export const notThemFunction = "not_the_person";
  * call ends.
  */
 export const stopFunction = "stop_for_now";
+/**
+ * The agent's client tool for someone who asks to type from now on: it calls it as it says it
+ * goes on in writing, and the page goes on typed once that line is said.
+ */
+export const typeFunction = "type_instead";
+/** However his line goes, how long after the call the page goes on typed, at most, in ms. */
+const typeAtMostMs = 6000;
 /**
  * Their turns that held no words in a row, after which the page ends the
  * conversation as stopped for now: Stephen asking "are you there?" without
@@ -302,6 +314,16 @@ export const joinAgent = async (
    * now. It ends then, and the page says why.
    */
   let ending: "notThem" | "stopped" | null = null;
+  /** They asked to type from now on: once his line is said, the page goes on typed. */
+  let toType: number | undefined;
+  let typeAsked = false;
+  const goTyped = (): void => {
+    window.clearTimeout(toType);
+    if (typeAsked && !closed) {
+      typeAsked = false;
+      on.typeInstead();
+    }
+  };
   let endNotThem: (() => void) | null = null;
   let notThemTimer: number | undefined;
   /** Their turns without words in a row, and when they last said or typed anything. */
@@ -379,6 +401,14 @@ export const joinAgent = async (
           }
           return tookIt;
         },
+        // They want to type from now on: once he said so, the page goes on typed.
+        [typeFunction]: () => {
+          if (!closed && !textOnly && ending === null && !typeAsked) {
+            typeAsked = true;
+            toType = window.setTimeout(goTyped, typeAtMostMs);
+          }
+          return tookIt;
+        },
         // They want to stop for now, and said yes when he asked: his goodbye, then it ends, paused.
         [stopFunction]: () => {
           if (!closed && ending === null) {
@@ -417,6 +447,8 @@ export const joinAgent = async (
           if (!textOnly) {
             on.doing("listening");
           }
+          // He said he goes on in writing: now it does.
+          goTyped();
           // His last line to whoever isn't them is said: if the agent doesn't end it, the page does.
           if (ending !== null) {
             window.clearTimeout(notThemTimer);
