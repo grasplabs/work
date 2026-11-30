@@ -59,9 +59,8 @@ const maxSessionLength = 4096;
 
 /**
  * The answers that say the fields are wrong (threat model LG5). Any other
- * a login gets, a redirect or a page without a session among them, is a
- * vendor that can't sign in for now, which keeps the fields
- * (`LoginAnswer`).
+ * a login gets, a redirect or a page without a session among them, keeps
+ * the fields (`LoginAnswer`).
  */
 const refusedStatuses: ReadonlySet<number> = new Set([400, 401, 403]);
 
@@ -81,9 +80,10 @@ export type LoginAnswer =
   | { refused: true }
   /**
    * No session for now, after `retryAfterSeconds` if it says. `judged`
-   * when the vendor answered the login without one (a 2xx or a 3xx, as
-   * some answer a wrong password); not when it judged nothing (a 429, a
-   * 5xx, any other status, no answer) or the login wasn't sent.
+   * when the vendor answered the login without one, with any status but
+   * a 5xx or a 408 (a 2xx, a 3xx, a 404, a 422, a 429), as some answer a
+   * wrong password or lock an account out; not when it judged nothing (a
+   * 5xx, a 408, no answer) or the login wasn't sent.
    */
   | { refused: false; judged: boolean; retryAfterSeconds?: number };
 
@@ -258,7 +258,10 @@ export const logIn = async (
   if (refusedStatuses.has(response.status)) {
     return { refused: true };
   }
-  const judged = response.status >= 300 && response.status < 400;
+  // Only a server that failed (a 5xx) or gave up waiting (a 408) judged
+  // nothing: any other answer may be how this vendor turns a wrong
+  // password away.
+  const judged = response.status < 500 && response.status !== 408;
   const retryAfterSeconds = retryAfterOf(response);
   return retryAfterSeconds === undefined
     ? { refused: false, judged }

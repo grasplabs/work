@@ -9,7 +9,16 @@ import { z } from "zod";
 
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
-import { auditEvents, outcome, someone } from "./connect.ts";
+import { connectorCredentialFor } from "../src/tokens.ts";
+import { companyLogin } from "./company-network-fake.ts";
+import {
+  agentFor,
+  auditEvents,
+  callAs,
+  connectWith,
+  outcome,
+  someone,
+} from "./connect.ts";
 import {
   sampleCookieHost,
   sampleCookieName,
@@ -60,9 +69,9 @@ interface Vendor {
   /** Every session it answered a login with. */
   issued: string[];
   /** How the login answers instead, when a test says so. */
-  login?: () => Response;
+  login?: () => Response | Promise<Response>;
   /** How the orders answer instead, when a test says so. */
-  orders?: () => Response;
+  orders?: () => Response | Promise<Response>;
   /** How the files host answers instead, when a test says so. */
   files?: () => Response;
   /** What its login's answer says of how long the session lasts. */
@@ -85,7 +94,7 @@ const loginAnswer = async (request: Request): Promise<Response> => {
   const body = await request.text();
   vendor.logins.push(body);
   if (vendor.login !== undefined) {
-    return vendor.login();
+    return await vendor.login();
   }
   const sent = z.object({ password: z.string() }).parse(JSON.parse(body));
   if (sent.password !== vendor.password) {
@@ -104,7 +113,7 @@ const cookieLoginAnswer = async (request: Request): Promise<Response> => {
   const form = new URLSearchParams(await request.text());
   vendor.logins.push(form.toString());
   if (vendor.login !== undefined) {
-    return vendor.login();
+    return await vendor.login();
   }
   if (form.get("secret") !== vendor.password) {
     return json({ message: "Unauthorized" }, 401);
@@ -144,7 +153,7 @@ const internet = fakeInternet(async (request, url) => {
     return json({ message: "Session expired" }, 401);
   }
   if (vendor.orders !== undefined) {
-    return vendor.orders();
+    return await vendor.orders();
   }
   if (request.method === "POST") {
     return json({ id: "order-2", title: "Second" });
@@ -155,27 +164,117 @@ const internet = fakeInternet(async (request, url) => {
 });
 const audit = auditEvents();
 
+type App = "sample-login" | "sample-cookie";
+
+/**
+ * Gives `fields` for the app's shared connection, as an admin does,
+ * reached through the company network at `companyNetwork` if given: a new
+ * connection, or the one holding the account they name, given them anew.
+ * Its ID.
+ */
+const give = async (
+  person: ConnectionPerson,
+  fields: Record<string, string>,
+  {
+    provider = "sample-login",
+    companyNetwork,
+  }: { provider?: App; companyNetwork?: string } = {}
+): Promise<string> => {
+  const { connectionId } = await exports.default.connectWithKey({
+    person,
+    provider,
+    scope: "shared",
+    fields,
+    ...(companyNetwork === undefined ? {} : { companyNetwork }),
+  });
+  return connectionId;
+};
+
 /**
  * Connects the app as a shared connection, as an account of its own (tests
  * share the database), with `given` as its password.
  */
 const connect = async (
   person: ConnectionPerson,
-  provider: "sample-login" | "sample-cookie" = "sample-login",
+  provider: App = "sample-login",
   given = password
 ): Promise<string> => {
   const user = `erp-${crypto.randomUUID()}`;
-  const fields: Record<string, string> =
+  return await give(
+    person,
     provider === "sample-login"
       ? { userName: user, password: given }
-      : { user, secret: given };
-  const { connectionId } = await exports.default.connectWithKey({
-    person,
-    provider,
-    scope: "shared",
-    fields,
+      : { user, secret: given },
+    { provider }
+  );
+};
+
+/** Where each app's orders are, which a call reads. */
+const ordersAt = {
+  "sample-login": { host: sampleLoginApiHost, path: "/api/orders" },
+  "sample-cookie": { host: sampleCookieHost, path: "/session/orders" },
+} as const;
+
+/**
+ * Props for the egress handler as connect sets them for a call of the
+ * app's connection `id` that begins now, to read its orders.
+ */
+const callProps = async (
+  id: string,
+  provider: App = "sample-login"
+): Promise<EgressProps> => {
+  const { host, path } = ordersAt[provider];
+  return {
+    connector: provider,
+    connectionId: id,
+    callId: crypto.randomUUID(),
+    hosts: [host],
+    credentialHosts: [host],
+    routes: [{ method: "GET", host, path }],
+    values: {},
+    expiresAt: Date.now() + 30_000,
+    ...(await connectorCredentialFor(env, id)),
+  };
+};
+
+/** A request of the call `props` are for, to read the app's orders. */
+const readOrders = async (
+  props: EgressProps,
+  provider: App = "sample-login"
+): Promise<Response> => {
+  const { host, path } = ordersAt[provider];
+  return await exports
+    .ConnectorEgress({ props })
+    .fetch(`https://${host}${path}`);
+};
+
+/** The company's system forgets what it got. */
+const resetCompanySystem = async (): Promise<void> => {
+  await env.COMPANY_NETWORK?.fetch(`${companyAddress}/__test/reset`, {
+    method: "POST",
   });
-  return connectionId;
+};
+
+/** What reached the company's system through the company network. */
+const companySent = async () => {
+  const sent = await env.COMPANY_NETWORK?.fetch(
+    `${companyAddress}/__test/sent`
+  );
+  return z
+    .array(
+      z.object({
+        method: z.string(),
+        path: z.string(),
+        headers: z.record(z.string(), z.string()),
+      })
+    )
+    .parse(await sent?.json());
+};
+
+/** Each request's method and path that reached the company's system. */
+const companyRequests = async (): Promise<string[][]> => {
+  const sent = await companySent();
+  return sent.map(({ method, path }) => [method, path]);
 };
 
 const call = async (
@@ -280,6 +379,15 @@ const signInPageAgain = (): Response =>
     status: 302,
     headers: { location: "https://api.sample-login.test/login" },
   });
+
+/** A login answered with `status` and no session. */
+const answered = (status: number) => (): Response =>
+  json({ message: "Wrong user name or password" }, status);
+
+/** A login that gets no answer in time. */
+const timedOut = (): Response => {
+  throw new DOMException("The operation timed out", "TimeoutError");
+};
 
 /** A vendor that can't answer for now, maybe saying for how long. */
 const unavailable = (retryAfter?: string) => (): Response =>
@@ -866,6 +974,27 @@ describe("a connector's sign-in with a call", () => {
     });
   });
 
+  it("SL6: waits ever longer between logins answered any other way without a session, as a wrong password or a lockout may be", async () => {
+    const person = someone("admin");
+    const pauses = async (answer: () => Response): Promise<number[]> => {
+      vendor.login = undefined;
+      const id = await connect(person);
+      vendor.login = answer;
+      return await pausesOf(id, person, { tries: 4, start: 0, refused: false });
+    };
+    const unprocessable = await pauses(answered(422));
+    const notFound = await pauses(answered(404));
+    const locked = await pauses(answered(429));
+    const noSession = await pauses(() => json({ message: "Welcome" }));
+
+    expect({ unprocessable, notFound, locked, noSession }).toStrictEqual({
+      unprocessable: [1, 1, 2, 4],
+      notFound: [1, 1, 2, 4],
+      locked: [1, 1, 2, 4],
+      noSession: [1, 1, 2, 4],
+    });
+  });
+
   it("SL6: after a 401, waits as long as it has been since the last login that worked, up to an hour, between logins answered with no session", async () => {
     const person = someone("admin");
     const id = await connect(person);
@@ -912,6 +1041,8 @@ describe("a connector's sign-in with a call", () => {
     };
     const expired = await pausedFor(unavailable(), false);
     const afterRefusal = await pausedFor(unavailable(), true);
+    const late = await pausedFor(timedOut, false);
+    const gaveUp = await pausedFor(answered(408), false);
     const asked = await pausedFor(unavailable("600"), false);
     const askedTooLong = await pausedFor(unavailable("7200"), false);
     vendor.login = undefined;
@@ -919,42 +1050,42 @@ describe("a connector's sign-in with a call", () => {
     const listed = await outcome(call(id, person, "orders.list"));
 
     expect({
-      minutes: { expired, afterRefusal, asked, askedTooLong },
+      minutes: { expired, afterRefusal, late, gaveUp, asked, askedTooLong },
       listed,
       logins: vendor.logins.length,
     }).toStrictEqual({
-      minutes: { expired: 1, afterRefusal: 1, asked: 10, askedTooLong: 60 },
+      minutes: {
+        expired: 1,
+        afterRefusal: 1,
+        late: 1,
+        gaveUp: 1,
+        asked: 10,
+        askedTooLong: 60,
+      },
       listed: "ok",
-      logins: 6,
+      logins: 8,
     });
   });
 
   it("ends a connection's pause, or its need to sign in again, when an admin gives its password anew", async () => {
     const person = someone("admin");
     const user = `erp-${crypto.randomUUID()}`;
-    const give = async (given: string): Promise<string> => {
-      const { connectionId } = await exports.default.connectWithKey({
-        person,
-        provider: "sample-login",
-        scope: "shared",
-        fields: { userName: user, password: given },
-      });
-      return connectionId;
-    };
-    const id = await give(password);
+    const giveAnew = async (given: string): Promise<string> =>
+      await give(person, { userName: user, password: given });
+    const id = await giveAnew(password);
     vendor.login = signInPageAgain;
     await turnClock(id, { sinceLogin: 5 * 3600, sinceExpiry: 0 });
     const paused = await outcome(call(id, person, "orders.list"));
     vendor.login = undefined;
     vendor.password = "a-new-password";
-    const replaced = await give(vendor.password);
+    const replaced = await giveAnew(vendor.password);
     const afterReplace = await outcome(call(id, person, "orders.list"));
     // Changed at the vendor again: the renewal is refused, and a person
     // gives it once more.
     vendor.password = "a-third-password";
     await expire(id);
     const refused = await outcome(call(id, person, "orders.list"));
-    const reconnected = await give(vendor.password);
+    const reconnected = await giveAnew(vendor.password);
     const afterReconnect = await outcome(call(id, person, "orders.list"));
     const row = await tokenRow(id);
 
@@ -979,17 +1110,8 @@ describe("a connector's sign-in with a call", () => {
 
   it("SL1: sends a call's request with no session once its connection was connected again elsewhere, or disconnected, since the call began", async () => {
     const person = someone("admin");
-    const user = `erp-${crypto.randomUUID()}`;
-    const give = async (): Promise<string> => {
-      const { connectionId } = await exports.default.connectWithKey({
-        person,
-        provider: "sample-login",
-        scope: "shared",
-        fields: { userName: user, password },
-      });
-      return connectionId;
-    };
-    const id = await give();
+    const fields = { userName: `erp-${crypto.randomUUID()}`, password };
+    const id = await give(person, fields);
     const [first = ""] = vendor.issued;
     const connected = await tokenRow(id);
     const generation = connected?.generation ?? 0;
@@ -1015,22 +1137,15 @@ describe("a connector's sign-in with a call", () => {
       expiresAt: Date.now() + 30_000,
       ...(companyNetwork === undefined ? {} : { companyNetwork }),
     });
-    const companySent = async (): Promise<string> => {
-      const route = env.COMPANY_NETWORK;
-      const sent = await route?.fetch(`${companyAddress}/__test/sent`);
-      return (await sent?.text()) ?? "";
-    };
-    await env.COMPANY_NETWORK?.fetch(`${companyAddress}/__test/reset`, {
-      method: "POST",
-    });
+    await resetCompanySystem();
     // Connected again to this system, on the public internet: a new session.
-    await give();
+    await give(person, fields);
     const [, second = ""] = vendor.issued;
     internet.sent.length = 0;
     const moved = await exports
       .ConnectorEgress({ props: props(companyAddress) })
       .fetch(`https://${sampleLoginApiHost}/api/orders`);
-    const reachedCompany = await companySent();
+    const reachedCompany = JSON.stringify(await companySent());
     // A call that began before its connection was disconnected.
     const reconnected = await tokenRow(id);
     const current = reconnected?.generation ?? 0;
@@ -1063,6 +1178,169 @@ describe("a connector's sign-in with a call", () => {
       company: false,
       internet: [],
       logins: 2,
+    });
+  });
+
+  it("SL1: sends a session only where it was logged in, when the fields are given anew for elsewhere while a call waits on another's login", async () => {
+    const person = someone("admin");
+    vendor.password = companyLogin.secret;
+    await resetCompanySystem();
+    const id = await give(person, companyLogin, {
+      provider: "sample-cookie",
+      companyNetwork: companyAddress,
+    });
+    await expire(id);
+    // Another call holds the lease, logging in at the company's system.
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ refreshUntil: new Date(Date.now() + 10_000) })
+      .where(eq(connectionTokens.connectionId, id));
+    // While this call waits on it, an admin gives the fields anew, for
+    // the system on the public internet.
+    vi.spyOn(scheduler, "wait").mockImplementationOnce(async () => {
+      await give(person, companyLogin, { provider: "sample-cookie" });
+    });
+    const listed = await outcome(
+      callAs(
+        agentFor(person.userId),
+        {
+          connectionId: id,
+          action: "orders.list",
+          input: {},
+          idempotencyKey: crypto.randomUUID(),
+        },
+        {},
+        // In this test's own context, where its spy on the wait runs.
+        connectWith({})
+      )
+    );
+
+    expect({
+      listed,
+      company: await companyRequests(),
+      sessions: sentSessions(),
+      issued: vendor.issued.length,
+    }).toStrictEqual({
+      listed: "ok",
+      company: [["POST", "/session/login"]],
+      sessions: vendor.issued,
+      issued: 1,
+    });
+  });
+
+  it("keeps nothing of a login made with the fields an admin gave anew meanwhile, and the call goes with the new fields' session", async () => {
+    const person = someone("admin");
+    const meanwhile = async (oldLogin: () => Response) => {
+      vendor.password = password;
+      vendor.login = undefined;
+      const fields = { userName: `erp-${crypto.randomUUID()}`, password };
+      const id = await give(person, fields);
+      await expire(id);
+      vendor.login = async () => {
+        vendor.login = undefined;
+        vendor.password = "a-new-password";
+        await give(person, { ...fields, password: vendor.password });
+        return oldLogin();
+      };
+      internet.sent.length = 0;
+      const listed = await outcome(call(id, person, "orders.list"));
+      const row = await tokenRow(id);
+      return {
+        listed,
+        sessions: sentSessions().map((session) =>
+          session === vendor.issued.at(-1) ? "new" : session
+        ),
+        status: await statusOf(id),
+        pausedUntil: row?.pausedUntil ?? null,
+      };
+    };
+    const kept = {
+      listed: "ok",
+      sessions: ["new"],
+      status: "active",
+      pausedUntil: null,
+    };
+
+    expect({
+      session: await meanwhile(() =>
+        json({ token: "old-fields-session", expires_in: 3600 })
+      ),
+      noSession: await meanwhile(signInPageAgain),
+      refused: await meanwhile(answered(401)),
+    }).toStrictEqual({ session: kept, noSession: kept, refused: kept });
+  });
+
+  it("SL1: hands a read the vendor's 401, and logs in for it no more, when the fields were given anew for elsewhere while it was out", async () => {
+    const person = someone("admin");
+    vendor.password = companyLogin.secret;
+    await resetCompanySystem();
+    const id = await give(person, companyLogin, { provider: "sample-cookie" });
+    const props = await callProps(id, "sample-cookie");
+    vendor.orders = async () => {
+      vendor.orders = undefined;
+      await give(person, companyLogin, {
+        provider: "sample-cookie",
+        companyNetwork: companyAddress,
+      });
+      return json({ message: "Session expired" }, 401);
+    };
+    const read = await readOrders(props, "sample-cookie");
+
+    expect({
+      read: [read.status, read.headers.get(egressHeader)],
+      sessions: sentSessions(),
+      company: await companyRequests(),
+      logins: vendor.logins.length,
+    }).toStrictEqual({
+      read: [401, null],
+      sessions: vendor.issued,
+      company: [["POST", "/session/login"]],
+      logins: 1,
+    });
+  });
+
+  it("SL5: sends a call's request with the session its fields given anew logged in for, its own while the connection is paused, and none once it needs signing in again", async () => {
+    const person = someone("admin");
+    const fields = { userName: `erp-${crypto.randomUUID()}`, password };
+    const id = await give(person, fields);
+    const props = await callProps(id);
+    const pause = async (until: Date | null): Promise<void> => {
+      await drizzle(env.DB)
+        .update(connectionTokens)
+        .set({ pausedUntil: until })
+        .where(eq(connectionTokens.connectionId, id));
+    };
+    // A vendor's 429 on another call paused the connection.
+    await pause(new Date(Date.now() + 60_000));
+    const paused = await readOrders(props);
+    await pause(null);
+    // The password changed at the vendor, which signed the session out,
+    // and an admin gave the new one.
+    vendor.password = "a-new-password";
+    vendor.sessions.clear();
+    await give(person, { ...fields, password: vendor.password });
+    const replaced = await readOrders(props);
+    // Changed again: the next login is refused, and the connection needs
+    // a person to give it.
+    vendor.password = "a-third-password";
+    await expire(id);
+    const refused = await outcome(call(id, person, "orders.list"));
+    const stopped = await readOrders(props);
+
+    expect({
+      paused: paused.status,
+      replaced: replaced.status,
+      refused,
+      stopped: [stopped.status, stopped.headers.get(egressHeader)],
+      sessions: sentSessions(),
+      issued: vendor.issued.length,
+    }).toStrictEqual({
+      paused: 200,
+      replaced: 200,
+      refused: "connect.connection_inactive",
+      stopped: [403, "refused"],
+      sessions: vendor.issued,
+      issued: 2,
     });
   });
 

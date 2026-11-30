@@ -449,8 +449,10 @@ const reachedHost = (
  * refuses (a 401) is logged in for again, and a read (GET or HEAD) sent
  * again with the new one, once. A write isn't: it may have done
  * something before it was refused (threat model LG9), so it gets the
- * 401, and the next request goes with the new session. `refused`, and
- * nothing is sent, once the connection stopped or moved (`SessionFor`).
+ * 401, and the next request goes with the new session. Where there is no
+ * new session for this call (`sessionAfterRefusal`), a read gets the 401
+ * too. `refused`, and nothing is sent, once the connection stopped or
+ * moved before the request was sent (`sessionSince`).
  */
 const sentWithSession = async (
   env: Env,
@@ -484,10 +486,6 @@ const sentWithSession = async (
     used.generation,
     route
   );
-  if (renewed === "refused") {
-    await response.body?.cancel();
-    return renewed;
-  }
   if (renewed === undefined || !(method === "GET" || method === "HEAD")) {
     return response;
   }

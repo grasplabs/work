@@ -638,6 +638,40 @@ const secondsUntil = (until: Date, now: number): number =>
   Math.max(Math.ceil((until.getTime() - now) / 1000), 1);
 
 /**
+ * Pauses connection `connectionId` as `pauseFor` does, only while its
+ * tokens' row is the one `where` names: the seconds the pause in force
+ * has left, and whether that row was gone (`lost`), and nothing paused.
+ */
+const pauseWhere = async (
+  db: D1Database,
+  connectionId: string,
+  where: SQL,
+  asked: number
+): Promise<{ seconds: number; lost: boolean }> => {
+  const seconds = Math.min(Math.ceil(asked), maxRetryAfterSeconds);
+  const now = Date.now();
+  try {
+    const [row] = await drizzle(db)
+      .update(connectionTokens)
+      .set({
+        pausedUntil: sql`max(coalesce(${connectionTokens.pausedUntil}, 0), ${now + seconds * 1000})`,
+      })
+      .where(where)
+      .returning({ pausedUntil: connectionTokens.pausedUntil });
+    return {
+      seconds: row?.pausedUntil ? secondsUntil(row.pausedUntil, now) : seconds,
+      lost: row === undefined,
+    };
+  } catch (error) {
+    log.error("connection.pause_failed", {
+      connection: connectionId,
+      ...errorFields(error),
+    });
+    return { seconds, lost: false };
+  }
+};
+
+/**
  * Pauses connection `connectionId` for `seconds` from now, for every
  * caller: each call that reads its credential before then is refused as
  * `connect.rate_limited`, and never reaches its vendor. A longer pause
@@ -656,24 +690,13 @@ export const pauseFor = async (
   if (asked <= 0) {
     return 0;
   }
-  const seconds = Math.min(Math.ceil(asked), maxRetryAfterSeconds);
-  const now = Date.now();
-  try {
-    const [row] = await drizzle(db)
-      .update(connectionTokens)
-      .set({
-        pausedUntil: sql`max(coalesce(${connectionTokens.pausedUntil}, 0), ${now + seconds * 1000})`,
-      })
-      .where(eq(connectionTokens.connectionId, connectionId))
-      .returning({ pausedUntil: connectionTokens.pausedUntil });
-    return row?.pausedUntil ? secondsUntil(row.pausedUntil, now) : seconds;
-  } catch (error) {
-    log.error("connection.pause_failed", {
-      connection: connectionId,
-      ...errorFields(error),
-    });
-    return seconds;
-  }
+  const { seconds } = await pauseWhere(
+    db,
+    connectionId,
+    eq(connectionTokens.connectionId, connectionId),
+    asked
+  );
+  return seconds;
 };
 
 /**
@@ -866,7 +889,7 @@ export interface SessionCredential {
  * it in again, or was connected again to another address or host since
  * the call began, whose session never goes to this call's.
  */
-export type SessionFor = SessionCredential | undefined | "refused";
+type SessionFor = SessionCredential | undefined | "refused";
 
 /** Whether `route` is `to`: the same address, and the same hosts. */
 const sameRoute = (route: SessionRoute, to: SessionRoute): boolean => {
@@ -939,20 +962,18 @@ const workedUntil = (row: TokenRow, now: number): number => {
  * connection for a person to give its fields again, and its fields go, so
  * nothing logs in with them again. One answered without a session pauses
  * the connection, so no call logs in until then, and keeps the fields: a
- * minute where the vendor judged nothing (a 5xx, a 429, no answer); where
+ * minute where the vendor judged nothing (a 5xx, a 408, no answer); where
  * it judged the fields and gave no session, as long as it has been since
  * the session was last known to work (`workedUntil`), a minute to an hour;
- * as long as the vendor asked, either way, if that is longer. A call whose
- * connection was connected again elsewhere since (`route` isn't the row's)
- * makes no login: it gets the row's session, which it refuses. `undefined`
- * when it lost to a change meanwhile. The lease is let go whatever goes
- * wrong.
+ * as long as the vendor asked, either way, if that is longer. Each of
+ * those only while `row` is still stored: fields given anew meanwhile are
+ * never marked or paused for a login made with the old. `undefined` when
+ * it lost to a change meanwhile. The lease is let go whatever goes wrong.
  */
 const logInUnderLease = async (
   { env, vault, provider }: LoginContext,
   row: TokenRow,
-  reason: "expired" | "refused",
-  route?: SessionRoute
+  reason: "expired" | "refused"
 ): Promise<Session | undefined> => {
   try {
     // A session refused this soon after its login wasn't refused for
@@ -965,14 +986,6 @@ const logInUnderLease = async (
       });
     }
     const stored = await openLogin(vault, row);
-    if (route !== undefined && !sameRoute(routeOf(stored), route)) {
-      await releaseLease(env.DB, row);
-      return {
-        session: stored.session,
-        generation: row.generation,
-        route: routeOf(stored),
-      };
-    }
     const { login, companyNetwork, hosts = {} } = stored;
     const answer = await provider.logIn(
       login,
@@ -987,11 +1000,12 @@ const logInUnderLease = async (
         throw connectErrors.create("connect.connection_inactive");
       }
       // A wrong password the vendor doesn't answer as refused (a page, a
-      // redirect) keeps the fields, so each such try waits as long again
-      // as the session has been gone, a minute to an hour: the tries thin
-      // out, to one an hour at most, and don't lock the account at the
-      // vendor. One the vendor judged nothing of (a 5xx, a blip) waits a
-      // minute: it can't lock an account, and it passes.
+      // redirect, a 422, a lockout's 429) keeps the fields, so each such
+      // try waits as long again as the session has been gone, a minute to
+      // an hour: the tries thin out, to one an hour at most, and don't
+      // lock the account at the vendor. One the vendor judged nothing of
+      // (a 5xx, a timeout) waits a minute: it can't lock an account, and
+      // it passes.
       const now = Date.now();
       const backoff = answer.judged
         ? Math.min(
@@ -1002,13 +1016,17 @@ const logInUnderLease = async (
             loginBackoffSeconds.max
           )
         : loginBackoffSeconds.min;
-      const seconds = await pauseFor(
+      const paused = await pauseWhere(
         env.DB,
         row.connectionId,
+        unchanged(row),
         Math.max(answer.retryAfterSeconds ?? 0, backoff)
       );
+      if (paused.lost) {
+        return undefined;
+      }
       throw connectErrors.create("connect.rate_limited", {
-        retryAfterSeconds: seconds,
+        retryAfterSeconds: paused.seconds,
       });
     }
     const current = sql`${unchanged(row)} AND ${notDisconnected(row)}`;
@@ -1071,16 +1089,16 @@ const freshSession = async (
  * logged in for. A session refused again by a call that got the new one
  * is answered with the same, never logged in for again by that call
  * (threat model LG5, LG9). `undefined` when there is none: the
- * connection needs its fields again, is paused or stopped. `refused` when
- * the connection was connected again to another address or host than
- * the call's `route`: no login is made for the call, and no session goes.
+ * connection needs its fields again, is paused or stopped, or was
+ * connected again to another address or host than the call's `route`,
+ * whose session never goes to this call's.
  */
 export const sessionAfterRefusal = async (
   env: Env,
   connectionId: string,
   generation: number,
   route: SessionRoute
-): Promise<SessionFor> => {
+): Promise<SessionCredential | undefined> => {
   try {
     const active = await activeConnection(env, connectionId);
     const { provider, vault } = active;
@@ -1091,11 +1109,10 @@ export const sessionAfterRefusal = async (
     const renewed = await leased(env.DB, connectionId, provider.connector, {
       done: (row) => row.generation !== generation,
       read: async (row) => await sessionOf(vault, row),
-      renew: async (row) =>
-        await logInUnderLease(context, row, "refused", route),
+      renew: async (row) => await logInUnderLease(context, row, "refused"),
     });
     if (!sameRoute(renewed.route, route)) {
-      return "refused";
+      return undefined;
     }
     return {
       credential: {
@@ -1129,19 +1146,11 @@ export const sessionSince = async (
   generation: number,
   route: SessionRoute
 ): Promise<SessionFor> => {
-  let active: Active;
   try {
-    active = await activeConnection(env, connectionId);
-  } catch (error) {
-    return connectErrors.codeOf(error) === "connect.connection_inactive"
-      ? "refused"
-      : undefined;
-  }
-  const { provider, row, vault } = active;
-  if (provider.kind !== "login" || row.generation === generation) {
-    return undefined;
-  }
-  try {
+    const { provider, row, vault } = await activeConnection(env, connectionId);
+    if (provider.kind !== "login" || row.generation === generation) {
+      return undefined;
+    }
     const now = await sessionOf(vault, row);
     if (!sameRoute(now.route, route)) {
       return "refused";
@@ -1153,8 +1162,10 @@ export const sessionSince = async (
       },
       generation: now.generation,
     };
-  } catch {
-    return undefined;
+  } catch (error) {
+    return connectErrors.codeOf(error) === "connect.connection_inactive"
+      ? "refused"
+      : undefined;
   }
 };
 
@@ -1222,13 +1233,20 @@ export const connectorCredentialFor = async (
     if (!("login" in tokens)) {
       throw connectErrors.create("connect.connection_inactive");
     }
-    const { session, generation } = isFresh(row, Date.now())
-      ? { session: tokens.session, generation: row.generation }
+    // The session and its route, of the one row it was read from: a
+    // renewal may come back with a row the fields were given anew to,
+    // for another address, since `tokens` was read.
+    const { session, generation, route } = isFresh(row, Date.now())
+      ? {
+          session: tokens.session,
+          generation: row.generation,
+          route: routeOf(tokens),
+        }
       : await freshSession({ env, vault, provider }, connectionId);
     return {
       credential: { ...provider.credential(session), secret: session },
-      connectionHosts,
-      companyNetwork: tokens.companyNetwork,
+      connectionHosts: route.connectionHosts,
+      companyNetwork: route.companyNetwork,
       session: generation,
     };
   }
