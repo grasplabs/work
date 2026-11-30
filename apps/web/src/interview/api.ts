@@ -60,6 +60,7 @@ const sessionSchema = z.object({
   closed: z.boolean(),
   readOnly: z.boolean(),
   progress: interviewProgressSchema.nullable(),
+  feedback: z.string().nullable(),
   version: z.int().min(0),
   withdrawn: z.boolean(),
   removing: z.boolean(),
@@ -345,6 +346,20 @@ export const remindLater = async (
     interviewApiPath,
     { action: "later", secret, at } satisfies InterviewRequest,
     laterSchema
+  );
+
+/** What core keeps of what they wrote with their rating. */
+const feedbackSchema = z.object({ feedback: z.string().nullable() });
+
+/** What they write with their rating, kept beside their interview; empty takes it away. */
+export const giveFeedback = async (
+  secret: string,
+  feedback: string
+): Promise<z.output<typeof feedbackSchema> | Refused> =>
+  await posted(
+    interviewApiPath,
+    { action: "feedback", secret, feedback } satisfies InterviewRequest,
+    feedbackSchema
   );
 
 /** They withdraw: nothing of their interview is used from now on. */

@@ -1,6 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { OnboardingView, RosterInput } from "@grasp-os/shared/onboarding";
 import { onboardingPeopleMax, rosterSchema } from "@grasp-os/shared/onboarding";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -160,6 +161,49 @@ describe("the admin's onboarding", () => {
     }
   });
 
+  it("keeps a team's other leads through a list saved by a release from before them, counting only those still beside its lead", async () => {
+    const store = env.ONBOARDING.getByName(`co-leads-${crypto.randomUUID()}`);
+    const inSales = (id: string) => ({
+      ...person(id, "sales"),
+      title: "",
+      away: false,
+    });
+    await store.saveRoster(
+      {
+        teams: [
+          {
+            id: "sales",
+            name: "Sales",
+            lead: "lea",
+            coLeads: ["sam", "sid"],
+            does: "",
+            off: false,
+          },
+          { id: "ops", name: "Ops", lead: null, does: "", off: false },
+        ],
+        people: ["lea", "sam", "sid"].map(inSales),
+      },
+      { type: "system" }
+    );
+    // The release before co-leads saves the list as it did: every team
+    // deleted and inserted again under its id, without them. Sid moved to
+    // Ops on that list.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM teams");
+      state.storage.sql.exec(
+        "INSERT INTO teams (id, position, name, lead, does, off, minted) VALUES ('sales', 0, 'Sales', 'lea', '', 0, 1), ('ops', 1, 'Ops', NULL, '', 0, 1)"
+      );
+      state.storage.sql.exec("UPDATE people SET team = 'ops' WHERE id = 'sid'");
+    });
+    const view = await store.view();
+    expect(
+      view.roster?.teams.map(({ id, lead, coLeads }) => ({ id, lead, coLeads }))
+    ).toStrictEqual([
+      { id: "sales", lead: "lea", coLeads: ["sam"] },
+      { id: "ops", lead: null, coLeads: [] },
+    ]);
+  });
+
   it("refuses a plan that starts in the past, or runs longer than six weeks", async () => {
     const { api } = await signedInApi(idp, "admin");
     await api.onboarding.saveRoster(await teamsMade(roster));
@@ -214,12 +258,12 @@ describe("the admin's numbers", () => {
     return store;
   };
 
-  it("are shown for a team once five were asked, never for one with fewer, and never with a name", async () => {
+  it("are shown for every team that takes part, however few were asked, and never with a name", async () => {
     const store = await storeWithLinksOut();
     const { progress } = await store.view();
     expect(progress?.teams).toStrictEqual([
       expect.objectContaining({ id: "support", talked: 3, asked: 5 }),
-      expect.objectContaining({ id: "ops", talked: null, asked: null }),
+      expect.objectContaining({ id: "ops", talked: 1, asked: 1 }),
     ]);
     expect(JSON.stringify(progress)).not.toContain(sentinel);
   });
@@ -293,8 +337,8 @@ describe("the admin's numbers", () => {
     const { progress } = await store.view();
     expect(progress?.teams[1]).toMatchObject({
       id: "ops",
-      talked: null,
-      asked: null,
+      talked: 1,
+      asked: 1,
     });
   });
 

@@ -1484,6 +1484,49 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
+  it("keeps what they write with their rating beside their interview: only once finished, through a save without it, and gone with the interview", async () => {
+    const { ids, store, secrets, me } = await running();
+    const give = async (feedback: string) =>
+      await post({ action: "feedback", secret: secrets.oli, feedback }, me);
+    await opened(secrets.oli, me);
+    await takePart(secrets.oli, me);
+    await save(secrets.oli, me, 0);
+    const early = await give("Too early");
+    await save(secrets.oli, me, 1, {
+      ...progress(),
+      person: "completed",
+      rating: 4,
+    });
+    const given = await give(`  ${sentinel}  `);
+    // A save after it, as the release before saves: the interview alone.
+    const resaved = await save(secrets.oli, me, 2, {
+      ...progress(),
+      person: "completed",
+      rating: 5,
+    });
+    const read = await opened(secrets.oli, me);
+    const { interviews } = await store.adminFacts();
+    const admin = interviews.find(({ person }) => person === ids.oli);
+    await remove(secrets.oli, me);
+    const left = await storeText();
+    expect({
+      early: await codeOf(early),
+      given: await given.json(),
+      resaved: resaved.status,
+      read: [read.feedback, read.progress?.rating],
+      admin: admin?.feedback,
+      // Deleting takes it, with everything else they said.
+      left: left.includes(sentinel),
+    }).toStrictEqual({
+      early: "interview.invalid",
+      given: { feedback: sentinel },
+      resaved: 200,
+      read: [sentinel, 5],
+      admin: sentinel,
+      left: false,
+    });
+  });
+
   it("asks again before anything new once the interview is deleted: taking part goes with it", async () => {
     const { secrets, me } = await running();
     await opened(secrets.oli, me);

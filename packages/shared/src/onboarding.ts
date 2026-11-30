@@ -53,22 +53,20 @@ export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // The onboarding's store (core's onboarding/store.ts): one per deployment.
 // Its admin gives it the people and the plan, and reads back numbers per
-// team, never anyone's words and never who did or did not talk. Grasp's
-// staff pause the interviews and mark the agreements in place.
+// team, never anyone's words. Who took part may be seen (Nick, 30 Nov
+// 2026); what they said stays behind the rules below. Grasp's staff pause
+// the interviews and mark the agreements in place.
 
 /** The most people and teams one onboarding takes. */
 export const onboardingPeopleMax = 2000;
 export const onboardingTeamsMax = 120;
 
-/** Teams smaller than this show the company no numbers of their own. */
-export const minTeamShown = 5;
-
 /**
- * Fewer than this many who talked show as none known: the admin controls
- * the list, so made-up people could fill a team to five asked, and one or
- * two who talked would stand out.
+ * The fewest people anything shown of what was said stands for: an
+ * opinion, a team's claim, a week of what the Brain learned. Never a
+ * limit on seeing who took part.
  */
-export const minTalkedShown = 3;
+export const minTeamShown = 5;
 
 /**
  * A team's links go out once its lead has talked; after this many working
@@ -287,18 +285,17 @@ export const agreementsSchema = z.strictObject({
 });
 export type Agreements = z.output<typeof agreementsSchema>;
 
-/** One team as the company's admin sees it: how many talked, never who. */
+/** One team as the company's admin sees it: how many were asked and talked. */
 export interface TeamProgress {
   id: string;
   name: string;
   people: number;
   off: boolean;
-  /** Whether the lead has talked: the company knows its own leads. */
+  /** Whether the lead has talked. */
   leadTalked: boolean;
   /**
    * How many talked, and how many were asked, as of the start of today:
-   * `null` for a team under {@link minTeamShown}, and `talked` also
-   * while under {@link minTalkedShown}.
+   * `null` for a team that doesn't take part (`off`).
    */
   talked: number | null;
   asked: number | null;
@@ -307,7 +304,7 @@ export interface TeamProgress {
 /** Where the interviews stand, as the company's admin may see it. */
 export interface OnboardingProgress {
   teams: TeamProgress[];
-  /** The teams of five or more together, and the leads apart. */
+  /** The teams that take part together, and the leads apart. */
   talked: number;
   asked: number;
   leadsTalked: number;
@@ -611,8 +608,6 @@ export const onboardingErrors = defineErrorFamily({
     "That team got your reminder today already. You can remind it again tomorrow.",
   "onboarding.nobody_to_nudge":
     "Nobody in that team is waiting for a reminder: nobody was asked yet, or everyone has finished.",
-  "onboarding.team_too_small":
-    "A team shows its numbers, and takes a reminder, only once five people in it were asked.",
   "onboarding.no_address":
     "That person has no email address now to send it to.",
   "onboarding.reminder_not_owed":

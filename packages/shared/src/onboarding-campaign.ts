@@ -6,10 +6,9 @@ import { rosterPersonSchema, rosterTeamSchema } from "./onboarding.ts";
 // The campaign, as the company's admin reads it while the interviews run
 // (core's `onboarding.campaign`): how the days stand, each team in numbers,
 // what needs the admin, and how much Grasp knows against its go. Numbers
-// only, and never more of anyone than the admin's own view tells
-// (`OnboardingView.progress`, `LinkToSend`): a team's numbers show by the
-// same rules (`minTeamShown`, `minTalkedShown`), as of the start of today,
-// and nothing anyone said is in it.
+// only, as the admin's own view tells them (`OnboardingView.progress`,
+// `LinkToSend`), as of the start of today, and nothing anyone said is in
+// it.
 
 /** A team's or a person's id, as the staff list has them. */
 const idSchema = rosterPersonSchema.shape.id;
@@ -22,24 +21,23 @@ export const campaignTeamSchema = z.strictObject({
   led: z.boolean(),
   /** Whether one of its leads has talked, as `TeamProgress.leadTalked`. */
   leadTalked: z.boolean(),
-  /** How many were asked, its leads apart; null for a team under `minTeamShown`. */
-  asked: z.int().min(0).nullable(),
+  /** How many were asked, its leads apart. */
+  asked: z.int().min(0),
   /**
    * How many of those talked, how many started and haven't finished, and
-   * how many haven't started: null with `asked`, and while fewer than
-   * `minTalkedShown` talked, as each of the three would give that away.
+   * how many haven't started.
    */
-  talked: z.int().min(0).nullable(),
-  inProgress: z.int().min(0).nullable(),
-  notStarted: z.int().min(0).nullable(),
+  talked: z.int().min(0),
+  inProgress: z.int().min(0),
+  notStarted: z.int().min(0),
   /**
-   * How many finished on each day of the plan, from its first: null with
-   * `talked`. A day from today on counts nothing yet.
+   * How many finished on each day of the plan, from its first. A day from
+   * today on counts nothing yet.
    */
-  byDay: z.array(z.int().min(0)).nullable(),
+  byDay: z.array(z.int().min(0)),
   /**
    * Nobody in it has started, `remindAfterWorkingDays` working days after
-   * it was asked: only for a team whose numbers show.
+   * it was asked.
    */
   quiet: z.boolean(),
 });
@@ -81,8 +79,8 @@ export const campaignSchema = z.strictObject({
   /** Today, as core counts days (UTC): the numbers are of its start. */
   today: z.iso.date(),
   /**
-   * Everyone the admin may count, as `OnboardingProgress`: the teams whose
-   * numbers show together, and the teams with a lead apart.
+   * Everyone counted, as `OnboardingProgress`: the teams that take part
+   * together, and the teams with a lead apart.
    */
   asked: z.int().min(0),
   talked: z.int().min(0),

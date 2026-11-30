@@ -3,12 +3,7 @@ import {
   addWorkingDays,
   dayOf,
 } from "@grasp-os/shared/admin/org-record";
-import {
-  leadsOfTeam,
-  leadWaitWorkingDays,
-  minTalkedShown,
-  minTeamShown,
-} from "@grasp-os/shared/onboarding";
+import { leadsOfTeam, leadWaitWorkingDays } from "@grasp-os/shared/onboarding";
 import type {
   Agreements,
   OnboardingProgress,
@@ -222,14 +217,11 @@ export const leadsTalked = (
 
 /**
  * Where the interviews stand, as the company's admin may see it: how many
- * were asked and how many talked, never who. The counts are tallies that
- * only grow, kept by the team someone was in when their link went out, so
- * editing the roster afterwards (someone marked away, moved, removed)
- * moves no number. They count only what happened before today, so they
- * move once a day and two looks can't tell who just talked. A team shows
- * its numbers only once `minTeamShown` people in it were asked, and how
- * many talked only once `minTalkedShown` did: the admin controls the list,
- * so made-up people could fill a team up to five asked.
+ * were asked and how many talked, per team that takes part. The counts are
+ * tallies that only grow, kept by the team someone was in when their link
+ * went out, so editing the roster afterwards (someone marked away, moved,
+ * removed) moves no number. They count only what happened before today,
+ * so they move once a day.
  */
 export const progressOf = (
   roster: Roster,
@@ -252,15 +244,14 @@ export const progressOf = (
   const leadDone = leadsTalked(roster, interviews, now);
   const teams = roster.teams.map((team): TeamProgress => {
     const { asked, talked } = tally(team.id);
-    const shown = !team.off && asked >= minTeamShown;
     return {
       id: team.id,
       name: team.name,
       people: roster.people.filter((person) => person.team === team.id).length,
       off: team.off,
       leadTalked: leadDone.has(team.id),
-      talked: shown && talked >= minTalkedShown ? talked : null,
-      asked: shown ? asked : null,
+      talked: team.off ? null : talked,
+      asked: team.off ? null : asked,
     };
   });
   const taking = roster.teams.filter((team) => !team.off && team.lead !== null);

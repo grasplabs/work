@@ -52,8 +52,8 @@ import type { Took } from "./store.ts";
 //   it belongs to, signed in (interview-caller.ts), while it may be saved
 //   (the store's `speechOnLink`), or an admin signed in. A request from another site is refused, as no other
 //   site may spend an admin's voice.
-// - Tell the company who talked, and when: a line on a link is said by
-//   the system, never in anyone's name, as the interview's turns are; the
+// - Tell the company what was said: a line on a link is said by the
+//   system, never in anyone's name, as the interview's turns are; the
 //   onboarding's own count, which only staff read, has it by purpose.
 // - Run up the bill: a line is at most `maxSpeechChars`; a line said
 //   before is answered from the cache, for nothing (speech-cache.ts); each

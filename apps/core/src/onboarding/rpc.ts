@@ -134,7 +134,6 @@ import { summaryOf } from "./summary.ts";
 const nudgeRefusals = {
   no_team: "onboarding.no_team",
   not_now: "onboarding.not_now",
-  too_small: "onboarding.team_too_small",
   nudged_today: "onboarding.nudged_today",
   nobody: "onboarding.nobody_to_nudge",
 } as const;

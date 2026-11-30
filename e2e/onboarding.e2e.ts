@@ -703,20 +703,20 @@ test("while Stephen talks to the team, the admin sees the numbers, no team under
   const figure = (label: string) =>
     page.locator('[data-slot="stat"]').filter({ hasText: label });
   await expect(figure("team leads talked")).toContainText("2 of 3");
-  await expect(figure("colleagues talked")).toContainText("5");
+  await expect(figure("colleagues talked")).toContainText("8");
   await expect(
     page.getByText(
       "Service has been quiet so far. A short message from Lisa, their lead, usually helps. I’ll remind everyone once myself."
     )
   ).toBeVisible();
 
-  // Team by team: numbers for Sales, too few for Service, none for Ops,
-  // each row its name and count, then whether its lead talked.
+  // Team by team: numbers for every team, however small,
+  // each row its name and count.
   await page.getByRole("button", { name: "By team" }).click();
   const panel = page.getByRole("dialog");
   await expect(panel).toContainText(/Sales\D*5 of 6/u);
-  await expect(panel).toContainText("ServiceFewer than 3 of 5Lead not yet");
-  await expect(panel).toContainText("OpsUnder 5Lead talked");
+  await expect(panel).toContainText("Service0 of 5 talked");
+  await expect(panel).toContainText("Ops3 of 3 talked");
   await page.keyboard.press("Escape");
 
   // Everyone's link is out by now: Lea's and the others' after three working days.
