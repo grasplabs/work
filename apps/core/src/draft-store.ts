@@ -203,6 +203,10 @@ const erasedKey = "draft.erased";
 /** Whether `key` is where a store keeps that it was erased (`erase`). */
 export const isDraftErasure = (key: string): boolean => key === erasedKey;
 
+/** Whether the store in `storage` was erased (`erase`): nothing is written for it again. */
+export const draftErased = (storage: DurableObjectStorage): boolean =>
+  storage.kv.get(erasedKey) === true;
+
 /** How often `#follow` reads the draft again after a change meanwhile. */
 const followTries = 3;
 

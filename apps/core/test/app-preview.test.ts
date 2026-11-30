@@ -1004,7 +1004,7 @@ const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
 
 /** R2 as `withHeldHead` holds it. */
 interface HeldHead {
-  /** Holds the first `head` from now of a key put during the test. */
+  /** Holds the first `head` of a key put since. */
   readonly arm: () => void;
   /** Answers once a `head` of `key` since `arm` was answered. */
   readonly answered: (key: string) => Promise<void>;
@@ -1025,12 +1025,10 @@ const until = async (done: () => boolean): Promise<void> => {
 };
 
 /**
- * Runs `test` with R2's puts noted from its start, its `head`s from
- * `arm`, and the first `head` after `arm` of a key put during the test
- * held until `release`: a look whether a frame staged during the test
- * still is, whether it was staged before `arm` or after. In every isolate
- * of the test's runtime, the preview object's included; released and put
- * back however it ends.
+ * Runs `test` with R2's `head`s noted, and the first of a key put since
+ * `arm` held until `release`: a look whether a frame just staged still
+ * is. In every isolate of the test's runtime, the preview object's
+ * included; released and put back however it ends.
  */
 const withHeldHead = async <T>(
   test: (r2: HeldHead) => Promise<T>
@@ -1051,13 +1049,15 @@ const withHeldHead = async <T>(
             key,
             ...rest,
           ]);
-          put.add(key);
+          if (state.armed) {
+            put.add(key);
+          }
           return done;
         };
       }
       if (property === "head") {
         return async (key: string): Promise<unknown> => {
-          if (state.armed && put.has(key) && !state.reached) {
+          if (put.has(key) && !state.reached) {
             state.reached = true;
             while (!state.released) {
               // oxlint-disable-next-line no-await-in-loop -- one look after the other
@@ -1605,8 +1605,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         await withHeldHead(async (r2) => {
           // The write, its own build of the draft (the App's object's, its
           // gate, which the write waits for) held at the inspection of its
-          // server code; its pages' frame staged beside it, before or
-          // after the arm below.
+          // server code.
           const writing = writeDraftNow(builder, app, {
             "src/routes/index.tsx": deskSaying("Newest"),
             "server/notes.ts": resealedNotes(),
@@ -1621,8 +1620,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           await preview.reports(0, 0);
           sandbox.release();
           // Once that build ends, the pass the join asked for finds the
-          // draft built, and looks whether its frame is staged: the
-          // packages change as it looks.
+          // draft built, and looks
+          // whether its frame is staged: the packages change as it looks.
           await r2.reached();
           const told = preview.prepare({ packages: true });
           await preview.reports(0, 0);

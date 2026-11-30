@@ -13,10 +13,13 @@ import {
 
 // What a pages build keeps of each of its files, so the next build of
 // files that changed only in part reuses it (spec 19.2, GRA-958): each
-// module's transform. Core keeps them in its one cache, as it keeps whole
-// builds, served only under core's MAC (core's build-cache.ts), and hands
-// them to the next build; the compiler uses one only under the key it works out itself
-// from what the record stands for, and checks everything else again.
+// module's transform, and each file's lint (`lintKey`). Core keeps them
+// in the App's own object, which only core writes, the set the latest
+// build used, under the toolchain that made them (core's app-gate.ts), so
+// a release that changes the compiler, the kit or the lint's rules finds
+// none and builds everything again; and hands them to the next build. The
+// compiler uses one only under the key it works out itself from what the
+// record stands for, and checks everything else again.
 //
 // - A module's transform (oxc's React Compiler, types stripped, imports
 //   pointed at flat names) and the classes it writes is a function of its path and source, the
@@ -26,9 +29,10 @@ import {
 // - The type check reads every file each build, in an isolate of its own
 //   (checker.ts): tsrs keeps no program between checks, and checks a whole
 //   App in about the time a kept check would save. The CSS is built again
-//   from every module's candidates, its classes checked again against the
-//   kit (classes.ts), and the lint runs over every file: "incremental"
-//   never skips a gate.
+//   from every module's candidates, and its classes checked again against
+//   the kit (classes.ts): "incremental" never skips a gate. A file's lint
+//   is a function of its path and source under one toolchain: kept, it is
+//   the same lint.
 
 /**
  * Part of every key: a change to what a record holds or means, or to how

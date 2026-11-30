@@ -196,10 +196,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   // What an App's gate made of its draft, in the App's object
   // (app-gate.ts): erased with the App, never with a person.
-  "appBuilds.build_records": {
+  "draftStore.build_records": {
     company: "drafts of Apps and workflows they wrote",
   },
-  "appBuilds.gate_results": {
+  "draftStore.gate_results": {
     company: "drafts of Apps and workflows they wrote",
   },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },

@@ -837,7 +837,11 @@ export class AppPreview extends DurableObject<Env> {
       if (verdict !== undefined) {
         return verdict;
       }
-      if (draft.revision > revision) {
+      // Passed over before it built; one still building answers for itself.
+      if (
+        draft.revision > revision &&
+        (waited || this.#building?.revision !== revision)
+      ) {
         const { revision: newer, updatedBy } = this.#store().storedMeta();
         return {
           revision,

@@ -4,7 +4,6 @@ import { is } from "drizzle-orm";
 import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 
-import * as appBuilds from "../src/db/app-builds/schema.ts";
 import * as auditLog from "../src/db/audit-log/schema.ts";
 import * as chat from "../src/db/chat/schema.ts";
 import * as core from "../src/db/core/schema.ts";
@@ -29,7 +28,6 @@ import {
 // `brain`); a person's own store has the same tables and is erased whole
 // (person-erasure-inventory.ts).
 const schemas = {
-  appBuilds,
   core,
   workspace,
   chat,

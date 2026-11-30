@@ -1,8 +1,9 @@
 /**
  * A draft's own SQLite, in the object of the App or workflow it drafts
  * (draft-store.ts): its revision, its checkpoints, their contents, and
- * the version it is over. Migrates itself on first wake-up after a
- * release.
+ * the version it is over; and, for an App's draft, what its gate built of
+ * it (app-gate.ts), which a workflow's draft leaves empty. Migrates itself
+ * on first wake-up after a release.
  */
 import {
   index,
@@ -11,6 +12,8 @@ import {
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
+
+import type { GateBuilds } from "../../app-gate.ts";
 
 /**
  * The draft, one row: the version it is over, its revision, its newest
@@ -129,3 +132,29 @@ export const baseFiles = sqliteTable("base_files", {
 });
 
 export { auditOutbox } from "../object-outbox.ts";
+
+/**
+ * What the toolchain made of one module (the compiler's increments.ts) or
+ * one file's lint, as JSON, under the key the compiler works out for it:
+ * exactly the set the latest gate used, replaced at each gate, each
+ * under the toolchain that made it (app-gate.ts `storedKey`).
+ */
+export const buildRecords = sqliteTable("build_records", {
+  key: text().primaryKey(),
+  kind: text({ enum: ["module", "lint"] }).notNull(),
+  text: text().notNull(),
+});
+
+/**
+ * The gate's verdict of the draft at one revision over one base, by one
+ * toolchain (`sealedBy`): every build's findings. Only the newest is
+ * kept; a verdict the gate couldn't reach (a build that couldn't run) is
+ * never kept.
+ */
+export const gateResults = sqliteTable("gate_results", {
+  revision: integer().primaryKey(),
+  base: integer(),
+  toolchain: text().notNull(),
+  outcome: text({ enum: ["passed", "refused"] }).notNull(),
+  builds: text({ mode: "json" }).$type<GateBuilds>().notNull(),
+});

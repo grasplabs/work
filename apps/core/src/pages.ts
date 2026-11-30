@@ -302,7 +302,7 @@ export const requestKeyPart = async ({
  * unsampled, so every check run is counted. Kept nowhere: whoever asked
  * keeps it as it keeps the build (`typeChecked`, app-gate.ts).
  */
-export const checkerRun = async (
+const checkerRun = async (
   runner: PlatformRunner,
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way. */

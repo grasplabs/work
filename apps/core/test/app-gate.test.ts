@@ -238,6 +238,7 @@ describe("an App's gate", { timeout: 180_000 }, () => {
       BUILD_WAIT_MS: "50",
     });
     const builds = countingBuilds();
+    const from = builds.mark();
     const written = await withSandbox(
       { hold: "inspection" },
       async (sandbox) => {
@@ -262,19 +263,18 @@ describe("an App's gate", { timeout: 180_000 }, () => {
         }
       }
     );
-    const from = builds.mark();
     const build = await agentOf(builder);
     const checked = await build.check(app);
 
     expect({
       written: written.gate,
       checked: checked.passed,
-      // The build the write started, carried on and looked up: not again.
-      again: builds.since(from).previewCompiles,
+      // The build the write started, carried on and looked up: built once.
+      compiles: builds.since(from).previewCompiles,
     }).toStrictEqual({
       written: { revision: read.revision + 1, outcome: "pending" },
       checked: true,
-      again: 0,
+      compiles: 1,
     });
   });
 
