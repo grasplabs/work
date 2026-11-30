@@ -952,6 +952,8 @@ export const createApp = async (
     draftGeneration: 0,
     draftFromRevision: null,
     draftMadeLiveBy: null,
+    draftErasedAt: null,
+    draftEraseTriedAt: null,
   };
   const app = toApp(row);
   const db = drizzle(env.DB);

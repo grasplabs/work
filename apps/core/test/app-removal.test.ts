@@ -1,4 +1,6 @@
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,6 +10,8 @@ import { updateApp } from "../src/app-settings.ts";
 import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores.ts";
+import { eraseOwedDrafts } from "../src/draft-erasures.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { requestPermission } from "../src/permissions.ts";
 import { published } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -301,6 +305,10 @@ describe("removing an App", slow, () => {
       ),
       // Its version's picture goes with it.
       pictures: [picturesBefore, await pictures()],
+      draftErased: await rowCount(
+        "SELECT count(*) AS n FROM apps WHERE id = ? AND draft_erased_at IS NOT NULL",
+        app
+      ),
     }).toStrictEqual({
       removed: [app],
       get: "app.not_found",
@@ -312,6 +320,69 @@ describe("removing an App", slow, () => {
       store: 1,
       keyed: 1,
       pictures: [1, 0],
+      draftErased: 1,
+    });
+  });
+
+  it("erases its draft in its object, by the clock when that failed as it was removed", async () => {
+    const owner = await personApi("builder");
+    const { id: app } = await owner.api.apps.create({
+      name: `Desk ${unique()}`,
+    });
+    await published(app);
+    const subject = { kind: "app", id: app } as const;
+    const { revision } = await owner.api.drafts.get(subject);
+    await owner.api.drafts.write(subject, revision, { "notes.md": "Secret\n" });
+    await owner.api.apps.archive(app);
+    // Its object out of reach as the App goes.
+    const failing: Env = {
+      ...env,
+      APP_PREVIEWS: new Proxy(env.APP_PREVIEWS, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          if (name === "getByName" && typeof value === "function") {
+            return (key: string): unknown =>
+              new Proxy(Reflect.apply(value, target, [key]), {
+                get: (stub, called): unknown =>
+                  called === "discard"
+                    ? async () => {
+                        await Promise.resolve();
+                        throw new Error("Network connection lost.");
+                      }
+                    : Reflect.get(stub, called),
+              });
+          }
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+    const kept = async () =>
+      await runInDurableObject(
+        appPreview(env, appIdSchema.parse(app)),
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM checkpoints")
+            .one().n
+      );
+    const erased = async () =>
+      await rowCount(
+        "SELECT count(*) AS n FROM apps WHERE id = ? AND draft_erased_at IS NOT NULL",
+        app
+      );
+
+    await removeApp(failing, acting(owner, "builder"), app);
+    const owed = { kept: await kept(), erased: await erased() };
+    await eraseOwedDrafts(env);
+
+    expect({
+      owed,
+      after: { kept: await kept(), erased: await erased() },
+    }).toStrictEqual({
+      owed: { kept: 1, erased: 0 },
+      after: { kept: 0, erased: 1 },
     });
   });
 
