@@ -221,6 +221,15 @@ export interface TypeCheckRequest {
    * import it, as TypeScript reads a project's dependencies.
    */
   readonly unreported?: readonly string[];
+  /**
+   * For a check whose state the next check of the same request starts
+   * from (an incremental one, tsc's `.tsbuildinfo`): the state the last
+   * check left, if there is one. Without it, the check is whole and leaves
+   * its state; with one that doesn't stand for this check (another
+   * toolchain's, options' or files', or none at all), tsc checks whole as
+   * well. Absent, the check keeps nothing.
+   */
+  readonly incremental?: { readonly state?: Uint8Array };
 }
 
 const encoder = new TextEncoder();
@@ -299,6 +308,20 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
       flattened(next, indent + 1)
     ),
   ].join("");
+
+/**
+ * Where an incremental check's state is (tsc's `tsBuildInfoFile`): beside
+ * the check's tsconfig, where no App file can be (`checkedFile`).
+ */
+const statePath = "/tsconfig.tsbuildinfo";
+
+/** `more` after `bytes`, one array. */
+const joined = (bytes: Uint8Array, more: Uint8Array): Uint8Array => {
+  const all = new Uint8Array(bytes.length + more.length);
+  all.set(bytes);
+  all.set(more, bytes.length);
+  return all;
+};
 
 /** What tsrs is run with: lazy declaration parsing alone (see above). */
 export const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
@@ -631,6 +654,8 @@ export const diagnosticsOfRun = (
 /** What one type check found, and what it took. */
 export interface TypeCheckRun {
   readonly diagnostics: Diagnostic[];
+  /** An incremental check's state, for the next (`TypeCheckRequest.incremental`): as tsc wrote it, or as it was given when tsc found nothing to write. */
+  readonly state?: Uint8Array;
   /** How many files it read: the App's, the kit's it reached, its tsconfig. */
   readonly files: number;
   /** tsrs's peak WebAssembly memory, in bytes, its 4 MiB shadow stack included (tsrs-wasm/build.sh): at most `checkMemoryCeiling`. */
@@ -648,7 +673,7 @@ export interface TypeCheckRun {
 export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
-  { files, options, allowed, unreported }: TypeCheckRequest
+  { files, options, allowed, unreported, incremental }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
@@ -687,6 +712,9 @@ export const typeCheck = (
   for (const [path, bytes] of Object.entries(files)) {
     memory[`/${path}`] = bytes;
   }
+  if (incremental?.state !== undefined) {
+    memory[statePath] = incremental.state;
+  }
   memory["/tsconfig.json"] = JSON.stringify({
     compilerOptions: {
       ...options,
@@ -703,6 +731,9 @@ export const typeCheck = (
         (path) =>
           path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
       ),
+      ...(incremental === undefined
+        ? {}
+        : { incremental: true, tsBuildInfoFile: statePath }),
     },
     files: app
       .filter((path) => !typesOnly.has(path))
@@ -712,6 +743,7 @@ export const typeCheck = (
   const decoder = new TextDecoder();
   const host = checkFileSystem(kit, root, memory);
   const read = new Set<string>();
+  let state: Uint8Array | undefined;
   const { exitCode, reply, memoryBytes } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
@@ -722,6 +754,18 @@ export const typeCheck = (
         read.add(normalized(path));
         return bytes;
       },
+      // The state as tsc writes it, copied out of tsrs's memory, which
+      // goes with its instance.
+      writeFile: (path, data, append) => {
+        if (normalized(path) !== statePath) {
+          host.writeFile(path, data, append);
+          return;
+        }
+        state =
+          append && state !== undefined
+            ? joined(state, data)
+            : new Uint8Array(data);
+      },
     },
     {
       env: tsrsEnvironment,
@@ -730,6 +774,9 @@ export const typeCheck = (
       },
     }
   );
+  // Only a run tsc ended leaves a state, as it wrote it; one that wrote
+  // none found every file as the state it was given has it, which stands.
+  const next = exitCode <= 2 ? (state ?? incremental?.state) : undefined;
   return {
     diagnostics: diagnosticsOfRun(
       { exitCode, reply, stderr: errors.join(""), memoryBytes },
@@ -737,5 +784,6 @@ export const typeCheck = (
     ),
     files: read.size,
     memoryBytes,
+    ...(next === undefined ? {} : { state: next }),
   };
 };

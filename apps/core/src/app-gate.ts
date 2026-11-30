@@ -25,7 +25,11 @@ import { appKind } from "./apps.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { countStages, timedStage } from "./build-stages.ts";
 import migrations from "./db/draft-store/migrations/migrations.js";
-import { buildRecords, gateResults } from "./db/draft-store/schema.ts";
+import {
+  buildRecords,
+  checkStates,
+  gateResults,
+} from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import {
   inspectDraft,
@@ -41,7 +45,7 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { latestApproval } from "./packages/approvals.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
-import type { BuiltPage, PreviewRecords } from "./pages.ts";
+import type { BuiltPage, CheckState, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
 import { stagedPreview } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
@@ -61,9 +65,12 @@ import { draftServerBuild, savedBuild } from "./save-builds.ts";
 // What it made is kept in the App's object, beside the draft, and
 // nowhere else: each module's transform and each file's lint, exactly the
 // set the latest gate used, so the next gate compiles and lints only what
-// changed; and its verdict of the draft's newest revision it built, which
-// the write that made it, the turn's check and publishing look up rather
-// than build again. A verdict the gate couldn't reach (a build that
+// changed; the state its pages' type check left, so the next checks
+// only what a change reaches (incremental, tsc's `.tsbuildinfo`); and its
+// verdict of the draft's newest revision it built, which the write that
+// made it, the turn's check and publishing look up rather than build
+// again. Publishing's production build checks whole, keeping nothing. A
+// verdict the gate couldn't reach (a build that
 // couldn't run, or didn't answer in time) is never kept: the next to ask
 // builds again. Only core's code writes an object's storage, so nothing
 // kept here carries a MAC.
@@ -220,12 +227,64 @@ export class GateStore {
     this.#db = drizzle(ctx.storage);
   }
 
-  /** Its module records as a draft's pages build reuses and keeps them (pages.ts). */
-  previewRecords(): PreviewRecords {
+  /**
+   * Its module records as a draft's pages build reuses and keeps them, and
+   * its type checks' states, of the draft over `base` (pages.ts).
+   */
+  previewRecords(base: number): PreviewRecords {
     return {
       reused: (keys) => this.records("module", keys),
       keep: (keys, made) => {
         this.keep("module", made, keys);
+      },
+      checkState: (check) => this.checkState(check, base),
+    };
+  }
+
+  /**
+   * The state of type check `check` (`pages`) of the draft over `base`, as
+   * the next check of the same request starts from it: the one row of
+   * `check`, only when it was left by this toolchain (`compilerVersion`),
+   * over `base`, by a request of the same options (`request`, their
+   * digest), so any other is no state, and the check is whole. Kept only
+   * as a check ran to its conclusion, in place of the row before; a check
+   * that didn't leaves none, so the next is whole (a state tsc can't read
+   * never comes back). Nothing is kept once the draft was erased.
+   */
+  checkState(check: string, base: number): CheckState {
+    return {
+      read: (request) => {
+        const row = this.#db
+          .select()
+          .from(checkStates)
+          .where(eq(checkStates.check, check))
+          .get();
+        return row !== undefined &&
+          row.base === base &&
+          row.toolchain === compilerVersion &&
+          row.request === request
+          ? row.state
+          : undefined;
+      },
+      keep: (request, state) => {
+        this.#ctx.storage.transactionSync(() => {
+          if (draftErased(this.#ctx.storage)) {
+            return;
+          }
+          if (state === undefined) {
+            this.#db
+              .delete(checkStates)
+              .where(eq(checkStates.check, check))
+              .run();
+            return;
+          }
+          const row = { base, toolchain: compilerVersion, request, state };
+          this.#db
+            .insert(checkStates)
+            .values({ check, ...row })
+            .onConflictDoUpdate({ target: checkStates.check, set: row })
+            .run();
+        });
       },
     };
   }
@@ -369,6 +428,7 @@ export class GateStore {
     this.#ctx.storage.transactionSync(() => {
       this.#db.delete(buildRecords).run();
       this.#db.delete(gateResults).run();
+      this.#db.delete(checkStates).run();
     });
   }
 }
@@ -590,7 +650,7 @@ const gatePages = async (
       env,
       app,
       withReferences,
-      store.previewRecords()
+      store.previewRecords(source.version)
     );
     const { built } = compiled;
     // Stopped at a bound: unfinished (`savedBuild`), built again next time.

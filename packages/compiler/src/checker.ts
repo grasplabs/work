@@ -39,6 +39,9 @@ const requestSchema = z.strictObject({
   options: z.record(z.string(), z.unknown()),
   allowed: z.array(z.string()).optional(),
   unreported: z.array(z.string()).optional(),
+  incremental: z
+    .strictObject({ state: z.instanceof(Uint8Array).optional() })
+    .optional(),
 });
 
 /** What a check answers: its run, and whether it was this isolate's first. */

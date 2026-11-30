@@ -22,11 +22,14 @@ import {
   kitTypesOf,
   pageTarget,
   tsrsEnvironment,
+  typeCheck,
+  typeCheckRequest,
 } from "./src/type-check.ts";
 import type {
   CompilerOptions,
   KitTypes,
   KitTypesIndex,
+  TypeCheckRequest,
 } from "./src/type-check.ts";
 import { tsrsWasmModule } from "./tsrs-wasm/wasm.ts";
 
@@ -287,6 +290,143 @@ const checked = (
   return { exitCode, diagnostics: parseReply(reply) };
 };
 
+/** A pages check of `files`, every module of the kit resolved by name. */
+const pagesRequest = (files: Record<string, string>): TypeCheckRequest =>
+  typeCheckRequest(files, {
+    options: pageTarget(new Set()).options,
+    mapped: new Set(),
+  });
+
+/** A page of `area` that names the App's shared module, its data model and its references. */
+const notePage = (
+  area: string
+): string => `import type { Doc } from "@server/_generated/dataModel";
+import type { NoteList } from "@server/_generated/api";
+import { formatSize } from "../lib/format";
+
+const first = (notes: NoteList): Doc<"notes"> | undefined => notes[0];
+
+function Notes${area}({ notes }: { notes: NoteList }) {
+  const note = first(notes);
+  const size: string = formatSize(note?.size ?? 0);
+  return <p>{note?.title} {size}</p>;
+}
+
+export const Page${area.toUpperCase()} = () => <Notes${area} notes={[]} />;
+`;
+
+/**
+ * An App's pages, as a pages check gets them: a shared module most pages
+ * import, the host's data model and references, a page with errors over
+ * types the App augments, and pages that import one another.
+ */
+const notesApp: Record<string, string> = {
+  ".grasp/dataModel.ts": `export type TableNames = "notes";
+export type Doc<T extends TableNames> = { notes: { _id: string; title: string; size: number } }[T];
+`,
+  "server/_generated/api.ts": `import type { Doc } from "../../.grasp/dataModel.ts";
+export type NoteList = Doc<"notes">[];
+`,
+  "src/lib/format.ts": `export const formatSize = (size: number): string => \`\${size} KB\`;
+`,
+  "src/augment.ts": augmented,
+  "src/routes/mistaken.tsx": mistaken,
+  ...Object.fromEntries(
+    ["a", "b", "c", "d"].map((area) => [
+      `src/routes/${area}.tsx`,
+      notePage(area),
+    ])
+  ),
+};
+
+/**
+ * Each step of an App's pages, in order, with how many diagnostics a
+ * whole check of them finds (12 of the page with errors, and the edit's
+ * own): every kind of edit an incremental check must find what a whole
+ * one finds after.
+ */
+const incrementalSteps = (): [string, Record<string, string>, number][] => {
+  const steps: [string, Record<string, string>, number][] = [];
+  const step = (
+    name: string,
+    errors: number,
+    edit: (files: Record<string, string>) => Record<string, string>
+  ) => {
+    const before = steps.at(-1)?.[1] ?? notesApp;
+    steps.push([name, edit({ ...before }), errors]);
+  };
+  step("first", 12, (files) => files);
+  step("nothing changed", 12, (files) => files);
+  step("a leaf page's body", 13, (files) => ({
+    ...files,
+    "src/routes/a.tsx": (files["src/routes/a.tsx"] ?? "").replace(
+      "const size: string",
+      "const size: number"
+    ),
+  }));
+  step("the leaf page fixed", 12, (files) => ({
+    ...files,
+    "src/routes/a.tsx": notePage("a"),
+  }));
+  step("a widely imported module's exports", 16, (files) => ({
+    ...files,
+    "src/lib/format.ts":
+      "export const formatSize = (size: number): number => size;\n",
+  }));
+  step("its exports back", 12, (files) => ({
+    ...files,
+    "src/lib/format.ts": notesApp["src/lib/format.ts"] ?? "",
+  }));
+  step("the data model", 16, (files) => ({
+    ...files,
+    ".grasp/dataModel.ts": (files[".grasp/dataModel.ts"] ?? "").replace(
+      "size: number",
+      "size: string"
+    ),
+  }));
+  step("a function's returns", 16, (files) => ({
+    ...files,
+    ".grasp/dataModel.ts": notesApp[".grasp/dataModel.ts"] ?? "",
+    "server/_generated/api.ts": (
+      files["server/_generated/api.ts"] ?? ""
+    ).replace('Doc<"notes">[]', 'Pick<Doc<"notes">, "title">[]'),
+  }));
+  step("a file added", 12, (files) => ({
+    ...files,
+    "server/_generated/api.ts": notesApp["server/_generated/api.ts"] ?? "",
+    "src/routes/e.tsx": notePage("e"),
+  }));
+  step("a file an import names removed", 17, (files) => {
+    const { "src/lib/format.ts": _format, ...rest } = files;
+    return rest;
+  });
+  step("it added back", 12, (files) => ({
+    ...files,
+    "src/lib/format.ts": notesApp["src/lib/format.ts"] ?? "",
+  }));
+  step("a package imported before its approval", 13, (files) => ({
+    ...files,
+    "src/routes/b.tsx": `import dayjs from "dayjs";\n${files["src/routes/b.tsx"] ?? ""}export const today = dayjs();\n`,
+  }));
+  step("the package approved", 12, (files) => ({
+    ...files,
+    ".grasp/packages.d.ts": 'declare module "dayjs";\n',
+  }));
+  step("an App declaration file added", 12, (files) => ({
+    ...files,
+    "src/money.d.ts": "type Cents = number;\n",
+  }));
+  step("the page with errors removed", 0, (files) => {
+    const {
+      "src/routes/mistaken.tsx": _mistaken,
+      "src/money.d.ts": _money,
+      ...rest
+    } = files;
+    return rest;
+  });
+  return steps;
+};
+
 describe(
   "the type check over the kit's types as a release ships them",
   { timeout: 300_000 },
@@ -370,6 +510,73 @@ describe(
           }).toStrictEqual({ lazily: checked(files, false), wrong });
         }
       );
+    });
+
+    describe("an incremental check", () => {
+      it("finds what a whole check of the same files finds after every kind of edit, from the state the check before left", () => {
+        const steps = incrementalSteps();
+        let state: Uint8Array | undefined;
+        const found = steps.map(([step, files]) => {
+          const request = pagesRequest(files);
+          const whole = typeCheck(tsrs, kit, request);
+          const incremental = typeCheck(tsrs, kit, {
+            ...request,
+            incremental: state === undefined ? {} : { state },
+          });
+          ({ state } = incremental);
+          return {
+            step,
+            same: isDeepStrictEqual(incremental.diagnostics, whole.diagnostics),
+            errors: whole.diagnostics.length,
+            kept: incremental.state !== undefined,
+          };
+        });
+
+        expect(found).toStrictEqual(
+          steps.map(([step, , errors]) => ({
+            step,
+            same: true,
+            errors,
+            kept: true,
+          }))
+        );
+      });
+
+      it("checks whole, and finds the same, from a state that isn't one or is another check's", () => {
+        const [[, files] = ["", {}]] = incrementalSteps();
+        const request = pagesRequest(files);
+        const whole = typeCheck(tsrs, kit, request);
+        const server = typeCheck(tsrs, kit, {
+          ...typeCheckRequest(
+            { ...helloServer(), "server/wrong.ts": mistakenServer },
+            appCodeTarget
+          ),
+          incremental: {},
+        });
+        const from = (state: Uint8Array) =>
+          typeCheck(tsrs, kit, { ...request, incremental: { state } })
+            .diagnostics;
+
+        expect({
+          garbage: from(encoder.encode("{ not a state")),
+          truncated: from(
+            (
+              typeCheck(tsrs, kit, { ...request, incremental: {} }).state ??
+              new Uint8Array()
+            ).subarray(0, 100)
+          ),
+          anotherCheck: from(server.state ?? new Uint8Array()),
+        }).toStrictEqual({
+          garbage: whole.diagnostics,
+          truncated: whole.diagnostics,
+          anotherCheck: whole.diagnostics,
+        });
+      });
+
+      it("keeps nothing when it isn't asked to", () => {
+        const [[, files] = ["", {}]] = incrementalSteps();
+        expect(typeCheck(tsrs, kit, pagesRequest(files)).state).toBeUndefined();
+      });
     });
 
     describe("the type checker's module (tsrs-wasm/)", () => {

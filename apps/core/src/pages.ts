@@ -262,6 +262,7 @@ const checkAnswerSchema = z.object({
   files: z.number(),
   memoryBytes: z.number(),
   cold: z.boolean(),
+  state: z.instanceof(Uint8Array).optional(),
 });
 
 /**
@@ -296,14 +297,16 @@ export const requestKeyPart = async ({
  * compiler's checker.ts), with its stages noted on the line of the build
  * under way (build-stages.ts) and its own line (`build.type_check`),
  * unsampled, so every check run is counted. Kept nowhere: whoever asked
- * keeps it as it keeps the build (`typeChecked`, app-gate.ts).
+ * keeps it as it keeps the build (`typeChecked`, app-gate.ts), and an
+ * incremental check's state for the next (`TypeCheckRequest.incremental`)
+ * as the gate keeps it (`compiledPreview`).
  */
 const checkerRun = async (
   runner: PlatformRunner,
   request: TypeCheckRequest,
   /** Which check it is, on the line of the build under way. */
   stage: string
-): Promise<Diagnostic[]> => {
+): Promise<{ diagnostics: Diagnostic[]; state?: Uint8Array }> => {
   const started = Date.now();
   const answer = checkAnswerSchema.safeParse(
     await runner.run("type-checker", "check", [request])
@@ -313,7 +316,7 @@ const checkerRun = async (
       "The type checker answered something else than diagnostics."
     );
   }
-  const { diagnostics, files, memoryBytes, cold } = answer.data;
+  const { diagnostics, files, memoryBytes, cold, state } = answer.data;
   const fields = {
     [`${stage}TypeCheckFiles`]: files,
     [`${stage}TypeCheckMb`]: Math.round(memoryBytes / megabyte),
@@ -327,9 +330,12 @@ const checkerRun = async (
     checker: cold ? "cold" : "warm",
     ms: Date.now() - started,
   });
-  // SAFETY: the checker's answer, an array of its diagnostics.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return diagnostics as Diagnostic[];
+  return {
+    // SAFETY: the checker's answer, an array of its diagnostics.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    diagnostics: diagnostics as Diagnostic[],
+    ...(state === undefined ? {} : { state }),
+  };
 };
 
 /**
@@ -367,7 +373,7 @@ const typeChecked = async (
     await cacheKeyOf("type-check", [await requestKeyPart(request)]),
     runner.callMs("type-checker"),
     async () => {
-      const diagnostics = await checkerRun(runner, request, stage);
+      const { diagnostics } = await checkerRun(runner, request, stage);
       return {
         text: JSON.stringify(diagnostics),
         cache: stopOf(diagnostics) === undefined,
@@ -1051,7 +1057,35 @@ export interface PreviewRecords {
     keys: readonly string[],
     fresh: Readonly<Record<string, string>>
   ) => void;
+  /** The state of type check `check` the gate keeps for the next. */
+  checkState: (check: string) => CheckState;
 }
+
+/**
+ * A type check's state for the next check of the same request (an
+ * incremental one, `TypeCheckRequest.incremental`), as the gate keeps it
+ * (app-gate.ts `GateStore.checkState`): read by what the request is
+ * checked with (`checkedWith`), and kept, or let go of (`undefined`).
+ */
+export interface CheckState {
+  read: (request: string) => Uint8Array | undefined;
+  keep: (request: string, state: Uint8Array | undefined) => void;
+}
+
+/**
+ * What `request` is checked with, its files aside, as one digest: its
+ * options and the modules its files may resolve and leave unreported, as
+ * the compiler lists them. A state left by a check of other options (or of
+ * the same, listed otherwise) is no state for it: that check is whole.
+ */
+const checkedWith = async ({
+  options,
+  allowed,
+  unreported,
+}: TypeCheckRequest): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify([options, allowed ?? null, unreported ?? null])
+  );
 
 /** Whether `value` is what the compiler's `buildIncrementally` answers, its build aside. */
 const incrementalShaped = (
@@ -1192,11 +1226,29 @@ export const compiledPreview = async (
         return built;
       }
       const checking = Date.now();
-      const diagnostics = await checkerRun(runner, plan.request, "pages");
-      // Whole every time (an incremental check needs the checker's state).
+      // From the state the last check of the draft's pages left, when it
+      // stands for this check: then tsc checks again only what the change
+      // reaches, and finds what a whole check finds; otherwise whole.
+      const state = records.checkState("pages");
+      const request = await checkedWith(plan.request);
+      const kept = state.read(request);
+      const { diagnostics, state: next } = await checkerRun(
+        runner,
+        {
+          ...plan.request,
+          incremental: kept === undefined ? {} : { state: kept },
+        },
+        "pages"
+      );
+      // Its state kept only as it ran to its conclusion (the gate's one
+      // rule: nothing unfinished is kept); else let go of, so the next
+      // check is whole.
+      const concluded = stopOf(diagnostics) === undefined;
+      state.keep(request, concluded ? next : undefined);
       noteStages({
-        pagesTypeCheck: "full",
+        pagesTypeCheck: kept === undefined ? "full" : "incremental",
         pagesTypeCheckMs: Date.now() - checking,
+        pagesTypeCheckStateBytes: concluded ? (next?.length ?? 0) : 0,
       });
       const checked = withTypeCheck(unchecked, diagnostics);
       // SAFETY: as `built` above, with its type check's diagnostics in.
