@@ -282,6 +282,4 @@ export const draftErrors = defineErrorFamily({
     "Someone else changed the draft at the same time. Read it again and retry.",
   "draft.empty": "The draft has no changes to publish.",
   "draft.checkpoint_not_found": "The draft has no such checkpoint.",
-  "draft.unavailable":
-    "The draft can't be reached for a moment while Grasp updates. Try again.",
 });

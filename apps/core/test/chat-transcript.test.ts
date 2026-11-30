@@ -249,9 +249,8 @@ describe("what a chat is, in its own object", () => {
     });
   });
 
-  // A chat its person's object no longer holds (one the release before
-  // made in the minutes of a deploy, which this release's migration ends
-  // with every older one): its own object refuses it as no such chat.
+  // A chat its person's object no longer holds: its own object refuses it
+  // as no such chat.
   it("is no chat at all to its own object once its person's object no longer holds it", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const chat = await chatOf(userId, says("Here."));

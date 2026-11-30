@@ -998,20 +998,6 @@ describe("a workflow's draft in its own object", () => {
     }).toStrictEqual({ owed: 1, left: 0, erased: 1 });
   });
 
-  it("is unavailable, to try again, from an object still on the release before", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const lacking = objectsFailing(
-      "files",
-      () =>
-        new TypeError('The RPC receiver does not implement the method "files".')
-    );
-
-    await expect(
-      outcome(workflowDraft(lacking, ada, workflow.id))
-    ).resolves.toBe("draft.unavailable");
-  });
-
   it("answers a publish whose batch landed but whose answer was lost as made, the draft emptied over it once", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));

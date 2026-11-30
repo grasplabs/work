@@ -130,8 +130,7 @@ import { liveStoreSql } from "./store-deletion.ts";
 //   and its schema is applied only by the definition of that hash
 //   (app-schema.ts).
 // - A row that holds no definition: the column is nullable only as it
-//   was added (expand, then contract), and every version is written with
-//   one. Read anyway, it is an invalid definition (`readStored`), refused
+//   was added, and every version is written with one. Read anyway, it is an invalid definition (`readStored`), refused
 //   as any other is.
 // - The App's draft and a version made live meanwhile both change the
 //   definition: the draft keeps its own copy (drafts.ts), and is

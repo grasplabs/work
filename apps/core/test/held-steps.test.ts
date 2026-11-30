@@ -592,7 +592,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("goes on with the answer connect has when a page of the release before confirms through pendingActions", async () => {
+  it("goes on with the answer connect has when the Inbox confirms through pendingActions", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Sent.")
@@ -617,7 +617,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("hands on what a call answered when the person writes instead just as a page of the release before confirms it", async () => {
+  it("hands on what a call answered when the person writes instead just as the Inbox confirms it", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Done.")

@@ -1,6 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import type { SQL } from "drizzle-orm";
@@ -26,9 +25,7 @@ import { callObject } from "./durable-objects.ts";
 // let them in (a workflow's: workflow-editor.ts `workflowDrafted`), with
 // what is live of the subject as that check read it. Each call is made
 // again should a restart break it on its way (`callDraft`), which a
-// change's key makes safe; an object still on the release before, which
-// lacks a method, is `draft.unavailable`, to try again: there is no other
-// place a draft is kept.
+// change's key makes safe: there is no other place a draft is kept.
 
 /**
  * A subject's draft object, as core calls it (draft-store.ts, behind each
@@ -86,24 +83,9 @@ export interface Drafted {
   ) => BatchItem<"sqlite">;
 }
 
-/** How workerd refuses a method an object of the release before lacks. */
-const lacking = "The RPC receiver does not implement the method";
-
-/**
- * Makes `call` to a draft's object (`callObject`): `draft.unavailable`
- * from one still on the release before, for the minutes a deploy takes
- * to reach every object.
- */
-export const callDraft = async <T>(call: () => Promise<T>): Promise<T> => {
-  try {
-    return await callObject(call);
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith(lacking)) {
-      throw draftErrors.create("draft.unavailable");
-    }
-    throw error;
-  }
-};
+/** Makes `call` to a draft's object (`callObject`). */
+export const callDraft = async <T>(call: () => Promise<T>): Promise<T> =>
+  await callObject(call);
 
 /** `by` as a draft's object names who calls (`Who`). */
 export const whoOf = (by: Pick<Acting, "userId" | "staff" | "actor">): Who => ({

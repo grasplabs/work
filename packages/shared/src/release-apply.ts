@@ -9,8 +9,8 @@ import type { ReleaseManifest } from "./release.ts";
 
 /**
  * A release's steps at one deployment, in order: check the move may be
- * made, keep a restore point of its data, migrate its databases (expand
- * only), install its Workers, and probe what answers.
+ * made, keep a restore point of its data, migrate its databases, install
+ * its Workers, and probe what answers.
  */
 export const releaseSteps = [
   "preflight",
@@ -25,9 +25,10 @@ export type ReleaseStep = (typeof releaseSteps)[number];
  * The step from which a failure puts the release before back, and probes
  * it: once `install` started, the deployment may run part or all of the
  * new release (one Worker live, another not), so any failure in it or
- * after it restores. A failure before it changed nothing the deployment
- * runs: its migrations are expand only, and the release before runs on
- * them, so nothing is restored, and they are never undone.
+ * after it restores. A failure before it leaves the release before
+ * running: nothing is restored, and its migrations are never undone (a
+ * release that changes a database is put right by one that rolls
+ * forward).
  */
 export const restoresFrom: ReleaseStep = "install";
 
@@ -142,8 +143,7 @@ export interface InstalledAnswer {
  * A database is at `to` when its last migration is `to`'s last, or is
  * ahead of it: a migration `to` doesn't list that a release of `later`
  * lists after `to`'s last, for the same Worker and binding, as a release
- * that goes back runs on the schema of the one after it (migrations are
- * expand only). Any other migration `to` doesn't list is another
+ * that goes back runs on the schema of the one after it. Any other migration `to` doesn't list is another
  * database's, not this one's; one it lists before its last, or none where
  * it lists some, is behind. A database the answer names none for, where
  * it names some, counts as having none.

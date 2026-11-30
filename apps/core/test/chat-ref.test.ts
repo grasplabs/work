@@ -258,7 +258,7 @@ describe("a chat outside its Workspace object", () => {
     >().toExtend<Halves>();
   });
 
-  it("is taken by its ref alone where code reaches what is kept of it outside its object, never by a bare ID or the halves the release before passed", () => {
+  it("is taken by its ref alone where code reaches what is kept of it outside its object, never by a bare ID or its halves", () => {
     // What each took before, by the chat's ID or by unbranded strings, is
     // refused now: each line fails against those signatures.
     interface Halves {
