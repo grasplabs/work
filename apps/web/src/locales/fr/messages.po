@@ -3092,8 +3092,8 @@ msgid "And with this one, you mute your microphone for a moment, whenever you ne
 msgstr "Et avec celui-ci, vous coupez votre micro un instant, chaque fois que vous en avez besoin."
 
 #: src/onboarding/people-add.tsx
-msgid "anna@company.com, tom@company.com"
-msgstr "anna@entreprise.fr, tom@entreprise.fr"
+msgid "anna@example.com, tom@example.com"
+msgstr "anna@example.com, tom@example.com"
 
 #: src/onboarding/company-step.tsx
 msgid "Another {signIn} account"

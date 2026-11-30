@@ -8067,7 +8067,7 @@ export class Onboarding extends DurableObject<Env> {
    * A new drawing, with the numbers each person gave in the one before kept where this one has
    * none of theirs and they agreed to nothing new since: what they said is still what they said,
    * and a drawing that missed it (the model leaves out a count now and then: two of three
-   * people's at Lumen on a redraw, 2026-11-30) never takes it from the size.
+   * people's at Northwind on a redraw, 2026-11-30) never takes it from the size.
    */
   #withNumbersKept(due: WorkToDraw, drawn: DrawnWork): DrawnWork {
     const [old] = this.#db
@@ -9668,7 +9668,7 @@ export class Onboarding extends DurableObject<Env> {
       const counts = Object.values(parsed.data.told).flatMap(
         ({ gave, volumeOf }) => {
           // Not said whose: taken as their own, the smaller reading, so as much as can be is
-          // sized (Lumen's delay notifications stood unsized on one, 2026-11-30).
+          // sized (Northwind's delay notifications stood unsized on one, 2026-11-30).
           if (gave === undefined || volumeOf === "team") {
             return [];
           }
