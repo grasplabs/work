@@ -246,14 +246,12 @@ const hookRelease = (release: string): void => {
   Reflect.set(globalThis, "self", globalThis);
 };
 
-/** What each target builds of a blueprint's files: a page build has only `#grasp` of what the host generates. */
-const targets: Record<string, (file: string) => boolean> = {
-  pages: (file) =>
-    !file.startsWith(".grasp/") || file === ".grasp/references.ts",
-  "preview-pages": (file) =>
-    !file.startsWith(".grasp/") || file === ".grasp/references.ts",
-  app: () => true,
-};
+/**
+ * What each blueprint builds, from all its files and every module the
+ * host generates: each build picks what it reads (`buildFiles`,
+ * `appCodeFiles`), as core's builds of a draft do.
+ */
+const targets: readonly CompileTarget[] = ["pages", "preview-pages", "app"];
 
 const megabytes = (bytes: number): number => Math.round(bytes / 1e6);
 
@@ -293,14 +291,9 @@ const buildAll = async (
   )) as Compiler;
   const answers: z.infer<typeof answerSchema>[] = [];
   for (const [blueprint, files] of Object.entries(all)) {
-    for (const [target, sent] of Object.entries(targets)) {
+    for (const target of targets) {
       // oxlint-disable-next-line no-await-in-loop -- one build at a time, as a shared isolate takes them
-      const answer = await compiler.build(
-        // SAFETY: `targets` has compile targets only, as its keys.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        target as CompileTarget,
-        Object.fromEntries(Object.entries(files).filter(([file]) => sent(file)))
-      );
+      const answer = await compiler.build(target, files);
       const used = heapUsed();
       const { total_heap_size: total } = getHeapStatistics();
       console.info(

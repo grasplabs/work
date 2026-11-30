@@ -15,6 +15,7 @@
  * the CSS for the classes in the App's sources and in the kit modules it
  * loads.
  */
+import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { compile } from "tailwindcss";
 
@@ -67,6 +68,7 @@ import {
   moduleRecordOf,
   noIncrements,
   pageSources,
+  recordText,
 } from "./increments.ts";
 import type {
   BuildMetrics,
@@ -434,9 +436,12 @@ const transformSource = (
       app: [...result.imported.app],
       kit: [...result.imported.kit],
       icons: [...result.imported.icons],
-      // The references' and the route tree's classes are the host's.
+      // The references', the release's functions' and the route tree's
+      // classes are the host's.
       candidates:
-        path === pageReferences.path || path === routeTreePath
+        path === pageReferences.path ||
+        path === pageFunctions.path ||
+        path === routeTreePath
           ? []
           : extractCandidates(source),
       calls: result.calls,
@@ -506,19 +511,26 @@ const pageClosure = (
 };
 
 /**
- * What the classes `records` write break, by the design system's checks
- * (classes.ts), every file looked through in one build.
+ * Adds to `errors` what the classes `records` write break, by the design
+ * system's checks (classes.ts), every file looked through in one build:
+ * each on its own, never spread into one call, as an App can hold more
+ * findings than a call takes arguments.
  */
-const classErrors = async (
-  records: readonly ModuleRecord[]
-): Promise<Diagnostic[]> => {
+const addClassErrors = async (
+  records: readonly ModuleRecord[],
+  errors: Diagnostic[]
+): Promise<void> => {
   const looked = new Set<string>();
-  const found: Diagnostic[] = [];
   for (const record of records) {
     // oxlint-disable-next-line no-await-in-loop -- the design system loads once, then each is quick
-    found.push(...(await classProblems(record.path, record.classes, looked)));
+    for (const found of await classProblems(
+      record.path,
+      record.classes,
+      looked
+    )) {
+      errors.push(found);
+    }
   }
-  return found;
 };
 
 /**
@@ -585,11 +597,6 @@ const recordOf = (handed: unknown): unknown => {
   }
 };
 
-/**
- * The type check of the App's pages against the kit's types, which core
- * runs in the checker's isolate (checked-build.ts): `buildPages`' last
- * gate, beside its compile and import checks.
- */
 /**
  * Adds each approved package's module (`packages`) to a pages build's
  * `modules` and `imports`, pointed at the kit's React: what a page
@@ -674,6 +681,11 @@ const withFunctions = (
         source: `${tree.source}\nexport { functions } from "../${pageFunctions.path}";\n`,
       };
 
+/**
+ * The type check of the App's pages against the kit's types, which core
+ * runs in the checker's isolate (checked-build.ts): `buildPages`' last
+ * gate, beside its compile and import checks.
+ */
 const pagesCheck = (
   app: Record<string, string>,
   {
@@ -687,7 +699,11 @@ const pagesCheck = (
   }
 ): TypeCheckPlan => ({
   request: typeCheckRequest(
-    app,
+    // The release's functions as what their module exports: the route
+    // tree hands them on, and their descriptors are data no type reads.
+    Object.hasOwn(app, pageFunctions.path)
+      ? { ...app, [pageFunctions.path]: pageFunctionsDeclaration }
+      : app,
     pagesTarget,
     Object.keys(app).filter((path) => isTypeOnlyFile(path))
   ),
@@ -779,7 +795,6 @@ export const buildPagesIncrementally = async (
   const typeFiles = new Set(typed);
   const modules: Record<string, string> = {};
   const imports = new Map<string, ModuleImports>();
-  const candidates: string[] = [];
   const calls: Record<string, string[]> = {};
   const records: ModuleRecord[] = [];
   const errors: Diagnostic[] = [];
@@ -799,7 +814,6 @@ export const buildPagesIncrementally = async (
       kit: new Set(record.kit),
       icons: new Set(record.icons),
     });
-    candidates.push(...record.candidates);
     if (record.calls.length > 0) {
       calls[record.path] = record.calls;
     }
@@ -825,7 +839,7 @@ export const buildPagesIncrementally = async (
       take(result.record);
       fresh.modules[key] = {
         path: result.record.path,
-        text: JSON.stringify(result.record),
+        text: recordText(result.record),
       };
       metrics.compiled += 1;
     } else {
@@ -857,7 +871,7 @@ export const buildPagesIncrementally = async (
   // The design system's checks of every class the pages write, beside
   // the type check, which a frame alone skips too (`frame`).
   if (!frame) {
-    errors.push(...(await classErrors(records)));
+    await addClassErrors(records, errors);
   }
   // The App's declarations aren't modules, but they name modules for
   // their types: held to what a page must never reach, as a page's
@@ -893,7 +907,12 @@ export const buildPagesIncrementally = async (
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
-  const css = await buildCss(candidates, kitModules);
+  // Each record's own, never spread into one call: a file within the
+  // App's limits can hold more candidates than a call takes arguments.
+  const css = await buildCss(
+    records.flatMap((record) => record.candidates),
+    kitModules
+  );
   return done(
     {
       ok: true,

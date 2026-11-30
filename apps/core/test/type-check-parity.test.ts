@@ -1,4 +1,8 @@
-import { isGeneratedPath, typeCheckerName } from "@grasp-os/compiler";
+import {
+  isGeneratedPath,
+  startAppCompiler,
+  typeCheckerName,
+} from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
@@ -7,10 +11,12 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { loadBuiltinRelease } from "../src/builtins.ts";
 import { inspectDraft, withReferencesFrom } from "../src/draft-references.ts";
 import { buildPages, checkAppCode } from "../src/pages.ts";
+import { callStub } from "../src/sandboxed.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
 // hold the checker to what the platform's previous one (TypeScript 6's
@@ -669,6 +675,64 @@ describe(
         )
       );
       expect(found).toStrictEqual(was);
+    });
+  }
+);
+
+describe(
+  "the release's functions in a pages check",
+  { timeout: 120_000 },
+  () => {
+    it("reads what their module exports, never their descriptors, and types a page's import of them as their module does", async () => {
+      // A page may not import them (only the route tree hands them on), but
+      // the check still types such an import, as the module itself would.
+      const { app, files } = await blueprintApp({
+        "src/components/m-functions.tsx":
+          'import { functions } from "../../.grasp/functions.ts";\n\nexport const wrong: string = functions;\n',
+      });
+      const descriptors = /JSON\.parse\((?<data>".+")\);/su.exec(
+        files[".grasp/functions.ts"] ?? ""
+      )?.groups?.data;
+      const { request } = z
+        .object({
+          typeCheck: z.object({
+            request: z.object({
+              files: z.record(z.string(), z.instanceof(Uint8Array)),
+            }),
+          }),
+        })
+        .parse(
+          await callStub(
+            startAppCompiler(env.LOADER, env.ASSETS, app),
+            "build",
+            ["pages", files]
+          )
+        ).typeCheck;
+      const decoder = new TextDecoder();
+      const built = await buildPages(env, files, app);
+
+      expect(descriptors).toContain("greetings.hello");
+      expect({
+        functions: Object.hasOwn(request.files, ".grasp/functions.ts"),
+        descriptors: Object.values(request.files).some((bytes) =>
+          decoder.decode(bytes).includes(descriptors ?? "")
+        ),
+      }).toStrictEqual({ functions: true, descriptors: false });
+      const found = built.diagnostics.filter(
+        ({ file }) => file === "src/components/m-functions.tsx"
+      );
+      expect({
+        rules: found.map(({ line, rule }) => `${line ?? 0} ${rule}`).toSorted(),
+        typed: found
+          .filter(({ rule }) => rule === "TS2322")
+          .map(
+            ({ line, column, message }) =>
+              `${line ?? 0}:${column ?? 0} ${message}`
+          ),
+      }).toStrictEqual({
+        rules: ["1 imports", "3 TS2322"],
+        typed: ["3:14 Type 'unknown' is not assignable to type 'string'."],
+      });
     });
   }
 );

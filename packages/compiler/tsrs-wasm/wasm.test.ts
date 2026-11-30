@@ -101,7 +101,11 @@ const initialMemory = (module: WebAssembly.Module): number =>
 /** A WebAssembly page, in bytes. */
 const page = 64 * 1024;
 
-/** Whether `module`'s memory grows to `bytes`, and then by one page more. */
+/**
+ * Whether `module`'s memory reaches `bytes`, growing to it unless it
+ * starts past it (tsrs's own module, with its 80 MiB stack, starts past
+ * 90 MiB), and then grows by one page more.
+ */
 const growth = (module: WebAssembly.Module, bytes: number) => {
   const memory = freshMemory(module);
   const grows = (pages: number): boolean => {
@@ -113,7 +117,9 @@ const growth = (module: WebAssembly.Module, bytes: number) => {
     }
   };
   return {
-    to: grows((bytes - memory.buffer.byteLength) / page),
+    to:
+      memory.buffer.byteLength >= bytes ||
+      grows((bytes - memory.buffer.byteLength) / page),
     past: grows(1),
   };
 };
@@ -270,7 +276,7 @@ describe("tsrs.wasm", () => {
     );
   });
 
-  it("grows its memory to the checker's ceiling, 94 MiB, and no further, where tsrs's own grows on", () => {
+  it("grows its memory to the checker's ceiling, 90 MiB, and no further, where tsrs's own grows on", () => {
     expect({
       ours: growth(oursModule, checkMemoryCeiling),
       theirs: growth(theirsModule, checkMemoryCeiling),

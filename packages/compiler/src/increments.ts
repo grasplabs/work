@@ -38,7 +38,7 @@ import {
  * Part of every key: a change to what a record holds or means, or to how
  * its key is formed, misses every one.
  */
-export const incrementSchema = "i4";
+export const incrementSchema = "i5";
 
 /** A module's transform, as a build keeps it. */
 export interface ModuleRecord {
@@ -202,7 +202,10 @@ export interface LintRecord {
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === "string");
 
-const isClassSites = (value: unknown): value is ClassSite[] =>
+/** A kit component a class is on, as `ClassSite` names it. */
+type Component = NonNullable<ClassSite["component"]>;
+
+const isComponents = (value: unknown): value is Component[] =>
   Array.isArray(value) &&
   value.every(
     (each: unknown) =>
@@ -210,40 +213,107 @@ const isClassSites = (value: unknown): value is ClassSite[] =>
       each !== null &&
       "name" in each &&
       typeof each.name === "string" &&
-      "line" in each &&
-      typeof each.line === "number" &&
-      "column" in each &&
-      typeof each.column === "number" &&
-      (!("component" in each) ||
-        (typeof each.component === "object" &&
-          each.component !== null &&
-          "name" in each.component &&
-          typeof each.component.name === "string" &&
-          "module" in each.component &&
-          typeof each.component.module === "string"))
+      "module" in each &&
+      typeof each.module === "string"
   );
 
-/** `value` as a module record of `path`, or nothing when it isn't one. */
+/** A class site as a record keeps it: its name, line, column and its component's index. */
+type StoredSite = [string, number, number] | [string, number, number, number];
+
+/**
+ * `record` as the JSON text core keeps: its class sites as tuples, each
+ * kit component they are on named once (`components`). A file within the
+ * App's limits writes up to 100,000 classes, which as objects naming
+ * their component each took 11 MB, past a Durable Object's 8 MB row.
+ */
+export const recordText = (record: ModuleRecord): string => {
+  const components: Component[] = [];
+  const indexes = new Map<string, number>();
+  const classes = record.classes.map(
+    ({ name, line, column, component }): StoredSite => {
+      if (component === undefined) {
+        return [name, line, column];
+      }
+      const key = JSON.stringify([component.name, component.module]);
+      let index = indexes.get(key);
+      if (index === undefined) {
+        index = components.length;
+        components.push(component);
+        indexes.set(key, index);
+      }
+      return [name, line, column, index];
+    }
+  );
+  return JSON.stringify({ ...record, classes, components });
+};
+
+const isList = (value: unknown): value is readonly unknown[] =>
+  Array.isArray(value);
+
+/** The class sites a record keeps (`recordText`), or nothing when they aren't. */
+const classSitesIn = (
+  value: unknown,
+  components: readonly Component[]
+): ClassSite[] | undefined => {
+  if (!isList(value)) {
+    return undefined;
+  }
+  const sites: ClassSite[] = [];
+  for (const each of value) {
+    const [name, line, column, index] = isList(each) ? each : [];
+    const component = typeof index === "number" ? components[index] : undefined;
+    if (
+      typeof name !== "string" ||
+      typeof line !== "number" ||
+      typeof column !== "number" ||
+      (index !== undefined && component === undefined)
+    ) {
+      return undefined;
+    }
+    sites.push(
+      component === undefined
+        ? { name, line, column }
+        : { name, line, column, component }
+    );
+  }
+  return sites;
+};
+
+/** The class sites `value`, a record, keeps (`recordText`), or nothing when they aren't. */
+const storedClasses = (value: object): ClassSite[] | undefined =>
+  "classes" in value
+    ? classSitesIn(
+        value.classes,
+        "components" in value && isComponents(value.components)
+          ? value.components
+          : []
+      )
+    : undefined;
+
+/** `value` as a module record of `path` (`recordText`), or nothing when it isn't one. */
 export const moduleRecordOf = (
   value: unknown,
   path: string
-): ModuleRecord | undefined =>
-  typeof value === "object" &&
-  value !== null &&
-  "path" in value &&
-  value.path === path &&
-  "code" in value &&
-  typeof value.code === "string" &&
-  "app" in value &&
-  isStrings(value.app) &&
-  "kit" in value &&
-  isStrings(value.kit) &&
-  "icons" in value &&
-  isStrings(value.icons) &&
-  "candidates" in value &&
-  isStrings(value.candidates) &&
-  "classes" in value &&
-  isClassSites(value.classes)
+): ModuleRecord | undefined => {
+  const classes =
+    typeof value === "object" && value !== null
+      ? storedClasses(value)
+      : undefined;
+  return classes !== undefined &&
+    typeof value === "object" &&
+    value !== null &&
+    "path" in value &&
+    value.path === path &&
+    "code" in value &&
+    typeof value.code === "string" &&
+    "app" in value &&
+    isStrings(value.app) &&
+    "kit" in value &&
+    isStrings(value.kit) &&
+    "icons" in value &&
+    isStrings(value.icons) &&
+    "candidates" in value &&
+    isStrings(value.candidates)
     ? {
         path,
         code: value.code,
@@ -253,9 +323,10 @@ export const moduleRecordOf = (
         candidates: value.candidates,
         // One kept before it was recorded calls nothing that's known.
         calls: "calls" in value && isStrings(value.calls) ? value.calls : [],
-        classes: value.classes,
+        classes,
       }
     : undefined;
+};
 
 const isDiagnostics = (value: unknown): value is Diagnostic[] =>
   Array.isArray(value) &&

@@ -413,7 +413,7 @@ const stopped = (message: string): Diagnostic[] => [
  * The most memory a check may grow to: tsrs.wasm's maximum
  * (tsrs-wasm/patches/max-memory.patch, which wasm.test.ts holds to this).
  */
-export const checkMemoryCeiling = 94 * 1024 * 1024;
+export const checkMemoryCeiling = 90 * 1024 * 1024;
 
 /**
  * What Rust's allocator says, before the module traps, of memory it
