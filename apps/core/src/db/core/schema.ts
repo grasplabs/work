@@ -3362,12 +3362,6 @@ export const businessStores = sqliteTable("business_stores", {
    * record's own `_ownerId`, never this.
    */
   ownerId: text("owner_id").notNull(),
-  /**
-   * Unused since each App has one store of its own: kept only until a later
-   * release drops it, as an older core may still run on this schema (expand,
-   * then contract).
-   */
-  policyGeneration: integer("policy_generation").notNull().default(1),
   physicalNamespaceRole: text("physical_namespace_role", {
     enum: ["data_store"],
   }).notNull(),
