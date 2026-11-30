@@ -1,0 +1,2654 @@
+import type { Message } from "@earendil-works/pi-ai";
+import { SessionFailed } from "@earendil-works/pi-durable";
+import type { Wake } from "@earendil-works/pi-durable";
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import { agentErrors } from "@grasp-os/shared/agent";
+import type {
+  AuditActor,
+  AuditDetailValue,
+  AuditEntry,
+} from "@grasp-os/shared/audit";
+import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
+import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
+import type {
+  ChatChannel,
+  ChatHeldDecided,
+  ChatHeldStep,
+  ChatOutput,
+  ChatProvenance,
+  ChatToolEvent,
+  ChatWork,
+} from "@grasp-os/shared/chat";
+import { internalErrors } from "@grasp-os/shared/errors";
+import type { ChatRef } from "@grasp-os/shared/ids";
+import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
+import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
+import { subjectSchema } from "@grasp-os/shared/subject";
+import type { Subject } from "@grasp-os/shared/subject";
+import { drizzle } from "drizzle-orm/durable-sqlite";
+import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { z } from "zod";
+
+import {
+  auditAgentCall,
+  chatAgentId,
+  chatAuthority,
+  chatContext,
+  revokedSince,
+} from "./agent-scope.ts";
+import type {
+  AgentScope,
+  CodeRunAdmission,
+  CodeRunCall,
+} from "./agent-scope.ts";
+import type { CodeRunEnd, TurnContext } from "./agent.ts";
+import { drainObjectOutbox } from "./audit-outbox.ts";
+import { memberRole } from "./auth/identity.ts";
+import { heldWriteRefusal, turnCheckOf } from "./channels/stephen-rules.ts";
+import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
+import { typedOf } from "./chat-addresses.ts";
+import { audienceOf } from "./chat-audiences.ts";
+import {
+  ChatCodeRuns,
+  newOutput,
+  outputCheckMs,
+  outputOf,
+  shownText,
+  takeLine,
+} from "./chat-code-runs.ts";
+import type {
+  CodeRunOpening,
+  MemoryUsed,
+  RunOutput,
+} from "./chat-code-runs.ts";
+import type {
+  ChatHarness,
+  ChatHost,
+  QueuedQuestion,
+  TurnEnd,
+  TurnRequest,
+  TurnWaiting,
+} from "./chat-harness.ts";
+import {
+  ChatHeldCalls,
+  heldOutcomes,
+  maxHeldFunctionChars,
+} from "./chat-held-calls.ts";
+import type {
+  HeldAppCallInput,
+  HeldAppCallRow,
+  HeldOutcome,
+} from "./chat-held-calls.ts";
+import type { ChannelReply } from "./chat-replies.ts";
+import type { ToolCall } from "./chat-tool-events.ts";
+import { ChatTranscript } from "./chat-transcript.ts";
+import type { ChatFacts } from "./chat-transcript.ts";
+import {
+  answersAlone,
+  askerOf,
+  liveTurnOf,
+  mayTakeTurn,
+  questionSchema,
+  turnContext,
+  turnQuestion,
+  turnScopeOf,
+  turnStopError,
+} from "./chat-turn.ts";
+import type {
+  LiveTurn,
+  Question,
+  TurnAsker,
+  TurnChat,
+  TurnListed,
+} from "./chat-turn.ts";
+import type { ChatState } from "./chat-updates.ts";
+import { ChatWorkRecord } from "./chat-work.ts";
+import { codeLimits, codeRuntime } from "./code-mode.ts";
+import type { CodeRunStatus } from "./code-run-statuses.ts";
+import migrations from "./db/chat/migrations/migrations.js";
+import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
+import { migrateOnWake } from "./db/migrate.ts";
+import { workspace } from "./durable-objects.ts";
+import {
+  erasedSources,
+  readableSources,
+  withheldDetail,
+} from "./history-access.ts";
+import { allInOrder } from "./in-order.ts";
+import { chatTurnPurpose } from "./model-spend.ts";
+import { models } from "./models.ts";
+import type { OutsideTextNote } from "./outside-text.ts";
+
+// A chat's agent as its object runs it (chat-session.ts composes it): its
+// turns on pi-durable (chat-harness.ts), what its code runs read, the App
+// writes it holds, what an erasure took, and its audit outbox. The object
+// is its one host (`ChatHost`): pi's storage on the object's SQLite, pi's
+// wake on its alarm, as pi's README keeps a Durable Object's, and its
+// `waitUntil`. How the chat is shown and reached is the object's
+// (`ConversationSurface`).
+//
+// What holds wherever the object stops (an eviction, a deploy, a reset,
+// running out of memory):
+// - A turn under way always has an alarm: one armed before pi opens, before
+//   any call that can start work, after every call, and whenever pi's wake
+//   changes. An early alarm, or one that fires twice, only resumes what pi
+//   holds, which does nothing twice; a missing one would strand the turn.
+// - pi opens inside `blockConcurrencyWhile`, once at a time, so no call
+//   sees a chat half open; the turn a restart cut short is set up and
+//   resumed after it, before any call reaches pi. One that fails to open
+//   isn't kept: the next call or alarm opens it again.
+// - pi failed by its storage stays closed (it retries nothing): the object
+//   drops it at once and opens another only once it has closed (or resets
+//   when that takes past `closeMs`), never two over the same storage; its
+//   alarm opens it again at once, so the turn goes on.
+// - Every open is counted in storage before it is tried, so a reset (out of
+//   memory) counts too; one that works clears the count. The alarm tries
+//   one that failed again after 30 s, then 1, 2, 4 and 8 min. After
+//   `opensMost` failed in a row, a call's among them, the object stops
+//   waking itself and tells its Workspace the chat's turn no longer runs,
+//   so it never shows busy for good; a call still tries.
+// - An erased object never opens pi again.
+
+/** How long a turn under way may go unwatched before its alarm checks on it. */
+const heartbeatMs = 60_000;
+
+/** How soon the alarm first tries an open that failed again, doubling after. */
+const reopenMs = 30_000;
+
+/** When the alarm tries again after `failed` opens failed in a row. */
+const backoffMs = (failed: number): number =>
+  failed === 0 ? heartbeatMs : reopenMs * 2 ** (failed - 1);
+
+/** Opens that fail in a row before the object stops waking itself. */
+const opensMost = 6;
+
+/** Most a Harness that failed may take to close before the object resets. */
+const closeMs = 30_000;
+
+/**
+ * Kept once the object is erased (`erase`), and nothing else: it never
+ * opens pi again, so nothing that reaches it later (a note on a decision,
+ * a stop) brings back what its chat or person's erasure took.
+ */
+const erasedKey = "erased";
+
+/** What a chat's turn may send now (`ChatSession.turnGuard`). */
+export interface TurnGuard {
+  /** Runs whose results it withholds. */
+  withheld: string[];
+  sources: string[];
+  stop?: "person_inactive";
+}
+
+/**
+ * The sources the chat read found erased so far (`#dropErasedCopies`): a
+ * source counted once drops what the chat keeps that may quote it once,
+ * never what the chat keeps after.
+ */
+const erasedSourcesKey = "erasedSources";
+const erasedSourcesSchema = z.array(z.string());
+
+/**
+ * Kept once the object gave the chat's turn up (`#giveUp`): the next open
+ * settles that turn as lost, as its Workspace showed it.
+ */
+const lostKey = "lost";
+
+/** pi's failure of its storage, in the words a person may read. */
+const lostOf = (error: unknown): unknown =>
+  error instanceof SessionFailed
+    ? agentErrors.create("agent.turn_lost")
+    : error;
+
+/** How many times in a row storage failed pi once open (`#onFailed`). */
+const storageFailuresKey = "storageFailures";
+
+/**
+ * Whether the chat's turn runs as pi last showed it (`ChatHost.show`),
+ * kept through a restart: a turn whose step waits on its person sits idle
+ * for hours, so its object wakes long before pi is opened again.
+ */
+const runningKey = "running";
+
+/**
+ * Kept once its person's object marked the chat deleted (`markDeleting`),
+ * until the erase that follows takes everything.
+ */
+const deletingKey = "deleting";
+
+/** When the alarm tries the outbox again, and how many tries failed in a row. */
+const auditRetryKey = "auditRetryAt";
+const auditTriesKey = "auditTries";
+
+/** The first pause before the outbox is tried again, doubling, and the longest. */
+const auditRetryMs = 5000;
+const auditRetryMostMs = 15 * 60 * 1000;
+
+/**
+ * Most the chat's own storage holds (`databaseSize`: pi's tables, ours and
+ * its keys) before it takes no more that grows it: a tenth of the 10 GB at
+ * which an object's writes fail, far above any chat seen. Files' bytes are
+ * in the bucket and bounded by their own limits, so they don't count.
+ */
+export const chatStoredBytesMax = 200 * 1024 * 1024;
+
+/** How many opens in a row failed, or are under way: none once one works. */
+const failedOpensKey = "failedOpens";
+
+/**
+ * pi's code (chat-harness.ts), once this isolate has loaded it: with its
+ * first chat's open, not as core starts, and never again. Kept as the
+ * class, never as a promise of it: an isolate hosts many chats, and a
+ * promise belongs to the object that made it, which then runs or holds
+ * whatever another object awaits on it.
+ */
+let harnessClass: typeof ChatHarness | undefined;
+
+/**
+ * How a chat's turn ended (`ChatSession.run`), with what its runs gathered
+ * for it, for its asker (chat-code-runs.ts `gathered`): the calls its code
+ * made, what it read for its check line, and what its answers rest on now.
+ */
+export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
+  calls: ToolCall[];
+  reads: TurnCheck[];
+  provenance: ChatProvenance;
+};
+
+/** A turn of the chat's asker as it ended, and the mark its chat app's text gave the model. */
+export interface TurnOver {
+  end: SessionTurnEnd;
+  channel: TurnContext["channel"];
+}
+
+/**
+ * What a conversation's object adds around its agent (chat-session.ts):
+ * how it is shown and reached. The conversation calls each where the
+ * object's own code ran before it was taken out of the object, and in the
+ * same order; none may throw unless said.
+ */
+export interface ConversationSurface {
+  /** What its followers are shown changed: they are sent it. */
+  changed: () => void;
+  /** Its person's list is told where it stands now, after what was told before. */
+  tellList: () => Promise<void>;
+  /** The transcript kept more, committed (`ChatHost.kept`). */
+  kept: () => void;
+  /** pi's turn shown as `now`, settled or not, after the conversation kept it (`ChatHost.show`). */
+  settled: () => void;
+  /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
+  parked: (step: string) => void;
+  /** The turn's messages the transcript just kept (`ChatHost.said`). */
+  said: (messages: readonly Message[]) => void;
+  /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
+  carried: (messageId: number, fileIds: readonly string[]) => void;
+  /** One of the conversation's pictures whole (`ChatHost.picture`). */
+  picture: ChatHost["picture"];
+  /**
+   * Admits a question of `personId`'s before anything of it is kept: the
+   * files it carries, or why not (throws).
+   */
+  admitQuestion: (
+    personId: string,
+    fileIds: readonly string[]
+  ) => Promise<{ id: string; type: string }[]>;
+  /** A call of the conversation's code its followers are sent next. */
+  toolShown: (event: ChatToolEvent) => void;
+  /** Messages `ids` read otherwise now: followers sent them again. */
+  resend: (ids: readonly number[]) => void;
+  /** What a connection read of a code run read, for its turn's check line. */
+  read: (check: TurnCheck) => void;
+  /** The turn claimed the conversation, before its list hears it runs. */
+  turnClaimed: () => void;
+  /** The turn is under way, its asker told, as it starts. */
+  turnStarted: (
+    text: string,
+    listed: TurnListed,
+    scope: Omit<AgentScope, "runId">,
+    unattended: boolean,
+    via: ChatChannel
+  ) => void;
+  /**
+   * Where a chat app's turn whose code step waits posts what it says from
+   * then on (chat-session.ts `#keepReply`).
+   */
+  keepReply: (
+    turnId: string,
+    reply: ChannelReply,
+    waited: { step?: string; check?: TurnCheck | null }
+  ) => void;
+  /** When the object must wake for the surface's own chores, if ever. */
+  choresAt: () => number | undefined;
+  /** The surface's chores due now, from the alarm. Never rejects. */
+  chores: () => Promise<void>;
+  /**
+   * Before the conversation's storage goes (`erase`), once its outbox is
+   * delivered: what lives outside it goes. Throws to refuse the erase.
+   */
+  erasing: () => Promise<void>;
+  /** The conversation is gone: whoever follows it is let go. */
+  ended: () => void;
+}
+
+/**
+ * A conversation that runs the platform's assistant on pi-durable
+ * (chat-harness.ts), in the object that hosts it, which composes it: its
+ * turns, its code runs and what they read, the App writes it holds, what
+ * an erasure took, its audit outbox, and pi's life in the object. It
+ * knows nothing of how the conversation is shown or reached
+ * (`ConversationSurface`). Not a Durable Object itself, so nothing of it
+ * is reachable over RPC but what its object declares.
+ */
+export class AgentConversation {
+  readonly #ctx: DurableObjectState;
+
+  readonly #env: Env;
+
+  readonly #surface: ConversationSurface;
+
+  readonly #db: DrizzleSqliteDODatabase;
+
+  /** The App writes held in the chat (chat-held-calls.ts). */
+  readonly #held: ChatHeldCalls;
+
+  /** The chat's code runs and what it read (chat-code-runs.ts). */
+  readonly runs: ChatCodeRuns;
+
+  /** What the chat worked on (chat-work.ts). */
+  readonly #worked: ChatWorkRecord;
+
+  /** The chat's transcript as its person reads it (chat-transcript.ts). */
+  readonly transcript: ChatTranscript;
+
+  readonly #host: ChatHost;
+
+  /**
+   * What the chat's followers are shown besides its messages and its
+   * step's output, as its turn and the calls of its code set it, from
+   * when the object last woke (chat-updates.ts `ChatState`); whether a turn
+   * runs from before that too (`runningKey`).
+   */
+  readonly shown: Omit<ChatState, "output">;
+
+  #opened: Promise<ChatHarness> | undefined;
+
+  /** The Harness `#opened` holds, once open: the one a close drops. */
+  #current: ChatHarness | undefined;
+
+  /** Settles once the last Harness dropped has closed: none opens over it. */
+  #lastClosed: Promise<unknown> = Promise.resolve();
+
+  /** Set as `erase` begins: the object takes nothing from then on. */
+  erasing = false;
+
+  /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
+  live: LiveTurn | undefined;
+
+  /** The ID of the turn that took the chat last (`#live`), ended or not. */
+  lastTurn: string | undefined;
+
+  /**
+   * The runs the last full check of what an erasure took couldn't clear
+   * (`#replaceErased`); `undefined` before one in this object's life
+   * (`#maskedRuns`).
+   */
+  unchecked: ReadonlySet<string> | undefined;
+
+  /** A full check asked for by a frame sent before any (`#flush`). */
+  checking: Promise<unknown> | undefined;
+
+  /** Whether its own tables are made in this object's life (`#migrate`). */
+  #migrated = false;
+
+  constructor(ctx: DurableObjectState, env: Env, surface: ConversationSurface) {
+    this.#ctx = ctx;
+    this.#env = env;
+    this.#surface = surface;
+    this.#db = drizzle(ctx.storage);
+    this.#held = new ChatHeldCalls(this.#db, () => this.ref());
+    this.runs = new ChatCodeRuns(this.#db, ctx.storage, () => this.ref());
+    this.#worked = new ChatWorkRecord(this.#db, ctx.storage);
+    this.transcript = new ChatTranscript(this.#db, ctx.storage.kv);
+    this.shown = {
+      partial: null,
+      running: ctx.storage.kv.get(runningKey) === true,
+      queued: [],
+      waiting: null,
+      stopped: null,
+      held: 0,
+      worked: 0,
+      provenanceVersion: 0,
+      checking: false,
+    };
+    this.#host = {
+      storage: async () =>
+        await openDurableObjectSqliteStorage(this.#ctx.storage, {
+          prefix: "pi_",
+        }),
+      arm: (wake) => {
+        this.#ctx.waitUntil(
+          (async () => {
+            try {
+              await this.#arm(wake);
+            } catch {
+              // A failed alarm write resets the object; it arms again as it starts.
+              this.#ctx.abort("The chat's alarm could not be set.");
+            }
+          })()
+        );
+      },
+      waitUntil: (work) => {
+        this.#ctx.waitUntil(work);
+      },
+      transcript: this.transcript,
+      kept: (runIds) => {
+        for (const runId of runIds) {
+          this.runs.dropOutput(runId);
+        }
+        // The list first: its call is under way before the page is sent
+        // what it marks read (`Workspace.markChatRead`).
+        this.#surface.kept();
+      },
+      carried: (messageId, fileIds) => {
+        this.#surface.carried(messageId, fileIds);
+      },
+      picture: async (fileId, maxBytes) =>
+        await this.#surface.picture(fileId, maxBytes),
+      show: (now) => {
+        Object.assign(this.shown, now);
+        this.#surface.changed();
+        if (now.partial !== undefined && now.partial !== null) {
+          this.live?.onText?.(now.partial.text);
+        }
+        // Whether a turn runs is what its person's list shows too.
+        if (now.running !== undefined) {
+          this.#ctx.storage.kv.put(runningKey, now.running);
+          void this.#surface.tellList();
+        }
+        // Settled: what a chat app's turn ended in is posted where its reply
+        // is kept.
+        if (now.running === false) {
+          this.#surface.settled();
+        }
+      },
+      parked: (step) => {
+        this.#surface.parked(step);
+      },
+      heldChanged: () => {
+        this.#bump("held");
+      },
+      said: (said) => {
+        this.#surface.said(said);
+      },
+      // The chat's own turn: its person is the chat's, so nothing here
+      // waits on the facts, as a turn set up while pi opens can't.
+      own: {
+        openCodeRun: async (_personId, turnId, opening) =>
+          await Promise.resolve(this.#openRun(turnId, opening)),
+        endTurnRun: async (_personId, runId, status) =>
+          await this.#endRun(runId, status),
+        codeRunOutput: async (_personId, runId, callId, line) => {
+          this.#logLine(runId, callId, line);
+          await Promise.resolve();
+        },
+        turnGuard: async (personId) => await this.#guardOf(personId),
+      },
+    };
+    // Its own tables beside pi's (db/chat/schema.ts), once it holds a
+    // chat (`#factsOrNone`); none for an erased object, which keeps
+    // nothing but that it is.
+    if (this.transcript.facts !== undefined && !this.erased()) {
+      this.#migrate();
+      // No run is open as the object wakes: a restart ended each.
+      this.runs.closeInterrupted();
+    }
+  }
+
+  /**
+   * Makes the object's own tables, once a life: only for a chat its
+   * person's object holds, so a chat ID nobody made leaves nothing.
+   */
+  #migrate(): void {
+    if (!this.#migrated) {
+      migrateOnWake(this.#ctx, migrations);
+      this.#migrated = true;
+    }
+  }
+
+  /** The chat this object is: its workspace and ID, from its name. */
+  ref(): ChatRef {
+    const [workspaceId, chatId] = (this.#ctx.id.name ?? "").split("/");
+    return {
+      workspaceId: workspaceIdSchema.parse(workspaceId),
+      chatId: chatIdSchema.parse(chatId),
+    };
+  }
+
+  /**
+   * Refuses what would grow the chat's storage once it holds its most
+   * (`chatStoredBytesMax`): the chat stays as it is, readable, and its
+   * person is told to start a new one.
+   */
+  requireRoom(): void {
+    if (this.#ctx.storage.sql.databaseSize >= chatStoredBytesMax) {
+      throw agentErrors.create("agent.chat_full");
+    }
+  }
+
+  /**
+   * Whether `personId` may change the chat's files, as its own chat in
+   * Grasp: refused as no such chat otherwise, as its Workspace refuses.
+   */
+  async ownChat(personId: string): Promise<void> {
+    await this.ownedBy(personId, "web");
+  }
+
+  /**
+   * Whether the chat is `personId`'s (and came through `via`, when given):
+   * refused as no such chat otherwise, as its Workspace refuses.
+   */
+  async ownedBy(personId: string, via?: ChatChannel): Promise<void> {
+    const facts = await this.factsOrNone();
+    if (
+      facts === undefined ||
+      facts.personId !== personId ||
+      (via !== undefined && facts.via !== via)
+    ) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+  }
+
+  // Writes to an App held in the chat for its person (held-app-calls.ts,
+  // chat-held-calls.ts), each ended at its day's end by the alarm even
+  // when nobody reads it again.
+
+  /**
+   * Holds a write to an App the chat's agent asked for, for `personId`,
+   * whose chat it must be: the same request still waiting is the same hold.
+   * Refused while its model may still have what an erasure took
+   * (`#erasedUnseen`), and when an erasure found meanwhile withdrew what
+   * waited: this too.
+   */
+  async holdAppCall(
+    personId: string,
+    held: HeldAppCallInput,
+    now: number
+  ): Promise<HeldAppCallRow> {
+    await this.ownedBy(personId);
+    await this.#lapseHeld(now);
+    const counted = this.#erasedCounted().length;
+    await this.#erasedUnseen();
+    this.stillHere();
+    const kept = this.#ctx.storage.transactionSync(() => {
+      if (this.#erasedCounted().length !== counted) {
+        throw agentErrors.create("agent.erasure_unchecked");
+      }
+      return this.#held.hold(personId, held, now);
+    });
+    // Shown to confirm at once, mid-turn too: the page reads it again.
+    this.#bump("held");
+    await this.armChores();
+    return kept;
+  }
+
+  /**
+   * The App writes held for `personId` that still wait, oldest first, a
+   * page after hold `after`: only where the chat came through `via`, where
+   * they are shown and decided.
+   */
+  async heldAppCalls(
+    personId: string,
+    via: ChatChannel,
+    now: number,
+    after?: string
+  ): Promise<HeldAppCallRow[]> {
+    await this.ownedBy(personId, via);
+    await this.#lapseHeld(now);
+    // Never listed with what an erasure took (`#dropErasedCopies`).
+    if (this.#held.nextLapse() !== undefined) {
+      await this.#erasureChecked();
+    }
+    return this.#held.waiting(personId, after);
+  }
+
+  /**
+   * Decides held App call `id` once (`ChatHeldCalls.decide`), recorded as
+   * `personId`'s: anything else answers `agent.held_call_not_found`.
+   */
+  async decideHeldAppCall(
+    personId: string,
+    via: ChatChannel,
+    id: string,
+    decision: { confirm: true; requestHash: string } | { confirm: false },
+    now: number
+  ): Promise<HeldAppCallRow> {
+    await this.ownedBy(personId, via);
+    await this.#lapseHeld(now);
+    // Never carried out with what an erasure took (`#dropErasedCopies`),
+    // nor once its person's object no longer holds the chat.
+    if (decision.confirm) {
+      await this.#erasureChecked();
+      await this.#stillHeld();
+    }
+    this.stillHere();
+    const decided = this.#ctx.storage.transactionSync(() =>
+      this.#held.decide(personId, id, decision, (entry) => {
+        this.#outboxEntry(entry);
+      })
+    );
+    if (decided === undefined) {
+      throw agentErrors.create("agent.held_call_not_found");
+    }
+    this.deliverAudit();
+    this.#bump("held");
+    return decided;
+  }
+
+  /**
+   * Tells the chat's agent how a write it had held for `personId` ended,
+   * a confirmed one's outcome recorded first (`chat.app_call.ended`), so
+   * a confirmation never stands alone for a write that was not done.
+   */
+  async heldAppCallDecided(
+    personId: string,
+    held: { id: string; function: string; appId: string; agentId: string },
+    outcome: Exclude<HeldOutcome, "expired" | "unknown">
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    const { id } = z.strictObject({ id: z.uuid() }).parse({ id: held.id });
+    const name = z
+      .string()
+      .min(1)
+      .max(maxHeldFunctionChars)
+      .parse(held.function);
+    if (outcome !== "declined") {
+      const { workspaceId, chatId } = this.ref();
+      this.#outboxEntry({
+        actor: delegateActorOf(
+          chatAuthority({ agentId: held.agentId, personId })
+        ),
+        action: "chat.app_call.ended",
+        target: { type: "app", id: held.appId },
+        detail: {
+          workspace: workspaceId,
+          chat: chatId,
+          held: id,
+          outcome: outcome === "confirmed" ? "ok" : "failed",
+        },
+      });
+      this.deliverAudit();
+    }
+    await this.note(
+      `The write to an App you asked for, "${name}" (held ID ${id}), was decided. ${heldOutcomes[outcome]}`,
+      `decided:${id}`
+    );
+  }
+
+  /**
+   * Ends the holds past their day at `now` (`ChatHeldCalls.lapse`), then
+   * tells the agent of each: ended either way should telling it fail.
+   */
+  async #lapseHeld(now: number): Promise<void> {
+    const lapsed = this.#ctx.storage.transactionSync(() =>
+      this.#held.lapse(now, (entry) => {
+        this.#outboxEntry(entry);
+      })
+    );
+    if (lapsed.length === 0) {
+      return;
+    }
+    this.deliverAudit();
+    this.#bump("held");
+    for (const { id, function: name } of lapsed) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one note each, in order
+        await this.note(
+          `The write to an App you asked for, "${name}" (held ID ${id}), waited a day without the person confirming it, so it ended and was not carried out. If they still want it, ask for it afresh.`,
+          `lapsed:${id}`
+        );
+      } catch (error) {
+        log.warn("chat.held_app_call_lapse_note_failed", errorFields(error));
+      }
+    }
+  }
+
+  /**
+   * When the object must wake for its own chores: the outbox tried again,
+   * the list told again, a held write's day over. `undefined` for none.
+   */
+  #choresAt(): number | undefined {
+    const times = [
+      this.#auditRetryAt(),
+      this.#surface.choresAt(),
+      this.#held.nextLapse(),
+    ].filter((at) => at !== undefined);
+    return times.length === 0 ? undefined : Math.min(...times);
+  }
+
+  /** Sets the alarm for the chores (`#choresAt`), never later than it was. */
+  async armChores(): Promise<void> {
+    const at = this.#choresAt();
+    if (at === undefined) {
+      return;
+    }
+    const set = await this.#ctx.storage.getAlarm();
+    if ((set === null || set > at) && !this.erased()) {
+      await this.#ctx.storage.setAlarm(at);
+    }
+  }
+
+  // The chat's code runs (chat-code-runs.ts): each run's lease, record,
+  // calls and output, and what the chat and its runs read. Asked by core
+  // for the chat's agent, with the person it acts for, whose chat it must
+  // be: refused as no such chat otherwise.
+
+  /**
+   * The chat's agent, acting for its person, as its turns run: from what
+   * the chat is, and its name. Refused for a chat it doesn't hold.
+   */
+  #scope(): Omit<AgentScope, "runId"> {
+    const { facts } = this.transcript;
+    if (facts === undefined || this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    return {
+      ...this.ref(),
+      agentId: chatAgentId,
+      personId: facts.personId,
+      via: facts.via,
+      ...(facts.thread === null ? {} : { shared: true }),
+    };
+  }
+
+  /**
+   * Opens a code run of the chat's turn `turnId`: its lease, and its
+   * record, as `running` on this runtime. Its ID is random, and the only
+   * way its stubs reach it.
+   */
+  async openCodeRun(
+    personId: string,
+    turnId: string,
+    opening: CodeRunOpening
+  ): Promise<string> {
+    await this.ownedBy(personId);
+    return this.#openRun(turnId, opening);
+  }
+
+  /** Opens a code run of the chat's own turn (`openCodeRun`). */
+  #openRun(turnId: string, opening: CodeRunOpening): string {
+    return this.runs.open(turnId, opening, codeRuntime(this.#env));
+  }
+
+  /**
+   * Closes a code run of the chat as it ended (`status`), unless a
+   * revocation closed it first: how it ended.
+   */
+  async closeCodeRun(
+    personId: string,
+    runId: string,
+    status: CodeRunStatus
+  ): Promise<CodeRunStatus> {
+    await this.ownedBy(personId);
+    return this.runs.close(runId, status);
+  }
+
+  /**
+   * Ends a code run of the chat's turn (`#endCodeRun`), and what it hands
+   * on as read from outside: read once it is closed, when none of its
+   * calls can record a read any more. A revoked run hands nothing on.
+   */
+  async endTurnRun(
+    personId: string,
+    runId: string,
+    status: CodeRunStatus
+  ): Promise<CodeRunEnd> {
+    await this.ownedBy(personId);
+    return await this.#endRun(runId, status);
+  }
+
+  /** Ends a code run of the chat's own turn (`endTurnRun`). */
+  async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
+    const ended = await this.#endCodeRun(runId, status);
+    return {
+      status: ended,
+      readFrom: ended === "revoked" ? [] : this.runs.readFrom(runId),
+      held: this.runs.held(runId),
+    };
+  }
+
+  /**
+   * Keeps the call `id`, which connect held for the chat's person, with
+   * the chat's code run `runId` that made it, for the run's step to wait
+   * on (`ChatCodeRuns.keepHeld`): only while that run is open, else why
+   * not, and the call must not hand its pending reference on.
+   */
+  async keepHeld(
+    personId: string,
+    runId: string,
+    id: string
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    return this.runs.keepHeld(runId, id);
+  }
+
+  /**
+   * Ends a code run of the chat's turn. Its lease closes first, at once
+   * and whatever follows, so nothing it still does is admitted from here
+   * on. Then revocations since it opened are read once more, so one its
+   * code never called after is still noticed: the run is recorded as
+   * revoked (once), and the turn hands on nothing of it. A read that
+   * fails counts as a revocation: the run's result is withheld rather
+   * than trusted unchecked.
+   */
+  async #endCodeRun(
+    runId: string,
+    status: CodeRunStatus
+  ): Promise<CodeRunStatus> {
+    // What the run logged before it ended is checked before it closes, as
+    // its lines come before its end (chat-harness.ts): a revocation is
+    // noticed where the run's own order puts it, however the calls raced.
+    const { output } = this.runs;
+    if (
+      output?.runId === runId &&
+      (output.timer !== undefined || output.check !== undefined)
+    ) {
+      output.closing = true;
+      await this.#checkNow(output);
+    }
+    const admission = this.runs.admit(runId);
+    const ended = this.runs.close(runId, status);
+    if (admission.call !== "open" || ended === "revoked") {
+      return ended;
+    }
+    const scope = this.#scope();
+    const found = await this.#revokedSince(runId, admission.openedAt);
+    if (!found.revoked) {
+      return ended;
+    }
+    this.runs.dropOutput(runId);
+    this.#surface.changed();
+    this.runs.markRevoked(runId, ended);
+    // Recorded through the outbox, which never fails the turn.
+    await auditAgentCall(
+      this.#env,
+      scope,
+      { method: "executeCode" },
+      { outcome: "refused", reason: found.reason }
+    );
+    return "revoked";
+  }
+
+  /**
+   * Whether a permission the chat's agent ran run `runId` on was revoked
+   * since `openedAt`, and why it counts as revoked: a read that fails does.
+   */
+  async #revokedSince(
+    runId: string,
+    openedAt: number,
+    agentId = this.#scope().agentId
+  ): Promise<{ revoked: boolean; reason: string }> {
+    try {
+      return {
+        revoked: await revokedSince(
+          this.#env,
+          { ...this.ref(), agentId },
+          openedAt
+        ),
+        reason: "agent.run_revoked",
+      };
+    } catch (error) {
+      log.error("agent.revocation_read_failed", {
+        chatSession: this.#ctx.id.name,
+        runId,
+        ...errorFields(error),
+      });
+      return { revoked: true, reason: "agent.revocation_read_failed" };
+    }
+  }
+
+  /**
+   * Takes a line a code run of the chat logged, as the code step
+   * `callId`'s output: counted and bounded here, whatever the isolate
+   * claims (`takeLine`), and shown only once a read of revocations begun
+   * after it arrived finds none (`#checkOutput`, at most once a second a
+   * run). Dropped once the run has closed, so a line that arrives late
+   * reopens nothing and reaches no other step or turn.
+   */
+  async codeRunOutput(
+    personId: string,
+    runId: string,
+    callId: string,
+    line: string
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    this.#logLine(runId, callId, line);
+  }
+
+  /** Keeps a line a code run of the chat's own turn logged (`codeRunOutput`). */
+  #logLine(runId: string, callId: string, line: string): void {
+    if (this.runs.admit(runId).call !== "open") {
+      return;
+    }
+    const before = this.runs.output;
+    const output =
+      before?.runId === runId
+        ? before
+        : newOutput(runId, callId, this.#scope().agentId);
+    if (!takeLine(output, line)) {
+      return;
+    }
+    this.runs.output = output;
+    this.#scheduleOutputCheck(output);
+  }
+
+  /** The code step running now's output as its person sees it; none between steps. */
+  async runOutput(personId: string): Promise<ChatOutput | null> {
+    await this.ownedBy(personId);
+    return outputOf(this.runs.output);
+  }
+
+  /** Reads revocations for `output` soon: at most once a second a run. */
+  #scheduleOutputCheck(output: RunOutput): void {
+    if (output.checking || output.timer !== undefined || output.ended) {
+      return;
+    }
+    const wait = Math.max(0, output.checkedAt + outputCheckMs - Date.now());
+    output.timer = setTimeout(() => {
+      void this.#checkNow(output);
+    }, wait);
+  }
+
+  /**
+   * Reads revocations for the run's output now, its timer cleared, or
+   * joins the read under way.
+   */
+  async #checkNow(output: RunOutput): Promise<void> {
+    clearTimeout(output.timer);
+    output.timer = undefined;
+    output.check ??= (async () => {
+      try {
+        await this.#checkOutput(output);
+      } finally {
+        output.check = undefined;
+      }
+    })();
+    await output.check;
+  }
+
+  /**
+   * Reads revocations since the run opened, then shows the lines that had
+   * arrived before the read began. One found (or a read that fails) closes
+   * the run's lease as revoked and shows nothing more of it.
+   */
+  async #checkOutput(output: RunOutput): Promise<void> {
+    const admission = this.runs.admit(output.runId);
+    if (this.runs.output !== output || admission.call !== "open") {
+      return;
+    }
+    output.checking = true;
+    output.checkedAt = Date.now();
+    const arrived = output.lines.length;
+    let found: { revoked: boolean; reason: string };
+    try {
+      found = await this.#revokedSince(
+        output.runId,
+        admission.openedAt,
+        output.agentId
+      );
+    } finally {
+      output.checking = false;
+    }
+    if (this.runs.output !== output || output.ended) {
+      return;
+    }
+    if (found.revoked) {
+      this.runs.dropOutput(output.runId);
+      this.#surface.changed();
+      if (this.runs.revoke(output.runId)) {
+        await auditAgentCall(
+          this.#env,
+          this.#scope(),
+          { method: "output" },
+          { outcome: "refused", reason: found.reason }
+        );
+      }
+      return;
+    }
+    // A run closing shows its lines with its result, never just before.
+    if (output.closing) {
+      return;
+    }
+    output.shown = arrived;
+    output.text = shownText(
+      output.lines.slice(0, arrived),
+      output.cutAt !== undefined && arrived >= output.cutAt
+    );
+    this.#surface.changed();
+    if (output.lines.length > output.shown) {
+      this.#scheduleOutputCheck(output);
+    }
+  }
+
+  /**
+   * Closes an open code run of the chat because a permission of its agent
+   * was revoked after it opened (agent-scope.ts): none of its calls or
+   * writes is admitted from then on. `false` when it was closed already.
+   */
+  async revokeCodeRun(personId: string, runId: string): Promise<boolean> {
+    await this.ownedBy(personId);
+    return this.runs.revoke(runId);
+  }
+
+  /**
+   * Keeps one call of the chat's code run `runId` as the chat shows it,
+   * under the code step that made it, from the run's own record
+   * (`ChatCodeRuns.recordToolCall`). Never refuses the call it describes.
+   */
+  async recordToolCall(
+    personId: string,
+    runId: string,
+    call: unknown
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    const event = this.runs.recordToolCall(runId, call);
+    if (event !== undefined) {
+      this.#surface.toolShown(event);
+    }
+  }
+
+  /**
+   * Whether a code run of the chat may have a write admitted now, without
+   * counting a call: `open` with when it opened, or why not. The check a
+   * write makes as it commits, after its call was let in.
+   */
+  async admitFromCodeRun(
+    personId: string,
+    runId: string
+  ): Promise<CodeRunAdmission> {
+    await this.ownedBy(personId);
+    return this.runs.admit(runId);
+  }
+
+  /**
+   * Counts an API call of a code run of the chat: `open` while it has
+   * calls left (with when it opened), or why not, once it is spent or
+   * ended, or for a run this object doesn't know (one from before a
+   * restart). A call after a run closed is logged once per run.
+   */
+  async callFromCodeRun(personId: string, runId: string): Promise<CodeRunCall> {
+    await this.ownedBy(personId);
+    return this.runs.call(runId);
+  }
+
+  /**
+   * Records what an API call of a code run of the chat read from, before
+   * the call hands over what it read (`ChatCodeRuns.recordSources`): why
+   * not, and nothing recorded, once the run has ended or a revocation
+   * closed it (`open` when recorded).
+   */
+  async recordSources(
+    personId: string,
+    runId: string,
+    ids: readonly string[],
+    /** What the run's result rests on, if not `ids` (a connection call's grant). */
+    runReads?: readonly string[]
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    const { call } = this.runs.admit(runId);
+    if (call === "open") {
+      const used = this.runs.recordSources(runId, ids, runReads);
+      this.#bump("provenanceVersion");
+      await this.#memoriesUsed(used);
+    }
+    return call;
+  }
+
+  /**
+   * Records with the run alone what an API call of it read (an App's
+   * answer or files, the Knowledge catalog), before the call hands it
+   * over: never the chat's provenance. The same refusal once the run
+   * isn't open.
+   */
+  async recordRunReads(
+    personId: string,
+    runId: string,
+    ids: readonly string[]
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    const { call } = this.runs.admit(runId);
+    if (call === "open") {
+      await this.#memoriesUsed(this.runs.recordRunReads(runId, ids));
+    }
+    return call;
+  }
+
+  /**
+   * Tells the chat's Workspace the memories a recall as its person handed
+   * over in a run, which their own recall ranks by (`memory_uses`, kept
+   * per person there). Never fails the read it came with: a use not told
+   * only ranks a memory lower.
+   */
+  async #memoriesUsed(used: readonly MemoryUsed[]): Promise<void> {
+    if (used.length === 0) {
+      return;
+    }
+    try {
+      await workspace(this.#env, this.ref().workspaceId).noteMemoryUses(used);
+    } catch (error) {
+      log.warn("chat.memory_uses_untold", {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+    }
+  }
+
+  /**
+   * Keeps what a connection read of a code run of a chat platform's chat
+   * returned (`values`), that the chat's later writes are traced to, and
+   * what it read for its turn's check line (`check`). Why not, and nothing
+   * kept, once the run has ended or a revocation closed it, and while
+   * what an erasure found took is not yet kept from the model (`revoked`):
+   * a read that may echo it, as a run still under way may, is never kept
+   * after the trace was dropped for it (`#dropErasedCopies`).
+   */
+  async keepRead(
+    personId: string,
+    runId: string,
+    values: readonly string[],
+    check: TurnCheck
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    const { call } = this.runs.admit(runId);
+    if (call !== "open") {
+      return call;
+    }
+    if (this.#erasedUnwithheld()) {
+      return "revoked";
+    }
+    this.runs.keepRead(runId, values, check);
+    this.#surface.read(check);
+    return call;
+  }
+
+  /**
+   * Notes with a code run of the chat the connections whose own words an
+   * API call of it hands over without calling them (`told`), before the
+   * call hands them over: what the run's result is marked with as text
+   * from outside. The same refusal once the run isn't open, or its record
+   * is gone.
+   */
+  async noteOutsideText(
+    personId: string,
+    runId: string,
+    told: readonly OutsideTextNote[]
+  ): Promise<CodeRunAdmission["call"]> {
+    await this.ownedBy(personId);
+    const { call } = this.runs.admit(runId);
+    if (call !== "open") {
+      return call;
+    }
+    return this.runs.noteOutsideText(runId, told) ? call : "ended";
+  }
+
+  /**
+   * The turn and code step of the chat's code run `runId`, from the run's
+   * own record, for a write of `subject`'s draft the run makes: what the
+   * draft's checkpoint names, never what the run's code says. Kept as the
+   * chat's work in the same step, before it answers (chat-work.ts), so no
+   * write lands as the chat's that its work doesn't list; only while the
+   * run is open, as its write is admitted only then: a run its stopped
+   * turn left never moves a subject off a later turn that wrote it. Nulls
+   * for a run that isn't there.
+   */
+  async codeRunOf(
+    personId: string,
+    runId: string,
+    subject: Subject
+  ): Promise<{ turnId: string | null; callId: string | null }> {
+    // Refused as no request, not thrown at, when a release before names none.
+    const named = agentErrors.parse(
+      "agent.invalid_request",
+      subjectSchema,
+      subject
+    );
+    await this.ownedBy(personId);
+    const run = this.runs.codeRunOf(runId);
+    if (this.runs.admit(runId).call === "open") {
+      this.#worked.keep(named, run);
+    }
+    return run;
+  }
+
+  /**
+   * Keeps `subject`, which Build it just made from the chat's plan
+   * `callId` (chats-rpc.ts), as the chat's work, before its agent writes
+   * a thing: so the chat lists it the moment it is made.
+   */
+  async keepMade(
+    personId: string,
+    subject: Subject,
+    callId: string
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    this.#worked.keep(subject, { turnId: null, callId });
+  }
+
+  /** What the chat worked on, the latest first (`ChatsApi.worked`). */
+  async worked(personId: string): Promise<ChatWork[]> {
+    await this.ownedBy(personId);
+    return this.#worked.list();
+  }
+
+  /** What the chat's turn `turnId` worked on (agent-builds.ts `turnCheck`). */
+  async turnWorked(personId: string, turnId: string): Promise<Subject[]> {
+    await this.ownedBy(personId);
+    return this.#worked.ofTurn(turnId);
+  }
+
+  /**
+   * What the chat has read: each source of its code runs, once, withheld
+   * ones too, for a start its agent asks for to be held to (GRA-1093,
+   * workflow-starts.ts). `null` for a chat this object doesn't hold, or
+   * holds no more: its sources are gone with it, and the caller refuses
+   * the start.
+   */
+  async heldSourcesOf(): Promise<string[] | null> {
+    return (await this.factsOrNone()) === undefined
+      ? null
+      : this.runs.heldSources();
+  }
+
+  /**
+   * How many leases and outputs the object holds (`ChatCodeRuns.retention`):
+   * none open once every run ended.
+   */
+  codeRunRetention(): { open: number; closed: number; outputs: number } {
+    return this.runs.retention();
+  }
+
+  /**
+   * What the chat's turn may send now, asked before every model request:
+   * the runs whose results it withholds (`#withheldRuns`), everything the
+   * chat has read from, for the gateway's rules, and why it may not go on,
+   * when its person may no longer act.
+   */
+  async turnGuard(personId: string): Promise<TurnGuard> {
+    await this.ownedBy(personId);
+    return await this.#guardOf(personId);
+  }
+
+  /** The check of the chat's own turn for its person (`turnGuard`). */
+  async #guardOf(personId: string): Promise<TurnGuard> {
+    const active = await memberRole(this.#env.DB, personId);
+    // A person no longer a member reads nothing: every run that read
+    // anything goes unsent, unchecked, and the turn stops for them
+    // (`person_inactive`), which withholds nothing for good.
+    if (active === undefined) {
+      return {
+        withheld: [
+          ...new Set(this.runs.runSourceRows().map(({ runId }) => runId)),
+        ],
+        sources: this.runs.sources(),
+        stop: "person_inactive",
+      };
+    }
+    return {
+      withheld: [...(await this.#withheldRuns())],
+      sources: this.runs.sources(),
+    };
+  }
+
+  /**
+   * Why a write of a chat platform's chat can't be held, or `undefined`
+   * when it can (channels/stephen-rules.ts): `input`, against the fields
+   * its action takes (`inputs`), traced to what the chat's person said in
+   * it (its transcript's questions) and what it read (`keepRead`).
+   */
+  async heldWriteRefusal(
+    personId: string,
+    input: unknown,
+    inputs: readonly string[] | null,
+    senders: readonly string[] = []
+  ): Promise<HeldWriteRefusal | undefined> {
+    await this.ownedBy(personId);
+    return heldWriteRefusal(input, inputs, {
+      said: this.transcript.said(),
+      read: this.runs.trace(),
+      senders,
+    });
+  }
+
+  /**
+   * Of `addresses`, the web addresses of a call of the chat, those its
+   * person typed in it (`ChatTranscript.said`), as connect is told them
+   * (chat-addresses.ts).
+   */
+  async typedAddresses(
+    personId: string,
+    addresses: readonly string[]
+  ): Promise<string[]> {
+    await this.ownedBy(personId);
+    return typedOf(this.transcript.said(), addresses);
+  }
+
+  /**
+   * The code runs of the chat whose results may not reach the model now:
+   * its agent may no longer read, for its person, something one of them
+   * read (`readableSources`). The sources newly found unreadable are
+   * marked and audited in one transaction, as one event by the agent
+   * acting for the person, with how many runs it newly withheld and
+   * sources of each kind, never which or what was read, and why the
+   * chat's audience cut what a recall as the company handed over, if it
+   * did (`withheldDetail`). One this check read as withheld and readable
+   * again is unmarked, so a later revocation is audited again. A check
+   * that fails refuses (`agent.history_unchecked`): nothing is sent, and
+   * nothing is withheld for good for an outage, so the person asks again
+   * once it is over. Nothing is read from core for a chat whose runs read
+   * nothing.
+   */
+  async #withheldRuns(): Promise<Set<string>> {
+    const rows = this.runs.runSourceRows();
+    if (rows.length === 0) {
+      return new Set();
+    }
+    const scope = this.#scope();
+    const checked = [...new Set(rows.map(({ sourceId }) => sourceId))];
+    let found: Awaited<ReturnType<typeof readableSources>>;
+    try {
+      found = await readableSources(this.#env, scope, checked);
+    } catch (error) {
+      log.warn("agent.history_check_failed", {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+      throw agentErrors.create("agent.history_unchecked");
+    }
+    const { readable, audience } = found;
+    const unreadable = checked.filter((source) => !readable.has(source));
+    const back = rows.flatMap(({ runId, sourceId, withheldAt }) =>
+      withheldAt !== null && readable.has(sourceId)
+        ? [{ runId, sourceId, withheldAt }]
+        : []
+    );
+    const actor = delegateActorOf(chatAuthority(scope), scope.via);
+    const audited = this.runs.markWithheld(
+      back,
+      unreadable,
+      (runs, sources) => {
+        this.#outboxEntry({
+          actor,
+          action: "chat.history_withheld",
+          target: { type: "chat", id: scope.chatId },
+          detail: {
+            workspace: scope.workspaceId,
+            ...withheldDetail({ runs, sources, audience }),
+          },
+        });
+      }
+    );
+    if (audited) {
+      this.deliverAudit();
+    }
+    // Whatever is unreadable now, newly or not (narrowed first, erased
+    // since; a check that failed before): if erased, what the chat shows of
+    // it goes too. A repeat replaces nothing more, and nothing is asked of
+    // the Brain for a chat whose unreadable sources hold none of its pins.
+    if (unreadable.length > 0) {
+      await this.replaceErased(unreadable);
+    }
+    const withheld = new Set(unreadable);
+    return new Set(
+      rows.flatMap(({ runId, sourceId }) =>
+        withheld.has(sourceId) ? [runId] : []
+      )
+    );
+  }
+
+  /**
+   * Replaces what the chat shows of each run resting on what an erasure
+   * took for good (history-access.ts `erasedSources`), of `sources` (all
+   * the chat's runs read when none are given): its result, in the chat's
+   * transcript, by the line the model gets in its place, so no read of it
+   * holds it again (GRA-1807). A run only no longer readable keeps what it
+   * showed: its person saw it while they could. Answers the runs the chat
+   * may not show as stored: none once replaced; every run that read
+   * anything when the Brain can't be asked, shown withheld in every frame
+   * (`#maskedRuns`) and sent again once a later check clears them. Asked
+   * again each time: an erasure is never undone, so a repeat replaces
+   * nothing more. pi's own entries keep the originals at rest, which the
+   * model's context no longer holds (chat-agent.ts `withhold`).
+   */
+  async replaceErased(
+    sources?: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    const unchecked = await this.#replaceErasedNow(sources);
+    // What its followers were sent withheld: none before the first check
+    // in this object's life, as no stored message goes before it (`#flush`).
+    const sent = this.unchecked ?? new Set<string>();
+    // What every frame of the chat shows withheld from now on (`#masked`):
+    // a full check sets it; one of a few sources only ever adds to it.
+    if (sources === undefined) {
+      this.unchecked = unchecked;
+    } else if (unchecked.size > 0) {
+      this.unchecked = new Set([...this.maskedRuns(), ...unchecked]);
+    }
+    // Results its followers were shown withheld, readable again: sent again.
+    const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
+    if (freed.length > 0) {
+      this.#surface.resend(this.transcript.resultsOf(freed));
+      this.#surface.changed();
+    }
+    return unchecked;
+  }
+
+  /**
+   * The runs whose stored results every frame of the chat shows withheld
+   * (`withheldCopy`), as the last check of what an erasure took left them
+   * (`#replaceErased`): all that read anything until one is made in this
+   * object's life, so a frame sent before any check, as after a restart,
+   * shows none unchecked.
+   */
+  maskedRuns(): ReadonlySet<string> {
+    return (
+      this.unchecked ??
+      new Set(this.runs.runSourceRows().map(({ runId }) => runId))
+    );
+  }
+
+  /** `#replaceErased`, without what it keeps of the result for every frame. */
+  async #replaceErasedNow(
+    sources?: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    const rows = this.runs.runSourceRows();
+    const scope = this.#scope();
+    let erased: Set<string>;
+    try {
+      erased = await erasedSources(
+        this.#env,
+        scope.personId,
+        sources ?? [...new Set(rows.map(({ sourceId }) => sourceId))]
+      );
+    } catch (error) {
+      log.warn("agent.erased_check_failed", {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+      return new Set(rows.map(({ runId }) => runId));
+    }
+    const runs = [
+      ...new Set(
+        rows.flatMap(({ runId, sourceId }) =>
+          erased.has(sourceId) ? [runId] : []
+        )
+      ),
+    ];
+    if (runs.length > 0 && !this.erased()) {
+      const replaced = this.transcript.replaceResults(runs);
+      this.#dropErasedCopies([...erased]);
+      // What its answers rest on changed: its followers read it again, and
+      // are sent each result replaced, which a page keeps in place of the
+      // one it had (follow-chat.ts `applyUpdate`).
+      if (replaced.length > 0) {
+        this.#surface.resend(replaced);
+        this.#bump("provenanceVersion");
+      }
+    }
+    return new Set();
+  }
+
+  /**
+   * Refuses (`agent.erasure_unchecked`) unless what the chat read was just
+   * checked against what an erasure took, and what it keeps of that
+   * replaced or dropped (`#replaceErased`): before a held App write it
+   * keeps, which may quote it, is listed or carried out. Asked again once
+   * the Brain answers.
+   */
+  async #erasureChecked(): Promise<void> {
+    const unchecked = await this.replaceErased();
+    if (unchecked.size > 0) {
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+  }
+
+  /**
+   * Refuses (`agent.erasure_unchecked`) holding a write while the chat's
+   * model may still have what an erasure took, or while that can't be
+   * asked: a run resting on an erased source that no check before a model
+   * request withheld yet (`#withheldRuns` marks it, as an erased source is
+   * never readable again), whose result the request may quote. Held after
+   * the next request, as the model no longer has it. A write held before
+   * the erasure is withdrawn once it is found (`#dropErasedCopies`).
+   */
+  async #erasedUnseen(): Promise<void> {
+    const unmarked = [
+      ...new Set(
+        this.runs
+          .runSourceRows()
+          .flatMap(({ sourceId, withheldAt }) =>
+            withheldAt === null ? [sourceId] : []
+          )
+      ),
+    ];
+    let erased: Set<string>;
+    try {
+      erased = await erasedSources(this.#env, this.#scope().personId, unmarked);
+    } catch (error) {
+      log.warn("agent.erased_check_failed", {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+    if (erased.size > 0) {
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+  }
+
+  /** The sources the chat read found erased so far (`erasedSourcesKey`). */
+  #erasedCounted(): string[] {
+    return (
+      erasedSourcesSchema.safeParse(this.#ctx.storage.kv.get(erasedSourcesKey))
+        .data ?? []
+    );
+  }
+
+  /**
+   * Whether the chat's model may still have what an erasure found since
+   * took: a run's read of a source counted erased (`#erasedCounted`) that
+   * no check before a model request withheld yet (`#withheldRuns`).
+   */
+  #erasedUnwithheld(): boolean {
+    const erased = new Set(this.#erasedCounted());
+    return (
+      erased.size > 0 &&
+      this.runs
+        .runSourceRows()
+        .some(
+          ({ sourceId, withheldAt }) =>
+            withheldAt === null && erased.has(sourceId)
+        )
+    );
+  }
+
+  /**
+   * Drops what else the chat keeps that may quote sources `erased` it
+   * read, the first time any of them is found erased (`erasedSourcesKey`):
+   * a later erasure drops again, a repeat nothing, so what the chat keeps
+   * after it is never dropped for it. Neither names the run it came from,
+   * so all of it goes:
+   * - what its connections' reads returned that its writes are traced to
+   *   (`ChatCodeRuns.dropTrace`): holding less only refuses more of its
+   *   writes (channels/stephen-rules.ts) until it reads again;
+   * - every App write still held for its person, withdrawn unrun, its
+   *   request and function's name emptied and its end recorded
+   *   (`chat.app_call.withdrawn`) in the same write, then its agent told
+   *   to ask afresh: no rule finds what of a request quotes what was
+   *   erased, and a request blanked is not the one they were shown.
+   */
+  #dropErasedCopies(erased: readonly string[]): void {
+    const withdrawn = this.#ctx.storage.transactionSync(() => {
+      const kept = this.#erasedCounted();
+      const fresh = erased.filter((source) => !kept.includes(source));
+      if (fresh.length === 0) {
+        return [];
+      }
+      this.#ctx.storage.kv.put(erasedSourcesKey, [...kept, ...fresh]);
+      this.runs.dropTrace();
+      return this.#held.withdraw((entry) => {
+        this.#outboxEntry(entry);
+      });
+    });
+    if (withdrawn.length === 0) {
+      return;
+    }
+    this.deliverAudit();
+    this.#bump("held");
+    // Told after: a check before a turn's model request comes here too,
+    // and the turn waits on it then.
+    this.#ctx.waitUntil(this.#noteWithdrawn(withdrawn));
+  }
+
+  /**
+   * Tells the chat's agent each held App write `withdrawn` names was
+   * withdrawn, by its ID alone: nothing it named may quote what was
+   * erased. Each once, by its ID, however often it is told.
+   */
+  async #noteWithdrawn(withdrawn: readonly string[]): Promise<void> {
+    for (const id of withdrawn) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one note each, in order
+        await this.note(
+          `The write to an App you asked for (held ID ${id}) was withdrawn before the person decided it: this chat can no longer read something it may have come from, so it was not carried out. Tell them, and if they still want it, ask for it afresh.`,
+          `withdrawn:${id}`
+        );
+      } catch (error) {
+        // Withdrawn either way: the agent finds it no longer waits.
+        log.warn("chat.held_app_call_withdraw_note_failed", errorFields(error));
+      }
+    }
+  }
+
+  // Whether the chat handed over something only its person may read
+  // (private-reads.ts): for good once set, kept with what the chat is. A
+  // chat its object doesn't have answers `undefined`, and whatever asked
+  // is refused.
+
+  /** Whether this object holds its chat, which its turns work in (work-contexts.ts). */
+  async holdsChat(): Promise<boolean> {
+    return (await this.factsOrNone()) !== undefined;
+  }
+
+  /** Whether the chat handed over something only its person may read. */
+  async isPrivateRead(): Promise<boolean | undefined> {
+    const facts = await this.factsOrNone();
+    return facts?.privateRead;
+  }
+
+  /**
+   * Marks the chat, for good, as having handed over something only its
+   * person may read, with `entry` in the outbox in the same write the
+   * first time: `true` then, `false` when marked already.
+   */
+  async markPrivateRead(entry: AuditEntry): Promise<boolean | undefined> {
+    const facts = await this.factsOrNone();
+    if (facts === undefined) {
+      return undefined;
+    }
+    if (facts.privateRead) {
+      return false;
+    }
+    this.#ctx.storage.transactionSync(() => {
+      this.#outboxEntry(entry);
+      this.transcript.setFacts({ privateRead: true });
+    });
+    this.deliverAudit();
+    return true;
+  }
+
+  /**
+   * Refuses, as no such chat, once its person's object no longer holds it
+   * (being deleted, its person being erased), asked again now: before
+   * anything of the chat is carried out, as that object's word that it is
+   * going (`markDeleting`) may not have reached this one yet. Marked so
+   * from then on.
+   */
+  async #stillHeld(): Promise<void> {
+    const ref = this.ref();
+    if (
+      (await workspace(this.#env, ref.workspaceId).chatFacts(ref)) === undefined
+    ) {
+      this.markDeleting();
+      throw agentErrors.create("agent.chat_not_found");
+    }
+  }
+
+  /**
+   * What the chat is; `undefined` for a chat gone, or one its person's
+   * object doesn't hold. Asked of that object once, as the object first
+   * serves the chat (`Workspace.chatFacts`), and kept: a call that can't
+   * reach it is refused with why, so a check that reads the chat (the
+   * gateway's `chatState`, an owner check) says "try again later", never
+   * that there is no such chat.
+   */
+  async factsOrNone(): Promise<ChatFacts | undefined> {
+    if (this.erased()) {
+      return undefined;
+    }
+    const { transcript } = this;
+    if (transcript.facts === undefined) {
+      const ref = this.ref();
+      const held = await workspace(this.#env, ref.workspaceId).chatFacts(ref);
+      if (held === undefined || this.erased()) {
+        return undefined;
+      }
+      this.#migrate();
+      transcript.keepFacts({ ...held, privateRead: false });
+    }
+    return transcript.facts;
+  }
+
+  /** Stores an event of the chat by `by` in its outbox, in the caller's transaction. */
+  outbox(
+    by: AuditActor,
+    action: "chat.file_attached" | "chat.file_removed" | "chat.answer_rated",
+    detail: Record<string, AuditDetailValue>
+  ): void {
+    const { workspaceId, chatId } = this.ref();
+    this.#outboxEntry({
+      actor: by,
+      action,
+      target: { type: "chat", id: chatId },
+      detail: { workspace: workspaceId, ...detail },
+    });
+  }
+
+  /** Stores `entry`'s event in the chat's outbox, in the caller's transaction. */
+  #outboxEntry(entry: AuditEntry): void {
+    const event = createAuditEvent(entry, "core");
+    this.#db
+      .insert(auditOutbox)
+      .values({
+        id: event.id,
+        event: JSON.stringify(event),
+        createdAt: new Date(),
+      })
+      .run();
+  }
+
+  /**
+   * Delivers the outbox's events now, in the background; while any are
+   * left (the log out of reach), the alarm tries again, later each time.
+   */
+  deliverAudit(): void {
+    this.#ctx.waitUntil(this.#drainAudit());
+  }
+
+  /** When the alarm tries the outbox again; `undefined` while none waits. */
+  #auditRetryAt(): number | undefined {
+    const kept = z.int().safeParse(this.#ctx.storage.kv.get(auditRetryKey));
+    return kept.success ? kept.data : undefined;
+  }
+
+  /** Delivers what the outbox holds; how many are left. */
+  async #drainAudit(): Promise<number> {
+    const left = await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0);
+    if (this.erased()) {
+      return left;
+    }
+    if (left === 0) {
+      this.#ctx.storage.kv.delete(auditRetryKey);
+      this.#ctx.storage.kv.delete(auditTriesKey);
+      return 0;
+    }
+    const kept = z.int().safeParse(this.#ctx.storage.kv.get(auditTriesKey));
+    const tries = (kept.success ? kept.data : 0) + 1;
+    this.#ctx.storage.kv.put(auditTriesKey, tries);
+    const at =
+      Date.now() + Math.min(auditRetryMs * 2 ** (tries - 1), auditRetryMostMs);
+    this.#ctx.storage.kv.put(auditRetryKey, at);
+    await this.armChores();
+    return left;
+  }
+
+  /**
+   * Whether the object is erased, or being erased, or its chat marked
+   * deleted (`markDeleting`): its chat is gone.
+   */
+  erased(): boolean {
+    return (
+      this.erasing ||
+      this.#ctx.storage.kv.get(erasedKey) === true ||
+      this.#ctx.storage.kv.get(deletingKey) === true
+    );
+  }
+
+  /**
+   * Refuses, as no such chat, once the chat is erased or being erased
+   * (`#erased`). What the object writes after waiting on anything passes
+   * this (or checks `#erased` where it never rejects) right before it,
+   * with no await between: its tables go with `erase`'s `deleteAll`, so
+   * a later write to them fails, but its key-value store and its bucket
+   * prefix would take one, and keep it for good.
+   */
+  stillHere(): void {
+    if (this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+  }
+
+  /**
+   * The chat's person's object marked it deleted (workspace.ts
+   * `#markDeleting`): from now on it is gone to every caller, as it is
+   * once erased (`erase`), which follows.
+   */
+  markDeleting(): void {
+    this.#ctx.storage.kv.put(deletingKey, true);
+    this.#surface.ended();
+  }
+
+  /** How many opens in a row failed, the one under way included. */
+  #failedOpens(): number {
+    const failed = this.#ctx.storage.kv.get(failedOpensKey);
+    return typeof failed === "number" ? failed : 0;
+  }
+
+  /**
+   * The chat's Harness, opened at the first call that needs it: pi loads
+   * with it, as the chat's first turn, not as core starts. Opened, the
+   * turn a restart cut short set up again and resumed, before the object
+   * serves any call. Never once the object is erased: its chat is gone.
+   */
+  async #harness(): Promise<ChatHarness> {
+    // Never for a chat this object doesn't hold: pi keeps nothing of one.
+    if ((await this.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    this.#opened ??= this.#open();
+    try {
+      return await this.#opened;
+    } catch (error) {
+      this.#opened = undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * Opens pi inside `blockConcurrencyWhile`, so no call sees it half open,
+   * then sets up the turn a restart cut short and resumes it, before any
+   * call reaches pi (each waits on this open, `#harness`). The setup is
+   * after the block, as admitting the turn's model has the gateway read
+   * the chat's state from this object (work-contexts.ts), which the block
+   * would hold back. A failure in the block is handed out of it, never
+   * thrown in it, which would reset the object and lose what it wrote: the
+   * count of failed opens, which the alarm backs off by (`#retry`), and
+   * which only an open that resumed clears.
+   */
+  async #open(): Promise<ChatHarness> {
+    // Never two over one storage: pi writes its last as it closes. Waited
+    // for outside the block, and at most `closeMs`: a tool call that never
+    // answers holds pi's close, and the object then resets, which ends it.
+    await this.#closedOrReset();
+    // pi's code loads before the block, not in it: loading is the isolate's,
+    // once for every chat it hosts, and can take long (a cold isolate, one
+    // starved of CPU, the tests' runtime fetching each module), while the
+    // block resets the object past 30 s. Calls meanwhile still wait on this
+    // open (`#harness`); the block holds only what is this object's.
+    let loadFailure: unknown;
+    try {
+      if (harnessClass === undefined) {
+        const { ChatHarness: loaded } = await import("./chat-harness.ts");
+        harnessClass = loaded;
+      }
+    } catch (error) {
+      // Taken up in the block, so it counts as an open that failed.
+      loadFailure = error;
+    }
+    if (this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    const opened = await this.#ctx.blockConcurrencyWhile(
+      async (): Promise<{ harness: ChatHarness } | { error: unknown }> => {
+        // Counted before it can fail, by a throw or by a reset; and a
+        // fallback set first, at the backoff should this open fail too: an
+        // object whose open resets it is woken again, later each time.
+        const failed = this.#failedOpens() + 1;
+        const fallback = Date.now() + backoffMs(failed);
+        const current = await this.#ctx.storage.getAlarm();
+        if (current === null || current > fallback) {
+          await this.#ctx.storage.setAlarm(fallback);
+        }
+        this.#ctx.storage.kv.put(failedOpensKey, failed);
+        let harness: ChatHarness | undefined;
+        try {
+          if (harnessClass === undefined) {
+            throw loadFailure;
+          }
+          harness = await harnessClass.open(
+            this.#host,
+            this.#ctx.id.name ?? this.#ctx.id.toString(),
+            this.#env
+          );
+          const opening = harness;
+          this.#current = opening;
+          opening.onClose(() => {
+            this.#drop(opening);
+          });
+          // Armed before anything runs, as for any call that can start work.
+          await this.#arm(opening.wake());
+        } catch (error) {
+          if (harness !== undefined) {
+            await this.#closeOpening(harness);
+          }
+          return { error };
+        }
+        return { harness };
+      }
+    );
+    try {
+      if ("error" in opened) {
+        throw opened.error;
+      }
+      const { harness } = opened;
+      try {
+        // A turn given up on meanwhile (`#giveUp`) is settled as lost: no
+        // give-up comes while this open is under way.
+        await harness.setUpStored(this.#ctx.storage.kv.get(lostKey) === true);
+        if (this.#current !== harness) {
+          throw new Error("pi closed as it opened");
+        }
+      } catch (error) {
+        await this.#closeOpening(harness);
+        throw error;
+      }
+      // Before pi runs anything: only pi writes this storage meanwhile.
+      this.#ctx.storage.kv.delete(failedOpensKey);
+      this.#ctx.storage.kv.delete(lostKey);
+      harness.resume();
+      // Only once open: a failure while it opens is the backoff's.
+      void this.#onFailed(harness);
+      return harness;
+    } catch (error) {
+      log.warn("chat.open_failed", {
+        chatSession: this.#ctx.id.name,
+        failedOpens: this.#failedOpens(),
+        ...errorFields(error),
+      });
+      throw error;
+    }
+  }
+
+  /** Closes `harness`, which failed to open, so the next open is the only pi over this storage. */
+  async #closeOpening(harness: ChatHarness): Promise<void> {
+    this.#drop(harness);
+    try {
+      await harness.close();
+    } catch {
+      // Closed by its failure already.
+    }
+  }
+
+  /**
+   * Waits until the last Harness dropped has closed, or resets the object
+   * once that takes past `closeMs`: either way no other pi is left over
+   * this storage.
+   */
+  async #closedOrReset(): Promise<void> {
+    await this.#withinOrReset(async () => await this.#lastClosed);
+  }
+
+  /** Waits for `work` at most `closeMs`, else resets the object. */
+  async #withinOrReset(work: () => Promise<unknown>): Promise<void> {
+    const waited = await Promise.race([
+      work().then(() => "done" as const),
+      scheduler.wait(closeMs).then(() => "late" as const),
+    ]);
+    if (waited === "late") {
+      log.error("chat.close_overdue", { chatSession: this.#ctx.id.name });
+      this.#ctx.abort("pi did not close");
+    }
+  }
+
+  /**
+   * Lets `harness` go as it begins to close, if it is the one open: the
+   * next call opens pi again, once it has closed.
+   */
+  #drop(harness: ChatHarness): void {
+    if (this.#current !== harness) {
+      return;
+    }
+    this.#current = undefined;
+    this.#opened = undefined;
+    this.#lastClosed = harness.closed;
+  }
+
+  /**
+   * Once storage failed `harness`, and it has closed: logged, and the
+   * alarm armed for now, which opens pi again, so a turn under way goes
+   * on with no call to start it.
+   */
+  async #onFailed(harness: ChatHarness): Promise<void> {
+    const end = await harness.closed;
+    if (end.kind !== "failed") {
+      return;
+    }
+    // Counted, so storage that fails again after each open that works
+    // (say, every time a turn's answer is stored) stops: the turn's paid
+    // requests aren't sent again without end.
+    const failures = this.#storageFailures() + 1;
+    this.#ctx.storage.kv.put(storageFailuresKey, failures);
+    log.error("chat.storage_failed", {
+      chatSession: this.#ctx.id.name,
+      failures,
+      ...errorFields(end.error),
+    });
+    if (this.erased()) {
+      return;
+    }
+    if (failures >= opensMost) {
+      await this.#giveUp();
+      return;
+    }
+    // At once the first time, then later each time.
+    this.#host.arm({
+      active: false,
+      at: Date.now() + (failures === 1 ? 0 : backoffMs(failures - 1)),
+    });
+  }
+
+  /** How many times in a row storage failed pi once open. */
+  #storageFailures(): number {
+    const failures = this.#ctx.storage.kv.get(storageFailuresKey);
+    return typeof failures === "number" ? failures : 0;
+  }
+
+  /**
+   * Keeps the alarm armed while a turn runs (a heartbeat, so a turn a
+   * restart cut short goes on), and for the earliest sleep, such as a retry.
+   */
+  async #arm(wake: Wake): Promise<void> {
+    // A call that ends after an erase keeps nothing for the object.
+    if (this.erased()) {
+      return;
+    }
+    const heartbeat = wake.active ? Date.now() + heartbeatMs : undefined;
+    const at =
+      heartbeat === undefined || wake.at === undefined
+        ? (heartbeat ?? wake.at)
+        : Math.min(heartbeat, wake.at);
+    // Its own chores too (`#choresAt`).
+    const chores = this.#choresAt();
+    const next =
+      at === undefined || chores === undefined
+        ? (at ?? chores)
+        : Math.min(at, chores);
+    await (next === undefined
+      ? this.#ctx.storage.deleteAlarm()
+      : this.#ctx.storage.setAlarm(next));
+  }
+
+  /**
+   * Makes `call`, which can start work, on the chat's Harness: armed
+   * first, as `onWake` only runs after the call's commit, and armed again
+   * from what pi says after, as pi tells no change of a call that started
+   * nothing. A pi that failed meanwhile is armed for once it has closed
+   * (`#onFailed`).
+   */
+  async work<T>(call: (harness: ChatHarness) => Promise<T> | T): Promise<T> {
+    const harness = await this.#harness();
+    await this.#arm({ ...harness.wake(), active: true });
+    try {
+      return await call(harness);
+    } finally {
+      if (this.#current === harness) {
+        await this.#arm(harness.wake());
+        // No turn left unsettled: whatever failed before is behind it.
+        if (harness.activeTurn() === undefined) {
+          this.#ctx.storage.kv.delete(storageFailuresKey);
+        }
+      }
+    }
+  }
+
+  /**
+   * Runs the chat's turn `request` to its end (chat-harness.ts). Should
+   * storage fail pi under it, the turn goes on in pi opened again, found
+   * by its ID: its caller waits on, rather than see it fail, for as many
+   * failures as an open may fail (`opensMost`). Past that, or when pi
+   * can't open, the caller hears it in our words, never pi's.
+   */
+  async run(request: TurnRequest): Promise<SessionTurnEnd> {
+    // A turn never starts in a chat its object doesn't hold.
+    if ((await this.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    // The next question starts: why the last one stopped is shown no more.
+    this.shown.stopped = null;
+    this.#surface.changed();
+    for (let failures = 0; ; failures += 1) {
+      let used: ChatHarness | undefined;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- again only once pi failed
+        const end = await this.work(async (harness) => {
+          used = harness;
+          return await harness.run(request);
+        });
+        return {
+          ...end,
+          ...this.runs.gathered(request.turnId),
+          provenance: this.provenance(),
+        };
+      } catch (error) {
+        // pi drops a Harness storage failed before the failing call returns.
+        const dropped =
+          used !== undefined && this.#current !== used && !this.erased();
+        if (!dropped || failures + 1 >= opensMost) {
+          throw dropped ? agentErrors.create("agent.turn_lost") : lostOf(error);
+        }
+        log.warn("chat.turn_reopened", {
+          chatSession: this.#ctx.id.name,
+          turnId: request.turnId,
+        });
+      }
+    }
+  }
+
+  /**
+   * Queues `question` into the chat's turn `turnId`, which runs
+   * (`ChatHarness.queueQuestion`): false when that turn takes no more.
+   */
+  async queueQuestion(
+    turnId: string,
+    question: QueuedQuestion
+  ): Promise<boolean> {
+    return await this.work(
+      async (harness) => await harness.queueQuestion(turnId, question)
+    );
+  }
+
+  /**
+   * Tells the chat's agent `text` for its turn under way or its next, once
+   * by `requestId` however often it is sent (`ChatHarness.note`).
+   */
+  async note(text: string, requestId: string): Promise<void> {
+    await this.work(async (harness) => {
+      await harness.note(text, requestId);
+    });
+  }
+
+  /**
+   * `personId`'s decisions on the calls their own chat's code step `step`
+   * waits on (`ChatHarness.decide`): each taken at once, and carried out
+   * by the step once every call is decided.
+   */
+  async decide(
+    personId: string,
+    step: unknown,
+    decisions: unknown
+  ): Promise<ChatHeldDecided[]> {
+    await this.ownChat(personId);
+    const parsed = z
+      .object({
+        step: z.string().min(1).max(maxToolCallIdChars),
+        // At most as many as one run's calls can hold.
+        decisions: z
+          .array(chatHeldDecisionSchema)
+          .min(1)
+          .max(codeLimits.subRequests),
+      })
+      .safeParse({ step, decisions });
+    if (!parsed.success) {
+      throw agentErrors.create("agent.invalid_request");
+    }
+    // Nothing approved is carried out once the chat is going.
+    if (parsed.data.decisions.some(({ decision }) => decision === "approve")) {
+      await this.#stillHeld();
+    }
+    const decided = await this.work(
+      async (harness) =>
+        await harness.decide(personId, parsed.data.step, parsed.data.decisions)
+    );
+    // Every tab of the chat reads its held calls again as the step's
+    // state changes, told by the harness's sync (`ChatHost.heldChanged`).
+    return decided;
+  }
+
+  /**
+   * Tells the step of `personId`'s chat that waits on the held call `id`
+   * that connect decided it outside the chat (`ChatHarness.heldDecided`):
+   * a Teams card, the Inbox. As no such
+   * chat while it is being erased.
+   */
+  async heldDecided(
+    personId: string,
+    id: string,
+    expired: boolean
+  ): Promise<void> {
+    await this.ownedBy(personId);
+    if (this.erasing || this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    await this.work(async (harness) => {
+      await harness.heldDecided(id, expired);
+    });
+  }
+
+  /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`). */
+  async heldStep(personId: string): Promise<ChatHeldStep | null> {
+    await this.ownChat(personId);
+    return await this.work((harness) => harness.heldStep());
+  }
+
+  /**
+   * The chat as `personId`'s turn reads it (chat-turn.ts `TurnChat`):
+   * refused as no such chat for anyone else, and for one erased or being
+   * erased.
+   */
+  async turnChat(personId: string): Promise<TurnChat> {
+    await this.ownedBy(personId);
+    const { facts } = this.transcript;
+    if (facts === undefined || this.erasing) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    return {
+      ref: this.ref(),
+      personId,
+      via: facts.via,
+      thread: facts.thread,
+    };
+  }
+
+  /**
+   * One turn of `chat`'s agent (`ask`), `unattended` when nobody asked for
+   * it there and then: every entry point says which, as what the turn may
+   * read depends on it (`answersAlone`). `started` is called once the turn
+   * is under way: the model admitted, and nothing kept yet. `calls` gets
+   * each call its code makes, as it ends; `remembered` each memory its
+   * agent saved, as it is kept.
+   */
+  async turn(
+    chat: TurnChat,
+    listed: TurnListed,
+    question: Question,
+    unattended: boolean,
+    {
+      turnId = crypto.randomUUID(),
+      started,
+      key,
+      replyTo,
+      ...asker
+    }: TurnAsker & {
+      /** Its ID: the request ID of its question, so a retry finds it. */
+      turnId?: string;
+      started?: () => void;
+      /** The page's key for the question, kept with it in its turn. */
+      key?: string;
+      /**
+       * Where a chat app's turn posts what it says, should its step wait
+       * on its person (`#keepReply`).
+       */
+      replyTo?: ChannelReply;
+    } = {}
+  ): Promise<TurnOver> {
+    // What the turn's record times from (turn-records.ts).
+    const sentAt = Date.now();
+    const parsed = questionSchema.safeParse(question);
+    if (!parsed.success) {
+      throw agentErrors.create("agent.invalid_question");
+    }
+    // The agent acts for the chat's own person, as its facts hold it,
+    // never for whoever asks, and only while they are still a member.
+    const { personId, via } = chat;
+    // One asker at a time, whose question this object prepares and whose
+    // turn's messages it gathers (`LiveTurn`). Whether the chat may take a
+    // turn at all is pi's to say too (`ChatHarness.run`).
+    if (this.live !== undefined) {
+      throw agentErrors.create("agent.busy");
+    }
+    // Taken before the first await, so a second question waits its turn.
+    const live = liveTurnOf(turnId, unattended, askerOf(asker));
+    this.live = live;
+    this.lastTurn = turnId;
+    try {
+      // The checks before anything is prepared, each only a read, at once
+      // and refused in this order, as one after another would be.
+      const [, role] = await allInOrder([
+        // Refused while pi has a turn under way: one a restart left there,
+        // which pi refuses again as it claims the turn.
+        (async () => {
+          if ((await this.activeTurn()) !== undefined) {
+            throw agentErrors.create("agent.busy");
+          }
+        })(),
+        mayTakeTurn(this.#env, personId),
+      ]);
+      // Before anything is kept: a chat that holds all it may, or a file
+      // the question names that the chat hasn't or another question
+      // carried, refuses it.
+      const files = await this.#surface.admitQuestion(
+        personId,
+        parsed.data.files ?? []
+      );
+      // A turn nobody was there for says so in its scope, which every API
+      // of its code reads: it only reads (agent-scope.ts, `unattended`).
+      // Its person's own skills steer only a turn they asked for in their
+      // own chat (`AgentScope.ownChat`): never a thread others share, nor
+      // a turn nobody was there for.
+      const scope = turnScopeOf(chat, unattended);
+      // The platform's assistant, acting for the chat's person, in this
+      // chat: the audit log's actor, and the rules' context.
+      const authority = chatAuthority(scope);
+      const work = chatContext(scope);
+      // A chat others share reads for all of them, as they were last
+      // kept: one whose audience isn't kept reads nothing, so takes no turn.
+      const shared = scope.shared === true;
+      const audience = shared ? await audienceOf(this.#env, work) : undefined;
+      if (shared && audience === undefined) {
+        throw permissionErrors.create("permission.context_invalid");
+      }
+      // Whether the turn's answer reaches its person alone: the one gate
+      // for their own content, whatever reads it (`answersAlone`).
+      const personal = answersAlone(chat, unattended);
+      // What the model reads besides the question, and the model admitted,
+      // at once: neither reads the other. A refusal of the context's is
+      // said first, as before.
+      const [context, asked] = await allInOrder([
+        turnContext(
+          this.#env,
+          chat,
+          scope,
+          authority,
+          { shared, personal },
+          role
+        ),
+        // Refuses a model the deployment or its rules don't allow before
+        // anything is kept or shown as started. pi admits it again for its
+        // turn, as it sets up a turn a restart cut short on its own, with
+        // nobody here to admit it; and every request by the rules then.
+        this.#admitModel(
+          parsed.data.model,
+          parsed.data.effort,
+          authority,
+          work,
+          via
+        ),
+      ]);
+      // Under way: its list shows it running before its asker hears it
+      // started.
+      live.started = true;
+      live.underWay.resolve(true);
+      // A chat app's turn before it ended, though its end was never told
+      // (`ChatHost.show`): what it ended in is what the chat holds now.
+      this.#surface.turnClaimed();
+      await this.#surface.tellList();
+      started?.();
+      this.#surface.turnStarted(
+        parsed.data.text,
+        listed,
+        scope,
+        unattended,
+        via
+      );
+      const end = await this.run({
+        turnId: live.id,
+        sentAt,
+        scope,
+        question: turnQuestion(
+          { ...parsed.data, model: asked },
+          files,
+          listed.make,
+          key
+        ),
+        shared,
+        audience,
+        personal,
+        context,
+        capture: { attended: !unattended },
+      });
+      if (end.outcome === "waiting") {
+        if (replyTo !== undefined) {
+          this.#surface.keepReply(live.id, replyTo, {
+            step: end.step,
+            check: turnCheckOf(end.reads),
+          });
+        }
+      } else if (end.stopped !== undefined) {
+        throw turnStopError(end.stopped);
+      }
+      return { end, channel: context.channel };
+    } finally {
+      await this.endLive(live);
+    }
+  }
+
+  /**
+   * Admits `model` for a turn of the chat as `authority`, in `work`, by the
+   * deployment's and its rules' say, with what the chat read so far
+   * (`ChatCodeRuns.sources`); the model, once admitted.
+   */
+  async #admitModel(
+    model: string,
+    effort: Question["effort"],
+    authority: Authority,
+    work: WorkContext,
+    via: ChatChannel
+  ): Promise<string> {
+    await models(this.#env).agent(
+      {
+        model,
+        effort,
+        purpose: chatTurnPurpose,
+        trigger: delegateActorOf(authority, via),
+        provenance: this.runs.sources(),
+        work: { authority, context: work },
+      },
+      () => this.runs.sources()
+    );
+    return model;
+  }
+
+  /**
+   * Ends what the object holds of `live`, the chat's turn, however it
+   * ended: its partial answer and output dropped while the chat is still
+   * its own, so they never clear a next turn's, and its list told it runs
+   * no more, before its asker hears it ended. What it used, the cache's
+   * share included, is in its record (turn-records.ts).
+   */
+  async endLive(live: LiveTurn): Promise<void> {
+    // A turn that stopped short of a step's result shows no output on.
+    const { output } = this.runs;
+    if (output !== undefined) {
+      this.runs.dropOutput(output.runId);
+    }
+    Object.assign(this.shown, { partial: null, waiting: null });
+    this.#surface.changed();
+    live.underWay.resolve(false);
+    live.ended.resolve();
+    this.live = undefined;
+    // Its asker has each memory saved for it, or it was retired, first.
+    await Promise.allSettled(live.saving);
+    if (live.started) {
+      await this.#surface.tellList();
+    }
+  }
+
+  /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */
+  async activeTurn(): Promise<string | undefined> {
+    return await this.work((harness) => harness.activeTurn());
+  }
+
+  /**
+   * Whether a turn of the chat works now: one this object prepares or
+   * runs, or pi's, unless pi's only waits on its person
+   * (`ChatHarness.waitsOnPerson`): that one never keeps its chat from
+   * being deleted or its person from being erased, which stop it and
+   * decline what still waits. What its person's object asks before it
+   * refuses for a chat its list shows running (workspace.ts
+   * `#healRunning`), as a restart just as a turn began leaves the list
+   * told so with nothing under way; its list is told again too. None for
+   * a chat this object doesn't hold.
+   */
+  async turnUnderWay(): Promise<boolean> {
+    if ((await this.factsOrNone()) === undefined) {
+      return false;
+    }
+    const works = await this.work(
+      (harness) =>
+        harness.activeTurn() !== undefined && !harness.waitsOnPerson()
+    );
+    const underWay = this.live !== undefined || works;
+    if (!underWay) {
+      void this.#surface.tellList();
+    }
+    return underWay;
+  }
+
+  /**
+   * Stops the turn under way, if there is one, or turn `turnId` as it
+   * starts: the words of the questions queued into it that it dropped.
+   */
+  async abort(turnId?: string): Promise<string[]> {
+    return await this.work(async (harness) => await harness.abort(turnId));
+  }
+
+  /**
+   * Deletes everything the chat's agent kept: the chat is being deleted,
+   * or its person erased. Kept erased (`erasedKey`), so no call after
+   * opens pi again. Asking again erases again.
+   */
+  async erase(): Promise<void> {
+    // Erased already: its tables went with it, and nothing is left to do.
+    if (this.#ctx.storage.kv.get(erasedKey) === true) {
+      return;
+    }
+    // Its outbox is read below, made first for one that never held its chat.
+    this.#migrate();
+    this.erasing = true;
+    const opened = this.#opened;
+    this.#opened = undefined;
+    this.#current = undefined;
+    if (opened !== undefined) {
+      try {
+        const harness = await opened;
+        // At most `closeMs`, as a tool call that never answers holds both:
+        // the object then resets, and the erase is asked again.
+        await this.#withinOrReset(async () => {
+          await harness.abort();
+          await harness.close();
+        });
+      } catch {
+        // One that failed to open, or to stop, goes with the storage below.
+      }
+    }
+    // Nothing of a pi that failed writes after the storage is gone; one
+    // that never closes resets the object, and the erase is asked again.
+    await this.#closedOrReset();
+    // Every event of the chat is in the log before its outbox goes, and
+    // its files' bytes go before their records: refused while either
+    // can't, for its deletion to try again.
+    if ((await drainObjectOutbox(this.#env, this.#ctx.storage.sql, 0)) > 0) {
+      throw internalErrors.create("internal.unexpected");
+    }
+    await this.#surface.erasing();
+    await this.#ctx.storage.deleteAlarm();
+    await this.#ctx.storage.deleteAll();
+    this.#ctx.storage.kv.put(erasedKey, true);
+    this.#surface.ended();
+  }
+
+  /** What the chat's answers may hold: sent when it changed. */
+  provenance(): ChatProvenance {
+    return { sources: this.runs.sources() };
+  }
+
+  /** Bumps one of the counts a page reads something again on, and tells the followers. */
+  #bump(count: "held" | "worked" | "provenanceVersion"): void {
+    this.shown[count] += 1;
+    this.#surface.changed();
+  }
+
+  /**
+   * Something of the chat waits for its person, or no longer does: a held
+   * write, a connection or packages its agent asked for. Its followers
+   * read them again.
+   */
+  async heldChanged(personId: string): Promise<void> {
+    await this.ownedBy(personId);
+    this.#bump("held");
+  }
+
+  /** The chat's agent wrote an App's draft: its followers read what it worked on again. */
+  async draftWritten(personId: string): Promise<void> {
+    await this.ownedBy(personId);
+    this.#bump("worked");
+  }
+
+  /** Whether the chat's turn checks the drafts it wrote now, past its answer. */
+  async turnChecking(personId: string, checking: boolean): Promise<void> {
+    await this.ownedBy(personId);
+    this.shown.checking = checking;
+    this.#surface.changed();
+  }
+
+  /**
+   * Goes on with a turn a restart cut short, and with what sleeps till
+   * now. An open that fails is tried again later (`#retry`), never by the
+   * platform's own few retries of an alarm that throws.
+   */
+  async alarm(): Promise<void> {
+    if (this.erased()) {
+      return;
+    }
+    const retry = this.#auditRetryAt();
+    if (retry !== undefined && retry <= Date.now()) {
+      await this.#drainAudit();
+    }
+    await this.#surface.chores();
+    const lapse = this.#held.nextLapse();
+    if (lapse !== undefined && lapse <= Date.now()) {
+      await this.#lapseHeld(Date.now());
+    }
+    // Opens that keep failing, by a throw or by a reset, stop here: only a
+    // call opens pi again.
+    if (this.#current === undefined && this.#failedOpens() >= opensMost) {
+      await this.#giveUp();
+      return;
+    }
+    try {
+      await this.work((harness) => {
+        harness.resume();
+      });
+    } catch {
+      await this.#retry();
+    }
+  }
+
+  /**
+   * After an alarm whose open failed: woken again after the backoff, or,
+   * after `opensMost` in a row, no more, the chat's Workspace told its
+   * turn no longer runs. A pi that failed after it opened is opened again
+   * at the heartbeat.
+   */
+  async #retry(): Promise<void> {
+    if (this.erased()) {
+      return;
+    }
+    const failed = this.#failedOpens();
+    if (failed < opensMost) {
+      await this.#ctx.storage.setAlarm(Date.now() + backoffMs(failed));
+      return;
+    }
+    await this.#giveUp();
+  }
+
+  /**
+   * Stops waking the object for opens that keep failing, once its
+   * Workspace is told the chat's turn no longer runs: until it is, the
+   * alarm tells it again later, never opening pi meanwhile.
+   */
+  async #giveUp(): Promise<void> {
+    // Inside the block, so no call opens pi meanwhile: one that comes waits,
+    // and opens it after; one that came first keeps it, and its wake.
+    await this.#ctx.blockConcurrencyWhile(async () => {
+      if (
+        this.#current !== undefined ||
+        this.#opened !== undefined ||
+        this.erased()
+      ) {
+        return;
+      }
+      const name = this.#ctx.id.name ?? "";
+      // Kept first: the next open settles the turn as the Workspace shows it.
+      this.#ctx.storage.kv.put(lostKey, true);
+      this.#ctx.storage.kv.put(runningKey, false);
+      Object.assign(this.shown, {
+        running: false,
+        stopped: agentErrors.create("agent.turn_lost").message,
+      });
+      this.#surface.changed();
+      log.error("chat.gave_up", {
+        chatSession: name,
+        failedOpens: this.#failedOpens(),
+      });
+      // A fallback first: a notice that fails, or resets the object, leaves
+      // an alarm that tells it again. One attempt, inside the block, with
+      // no retry that could land after a later open said the turn runs.
+      await this.#ctx.storage.setAlarm(Date.now() + backoffMs(opensMost));
+      const [workspaceId, chatId] = name.split("/");
+      try {
+        await workspace(
+          this.#env,
+          workspaceIdSchema.parse(workspaceId)
+        ).turnLost(chatIdSchema.parse(chatId));
+      } catch (error) {
+        log.error("chat.gave_up_untold", {
+          chatSession: name,
+          ...errorFields(error),
+        });
+        return;
+      }
+      await this.#ctx.storage.deleteAlarm();
+    });
+  }
+}

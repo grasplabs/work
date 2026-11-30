@@ -5,13 +5,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatStoredBytesMax } from "../src/agent-conversation.ts";
 import { pendingFileMs } from "../src/chat-file-records.ts";
 import {
   chatFileKey,
   putChatFile,
   readChatFile,
 } from "../src/chat-file-store.ts";
-import { chatStoredBytesMax } from "../src/chat-session.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { chatOf, setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
