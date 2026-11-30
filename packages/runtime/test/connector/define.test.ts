@@ -355,10 +355,13 @@ const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
 
 /** A label change as a mail connector names it from its route. */
 const relabelName = "gmail.users.messages.modify.create";
-const relabelModify = "POST /gmail/v1/users/{userId}/messages/{id}/modify";
-const relabelSend = "POST /gmail/v1/users/{userId}/messages/{id}/send";
+const relabelModify = "POST /v1/boxes/{box}/messages/{id}/modify";
+const relabelSend = "POST /v1/boxes/{box}/messages/{id}/send";
 
-/** A write of a message's labels in the mailbox `userId`, sent to `route`. */
+/**
+ * A write of a message's labels in the mailbox `box`, a name no rule reads
+ * as people, sent to `route`.
+ */
 const labelChange = (
   route: typeof relabelModify | typeof relabelSend = relabelModify
 ) =>
@@ -368,11 +371,11 @@ const labelChange = (
     reach: "own",
     routes: [route],
     args: {
-      userId: v.string().segment(),
+      box: v.string().segment(),
       id: v.string().segment(),
       addLabelIds: v.array(v.string()).optional(),
     },
-    resource: "userId",
+    resource: "box",
     returns: Stock,
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   }) as const;
@@ -548,7 +551,7 @@ describe("a connector's definition", () => {
     ).toThrow("labels.update: its input names people or places it reaches");
   });
 
-  it("reads a mail tool with a mailbox that mails no one and sends to no path that delivers as sorting its own mail, whatever its name's words", () => {
+  it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
     const sorting = named(relabelName, tool({ ...labelChange(), mail: true }));
     expect(sorting).not.toThrow();
     expect(sorting().manifest.actions[relabelName]).toMatchObject({
@@ -557,7 +560,7 @@ describe("a connector's definition", () => {
     });
   });
 
-  it("reads the same write as writing where people talk once it isn't mail, mails someone, delivers or has no mailbox", () => {
+  it("reads the same write as writing where people talk once it isn't mail, mails someone or has no mailbox, and as reaching others by a path that delivers", () => {
     const others =
       "its input names people or places it reaches, or it writes where people talk";
     const refused = (define: () => unknown): boolean =>
@@ -578,6 +581,7 @@ describe("a connector's definition", () => {
       mailsSomeone: true,
       noMailbox: true,
     });
+    // Its path delivers: it reaches others by that, mail that it is.
     expect(
       named(relabelName, tool({ ...labelChange(relabelSend), mail: true }))
     ).toThrow("a route's path delivers to people, so it reaches others");

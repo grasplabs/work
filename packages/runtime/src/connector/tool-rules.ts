@@ -1072,7 +1072,10 @@ interface Findings {
  * and is classed by `classByRules`, which reads neither. `mail` is a
  * declaration, never checked against what the tool does: a native tool
  * that called a group's members its mailbox would pass, so a review of
- * the connector is what holds that.
+ * the connector is what holds that. `declarationProblem` runs on every
+ * manifest it reads: before connectors written by clients exist
+ * (GRA-1378), these exemptions must be decided by where a manifest came
+ * from (bundled in the release), not by what it declares.
  */
 export interface DeclaredMail {
   mailbox: string;
@@ -1108,7 +1111,8 @@ const withoutMailbox = (
  * Whether a tool named by `words` writes where people talk: a word for
  * what they said with a word that writes (`create_chat_message`), unless
  * it is a draft, or a declared mail tool that only sorts its mailbox's
- * mail and sends to no path that delivers (`sortsMail`).
+ * mail (`sortsMail`). One that sends to a path that delivers reaches
+ * others all the same, by that path (`targets`).
  */
 const writesConversation = (
   words: readonly string[],
@@ -1123,9 +1127,9 @@ const writesConversation = (
  * What the rules find in the tool `name` taking `inputSchema`, sending
  * to `paths`: a server's tool has none. A declared mail tool's mailbox
  * is no one a change acts on (`withoutMailbox`), and one that mails no one
- * and sends to no path that delivers writes no conversation: it sorts its
- * mailbox's mail (`gmail.users.messages.modify.create`, as a POST is
- * named), whatever its name's words.
+ * writes no conversation: it sorts its mailbox's mail
+ * (`gmail.users.messages.modify.create`, as a POST is named), whatever its
+ * name's words.
  */
 const findingsOf = (
   name: string,
@@ -1197,7 +1201,7 @@ const findingsOf = (
     conversations: words.some((word) => conversationWords.has(word)),
     writesConversations: writesConversation(words, {
       draft,
-      sortsMail: mail?.sortsOnly === true && !pathDelivers,
+      sortsMail: mail?.sortsOnly === true,
     }),
   };
 };

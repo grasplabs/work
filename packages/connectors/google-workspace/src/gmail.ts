@@ -35,8 +35,9 @@ import type { Part } from "./mime.ts";
 // names. Labels aren't a scope: a permission is for a whole mailbox.
 // Reading, labelling and drafting stay in the person's own mailbox
 // (`own`), unlike Microsoft's shared mailboxes; sending reaches whoever the
-// message goes to (`others`). Labelling never trashes a message: that is
-// a deletion, which Gmail makes final after 30 days.
+// message goes to (`others`). Labelling never moves a message to the trash
+// or to spam: Gmail deletes either for good after 30 days, and spam
+// reports its sender to Google.
 
 const users = `${gmailHost}/gmail/v1/users/{userId}`;
 const messages = `${users}/messages`;
@@ -55,6 +56,12 @@ const idArg = v.string().min(1).max(1024).segment();
 
 /** Label IDs: system ones (`INBOX`, `UNREAD`) or the mailbox's own (`Label_12`). */
 const labelIdsArg = v.array(v.string().min(1).max(128)).max(100).optional();
+
+/**
+ * The system labels a label change never adds: Gmail deletes what is in
+ * them for good after 30 days, and spam also reports the sender.
+ */
+const deletingLabels: ReadonlySet<string> = new Set(["TRASH", "SPAM"]);
 
 /** The headers a message's metadata is read with. */
 const summaryHeaders = ["Subject", "From", "To", "Cc", "Message-ID"];
@@ -457,9 +464,13 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       api
     ) => {
       checkAddressed("userId", userId);
-      if (addLabelIds.some((label) => label.toUpperCase() === "TRASH")) {
+      if (
+        addLabelIds.some((label) =>
+          deletingLabels.has(label.trim().toUpperCase())
+        )
+      ) {
         throw new ToolError(
-          "Moving a message to the trash deletes it: no label change does that",
+          "Moving a message to the trash or to spam deletes it: no label change does that",
           { code: "invalid" }
         );
       }

@@ -816,10 +816,17 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(google.writesDone()).toBe(1);
   });
 
-  it("never move a message to the trash, which deletes it, by labelling it", async () => {
+  it("never move a message to the trash or to spam, either of which deletes it, by labelling it", async () => {
     const connection = await connected();
+    const addings = [
+      ["TRASH"],
+      ["Label_7", "trash"],
+      [" TRASH"],
+      ["SPAM"],
+      ["spam "],
+    ];
     const refusals = await Promise.all(
-      [["TRASH"], ["Label_7", "trash"]].map(
+      addings.map(
         async (addLabelIds) =>
           await toolError(
             call(
@@ -835,10 +842,10 @@ describe("the Google Workspace connector's Gmail tools", () => {
       error: {
         code: "invalid",
         message:
-          "Moving a message to the trash deletes it: no label change does that",
+          "Moving a message to the trash or to spam deletes it: no label change does that",
       },
     };
-    expect(refusals).toStrictEqual([trashing, trashing]);
+    expect(refusals).toStrictEqual(addings.map(() => trashing));
     expect(google.sent).toStrictEqual([]);
   });
 
