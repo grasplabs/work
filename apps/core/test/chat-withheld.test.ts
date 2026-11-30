@@ -1,15 +1,19 @@
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResponse, withheldResult } from "../src/agent.ts";
+import { addSource } from "../src/brain-next.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
+import { brainVersionRead } from "../src/history-access.ts";
 import {
   chatObjectOf,
   chatOf,
   codeStep,
   pausedReply,
   says,
+  setObjectEnv,
   turnEnded,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
@@ -29,8 +33,9 @@ import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 // sends it again; one of two results withheld at once still sent; one
 // withheld while the model answers, sent in that turn; the input of a call
 // held for the person repeating it; what the chat's person is shown
-// changed; and the request before the result changed, so the provider's
-// prompt cache is lost.
+// changed; the request before the result changed, so the provider's
+// prompt cache is lost; and an outage of what the check reads withholding
+// anything for good.
 
 const idp = mockIdp();
 
@@ -48,14 +53,15 @@ const reads = (suffix: string) =>
 
 /**
  * The oldest `count` code runs of the chat (all when none is given), never
- * the recall before a question, now rest on a source no check confirms (a
- * Knowledge collection, history-access.ts): each withheld from the chat's
- * next request on.
+ * the recall before a question, now rest on `source`: by default one no
+ * check confirms (a Knowledge collection, history-access.ts), so each is
+ * withheld from the chat's next request on.
  */
 const unreadable = async (
   stub: WorkspaceStub,
   chatId: string,
-  count = -1
+  count = -1,
+  source = "handbook"
 ): Promise<void> => {
   await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) => {
     const runs = state.storage.sql
@@ -66,12 +72,32 @@ const unreadable = async (
       .toArray();
     for (const { run } of runs) {
       state.storage.sql.exec(
-        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, 'handbook', NULL)",
-        run
+        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+        run,
+        source
       );
     }
   });
 };
+
+/** A version of a source in the Brain everyone may read, as a run's pin. */
+const readablePin = async (): Promise<string> =>
+  brainVersionRead(
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The route plan.",
+      readers: { kind: "everyone" },
+    })
+  );
+
+/**
+ * The Brain away for the chat's object (its store's binding gone), as an
+ * outage of what the check reads leaves it: back with what this returns.
+ * Objects share the test Worker's env, so the test puts it back at once.
+ */
+const brainAway = async (stub: WorkspaceStub, chatId: string) =>
+  await setObjectEnv(chatObjectOf(stub, chatId), { BRAIN_STORE: undefined });
 
 /** The whole of each request the provider got from `from` on, as sent. */
 const sentFrom = (provider: FakeProvider, from = 0): string[] =>
@@ -351,5 +377,92 @@ describe("a result a chat can no longer read", setUpTime, () => {
       asked: sent.at(-1)?.includes("And now?"),
       sent: mailed.calls,
     }).toStrictEqual({ canary: false, asked: true, sent: 0 });
+  });
+});
+
+describe("a check of what the chat read that fails", setUpTime, () => {
+  it("refuses the turn before it starts, withholds nothing for good, and the same question asked again once it can be checked reads the whole chat", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      says(`It departs ${canary}.`),
+      says("It departs at nine.")
+    );
+    await ask("When does the route plan depart?");
+    await unreadable(stub, chat.id, -1, await readablePin());
+    const before = provider.requests.length;
+    const back = await brainAway(stub, chat.id);
+    let refused: string;
+    try {
+      refused = await outcome(ask("And now?"));
+    } finally {
+      await back();
+    }
+    const whileAway = provider.requests.length - before;
+
+    await ask("And now?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+    expect({
+      refused,
+      whileAway,
+      canary: sent.includes(canary),
+      withheld: sent.includes(withheldResult),
+    }).toStrictEqual({
+      refused: "agent.history_unchecked",
+      whileAway: 0,
+      canary: true,
+      withheld: false,
+    });
+  });
+
+  it("stops a turn it fails in, withholds nothing for good, and the same question asked again once it can be checked reads the whole chat", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const suffix = unique();
+    const canary = canaryOf(suffix);
+    const { reply, release } = pausedReply(
+      { ...codeStep("export default async () => 1 + 1;"), text: "Checking." },
+      3
+    );
+    const { stub, chat, provider, ask } = await chatOf(
+      userId,
+      reads(suffix),
+      reply,
+      says("Stopped."),
+      says("It departs at nine.")
+    );
+    const asked = outcome(ask("When does the route plan depart?"));
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(2);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await unreadable(stub, chat.id, 1, await readablePin());
+    const back = await brainAway(stub, chat.id);
+    let stopped: string;
+    try {
+      release();
+      stopped = await asked;
+    } finally {
+      await back();
+    }
+    const inTurn = sentFrom(provider, 2);
+
+    await ask("When does the route plan depart?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+    expect({
+      stopped,
+      inTurn: inTurn.some((body) => body.includes(canary)),
+      canary: sent.includes(canary),
+      withheld: sent.includes(withheldResult),
+    }).toStrictEqual({
+      stopped: "agent.history_unchecked",
+      inTurn: false,
+      canary: true,
+      withheld: false,
+    });
   });
 });

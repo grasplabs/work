@@ -258,6 +258,10 @@ const openChat = async (
       context
     );
   };
+  /** Responses the model gives next, whatever asks them. */
+  const answers = (...responses: FauxResponseStep[]): void => {
+    queue.push(...responses);
+  };
   /** Tells the turn under way `text` between its steps, as the host's notices. */
   const steer = async (text: string): Promise<void> => {
     await opened.root.submit(
@@ -312,6 +316,7 @@ const openChat = async (
     await mustWithhold(opened.root, revoked, context);
   return {
     ask,
+    answers,
     steer,
     withheld,
     compactHeld,
@@ -840,6 +845,58 @@ describe("withholding around pi's compaction and queue", () => {
     }).toStrictEqual({ summarized: true, secret: false, note: true });
   });
 
+  it("withholds the rest of a cut turn from a result read after a question queued into it", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Plan", [
+      async (request) => {
+        chat.requests.push(structuredClone(request.messages));
+        // A question the person sends meanwhile, queued into the turn.
+        await chat.pi().root.submit(
+          {
+            type: "input",
+            content: questionContent("Also read the plan.", []),
+            entry: { kind: questionKind },
+            whenBusy: "steer",
+          },
+          context
+        );
+        return call("executeCode", { code: returnsTwo });
+      },
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says(`It says ${secretWord}. ${"x".repeat(1500)}`)),
+    ]);
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    chat.revoked.add("run-2");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
+  });
+
+  it("reads a cut turn back no further than a reset: what came before it is no part of that turn", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    const { harness, root } = chat.pi();
+    await root.reset("We planned the route. Go on.", context);
+    // The run goes on from the handoff, no question of its own.
+    const after = `Route planned. ${"y".repeat(1500)}`;
+    chat.answers(chat.reply(says(after)));
+    const going = await root.submit({ type: "continue" }, context);
+    await going.wait(context);
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("ok"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      secret: sent.includes(secretWord),
+      kept: sent.includes(after),
+    }).toStrictEqual({ secret: false, kept: true });
+  });
+
   it("places a summary that waited in pi's queue through a stop before it withholds, so none made from what is withheld heads the context", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Read", [
@@ -944,8 +1001,11 @@ describe("withholding around pi's compaction and queue", () => {
       }
     }
     chat.revoked.add("run-1");
+    // As the chat's object does before a turn: only when it must.
     const copied = await chat.mustWithholdMore();
-    await chat.withheld();
+    if (copied) {
+      await chat.withheld();
+    }
     await chat.ask("And now?", [chat.reply(says("ok"))]);
     expect({
       again,

@@ -824,8 +824,8 @@ const obsoleteBrainGrantPin = "brain-grant";
  * Anything else, an unknown source or a bare connection included, is
  * not. With why the chat's audience cuts what a recall as the company
  * handed over, when it holds any (`audience`). Throws what the reads
- * throw (a person who left, a database away): the caller withholds
- * everything then.
+ * throw (a person who left, a database away): the caller refuses then
+ * (`agent.history_unchecked`).
  */
 export const readableSources = async (
   env: Env,

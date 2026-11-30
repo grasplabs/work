@@ -293,6 +293,7 @@ export type TurnCapture = {
 /** Why a turn stopped before it answered, when no model said so. */
 export type TurnStop =
   | "history_revoked"
+  | "history_unchecked"
   | "person_inactive"
   | "unreadable"
   | "overdue"
@@ -1057,11 +1058,26 @@ const brainOf = async (env: Env, personId: string) => {
   return await readThinkingBrain(env, person);
 };
 
-/** Why `error` stopped a turn, as the hook said it. */
-const stopOf = (error: Error): TurnStop =>
-  isExpectedError(error) && error.code === "agent.history_revoked"
-    ? "history_revoked"
-    : "unreadable";
+/** Why `error` stopped a turn, as the hook or the turn's setup said it. */
+const stopOf = (error: unknown): TurnStop => {
+  if (!isExpectedError(error)) {
+    return "unreadable";
+  }
+  switch (error.code) {
+    case "agent.history_revoked": {
+      return "history_revoked";
+    }
+    case "agent.history_unchecked": {
+      return "history_unchecked";
+    }
+    case "permission.person_inactive": {
+      return "person_inactive";
+    }
+    default: {
+      return "unreadable";
+    }
+  }
+};
 
 /**
  * Whether `entry` is a response a restart cut short that pi then asked
@@ -1176,6 +1192,12 @@ export class ChatHarness {
   #sources: string[] = [];
   /** Why the turn under way was stopped, if it was. */
   #stopped: TurnStop | undefined;
+  /**
+   * The runs the turn's guard last found withheld (`#guard`): what a turn
+   * it stopped for them withholds once it ended. A check that failed
+   * leaves it as it was, so nothing is withheld for good for an outage.
+   */
+  #withheldSeen: readonly string[] = [];
   /** Whether this Harness has asked the model anything (`retryPolicy`). */
   readonly #asked: Asked;
   /**
@@ -1646,8 +1668,7 @@ export class ChatHarness {
     const end = await this.#endOf(settled);
     if (end.stopped === "history_revoked") {
       try {
-        const { withheld } = await this.#guard(request.scope);
-        await this.#withholdNow(withheld);
+        await this.#withholdNow(this.#withheldSeen);
       } catch (error) {
         // The turn settles all the same: the guard holds every request
         // meanwhile, and the next turn withholds again (`#submit`).
@@ -2213,10 +2234,7 @@ export class ChatHarness {
         await this.#halt();
       }
     } catch (error) {
-      this.#stopped =
-        isExpectedError(error) && error.code === "permission.person_inactive"
-          ? "person_inactive"
-          : "unreadable";
+      this.#stopped = stopOf(error);
       await this.#halt();
     }
   }
@@ -2777,6 +2795,7 @@ export class ChatHarness {
       throw permissionErrors.create("permission.person_inactive");
     }
     this.#sources = guard.sources;
+    this.#withheldSeen = guard.withheld;
     return guard;
   }
 
@@ -2968,6 +2987,7 @@ export class ChatHarness {
       withheld: async () => {
         const checked = await this.#guard(scope);
         this.#sources = checked.sources;
+        this.#withheldSeen = checked.withheld;
         if (checked.stop !== undefined) {
           this.#stop(checked.stop);
         }

@@ -520,9 +520,10 @@ const cutRuns = async (
  * that came while a run went waits in pi's queue (`pi.inbox`, kept through
  * a stop) for the next write with edits, and would land with this one,
  * over the context the edits were made for: a write with no edits places
- * it first. The commit is refused should a run go, anything wait in the
- * queue, or another summary head the context than the one read: the guard
- * then still holds every request, and the next turn withholds again.
+ * it first. The commit is refused (`agent.busy`) should a run go,
+ * anything wait in the queue, or another summary head the context than
+ * the one read: the guard then still holds every request, and the next
+ * turn withholds again.
  */
 export const withhold = async (
   harness: Harness,
@@ -553,7 +554,7 @@ export const withhold = async (
       inbox.items.length > 0 ||
       head?.id !== view.head?.id
     ) {
-      throw new Error("The chat's context changed as it was withheld from.");
+      throw agentErrors.create("agent.busy");
     }
     const doc = await tx.doc(WithheldDoc, conversation.id);
     const added = new Set(

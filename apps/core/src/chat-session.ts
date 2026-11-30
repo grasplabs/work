@@ -1599,9 +1599,10 @@ export class ChatSession extends DurableObject<Env> {
    * chat's audience cut what a recall as the company handed over, if it
    * did (`withheldDetail`). One this check read as withheld and readable
    * again is unmarked, so a later revocation is audited again. A check
-   * that fails withholds every run that read anything, unmarked: rather
-   * withheld than sent unchecked, and the turn goes on. Nothing is read
-   * from core for a chat whose runs read nothing.
+   * that fails refuses (`agent.history_unchecked`): nothing is sent, and
+   * nothing is withheld for good for an outage, so the person asks again
+   * once it is over. Nothing is read from core for a chat whose runs read
+   * nothing.
    */
   async #withheldRuns(): Promise<Set<string>> {
     const rows = this.#runs.runSourceRows();
@@ -1618,7 +1619,7 @@ export class ChatSession extends DurableObject<Env> {
         chatSession: this.ctx.id.name,
         ...errorFields(error),
       });
-      return new Set(rows.map(({ runId }) => runId));
+      throw agentErrors.create("agent.history_unchecked");
     }
     const { readable, audience } = found;
     const unreadable = checked.filter((source) => !readable.has(source));

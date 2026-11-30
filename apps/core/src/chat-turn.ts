@@ -330,6 +330,9 @@ export const turnStopError = (stop: TurnStop): Error => {
     case "history_revoked": {
       return agentErrors.create("agent.history_revoked");
     }
+    case "history_unchecked": {
+      return agentErrors.create("agent.history_unchecked");
+    }
     case "overdue": {
       return agentErrors.create("agent.turn_overdue");
     }
