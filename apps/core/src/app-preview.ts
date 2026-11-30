@@ -25,6 +25,7 @@ import type { DraftSeal } from "./draft-seals.ts";
 import { DraftStore, isDraftErasure } from "./draft-store.ts";
 import type {
   DraftChange,
+  DraftFile,
   DraftFiles,
   DraftMeta,
   DraftState,
@@ -238,6 +239,10 @@ export class AppPreview extends DurableObject<Env> {
 
   async files(live: Live): Promise<DraftFiles> {
     return await this.#store().files(live);
+  }
+
+  async file(live: Live, path: string): Promise<DraftFile> {
+    return await this.#store().file(live, path);
   }
 
   async state(live: Live): Promise<DraftState> {

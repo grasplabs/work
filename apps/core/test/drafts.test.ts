@@ -7,9 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { turnCheck } from "../src/agent-builds.ts";
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
 import { appPreview } from "../src/durable-objects.ts";
+import { fileOfObject } from "../src/object-drafts.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -573,6 +574,52 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       restored: true,
       published: 2,
       after: { listed: [], complete: true },
+    });
+  });
+
+  it("reads one file alone, from the draft's changes or its base, and says which paths there are for one it hasn't", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    await builder.api.drafts.write(subject, await revisionOf(app), {
+      "notes.md": "Notes\n",
+      "src/routes/index.tsx": null,
+    });
+    const drafted = await appDraftedAt(env, app);
+    const whole = await builder.api.drafts.files(subject);
+    const revision = await revisionOf(app);
+
+    const [changed, based, deleted, missing] = await Promise.all(
+      ["notes.md", "server/notes.ts", "src/routes/index.tsx", "nope.ts"].map(
+        async (path) => await fileOfObject(drafted, path)
+      )
+    );
+
+    expect({ changed, based, deleted, missing }).toStrictEqual({
+      changed: {
+        revision,
+        content: "Notes\n",
+        changed: true,
+        paths: null,
+      },
+      based: {
+        revision,
+        content: whole["server/notes.ts"],
+        changed: false,
+        paths: null,
+      },
+      deleted: {
+        revision,
+        content: null,
+        changed: true,
+        paths: Object.keys(whole).toSorted(),
+      },
+      missing: {
+        revision,
+        content: null,
+        changed: false,
+        paths: Object.keys(whole).toSorted(),
+      },
     });
   });
 

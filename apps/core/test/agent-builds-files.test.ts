@@ -80,6 +80,15 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         detail.chat === chat.chat.id &&
         detail.method === "build.write"
     );
+    // The read and the edit each read their one file alone, never the
+    // whole draft.
+    const reads = events
+      .filter(
+        ({ action, detail }) =>
+          action === "agent.call" && detail.chat === chat.chat.id
+      )
+      .map(({ detail }) => detail.method)
+      .filter((method) => method === "build.file" || method === "build.files");
     expect({
       unread: [unread?.tool, unread?.isError],
       unreadSays: unread?.text.includes("Read AGENTS.md with readFile"),
@@ -87,6 +96,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       edited: [edited?.tool, edited?.isError],
       written: [written?.tool, written?.isError],
       draft: returned(draft?.text),
+      reads,
       // Each write the person's own, by the agent acting for them.
       writes: writes.map(({ actor, detail }) => [actor, detail.outcome]),
     }).toStrictEqual({
@@ -96,6 +106,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       edited: ["editFile", false],
       written: ["writeFile", false],
       draft: { agents: "# Ledger desk\n", desk: fixed, notes: "Desk notes" },
+      // readFile's and editFile's, then writeFile's check and the code's.
+      reads: ["build.file", "build.file", "build.files", "build.files"],
       writes: Array.from({ length: 2 }, () => [
         {
           type: "agent",
@@ -109,8 +121,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // The person discards the draft while an edit has read it and not
     // yet written: the edit is refused, and the discard stands.
     const chatId = chatIdSchema.parse(chat.chat.id);
-    // The edit's read of the App's files waits at this gate, after it read
-    // the draft's revision and before it writes.
+    // The edit's write reads the App's files at this gate, after the edit
+    // read the draft's revision and before the write lands.
     const gate: FilesGate = { reached: false, released: false };
     await gatedFilesDuring(
       (key) => key.startsWith(`apps/${existing}/trees/`),
