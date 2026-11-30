@@ -4,7 +4,6 @@ import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatFileType } from "@grasp-os/shared/chat";
-import type { DependencyFinding } from "@grasp-os/shared/dependencies";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
 import type {
   DirectoryDeletedFailure,
@@ -23,7 +22,6 @@ import type {
   DeclaredPermission,
 } from "@grasp-os/shared/permissions";
 import { signalKinds } from "@grasp-os/shared/signals";
-import type { RunFailure } from "@grasp-os/shared/workflows";
 /**
  * Core D1 database: identity (Better Auth), permissions and the App registry.
  *
@@ -250,14 +248,6 @@ export const members = sqliteTable(
      * the suspensions it made. Null while they may act.
      */
     suspendedBy: text("suspended_by"),
-    /**
-     * Unused, and always null: the lift by hand it was added for was
-     * taken back (GRA-2141), as only the directory lifts a suspension.
-     * Nothing reads or writes it. Dropped by a later contract migration,
-     * as columns go only once no release a client may roll back to has
-     * them.
-     */
-    keptActiveAt: timestamp("kept_active_at"),
   },
   (table) => [
     uniqueIndex("members_organization_user_idx").on(
@@ -1091,22 +1081,6 @@ export const apps = sqliteTable(
       userId: string;
       staff: boolean;
     }>(),
-    /**
-     * The version put up for review, and where the App was in its life
-     * (draft, published, archived), with when and by whom that last
-     * changed. Unused since publishing went straight from the App's draft:
-     * nothing reads or changes them; `status` keeps the `draft` an App is
-     * inserted with. Triggers name them, so their drop rebuilds those.
-     */
-    pendingVersion: integer("pending_version"),
-    status: text({ enum: ["draft", "published", "archived"] })
-      .notNull()
-      .default("draft"),
-    statusChangedAt: timestamp("status_changed_at"),
-    statusChangedBy: text("status_changed_by", { mode: "json" }).$type<{
-      userId: string;
-      staff: boolean;
-    }>(),
     createdAt: timestamp("created_at").notNull(),
     /**
      * The last part of its own address under the workspace's (app-own-links.ts),
@@ -1647,15 +1621,6 @@ export const sdkResourceBindings = sqliteTable(
      * it (a workflow's `namespace/name/semver`); null for a store's.
      */
     contractId: text("contract_id"),
-    /**
-     * Unused since workflows lost their `operation` bindings: kept only
-     * until a later release drops it, with `approval_id` and the triggers
-     * that read both (migration 0183), as an older core may still run on
-     * this schema (expand, then contract).
-     */
-    targetPath: text("target_path"),
-    /** Unused, as `target_path` is. */
-    approvalId: text("approval_id"),
   },
   (table) => [
     primaryKey({
@@ -1879,188 +1844,6 @@ export const appResourceBindings = sqliteTable(
     uniqueIndex("app_resource_bindings_active_idx")
       .on(table.appId, table.alias)
       .where(sql`${table.status} = 'active'`),
-  ]
-);
-
-/**
- * The runs of Apps' own workflows, which went with them (GRA-1367). Nothing
- * writes or reads it: dropped by the next contract migration.
- */
-export const workflowRuns = sqliteTable(
-  "workflow_runs",
-  {
-    id: text().primaryKey(),
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id),
-    workflowId: text("workflow_id").notNull(),
-    version: integer().notNull(),
-    startedBy: text("started_by"),
-    /**
-     * Unused: nothing reads or writes it any more, and every new row takes
-     * the default. Grasp staff start no work in a client's workspace (a
-     * staff session reaches the onboarding alone), so no run is marked as
-     * staff-started. Kept because the release before this one still reads
-     * and writes it (expand, then contract); drop it in a later release.
-     */
-    startedByStaff: integer("started_by_staff", { mode: "boolean" })
-      .notNull()
-      .default(false),
-    status: text({
-      // `starting`: written, its engine instance not yet known to exist
-      // (src/workflows/runs.ts, `startRun`).
-      enum: [
-        "starting",
-        "running",
-        "paused",
-        "completed",
-        "failed",
-        "cancelled",
-      ],
-    }).notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    endedAt: timestamp("ended_at"),
-    failure: text({ mode: "json" }).$type<RunFailure>(),
-    /**
-     * What a trigger started it for (src/workflows/triggers.ts): one key
-     * per scheduled time, so the same one delivered twice starts one run.
-     * Null for a run a person started, and for one whose start failed,
-     * which gives its key up for the delivery tried again.
-     */
-    triggerKey: text("trigger_key"),
-    detailsRemovedAt: timestamp("details_removed_at"),
-    /**
-     * The run its lineage started from, for a run another run started
-     * (src/workflows/runs.ts, `startRun`'s `parent`): the parent's own
-     * root, so every descendant names the same one. Null for a run that
-     * is its own root. Written once, with the row, and never from what the
-     * run is given: the model gateway counts the lineage's model calls and
-     * spend by it, unless the run is charged to an account
-     * (`accountRunId`, src/model-spend.ts).
-     */
-    rootRunId: text("root_run_id"),
-    /**
-     * For a run of another App than its lineage root's (a run's own mail
-     * starts other Apps' runs under it, src/workflows/connector-events.ts),
-     * or of the root's App under another App's run: the run whose
-     * allowances its work is charged to, the first run of its kind in the
-     * lineage (`run_lineage_accounts`). Its attempts, host
-     * calls, model spend and share count there; its place (descendants,
-     * depth, age) stays the lineage's. A run of the root's App whose parent
-     * is of that App too takes its parent's: so under a run of the root's
-     * App charged to an account (one under another App's run), it is
-     * charged there as well. Null for a root, and for a run of the root's
-     * App whose parent, of that App, is charged to the lineage's own
-     * (src/workflows/quotas.ts, `accountClaimed`). Written once, with the
-     * row: never changed once set (migration 0112's trigger).
-     */
-    accountRunId: text("account_run_id"),
-    /**
-     * The sequence of the engine's latest status notification this row
-     * took (src/workflows/projection.ts): one at or below it is late, and
-     * changes nothing. The engine alone decides a run's status; this row
-     * follows it.
-     */
-    engineSequence: integer("engine_sequence").notNull().default(0),
-    /**
-     * The start the engine was still to confirm, as it was sent
-     * (`{ input }`). Nothing starts an App run any more, nor repairs one:
-     * left until the table goes. Null once confirmed, and for a run whose
-     * start failed.
-     */
-    pendingStart: text("pending_start", { mode: "json" }).$type<{
-      input?: Json;
-    }>(),
-    /**
-     * When someone cancelled the run: its tombstone. From then on the
-     * dispatcher runs nothing more of it, whatever the engine still does,
-     * and the engine is told to terminate it; its status turns `cancelled`
-     * once the engine has.
-     */
-    cancelRequestedAt: timestamp("cancel_requested_at"),
-    /**
-     * The generation of the run's controls (src/workflows/controls.ts):
-     * one more with each pause or resume admitted, and with a cancel,
-     * which supersedes them. A control applies to the engine only while
-     * its own generation is the run's, so a late one can't undo a newer.
-     */
-    controlGeneration: integer("control_generation").notNull().default(0),
-    /**
-     * Where the engine last said the run is (its own status, a phase
-     * `status` folds away: waiting, rolling back), as the projection took
-     * it (src/workflows/runs.ts). Null until the engine's first notification.
-     */
-    engineStatus: text("engine_status"),
-    /**
-     * Why the engine rolls the run back, as it began to (src/workflows/
-     * runs.ts): a JSON object of its cause (`failure` or `cancellation`)
-     * and, for a failure, its code. What its summary's compensation says
-     * (spec 10.7.3).
-     */
-    compensation: text(),
-    /** When the engine first ran the run; null until it has. */
-    startedAt: timestamp("started_at"),
-    /**
-     * The revision of the run's summary (src/workflows/summary.ts): one
-     * more with every write that changes what it shows, in that write's own
-     * transaction, so a summary read in one statement is of one revision.
-     */
-    summaryRevision: integer("summary_revision").notNull().default(0),
-    /**
-     * How deep in its lineage the run is: 0 for a root, its parent's depth
-     * and one more for a run another started (src/workflows/quotas.ts).
-     * Written once, with the row, from the parent's row, never from what
-     * the run is given: a lineage nests no deeper than its limits
-     * allows however its runs start one another.
-     */
-    depth: integer().notNull().default(0),
-    /**
-     * The newest activation generation of the run whose attempts the
-     * engine has fenced, as its object last said (src/workflows/quotas.ts,
-     * `sharesReleased`): their shares of the attempts running at once were
-     * given back, and an attempt of this generation, or an older one, takes
-     * none again, however late its admission lands. Only grows.
-     */
-    sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
-  },
-  (table) => [
-    index("workflow_runs_app_idx").on(table.appId, table.createdAt),
-    // Runs across Apps, newest first: the Workflows page's Runs tab
-    // (src/workflows/overview.ts).
-    index("workflow_runs_created_idx").on(table.createdAt, table.id),
-    // An App's runs of one workflow, newest first: what its pages list.
-    index("workflow_runs_app_workflow_idx").on(
-      table.appId,
-      table.workflowId,
-      table.createdAt
-    ),
-    // Starts the engine was still to confirm, by ID, as the App runs' start
-    // repair paged them; it went with App workflows, and this with the
-    // table.
-    index("workflow_runs_pending_start_idx")
-      .on(table.id)
-      .where(sql`pending_start IS NOT NULL`),
-    // The improvement signals (src/signals.ts): runs that failed in a
-    // window, latest first. Runs started in one are counted per App
-    // workflow by the index above.
-    index("workflow_runs_status_ended_idx").on(
-      table.status,
-      table.endedAt,
-      table.id
-    ),
-    uniqueIndex("workflow_runs_trigger_key_idx").on(table.triggerKey),
-    // A lineage's runs by its root. Only runs another run started have
-    // one.
-    index("workflow_runs_root_idx")
-      .on(table.rootRunId)
-      .where(sql`root_run_id IS NOT NULL`),
-    // The retention sweep (src/workflows/retention.ts): ended runs that
-    // still have their details, longest ended first, then by ID, which
-    // the sweep pages by. Only those: a live run has no `ended_at`, and a
-    // swept one leaves the index.
-    index("workflow_runs_details_kept_idx")
-      .on(table.endedAt, table.id)
-      .where(sql`ended_at IS NOT NULL AND details_removed_at IS NULL`),
   ]
 );
 
@@ -2442,11 +2225,12 @@ export const workflowRunWakes = sqliteTable(
   "workflow_run_wakes",
   {
     id: text().primaryKey(),
-    runId: text("run_id").references(() => workflowRuns.id),
-    resourceRunId: text("resource_run_id").references(
-      // oxlint-disable-next-line no-use-before-define -- declared with the independent runs, below
-      () => workflowResourceRuns.id
-    ),
+    resourceRunId: text("resource_run_id")
+      .notNull()
+      .references(
+        // oxlint-disable-next-line no-use-before-define -- declared with the independent runs, below
+        () => workflowResourceRuns.id
+      ),
     type: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
     /**
@@ -2458,12 +2242,6 @@ export const workflowRunWakes = sqliteTable(
     retries: integer().notNull().default(0),
   },
   (table) => [
-    check(
-      "workflow_run_wakes_one_run",
-      // Unqualified: a check naming its table by name would keep the name
-      // of the table its migration made it in.
-      sql`(run_id IS NULL) <> (resource_run_id IS NULL)`
-    ),
     // The repair (src/workflows/wakes.ts): next due first.
     index("workflow_run_wakes_due_idx").on(table.retryAt, table.id),
   ]
@@ -2485,11 +2263,12 @@ export const workflowDecisions = sqliteTable(
   "workflow_decisions",
   {
     id: text().primaryKey(),
-    runId: text("run_id").references(() => workflowRuns.id),
-    resourceRunId: text("resource_run_id").references(
-      // oxlint-disable-next-line no-use-before-define -- declared with the independent runs, below
-      () => workflowResourceRuns.id
-    ),
+    resourceRunId: text("resource_run_id")
+      .notNull()
+      .references(
+        // oxlint-disable-next-line no-use-before-define -- declared with the independent runs, below
+        () => workflowResourceRuns.id
+      ),
     step: text().notNull(),
     deciders: text().notNull(),
     /**
@@ -2518,19 +2297,10 @@ export const workflowDecisions = sqliteTable(
     response: text(),
   },
   (table) => [
-    check(
-      "workflow_decisions_one_run",
-      // Unqualified: a check naming its table by name would keep the name
-      // of the table its migration made it in.
-      sql`(run_id IS NULL) <> (resource_run_id IS NULL)`
-    ),
-    uniqueIndex("workflow_decisions_run_step_idx").on(table.runId, table.step),
     uniqueIndex("workflow_decisions_resource_run_step_idx").on(
       table.resourceRunId,
       table.step
     ),
-    // A run's open decisions (src/workflows/overview.ts): whether it waits.
-    index("workflow_decisions_run_status_idx").on(table.runId, table.status),
     // The improvement signals (src/signals.ts): open decisions, oldest
     // first, and decisions answered in a window, latest first. The runs
     // waiting for a decision (src/workflows/overview.ts), counted and
@@ -2616,12 +2386,6 @@ export const workflowDecisionConfirmations = sqliteTable(
  * `ended_at`, `ended_reason`). A decided row is never
  * deleted; a pending one is deleted when another request for the subject
  * takes its place, and its audit event keeps its ID and hash.
- *
- * Unused since GRA-1636, kept for a rollback to the release before and
- * dropped by GRA-1547 (expand, then contract): `source_revision`,
- * `targets`, `summary`, `refused`, `previous`, `policy_generation`,
- * `decided_generation`, `ended_by`, `ended_generation`, written only as
- * the NOT NULL ones must be.
  */
 export const dependencyRequests = sqliteTable(
   "dependency_requests",
@@ -2636,21 +2400,12 @@ export const dependencyRequests = sqliteTable(
      */
     subjectType: text("subject_type", { enum: ["app"] }).notNull(),
     subjectId: text("subject_id").notNull(),
-    sourceRevision: text("source_revision").notNull(),
     graphHash: text("graph_hash").notNull(),
-    targets: text().notNull(),
     purpose: text().notNull(),
     snapshot: text().notNull(),
-    summary: text({ mode: "json" })
-      .$type<{ direct: string[]; findings: DependencyFinding[] }>()
-      .notNull(),
-    /** How many packages it asks for directly, and brings in all. */
-    direct: integer().notNull(),
+    /** How many packages it brings in all. */
     packages: integer().notNull(),
     findings: integer().notNull(),
-    refused: integer().notNull(),
-    /** The request approved for the App when this one was asked, if any. */
-    previous: text(),
     status: text({
       enum: ["pending", "approved", "denied", "retired", "revoked"],
     }).notNull(),
@@ -2668,21 +2423,11 @@ export const dependencyRequests = sqliteTable(
       mode: "json",
     }).$type<AgentProposer[]>(),
     requestedAt: timestamp("requested_at").notNull(),
-    /** The policy generation it was asked under. */
-    policyGeneration: integer("policy_generation").notNull(),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at"),
-    /** The policy generation the decision was made under. */
-    decidedGeneration: integer("decided_generation"),
     reason: text(),
-    /** Who retired or revoked the approval, and when: null until then. */
-    endedBy: text("ended_by"),
+    /** When the approval was retired or revoked: null until then. */
     endedAt: timestamp("ended_at"),
-    /**
-     * The policy generation retiring or revoking it moved on to: what was
-     * pinned under an earlier one is what a retired approval keeps.
-     */
-    endedGeneration: integer("ended_generation"),
     endedReason: text("ended_reason"),
     /**
      * When an approval was last scanned for malware and advisories by the
@@ -3771,12 +3516,6 @@ export const workflowResourceVersions = sqliteTable(
     definition: text().notNull(),
     definitionJsonHash: text("definition_json_hash").notNull(),
     profileVersion: text("profile_version").notNull(),
-    /**
-     * Nothing reads it: expressions are compiled into the build. Kept, and
-     * written empty, until the follow-up GRA-1605 drops it, so a core
-     * still serving during a rollout keeps working (expand, then contract).
-     */
-    evaluatorHash: text("evaluator_hash").notNull(),
     contract: text().notNull(),
     contractHash: text("contract_hash").notNull(),
     manifest: text().notNull(),
@@ -3872,14 +3611,6 @@ export const triggerResources = sqliteTable(
      * never logged or audited.
      */
     emailAddress: text("email_address").unique(),
-    /**
-     * Never written or read since webhook triggers start on event sources
-     * (GRA-1560, `event_sources`). Kept, with the token's index, until
-     * GRA-1659 drops them (expand, then contract).
-     */
-    webhookToken: text("webhook_token").unique(),
-    webhookSecretGeneration: integer("webhook_secret_generation"),
-    webhookSecretRevokedAt: timestamp("webhook_secret_revoked_at"),
     /**
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host
@@ -4281,11 +4012,6 @@ export const workflowStartReceipts = sqliteTable(
     manifestHash: text("manifest_hash").notNull(),
     /** The App version, for an App's start; null otherwise. */
     originAppVersion: integer("origin_app_version"),
-    /**
-     * Unused since a trigger has no versions: written null, and read by
-     * nothing. Dropped in a later release (expand, then contract).
-     */
-    triggerVersion: integer("trigger_version"),
     principalId: text("principal_id").notNull(),
     authorityGeneration: integer("authority_generation").notNull(),
     /** The validated input; null once retention removed it. */
@@ -4417,10 +4143,6 @@ export const workflowResourceRuns = sqliteTable(
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
     /**
-     * Never written or read. Kept, with its index, until GRA-1589 drops
-     * it (expand, then contract).
-     */
-    parentRunId: text("parent_run_id"),
     /**
      * For a run a trigger started from a run's stamped mail
      * (workflows/connector-triggers.ts): its lineage's root and its depth
@@ -4489,10 +4211,6 @@ export const workflowResourceRuns = sqliteTable(
     capturedAt: timestamp("captured_at"),
   },
   (table) => [
-    // Dropped with its column (GRA-1589).
-    index("workflow_resource_runs_parent_idx")
-      .on(table.parentRunId, table.status)
-      .where(sql`${table.parentRunId} IS NOT NULL`),
     // A workflow's runs that haven't ended, for its deletion check.
     index("workflow_resource_runs_workflow_idx").on(
       table.workflowResourceId,

@@ -598,10 +598,6 @@ export const createFromBlueprint = async (
     liveLabel: null,
     archivedAt: null,
     archivedBy: null,
-    pendingVersion: null,
-    status: "draft",
-    statusChangedAt: null,
-    statusChangedBy: null,
     createdAt: now,
     link: null,
     removedAt: null,
@@ -653,12 +649,6 @@ export const createFromBlueprint = async (
       liveLabel: sql<string | null>`NULL`.as("live_label"),
       archivedAt: sql<Date | null>`NULL`.as("archived_at"),
       archivedBy: sql<null>`NULL`.as("archived_by"),
-      pendingVersion: sql<number | null>`${appRow.pendingVersion}`.as(
-        "pending_version"
-      ),
-      status: sql<"draft">`${appRow.status}`.as("status"),
-      statusChangedAt: sql<Date | null>`NULL`.as("status_changed_at"),
-      statusChangedBy: sql<null>`NULL`.as("status_changed_by"),
       createdAt: sql<Date>`${appRow.createdAt.getTime()}`.as("created_at"),
       link: sql<string | null>`NULL`.as("link"),
       removedAt: sql<Date | null>`NULL`.as("removed_at"),

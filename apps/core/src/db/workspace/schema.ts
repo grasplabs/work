@@ -105,58 +105,6 @@ export const deletedChats = sqliteTable("deleted_chats", {
 });
 
 /**
- * A chat's transcript, in order: the agent's messages as pi shapes them
- * (system, user, assistant and tool results), as JSON. A message is stored
- * when the loop finishes it, so a turn cut short keeps its finished steps.
- */
-export const chatMessages = sqliteTable(
-  "chat_messages",
-  {
-    id: integer().primaryKey({ autoIncrement: true }),
-    chatId: text("chat_id")
-      .$type<ChatId>()
-      .notNull()
-      .references(() => chats.id),
-    message: text().notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    /**
-     * How long the model thought before an answer, in milliseconds
-     * (`ChatReasoning.ms`); null for any other message, and for an answer
-     * kept before it was timed.
-     */
-    thinkingMs: integer("thinking_ms"),
-    /**
-     * For the person's Build it (`ChatsApi.build`): the plan it built and
-     * what that made, as JSON (`ChatMessage.built`); null for any other
-     * message.
-     */
-    built: text(),
-    /**
-     * The agent that gave an answer, or asked a step of it (`ChatMessage`'s
-     * `agentId`): the chat's agent of its turn. Null for a question, and
-     * for what was kept before a chat could have several agents.
-     */
-    agentId: text("agent_id"),
-    /**
-     * What the chat's person thought of an answer (`ChatsApi.rate`), and
-     * why, in their words, if they said: theirs alone to read, like the
-     * chat. Null for a message they didn't rate, and for any other
-     * message.
-     */
-    rating: text({ enum: ["up", "down"] }),
-    ratingReason: text("rating_reason"),
-    /**
-     * The page's key for a question (`ChatQuestion.key`), which the page
-     * drew it under the moment it was sent: the page knows its own
-     * question by it (`ChatMessage.key`). Null for any other message, and
-     * for a question sent without one.
-     */
-    requestKey: text("request_key"),
-  },
-  (table) => [index("chat_messages_chat").on(table.chatId, table.id)]
-);
-
-/**
  * When this person last used each memory the Brain handed them: one row a
  * memory, by the store it is in and that store's id for it, kept when a
  * recall as them pins it (`brain-memory:`, history-access.ts) and moved

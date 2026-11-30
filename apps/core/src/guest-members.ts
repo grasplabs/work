@@ -187,7 +187,7 @@ export const inviteGuest = async (
     db
       .insert(members)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL, NULL
+        sql`SELECT ${crypto.randomUUID()}, ${organizationId}, ${userId}, ${guestRole}, ${now}, NULL, NULL
           WHERE ${madeNow} AND ${notRemoved(userId)}`
       )
       .onConflictDoNothing(),

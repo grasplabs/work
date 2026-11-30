@@ -77,7 +77,7 @@ export const oweWake = (
   db
     .insert(workflowRunWakes)
     .select(
-      sql`SELECT ${wake.id}, NULL, ${wake.runId}, ${wake.type}, ${now}, ${now + repairAfterMs}, 0 WHERE ${when}`
+      sql`SELECT ${wake.id}, ${wake.runId}, ${wake.type}, ${now}, ${now + repairAfterMs}, 0 WHERE ${when}`
     )
     .onConflictDoNothing();
 

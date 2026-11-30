@@ -2025,9 +2025,6 @@ describe("chats", () => {
     const plans = await runInDurableObject(objectOf(ann), (_instance, state) =>
       [
         "SELECT id, title, last_at FROM chats WHERE person_id = 'p' ORDER BY last_at DESC LIMIT 200",
-        "SELECT * FROM chat_messages WHERE chat_id = 'c' AND id > 7 ORDER BY id",
-        // Whether a chat has an answer its person hasn't seen.
-        "SELECT id FROM chat_messages WHERE chat_id = 'c' AND id > 7 AND json_extract(message, '$.role') = 'assistant' LIMIT 1",
       ].map((query) =>
         state.storage.sql
           .exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)

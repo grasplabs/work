@@ -1437,8 +1437,6 @@ export const admitWorkflowStart = async (
     authorization.version,
     authorization.manifestHash,
     authorization.originAppVersion,
-    // `trigger_version`, unused since a trigger has no versions.
-    null,
     authorization.principal,
     authorization.generation,
     authorization.input,
