@@ -732,8 +732,8 @@ export const voiceConversations = sqliteTable(
  * The text each interview ran on, as its last turn had it: the text's
  * mark, who held it, and in which language. Nothing that was said. No
  * longer written or read since the interview runs on the ElevenLabs agent;
- * dropped one release after #2669 (expand, then contract). Goes with the
- * interview until then.
+ * dropped in the release after the one that ships this (expand, then
+ * contract). Goes with the interview until then.
  */
 export const interviewSettings = sqliteTable("interview_settings", {
   person: text().primaryKey(),
@@ -742,11 +742,7 @@ export const interviewSettings = sqliteTable("interview_settings", {
   // rows of the interviews she held still do.
   interviewer: text({ enum: ["stephen", "claire"] }).notNull(),
   locale: text().notNull(),
-  /**
-   * Which Stephen that was: the agent that held its conversation
-   * (`agentVersion` in onboarding/voice.ts); none for turns from before it
-   * was kept.
-   */
+  /** Which Stephen that was, as the turn-by-turn interview kept it; none for turns from before it was kept. */
   version: text(),
 });
 

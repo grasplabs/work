@@ -50,13 +50,14 @@ const agentVoices = {
 const maxConversationSeconds = 30 * 60;
 
 /**
- * How many conversations the interview agent holds at once, across every
- * deployment: the agent's `platform_settings.call_limits.
- * agent_concurrency_limit` in ElevenLabs's dashboard, which refuses one
- * more. Not checked in code; kept here as the one record of it. The
- * amount waits on Nick (review of #2669, 6.8).
+ * How many conversations one deployment holds open at once with the
+ * interview agent: the agent holds 20 at once across every deployment
+ * (`platform_settings.call_limits.agent_concurrency_limit` in ElevenLabs's
+ * dashboard, which refuses one more), so one company can't take every one
+ * of them. Counted as each opens (onboarding/store.ts `reserveListening`).
+ * Both amounts wait on Nick (review of #2669, 6.8).
  */
-const agentConcurrency = 20;
+const deploymentConversations = 10;
 
 /**
  * Each feature's provider and model: OpenAI's GPT-4o Transcribe writes
@@ -91,13 +92,13 @@ export const platformAi = {
    * first, his voice, his ears and the model he answers with are the
    * agent's, as its dashboard sets them. The agent is Grasp's own; the
    * browser joins it with a token core asks for on Grasp's key. Nothing
-   * in the repo pins its settings: its longest conversation and how many
-   * it holds at once are set there to the two values below.
+   * in the repo pins its settings: its longest conversation is set there
+   * to `maxConversationSeconds`.
    */
   agent: {
     provider: "elevenlabs",
     id: "agent_4601m8c6sznzezb9dms6fm6jp5vm",
     maxConversationSeconds,
-    concurrency: agentConcurrency,
+    deploymentConversations,
   },
 } as const;

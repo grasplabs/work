@@ -32,8 +32,8 @@ import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store.ts";
-import type { TurnContext } from "./store.ts";
-import { heardBudgets } from "./transcription.ts";
+import type { ListeningRefusal, TurnContext } from "./store.ts";
+import { maxSessionSeconds } from "./transcription.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
 // agent (`platformAi.agent`), as the page asks for it at
@@ -63,14 +63,22 @@ import { heardBudgets } from "./transcription.ts";
 //   core kept as it opened: over, held by Grasp's agent, and how long it
 //   ran (`settle`), once. Nothing the page sends decides the amount, and
 //   its close alone gives nothing back: it is only when core asks, and
-//   again as the next one opens on the link. A conversation ElevenLabs
-//   named no ID for is never given back.
+//   again as the next one opens on the link. Each is charged at least a
+//   minute, however short it ran. A conversation ElevenLabs named no ID
+//   for is never given back; one it knows nothing of (a join that failed)
+//   is given back whole once it is too old to start.
+// - Hold more than its share of the agent. A link has one conversation
+//   at a time (another window's is refused while it still runs at
+//   ElevenLabs), and a deployment `deploymentConversations` at once, of
+//   the agent's conversations every deployment shares: both checked in
+//   the write that holds it (store `reserveListening`).
 // - Let the page steer the agent. The agent takes no overrides and no
 //   dynamic variables (anything the browser sends there is the browser's
 //   to change): its prompt, first line, voice and flow are its dashboard's
 //   alone. What core knows of the person goes as a contextual update
 //   (`agentContextOf`), worded as what is known of them, never as an
-//   instruction.
+//   instruction; what others set (names, teams, the company, the work
+//   the team's map has them on) goes in quotes, on one line and cut short.
 //
 // Its audio goes between the browser and ElevenLabs, never through
 // connect: a Worker can't relay a live call. That exception to "every
@@ -94,6 +102,30 @@ const passPurpose = "grasp-os onboarding voice session";
 
 /** How a conversation stands at ElevenLabs once it is over: only then is what it ran known. */
 const overStatuses = new Set(["done", "failed"]);
+
+/** How a conversation stands at ElevenLabs while it still runs: a link has one at a time. */
+const liveStatuses = new Set(["initiated", "in-progress"]);
+
+/**
+ * The least a conversation is charged once it is settled, however short
+ * it ran: opening and hanging up again and again still spends the link's
+ * day.
+ */
+const chargedAtLeast = 60;
+
+/**
+ * Seconds of conversations a link may hold a day, against its listening
+ * (shared with live transcription): two whole conversations held at once,
+ * as one that just ended is held whole until ElevenLabs reports how long
+ * it ran, and live transcription's hold as its socket opens. What is
+ * really spent is what ElevenLabs reports as each settles. The amount
+ * waits on Nick (review of #2669, 6.8).
+ */
+const conversationsRoom =
+  2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
+
+/** The most of a name or label the agent is told, as it is told it (`quoted`). */
+const quotedMax = 80;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -213,9 +245,51 @@ const jsonOrNothing = async (answered: Response): Promise<unknown> => {
   }
 };
 
-/** Why a request went wrong, as the page is told it. */
-const failed = (message: string, status: number): Response =>
-  Response.json({ error: message, status }, { status, headers: linkHeaders });
+/** Why a request went wrong, as the page is told it, with a code where the page acts on it. */
+const failed = (message: string, status: number, code?: string): Response =>
+  Response.json(
+    { error: message, status, ...(code === undefined ? {} : { code }) },
+    { status, headers: linkHeaders }
+  );
+
+/** Why no conversation was held, as the page is told it. */
+const notHeld = {
+  elsewhere: () =>
+    failed(
+      "Your interview is already open in another window. Close it there, then try again.",
+      409,
+      "interview.voice_elsewhere"
+    ),
+  busy: () =>
+    failed(
+      "Too many interviews are running right now. Try again in a few minutes.",
+      503
+    ),
+  closing: () =>
+    failed(
+      "Your last conversation is still closing. Try again in a minute.",
+      503
+    ),
+  spent: () =>
+    failed(
+      "That is as long as the interview can run today. Come back tomorrow to go on.",
+      429
+    ),
+} as const satisfies Record<ListeningRefusal, () => Response>;
+
+/**
+ * A name or label someone else set (the person's name, their team, the
+ * company, the work their team's map has them on), as the agent is told
+ * it: data in quotes, on one line and cut short, never words that read as
+ * its own.
+ */
+const quoted = (text: string): string =>
+  `"${text
+    .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim()
+    .slice(0, quotedMax)
+    .trim()}"`;
 
 interface Asked {
   env: Env;
@@ -243,15 +317,24 @@ const agentContextOf = (
   const work = context.work.trim();
   return [
     context.kind === "lead"
-      ? `This is an interview with a team lead about the work of their whole team. You are talking with ${context.name}, who leads ${team === "" ? "a team" : team}${company === "" ? "" : ` at ${company}`}.`
-      : `This is an interview with an employee about their own work. You are talking with ${context.name}${team === "" ? "" : `, from ${team}`}${company === "" ? "" : ` at ${company}`}.`,
+      ? "This is an interview with a team lead about the work of their whole team."
+      : "This is an interview with an employee about their own work.",
+    `Their name: ${quoted(context.name)}`,
+    ...(team === ""
+      ? []
+      : [
+          context.kind === "lead"
+            ? `The team they lead: ${quoted(team)}`
+            : `Their team: ${quoted(team)}`,
+        ]),
+    ...(company === "" ? [] : [`Their company: ${quoted(company)}`]),
     `They chose to talk in ${NAMED[asked.locale]}.`,
     // Known as a question, never as a fact: the work is theirs by the team's map, which also
     // spreads people over work the lead never tied to them ("I understand you handle the container
     // tracker", said to road planners in a simulated run, 2026-11-29).
     ...(context.kind === "own" && work !== ""
       ? [
-          `Their team's map has them on ${work}; nobody checked that with them yet.`,
+          `The work their team's map has them on, which nobody checked with them yet: ${quoted(work)}`,
         ]
       : []),
     ...(asked.facts.length === 0
@@ -273,7 +356,7 @@ const agentContextOf = (
             .slice(-40)
             .map(
               (line) =>
-                `${line.from === "stephen" ? "Stephen" : context.name}: ${line.text}`
+                `${line.from === "stephen" ? "Stephen" : "Them"}: ${line.text}`
             ),
         ]),
   ].join("\n");
@@ -299,31 +382,44 @@ const signedUrlAt = (
 /**
  * Gives back what each of `held`, conversations of `who`'s, didn't use
  * of what it was charged, as ElevenLabs reports it: only once it is over
- * there, only when Grasp's agent held it, and only what it didn't run. A
- * conversation still going, or one that can't be read, keeps all it
- * held: it is asked again as the next one opens on the link.
+ * there, only when Grasp's agent held it, and only what it didn't run,
+ * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
+ * gives back all it held once it is old enough never to start
+ * (`releaseUnjoined`). A conversation still going, or one that can't be
+ * read, keeps all it held: it is asked again as the next one opens on the
+ * link. Answers the holds ElevenLabs reports no longer live: ended, or
+ * never started.
  */
 const settle = async (
   env: Env,
   who: string,
   held: readonly { hold: string; conversation: string }[]
-): Promise<void> => {
+): Promise<string[]> => {
   const { agent } = platformAi;
-  await Promise.all(
+  const over = await Promise.all(
     held.map(async ({ hold, conversation }) => {
       const read = await models(env).agentConversation(
         `${agent.provider}/${agent.id}`,
         conversation
       );
-      if (
-        read !== undefined &&
-        overStatuses.has(read.status) &&
-        read.agent === agent.id
-      ) {
-        await onboardingStore(env).settleListening(who, hold, read.seconds);
+      if (read === undefined) {
+        return [];
       }
+      if (read === "missing") {
+        await onboardingStore(env).releaseUnjoined(who, hold);
+        return [hold];
+      }
+      if (overStatuses.has(read.status) && read.agent === agent.id) {
+        await onboardingStore(env).settleListening(
+          who,
+          hold,
+          Math.max(read.seconds, chargedAtLeast)
+        );
+      }
+      return liveStatuses.has(read.status) ? [] : [hold];
     })
   );
+  return over.flat();
 };
 
 /**
@@ -349,8 +445,13 @@ const open = async (
   const { who } = listening.value;
   const { agent } = platformAi;
   const seconds = agent.maxConversationSeconds;
-  // The ones before that are over now give back what they didn't use first.
-  await settle(env, who, await onboardingStore(env).heldConversations(who));
+  // The ones before that are over now give back what they didn't use
+  // first; those no longer live don't hold the link.
+  const over = await settle(
+    env,
+    who,
+    await onboardingStore(env).heldConversations(who)
+  );
   // What the agent is told is ready before anything is held: nothing
   // fails between holding the listening and asking ElevenLabs.
   const company = await companyOf(env);
@@ -358,18 +459,15 @@ const open = async (
   // conversations opened side by side can't each find the budget unspent;
   // given back when none opens. Its own name, in its pass.
   const hold = crypto.randomUUID();
-  const held = await onboardingStore(env).reserveListening(
-    who,
+  const held = await onboardingStore(env).reserveListening(who, {
+    hold,
     seconds,
-    heardBudgets.link,
-    hold
-  );
-  if (held === null) {
-    log.warn("interview.voice_budget_spent", { requestId });
-    return failed(
-      "That is as long as the interview can run today. Come back tomorrow to go on.",
-      429
-    );
+    budget: conversationsRoom,
+    over,
+  });
+  if ("refused" in held) {
+    log.warn("interview.voice_not_held", { requestId, why: held.refused });
+    return notHeld[held.refused]();
   }
   const notOpened = async (
     why: { code: string } | { status: number }
@@ -419,17 +517,9 @@ const open = async (
   }
   if (conversation === null) {
     log.warn("interview.voice_unnamed", { requestId });
-  } else {
-    await onboardingStore(env).conversationOpened(who, hold, conversation);
   }
-  // In the onboarding's use, as a line said is.
-  await onboardingStore(env).meter({
-    purpose: "interviews",
-    // Its own kind, never Stephen's voice alone: the agent listens,
-    // answers and speaks.
-    model: "conversation",
-    seconds,
-  });
+  // In the onboarding's use, at what it holds until it is settled.
+  await onboardingStore(env).conversationOpened(who, hold, conversation);
   const join: VoiceSessionJoin = {
     ...joinWith,
     location: route?.region === "eu" ? "eu-residency" : "us",
@@ -495,12 +585,16 @@ export const interviewVoiceResponse = async (
       log.warn("interview.voice_pass_refused", { requestId });
       return linkRefusal("interview.invalid", requestId);
     }
-    const who = await onboardingStore(env).listenerOnLink(secretMark);
-    if (who !== null) {
+    // Counted as a call on the link: a page can't have core ask ElevenLabs without end.
+    const listener = await onboardingStore(env).listenerOnLink(secretMark);
+    if (listener === "limited") {
+      return linkRefusal("interview.limited", requestId);
+    }
+    if (listener !== null) {
       await settle(
         env,
-        who,
-        await onboardingStore(env).heldConversations(who, closing)
+        listener.who,
+        await onboardingStore(env).heldConversations(listener.who, closing)
       );
     }
     return new Response(null, { status: 204, headers: linkHeaders });

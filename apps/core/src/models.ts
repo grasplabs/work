@@ -3674,13 +3674,14 @@ export interface AgentConversation {
  * opened with: no model is called and nothing is said. What the provider
  * answers holds the conversation's transcript too; only whose agent held
  * it, whether it is over and how long it ran are read, and nothing of it
- * is kept or logged. Undefined when it can't be read.
+ * is kept or logged. `missing` when the provider knows no such
+ * conversation (one never joined); undefined when it can't be read.
  */
 const agentConversation = async (
   env: Env,
   model: string,
   conversation: string
-): Promise<AgentConversation | undefined> => {
+): Promise<AgentConversation | "missing" | undefined> => {
   const ref = parseAgentRef(model);
   const path = `/v1/convai/conversations/${conversation}`;
   if (ref === undefined || !agentConversationPath.test(path)) {
@@ -3701,6 +3702,10 @@ const agentConversation = async (
         endsAt: Date.now() + agentTokenRequestMs,
       }
     );
+    if (answered.status === 404) {
+      await answered.body?.cancel();
+      return "missing";
+    }
     const read = agentConversationSchema.safeParse(
       answered.ok ? await answered.json() : null
     );
@@ -4026,11 +4031,12 @@ export const models = (env: Env) => ({
     await agentVoice(env, model),
   /**
    * How a conversation with one of Grasp's own voice agents stands
-   * (`agentConversation`), by its ID; undefined when it can't be read.
+   * (`agentConversation`), by its ID; `missing` when the provider knows
+   * none, undefined when it can't be read.
    */
   agentConversation: async (
     model: string,
     conversation: string
-  ): Promise<AgentConversation | undefined> =>
+  ): Promise<AgentConversation | "missing" | undefined> =>
     await agentConversation(env, model, conversation),
 });

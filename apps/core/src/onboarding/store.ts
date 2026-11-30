@@ -214,6 +214,7 @@ import {
 } from "../mail-outbox.ts";
 import type { MailState, MailToQueue } from "../mail-outbox.ts";
 import { mailDomain, mailSends, sendMail } from "../mail.ts";
+import { platformAi } from "../platform-ai.ts";
 import { forgetStored } from "../speech-cache.ts";
 import { intakeIds, intakeOf, withoutNames } from "./brain-intake.ts";
 import type { IntakeClaim, IntakeDrawing, TeamIntake } from "./brain-intake.ts";
@@ -442,6 +443,41 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
+
+/**
+ * Why no live conversation was held (`reserveListening`): one of the
+ * link's still live, all the deployment's conversations held, the link's
+ * holds not yet settled, or the day's listening spent.
+ */
+export type ListeningRefusal = "elsewhere" | "busy" | "closing" | "spent";
+
+/**
+ * How a live conversation is counted in the onboarding's use: its own
+ * kind, never Stephen's voice alone, as the agent listens, answers and
+ * speaks.
+ */
+const conversationTook = {
+  purpose: "interviews",
+  model: "conversation",
+} as const satisfies Took;
+
+/**
+ * How long a conversation held but not yet named at ElevenLabs counts as
+ * still opening: longer than core waits on ElevenLabs as it opens one
+ * (voice.ts, 10 s).
+ */
+const openingSeconds = 60;
+
+/**
+ * How long a conversation ElevenLabs knows nothing of keeps its hold: the
+ * token it was opened with may still join it before then; after that it
+ * never started (a join that failed), and all it held is given back.
+ */
+const unjoinedSeconds = 10 * 60;
+
+/** The time `seconds` before `time` (ms since the epoch), as ISO 8601. */
+const secondsBefore = (time: number, seconds: number): string =>
+  new Date(time - seconds * 1000).toISOString();
 
 /** Why a link refused a request, as links.ts answers it. */
 export type LinkRefusal =
@@ -5174,30 +5210,85 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * Holds `seconds` for a live conversation (voice.ts) against `who`'s
-   * listening today, in one write, only when all of them fit `budget`:
-   * conversations opened side by side each find what the others held.
+   * listening today, in one write with every check, so conversations
+   * opened side by side each find what the others held:
+   *
+   * - `elsewhere`: one of the link's is still live, as a link has one at a
+   *   time: a hold younger than the longest conversation, not in `over`
+   *   (those ElevenLabs reported over as this one was asked for), and
+   *   named, or still opening (`openingSeconds`) when unnamed.
+   * - `busy`: the deployment holds `deploymentConversations` already,
+   *   counted alike across every link.
+   * - `closing`: they don't fit `budget`, but would once the link's holds
+   *   not yet settled are.
+   * - `spent`: they don't fit `budget`, whatever is settled.
+   *
    * `hold` names the conversation, as its pass does. What it held stays
    * held until ElevenLabs reports how long it ran (`settleListening`), or
    * the day is over: a page saying it left gives nothing back. The day
-   * they are held on; null, holding nothing, when they don't fit.
+   * they are held on, or why nothing was held.
    */
   reserveListening(
     who: string,
-    seconds: number,
-    budget: number,
-    hold: string,
+    {
+      hold,
+      seconds,
+      budget,
+      over = [],
+    }: {
+      hold: string;
+      seconds: number;
+      budget: number;
+      over?: readonly string[];
+    },
     now: string = new Date().toISOString()
-  ): string | null {
+  ): { day: string } | { refused: ListeningRefusal } {
     return this.ctx.storage.transactionSync(() => {
-      if (this.voiceSaid(who, now) + seconds > budget) {
-        return null;
-      }
       const day = now.slice(0, 10);
       this.#db.delete(voiceUse).where(lt(voiceUse.day, day)).run();
       this.#db
         .delete(voiceConversations)
         .where(lt(voiceConversations.day, day))
         .run();
+      const time = Date.parse(now);
+      const opening = secondsBefore(time, openingSeconds);
+      const live = this.#db
+        .select()
+        .from(voiceConversations)
+        .where(
+          gt(
+            voiceConversations.at,
+            secondsBefore(time, platformAi.agent.maxConversationSeconds)
+          )
+        )
+        .all()
+        .filter((row) => !over.includes(row.hold));
+      if (
+        live.some(
+          (row) =>
+            row.who === who && (row.conversation !== null || row.at > opening)
+        )
+      ) {
+        return { refused: "elsewhere" as const };
+      }
+      if (live.length >= platformAi.agent.deploymentConversations) {
+        return { refused: "busy" as const };
+      }
+      const said = this.voiceSaid(who, now);
+      if (said + seconds > budget) {
+        const unsettled = this.#db
+          .select({ seconds: voiceConversations.seconds })
+          .from(voiceConversations)
+          .where(eq(voiceConversations.who, who))
+          .all()
+          .reduce((sum, row) => sum + row.seconds, 0);
+        return {
+          refused:
+            said - unsettled + seconds > budget
+              ? ("spent" as const)
+              : ("closing" as const),
+        };
+      }
       this.#db
         .insert(voiceUse)
         .values({ who, day, seconds })
@@ -5210,26 +5301,39 @@ export class Onboarding extends DurableObject<Env> {
         .insert(voiceConversations)
         .values({ hold, who, day, seconds, at: now })
         .run();
-      return day;
+      return { day };
     });
   }
 
   /**
-   * Names the conversation `hold` by its ID at ElevenLabs, once it opened
-   * there: what it is asked how long it ran by. Once: a name it has stands.
+   * The conversation `hold` opened at ElevenLabs: named by its ID there,
+   * which it is asked how long it ran by (none for a typed one ElevenLabs
+   * named none for), and counted in the onboarding's use at what it holds,
+   * in the same write, until it is settled. Once: a name it has stands.
    */
-  conversationOpened(who: string, hold: string, conversation: string): void {
-    this.#db
-      .update(voiceConversations)
-      .set({ conversation })
-      .where(
-        and(
-          eq(voiceConversations.hold, hold),
-          eq(voiceConversations.who, who),
-          isNull(voiceConversations.conversation)
+  conversationOpened(
+    who: string,
+    hold: string,
+    conversation: string | null,
+    now: string = new Date().toISOString()
+  ): void {
+    this.ctx.storage.transactionSync(() => {
+      const [held] = this.#db
+        .update(voiceConversations)
+        .set({ conversation })
+        .where(
+          and(
+            eq(voiceConversations.hold, hold),
+            eq(voiceConversations.who, who),
+            isNull(voiceConversations.conversation)
+          )
         )
-      )
-      .run();
+        .returning()
+        .all();
+      if (held !== undefined) {
+        this.meter({ ...conversationTook, seconds: held.seconds }, now);
+      }
+    });
   }
 
   /**
@@ -5238,12 +5342,32 @@ export class Onboarding extends DurableObject<Env> {
    * listened to.
    */
   releaseListening(who: string, hold: string): void {
-    this.settleListening(who, hold, 0);
+    this.#settle(who, hold, 0);
+  }
+
+  /**
+   * Gives back all of what was held for the conversation `hold`, which
+   * ElevenLabs knows nothing of (a join that failed), once it is older
+   * than `unjoinedSeconds`: the token it was opened with may still join
+   * it before then.
+   */
+  releaseUnjoined(
+    who: string,
+    hold: string,
+    now: string = new Date().toISOString()
+  ): void {
+    this.#settle(
+      who,
+      hold,
+      0,
+      lt(voiceConversations.at, secondsBefore(Date.parse(now), unjoinedSeconds))
+    );
   }
 
   /**
    * The conversations held for `who` today that ElevenLabs named, so it can
-   * be asked how long each ran (voice.ts); only `hold`, when named.
+   * be asked how each stands (voice.ts); only
+   * `hold`, when named.
    */
   heldConversations(
     who: string,
@@ -5272,32 +5396,48 @@ export class Onboarding extends DurableObject<Env> {
 
   /**
    * Who the link `secretMark` listens as, whatever its state, as a close
-   * is taken: null when no link has that mark.
+   * is taken, counted as a call on the link (`#withinLimit`): null when no
+   * link has that mark, `limited` past the link's calls a minute.
    */
-  listenerOnLink(secretMark: string): string | null {
+  listenerOnLink(
+    secretMark: string,
+    now: string = new Date().toISOString()
+  ): { who: string } | "limited" | null {
     const [code] = this.#db
       .select({ person: linkCodes.person })
       .from(linkCodes)
       .where(eq(linkCodes.mark, secretMark))
       .all();
-    return code === undefined ? null : heardKey(`${linkWho}${code.person}`);
+    if (code === undefined) {
+      return null;
+    }
+    return this.#withinLimit(code.person, now)
+      ? { who: heardKey(`${linkWho}${code.person}`) }
+      : "limited";
   }
 
   /**
    * Settles the conversation `hold` of `who` at `used` seconds, as
    * ElevenLabs reported it ran: what was held for it and it didn't use is
-   * given back on the day it was held. Once: the hold goes in the same
-   * statement that finds it, so settling it again, side by side or later,
-   * gives nothing more back.
+   * given back on the day it was held, in its listening and in the
+   * onboarding's use. Once: the hold goes in the same statement that finds
+   * it, so settling it again, side by side or later, gives nothing more
+   * back.
    */
   settleListening(who: string, hold: string, used: number): void {
+    this.#settle(who, hold, used);
+  }
+
+  /** Settles `hold` (`settleListening`), only when it also meets `when`. */
+  #settle(who: string, hold: string, used: number, when?: SQL): void {
     this.ctx.storage.transactionSync(() => {
       const [held] = this.#db
         .delete(voiceConversations)
         .where(
           and(
             eq(voiceConversations.hold, hold),
-            eq(voiceConversations.who, who)
+            eq(voiceConversations.who, who),
+            when
           )
         )
         .returning()
@@ -5307,15 +5447,31 @@ export class Onboarding extends DurableObject<Env> {
       }
       const back =
         held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
-      if (back > 0) {
+      if (back <= 0) {
+        return;
+      }
+      this.#db
+        .update(voiceUse)
+        .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
+        .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
+        .run();
+      // Only a named one was counted in the use as it opened (`conversationOpened`).
+      if (held.conversation !== null) {
         this.#db
-          .update(voiceUse)
-          .set({ seconds: sql`max(0, ${voiceUse.seconds} - ${back})` })
-          .where(and(eq(voiceUse.who, who), eq(voiceUse.day, held.day)))
+          .update(usage)
+          .set({ seconds: sql`max(0, ${usage.seconds} - ${back})` })
+          .where(
+            and(
+              eq(usage.day, held.day),
+              eq(usage.purpose, conversationTook.purpose),
+              eq(usage.model, conversationTook.model)
+            )
+          )
           .run();
       }
     });
   }
+
   /**
    * Counts a recording written down for `who` (hear.ts): its seconds,
    * against the same budget as live transcription's, and in the
