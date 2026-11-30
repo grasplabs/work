@@ -11,7 +11,7 @@ import { beforeAll, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { channelThreadOf } from "../src/channel-threads.ts";
-import { confirmAction } from "../src/channels/cards.tsx";
+import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
@@ -353,7 +353,7 @@ export const requestsSettled = async (
       }
       const shown = JSON.stringify(await shownSince());
       if (
-        !shown.includes(confirmAction) &&
+        !shown.includes(cancelAction) &&
         !stoppedLines.some((line) => shown.includes(line))
       ) {
         throw new Error("A conversation is still answering");

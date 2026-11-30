@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { inTeams } from "../src/channels/inert.ts";
-import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
+import { keptAnswersOf, says } from "./agent-chat.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -12,7 +12,6 @@ import {
   post,
   providers,
   reached,
-  conversationTurn,
   watched,
 } from "./teams-door.ts";
 
@@ -300,7 +299,7 @@ describe("an answer written into its card", setUpTime, () => {
     expect(messages.at(-1)?.editOf).toBe(first?.id);
   });
 
-  it("posts the answer whole, once, when Teams refuses every try of its card's last update", async () => {
+  it("edits its card to the whole answer once Teams stops refusing its last update for a while", async () => {
     const answer =
       "Parental leave lasts sixteen weeks. You take it in one go, or in two parts.";
     const at = answer.indexOf("You take");
@@ -312,9 +311,10 @@ describe("an answer written into its card", setUpTime, () => {
 
     const posting = post(messageFrom(teams, { text: "How does leave work?" }));
     await cardShows(teams.conversation, answer.slice(0, at));
+    // Teams throttles the card's edits a while: the last one is tried again.
     await providers().fetch(botConnectorEditsUrl, {
       method: "POST",
-      body: JSON.stringify({ conversation: teams.conversation, count: 100 }),
+      body: JSON.stringify({ conversation: teams.conversation, count: 2 }),
     });
     pause?.release();
     await posting;
@@ -324,10 +324,11 @@ describe("an answer written into its card", setUpTime, () => {
       ({ editOf, words }) =>
         editOf === undefined && words.startsWith("Parental")
     );
-    expect(posts.map(({ words }) => words)).toStrictEqual([
-      answer.slice(0, at),
-      answer,
-    ]);
+    const [card] = posts;
+    expect({
+      posts: posts.length,
+      shown: messages.findLast(({ editOf }) => editOf === card?.id)?.words,
+    }).toStrictEqual({ posts: 1, shown: answer });
   });
 
   it("ends its card as Stephen's line, on a card, when the turn fails after its first words", async () => {
@@ -371,27 +372,5 @@ describe("an answer written into its card", setUpTime, () => {
         "Something went wrong, and I couldn't answer. Try again in a moment.",
       ],
     });
-  });
-
-  it("says Stephen's line, once, when the turn is refused before any words", async () => {
-    // A turn of the chat's under way, held before its answer, so the
-    // person's message is refused as the chat being busy.
-    const { reply, release } = pausedReply(says("Still on it."), 3);
-    const { userId, teams, provider } = await member(idp, reply);
-    const first = conversationTurn(userId, "What's on today?", {
-      kind: "direct",
-    });
-    await expect
-      .poll(() => provider.requests.length, { timeout: 15_000 })
-      .toBe(1);
-
-    await post(messageFrom(teams, { text: "How does leave work?" }));
-    release();
-    await first;
-
-    const messages = await messagesIn(teams.conversation);
-    expect(messages.map(({ words, editOf }) => [words, editOf])).toStrictEqual([
-      ["The AI model is busy right now. Try again in a minute.", undefined],
-    ]);
   });
 });

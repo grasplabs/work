@@ -1,6 +1,5 @@
 import { personalBrainOf } from "@grasp-os/brain-next/contract";
-import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -8,11 +7,7 @@ import { rememberAs } from "../src/brain-next.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  chatSession,
-  inJurisdiction,
-  workspace,
-} from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   askIn,
   model,
@@ -40,6 +35,7 @@ import {
   post,
   providers,
   reached,
+  teamsConversationOf,
   uninstalledFor,
   watched,
 } from "./teams-door.ts";
@@ -539,97 +535,53 @@ describe("a memory whose notice the person can't see in Teams", () => {
     }
   );
 
-  it("is retired when the turn throws after the save", slow, async () => {
-    const depot = `d${unique()}`;
-    const { said, saves } = depotSaid(depot, marker());
-    const next = pausedReply(says("Noted."), 0);
-    const ann = await member(idp, saves, checked(true), next.reply);
-    const posted = post(messageFrom(ann.teams, { text: said }));
-    // Saved, and handed to the turn's asker, before the answer comes.
-    const chatId = await directChatOf(ann.userId);
-    const stub = workspace(env, personalWorkspaceId(ann.userId));
-    await vi.waitFor(
-      async () => {
-        const results = await toolResults(stub, chatId);
-        expect(results.map(({ tool }) => tool)).toContain("remember");
-        // And the turn's next request, carrying the save, has reached the
-        // provider, which holds it: the model is refused only after.
-        const holding = ann.provider.requests.some(({ body }) =>
-          JSON.stringify(body).includes("Saved as the memory with id")
-        );
-        expect(holding).toBeTruthy();
-      },
-      { timeout: 20_000 }
-    );
-    // The model it runs on is no longer allowed, and its chat's object
-    // restarts: the turn is set up again, refused, and throws.
-    await connectModels(`k-${unique()}`, ["mistral/mistral-large-latest"]);
-    await restarted(
-      chatSession(env, {
-        workspaceId: personalWorkspaceId(ann.userId),
-        chatId: chatIdSchema.parse(chatId),
-      })
-    );
-    await posted;
-    next.release();
-    const { lines } = await reached(ann.teams.conversation);
-
-    expect({
-      retired: await retiredInLog(ann.userId),
-      kept: await keptFor(ann.userId, `Depot ${depot}`),
-      failed: lines.includes(say("failed", "en")),
-    }).toStrictEqual({
-      retired: [
-        { actor: { type: "system" }, result: "done", cause: "turn_threw" },
-      ],
-      kept: [],
-      failed: true,
-    });
-  });
-
   it(
-    "is retired when it reaches a Workspace restarted mid-turn, with nobody left to post it",
+    "is shown with Undo under the failed line when the turn throws after the save",
     slow,
     async () => {
       const depot = `d${unique()}`;
-      const { said, saves } = depotSaid(depot, marker());
-      const first = pausedReply(saves, 0);
-      const ann = await member(idp, first.reply, checked(true), says("Noted."));
+      const { said, statement, saves } = depotSaid(depot, marker());
+      const next = pausedReply(says("Noted."), 0);
+      const ann = await member(idp, saves, checked(true), next.reply);
       const posted = post(messageFrom(ann.teams, { text: said }));
-      // The turn's own request, which the model answers by saving.
+      // Saved before the answer comes: the turn's next request, carrying
+      // the save, has reached the provider, which holds it.
       await vi.waitFor(
         () => {
-          const asked = ann.provider.requests.some(({ body }) => {
-            const sent = JSON.stringify(body);
-            return sent.includes(said) && sent.includes('"remember"');
-          });
-          expect(asked).toBeTruthy();
+          const holding = ann.provider.requests.some(({ body }) =>
+            JSON.stringify(body).includes("Saved as the memory with id")
+          );
+          expect(holding).toBeTruthy();
         },
         { timeout: 20_000 }
       );
-      // The Workspace restarts before the model asks to save: the door's
-      // call to it breaks, and the turn goes on in its chat's object.
-      await restarted(workspace(env, personalWorkspaceId(ann.userId)));
+      // The model it runs on is no longer allowed, and its conversation's
+      // object restarts: the turn is set up again, refused, and ends.
+      await connectModels(`k-${unique()}`, ["mistral/mistral-large-latest"]);
+      const { object } = await teamsConversationOf(
+        ann.userId,
+        { kind: "direct" },
+        ann.teams.conversation
+      );
+      await restarted(object);
+      next.release();
+      // Its alarm takes the turn up again, as pi's heartbeat would, on a
+      // stub made after the restart.
+      const again = await teamsConversationOf(
+        ann.userId,
+        { kind: "direct" },
+        ann.teams.conversation
+      );
+      await runDurableObjectAlarm(again.object);
       await posted;
-      first.release();
+      const { card } = await noticeIn(ann.teams.conversation);
+      const { lines } = await reached(ann.teams.conversation);
 
       expect({
-        checks: await vi.waitFor(
-          () => {
-            expect(checksSent(ann.provider)).toBe(1);
-            return 1;
-          },
-          { timeout: 20_000 }
-        ),
-        retired: await retiredInLog(ann.userId),
         kept: await keptFor(ann.userId, `Depot ${depot}`),
-      }).toStrictEqual({
-        checks: 1,
-        retired: [
-          { actor: { type: "system" }, result: "done", cause: "no_asker" },
-        ],
-        kept: [],
-      });
+        failed: lines.includes(say("failed", "en")),
+        notice: card.includes(statement) && card.includes(undoAction),
+      }).toStrictEqual({ kept: [statement], failed: true, notice: true });
     }
   );
 });

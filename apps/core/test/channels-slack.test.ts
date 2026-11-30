@@ -634,7 +634,8 @@ describe("a linked person's question in Slack", () => {
 
     const [conversation] = await chatIdsOf(
       workspace(env, personalWorkspaceId(userId)),
-      userId
+      userId,
+      "slack"
     );
     if (conversation === undefined) {
       throw new Error("Expected the Slack conversation to be kept");
