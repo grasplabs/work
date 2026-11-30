@@ -1,7 +1,7 @@
 {
   "name": "@grasp-os/shared",
   "private": true,
-  "description": "Types and Zod schemas shared across Grasp OS",
+  "description": "Types and Zod schemas shared across Grasp",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,

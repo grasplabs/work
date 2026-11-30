@@ -1,7 +1,7 @@
 /**
  * An organization's Workflows, ported from the prototype
  * (grasplabs/prototype `components/admin/org-workflows.tsx`) and composed
- * as Grasp Work composes a page: how many pieces of work stand where, as
+ * as the product composes a page: how many pieces of work stand where, as
  * figures; then every piece of work in one table (a row each on a phone),
  * with how far it is known, how many of the people who do it talked, how
  * many of its steps enough of them described, and how much is still

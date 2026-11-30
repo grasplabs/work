@@ -1,5 +1,5 @@
 /**
- * A list of things as Grasp Work draws one (apps/web's Workflows): one
+ * A list of things as the product draws one (apps/web's Workflows): one
  * table across the page, each row opening its thing by its name's link,
  * whose press area stretches over the row; below 84rem, where the columns
  * no longer fit, each thing stacks as a card with the same facts, the

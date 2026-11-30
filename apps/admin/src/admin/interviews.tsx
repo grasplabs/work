@@ -2,7 +2,7 @@
  * The interviews of one organization, by team and by name, ported from
  * the prototype (grasplabs/prototype `components/admin/org-progress.tsx`,
  * `org-people.tsx` and `org-transcripts.tsx`): two of the Interviews
- * section's tabs, composed as Grasp Work composes a page. The teams
+ * section's tabs, composed as the product composes a page. The teams
  * themselves, and one team whole, are in teams.tsx; Stephen's own two
  * tabs are in interviewers.tsx.
  *
