@@ -295,6 +295,10 @@ export class ChannelConversation extends DurableObject<Env> {
   async receive(sent: unknown): Promise<void> {
     const message = channelMessageSchema.parse(sent);
     const where = await this.#place(message.personId);
+    // What it is, kept, and its tables made, before anything of it is.
+    if ((await this.#conversation.factsOrNone()) === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
     if (
       where.platform !== message.platform ||
       where.threadId !== message.threadId ||
@@ -787,7 +791,12 @@ export class ChannelConversation extends DurableObject<Env> {
       where.platform,
       where.threadId
     );
-    let parts = line === undefined ? [] : [lineCard(line)];
+    // A line goes on a card only where it ends the card written into.
+    const card = this.#turn(turn.id)?.card;
+    let parts: Parameters<typeof poster.post>[0][] = [];
+    if (line !== undefined) {
+      parts = [card === undefined ? line : lineCard(line)];
+    }
     if (line === undefined && said !== "") {
       parts = answerCards({
         locale: turn.locale,
@@ -797,7 +806,6 @@ export class ChannelConversation extends DurableObject<Env> {
       });
     }
     const [first, ...rest] = parts;
-    const card = this.#turn(turn.id)?.card;
     if (first !== undefined) {
       let edited = false;
       if (card !== undefined) {

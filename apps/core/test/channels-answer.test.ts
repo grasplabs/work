@@ -1,11 +1,8 @@
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { inTeams } from "../src/channels/inert.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
 import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -36,19 +33,15 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** The person's chats, as their Workspace keeps them, with their channel. */
-const chatsOf = async (userId: string) =>
-  await runInDurableObject(
-    workspace(env, personalWorkspaceId(userId)),
-    (_instance, state) =>
-      state.storage.sql
-        .exec<{
-          id: string;
-          title: string;
-          via: string;
-        }>("SELECT id, title, via FROM chats WHERE person_id = ?", userId)
-        .toArray()
-  );
+/** The person's conversations in chat apps (channel-threads.ts), with where they are. */
+const chatsOf = async (userId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT chat_id AS id, platform, direct FROM channel_threads WHERE user_id = ?"
+  )
+    .bind(userId)
+    .all<{ id: string; platform: string; direct: number }>();
+  return results;
+};
 
 /** The answers posted in `conversation`: each message's whole activity, as JSON. */
 const answersIn = async (conversation: string): Promise<string[]> => {
@@ -72,7 +65,7 @@ describe("a member's question", setUpTime, () => {
     await post(messageFrom(teams, { text: "How long is parental leave?" }));
 
     const chats = await chatsOf(userId);
-    expect(chats).toMatchObject([{ title: "Microsoft Teams", via: "teams" }]);
+    expect(chats).toMatchObject([{ platform: "teams", direct: 1 }]);
     // The answer, on its card.
     const answers = await answersIn(teams.conversation);
     const answer = answers.join("\n");

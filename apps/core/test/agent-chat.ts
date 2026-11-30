@@ -536,7 +536,7 @@ export const storedInChat = async (
  */
 export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
   const stub = workspace(env, personalWorkspaceId(personId));
-  const chatIds = await runInDurableObject(stub, (_instance, state) =>
+  const inGrasp = await runInDurableObject(stub, (_instance, state) =>
     state.storage.sql
       .exec<{ id: string }>(
         "SELECT id FROM chats WHERE person_id = ? ORDER BY created_at",
@@ -545,6 +545,13 @@ export const keptAnswersOf = async (personId: string): Promise<string[][]> => {
       .toArray()
       .map(({ id }) => id)
   );
+  // And their chat app conversations (channel-threads.ts), after.
+  const { results } = await env.DB.prepare(
+    "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
+  )
+    .bind(personId)
+    .all<{ id: string }>();
+  const chatIds = [...inGrasp, ...results.map(({ id }) => id)];
   const kept: string[][] = [];
   for (const chatId of chatIds) {
     // oxlint-disable-next-line no-await-in-loop -- chat by chat
