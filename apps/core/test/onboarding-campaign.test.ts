@@ -2,11 +2,26 @@ import { addDays } from "@grasp-os/shared/admin/org-record";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { campaignSchema } from "@grasp-os/shared/onboarding-campaign";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { codeOf, holdAlarm, onLink, openedFor } from "./interview-link.ts";
+import {
+  codeOf,
+  holdAlarm,
+  onLink,
+  onTestDay,
+  openedFor,
+  testDay,
+  testDayStartsAt,
+} from "./interview-link.ts";
 import { captureMail } from "./mail-capture.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -49,7 +64,7 @@ const reminderOpening = "Reminder — ";
  */
 const seeded = async ({ noAddress }: { noAddress?: string } = {}) => {
   const id = unique();
-  const start = addDays(new Date().toISOString().slice(0, 10), -began);
+  const start = addDays(testDay, -began);
   const day = (index: number): string => morning(addDays(start, index));
   const ids = {
     ops: `ops-${id}`,
@@ -130,7 +145,13 @@ const remindedOf = (mails: EmailMessageBuilder[]) =>
 
 describe("the campaign the admin watches", () => {
   // Each test releases and delivers by hand, on the day it means.
-  beforeEach(holdAlarm);
+  beforeEach(async () => {
+    onTestDay();
+    await holdAlarm();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("tells each team in numbers as the admin may see them, the talks day by day, which team is quiet and whose mail failed", async () => {
     const { id, ids, start } = await seeded();
@@ -422,7 +443,13 @@ describe("the campaign the admin watches", () => {
 });
 
 describe("a reminder someone asks for on their own link", () => {
-  beforeEach(holdAlarm);
+  beforeEach(async () => {
+    onTestDay();
+    await holdAlarm();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("goes once at the moment they picked, beside Grasp's own, is in the onboarding's log alone, and is refused once they talked", async () => {
     const { link, person } = await openedFor({ participating: false });
@@ -430,7 +457,7 @@ describe("a reminder someone asks for on their own link", () => {
     const mail = await captureMail(store);
     await store.deliverMail();
     const before = mail.sent.length;
-    const at = new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString();
+    const at = new Date(testDayStartsAt + 20 * 60 * 60 * 1000).toISOString();
     let answer: unknown = null;
     const audited = await auditedDuring(async () => {
       const asked = await onLink({ action: "later", ...link, at });
@@ -439,9 +466,11 @@ describe("a reminder someone asks for on their own link", () => {
     const past = await onLink({
       action: "later",
       ...link,
-      at: new Date(Date.now() - 60 * 1000).toISOString(),
+      at: new Date(testDayStartsAt - 60 * 1000).toISOString(),
     });
-    const early = await store.remindAsked(new Date().toISOString());
+    const early = await store.remindAsked(
+      new Date(testDayStartsAt).toISOString()
+    );
     const went = await store.remindAsked(at);
     const twice = await store.remindAsked(at);
     await store.deliverMail(Date.parse(at));
