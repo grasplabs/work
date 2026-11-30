@@ -67,8 +67,8 @@ export const onboardingFlowTests = /onboarding-flow\.e2e\.ts$/u;
 export const interviewTests = /interview\.e2e\.ts$/u;
 /**
  * The journeys that matter most, end to end (e2e/*-journey.e2e.ts): the
- * admin's onboarding, an employee's interview on a phone, a lead's by
- * voice. Each sends links, which tells the team, and replaces the roster
+ * admin's onboarding, an employee's interview on a phone, a lead's about
+ * their team. Each sends links, which tells the team, and replaces the roster
  * the tests before read, so they run last, one at a time.
  */
 export const journeyTests = /journey\.e2e\.ts$/u;
