@@ -96,7 +96,7 @@ const slideBrief = `Write these slides, in this order:
 5. deepDive: one slide for each of the three largest opportunities: what changes, the systems it needs, where a person keeps approving, the first step.
 6. gap: where what leadership said in the kickoff and what the company's people said (its claims and opinions) differ. If they don't differ, say what they agree on.
 7. roadmap: the first 30, 60 and 90 days: what starts when and what it needs from the company.
-8. method: how many people took part, of how many, in how many of the teams of five or more; that each routine's hours are the middle of what at least three of its people said about how often and how long, for everyone who does it, with the lowest and highest beside it; and the footnote on the hourly cost.`;
+8. method: how many people took part, of how many, in how many of the teams of five or more; that each routine's hours come from what its people said about how often and how long: a team lead's count of the whole team where there is one, otherwise the middle of each person's own figure, for everyone who does it, with the lowest and highest beside it; and the footnote on the hourly cost.`;
 
 /** What every call is told about the rules no answer may break. */
 const rules = (language: string): string => `Rules no answer may break:
