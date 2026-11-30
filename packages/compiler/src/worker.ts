@@ -1,4 +1,3 @@
-import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 /**
  * The App compiler, as it runs in its own isolate (a Dynamic Worker, one
  * per build). It has no bindings and no network: it reads the files it is
@@ -16,6 +15,7 @@ import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
  * the CSS for the classes in the App's sources and in the kit modules it
  * loads.
  */
+import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { compile } from "tailwindcss";
 
@@ -784,7 +784,6 @@ export const buildPagesIncrementally = async (
   const typeFiles = new Set(typed);
   const modules: Record<string, string> = {};
   const imports = new Map<string, ModuleImports>();
-  const candidates: string[] = [];
   const calls: Record<string, string[]> = {};
   const records: ModuleRecord[] = [];
   const errors: Diagnostic[] = [];
@@ -804,7 +803,6 @@ export const buildPagesIncrementally = async (
       kit: new Set(record.kit),
       icons: new Set(record.icons),
     });
-    candidates.push(...record.candidates);
     if (record.calls.length > 0) {
       calls[record.path] = record.calls;
     }
@@ -898,7 +896,12 @@ export const buildPagesIncrementally = async (
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
-  const css = await buildCss(candidates, kitModules);
+  // Each record's own, never spread into one call: a file within the
+  // App's limits can hold more candidates than a call takes arguments.
+  const css = await buildCss(
+    records.flatMap((record) => record.candidates),
+    kitModules
+  );
   return done(
     {
       ok: true,

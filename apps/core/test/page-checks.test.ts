@@ -583,6 +583,21 @@ export const Tone = ({ on }: { on: boolean }) => (
     }).toStrictEqual({ ok: false, unknown: 1000, lookedFor: true, fast: true });
   });
 
+  it("builds a page whose file is as long as one may be, every word of it a class candidate", async () => {
+    // 99,000 words in a file of under 200,000 characters, the App's limit
+    // for one: about 300,000 candidates, more than one call takes as
+    // arguments.
+    const built = await buildPages(
+      env,
+      app({
+        "src/components/words.tsx": `export const words = "${"a ".repeat(99_000)}";\n`,
+      }),
+      "app-test"
+    );
+
+    expect(built).toMatchObject({ ok: true, diagnostics: [] });
+  });
+
   it("fails a raw colour and an arbitrary value, naming the theme's colours and the scale", async () => {
     const checked = await classChecks(
       app(
