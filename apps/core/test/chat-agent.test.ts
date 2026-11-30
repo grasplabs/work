@@ -11,13 +11,14 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
 import {
   createRegistry,
   Harness,
+  InboxDoc,
   MemoryStorage,
 } from "@earendil-works/pi-durable";
 import type { HarnessSettings, JsonObject } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AgentApi } from "../src/agent-scope.ts";
 import { preamble, withheldResult } from "../src/agent.ts";
@@ -319,6 +320,8 @@ const openChat = async (
     next,
     reply,
     restart,
+    /** The chat's Harness and conversation as they are now. */
+    pi: () => opened,
     requests,
     summaries,
     revoked,
@@ -807,6 +810,149 @@ describe("compaction", () => {
       secret: sent.includes(secretWord),
       summary: sent.includes("summary saw"),
     }).toStrictEqual({ summarized: [true], secret: false, summary: false });
+  });
+});
+
+describe("withholding around pi's compaction and queue", () => {
+  /** Code whose step waits a minute: a run that goes on while the test acts. */
+  const waitsLong =
+    "export default async () => { await scheduler.wait(60_000); return 1; };";
+
+  it("withholds what the model wrote after a result in the rest of a turn a summary cut", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    // One turn: the result, then an answer long enough to be all pi
+    // keeps as it is, which repeats it.
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says(`It says ${secretWord}. ${"x".repeat(1500)}`)),
+    ]);
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const summarized = JSON.stringify(await root.context(context));
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      summarized: summarized.includes(`summary saw ${secretWord}`),
+      secret: sent.includes(secretWord),
+      note: sent.includes(withheldSummary),
+    }).toStrictEqual({ summarized: true, secret: false, note: true });
+  });
+
+  it("places a summary that waited in pi's queue through a stop before it withholds, so none made from what is withheld heads the context", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
+    const going = chat.submit("Wait", [
+      chat.reply(call("executeCode", { code: waitsLong })),
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(chat.runs.opened).toHaveLength(2);
+      },
+      { timeout: 10_000, interval: 10 }
+    );
+    const { harness, root } = chat.pi();
+    // Summarized while the run goes: its summary waits for a boundary.
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const queued = await harness.snapshot(InboxDoc, root.id, context);
+    await root.abort(context);
+    await going;
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      queued: queued?.items.length,
+      secret: sent.includes(secretWord),
+      note: sent.includes(withheldSummary),
+    }).toStrictEqual({ queued: 1, secret: false, note: true });
+  });
+
+  it("refuses to withhold while a run goes, and withholds nothing meanwhile", async () => {
+    const chat = await openChat();
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    const going = chat.submit("Wait", [
+      chat.reply(call("executeCode", { code: waitsLong })),
+    ]);
+    await vi.waitFor(
+      () => {
+        expect(chat.runs.opened).toHaveLength(2);
+      },
+      { timeout: 10_000, interval: 10 }
+    );
+    chat.revoked.add("run-1");
+    const refused = await chat.withheld().then(
+      () => "withheld",
+      () => "refused"
+    );
+    const still = await chat.mustWithholdMore();
+    await chat.pi().root.abort(context);
+    await going;
+    expect({ refused, still }).toStrictEqual({
+      refused: "refused",
+      still: true,
+    });
+  });
+
+  it("keeps a result withheld once access comes back and goes again, and withholds it again from what an earlier release's rebase copied back meanwhile", async () => {
+    const chat = await openChat();
+    await chat.ask("Read", [
+      chat.reply(call("executeCode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    chat.revoked.delete("run-1");
+    await chat.ask("Back?", [chat.reply(says("ok"))]);
+    chat.revoked.add("run-1");
+    const again = await chat.mustWithholdMore();
+    await chat.ask("Gone?", [chat.reply(says("ok"))]);
+    const gone = JSON.stringify(chat.requests.at(-1));
+    // An earlier release, as a roll back runs it, rebases while the
+    // result may be read: a reset, then the history copied as it was.
+    chat.revoked.delete("run-1");
+    const { root } = chat.pi();
+    const page = await root.entries(
+      { order: "ascending" },
+      100,
+      undefined,
+      context
+    );
+    await root.reset(undefined, context);
+    for (const entry of page.items) {
+      if (entry.kind.startsWith("pi.") && entry.kind !== "pi.system") {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        await root.submit(
+          {
+            type: "write",
+            entry: {
+              kind: "grasp.history",
+              model: [...(entry.model ?? [])],
+              data: { kind: entry.kind },
+            },
+          },
+          context
+        );
+      }
+    }
+    chat.revoked.add("run-1");
+    const copied = await chat.mustWithholdMore();
+    await chat.withheld();
+    await chat.ask("And now?", [chat.reply(says("ok"))]);
+    expect({
+      again,
+      gone: gone.includes(secretWord),
+      copied,
+      now: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
+    }).toStrictEqual({ again: false, gone: false, copied: true, now: false });
   });
 });
 

@@ -1645,8 +1645,18 @@ export class ChatHarness {
     this.#close(request.turnId);
     const end = await this.#endOf(settled);
     if (end.stopped === "history_revoked") {
-      const { withheld } = await this.#guard(request.scope);
-      await this.#withholdNow(withheld);
+      try {
+        const { withheld } = await this.#guard(request.scope);
+        await this.#withholdNow(withheld);
+      } catch (error) {
+        // The turn settles all the same: the guard holds every request
+        // meanwhile, and the next turn withholds again (`#submit`).
+        log.warn("chat.withhold_failed", {
+          chatSession: this.#name,
+          turnId: request.turnId,
+          ...errorFields(error),
+        });
+      }
     }
     // A turn stopped before the model said anything ends in the chat as
     // cancelled all the same: pi keeps no response of it, so the object

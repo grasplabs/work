@@ -8,7 +8,9 @@ import {
   defineExtension,
   GenerationTask,
   hook,
+  InboxDoc,
   LiveDoc,
+  ResetEntry,
   section,
   UserEntry,
 } from "@earendil-works/pi-durable";
@@ -16,6 +18,8 @@ import type {
   ContextEdit,
   ContextView,
   Conversation,
+  Cursor,
+  EntryId,
   EntryRecord,
   Extension,
   Harness,
@@ -151,15 +155,16 @@ export const chatAgentName = (chatId: string): string => `grasp.chat.${chatId}`;
 /**
  * The runs whose results a conversation's context withholds (`withhold`),
  * in the same commit as the edits that keep them out: for good, as those
- * edits are, even once the chat may read them again.
+ * edits are, even once the chat may read them again. And the newest entry
+ * `mustWithhold` checked for a reset this code never writes.
  */
-const WithheldDoc = defineDoc<{ runs: string[] }>({
+const WithheldDoc = defineDoc<{ runs: string[]; checked: EntryId | null }>({
   kind: "grasp.withheld",
   version: 1,
   scope: "conversation",
   history: "latest",
   fork: "current",
-  initial: () => ({ runs: [] }),
+  initial: () => ({ runs: [], checked: null }),
   checkpointWhen: () => true,
 });
 
@@ -310,18 +315,64 @@ const mayRead = async (
 };
 
 /**
+ * Whether a `pi.reset` came after entry `checked` (none: from the start),
+ * and the newest entry. This code writes none: one is an earlier release's
+ * rebase (a deploy's overlap, or a roll back), whose copies of the history
+ * after it hold, as they were, the results only this release withheld.
+ */
+const resetSince = async (
+  conversation: Conversation,
+  checked: EntryId | null,
+  context: Context
+): Promise<{ reset: boolean; newest?: EntryId }> => {
+  let newest: EntryId | undefined;
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- newest first, page after page
+    const page = await conversation.entries(
+      checked === null ? {} : { minEntryId: checked },
+      100,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      newest ??= entry.id;
+      if (entry.id !== checked && ResetEntry.is(entry)) {
+        return { reset: true, newest };
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return newest === undefined ? { reset: false } : { reset: false, newest };
+};
+
+/**
  * Whether `conversation`'s context must withhold more before its next
- * request (`withhold`): a run in `withheld` it doesn't withhold yet.
+ * request (`withhold`): a run in `withheld` it doesn't withhold yet, or
+ * any once an earlier release reset the context since (`resetSince`).
  */
 export const mustWithhold = async (
   conversation: Conversation,
   withheld: ReadonlySet<string>,
   context: Context
-): Promise<boolean> =>
-  await conversation.commit(async (tx) => {
+): Promise<boolean> => {
+  if (withheld.size === 0) {
+    return false;
+  }
+  const checked = await conversation.commit(async (tx) => {
     const doc = await tx.doc(WithheldDoc, conversation.id);
+    return doc.checked;
+  }, context);
+  const since = await resetSince(conversation, checked, context);
+  return await conversation.commit(async (tx) => {
+    const doc = await tx.doc(WithheldDoc, conversation.id);
+    if (since.reset) {
+      doc.runs = [];
+    }
+    doc.checked = since.newest ?? doc.checked;
     return !leftOut(withheld, doc.runs);
   }, context);
+};
 
 /** The runs whose results `message` holds: a code step's, or a recall's. */
 const runsIn = (message: Message): string[] => {
@@ -344,6 +395,8 @@ const runsIn = (message: Message): string[] => {
  * mid-turn ends no turn. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
+ * `cut` are the runs read earlier in the turn the context starts in, when
+ * pi's summary cut it (`cutRuns`): one withheld notes the turn's rest.
  *
  * And the summary pi made at the context's head, once a run in `added`
  * has no entry in the context: that run's result came before the
@@ -360,11 +413,12 @@ const runsIn = (message: Message): string[] => {
 const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
-  added: ReadonlySet<string>
+  added: ReadonlySet<string>,
+  cut: readonly string[]
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
   const kept = new Set<string>();
-  let after = false;
+  let after = cut.some((run) => withheld.has(run));
   for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
       after = false;
@@ -415,13 +469,60 @@ const editsFor = (
 };
 
 /**
+ * The runs read in the turn `view` starts in before pi's summary cut it:
+ * from the summary's first kept entry back to the turn's question, read
+ * from pi's history, which compaction never changes. None when the
+ * context starts at a question, or at no summary.
+ */
+const cutRuns = async (
+  conversation: Conversation,
+  view: ContextView,
+  context: Context
+): Promise<string[]> => {
+  const [head, first] = view.entries;
+  if (!CompactionEntry.is(head) || first === undefined || startsTurn(first)) {
+    return [];
+  }
+  const runs: string[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start
+    const page = await conversation.entries(
+      { maxEntryId: first.id },
+      50,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      if (ResetEntry.is(entry)) {
+        return runs;
+      }
+      if (entry.id !== first.id && entry.head === undefined) {
+        runs.push(...(entry.model ?? []).flatMap(runsIn));
+        if (startsTurn(entry)) {
+          return runs;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return runs;
+};
+
+/**
  * Withholds from `conversation`'s context, for good, the results of the
  * runs in `withheld` it doesn't withhold yet: one pi write of the edits
  * that keep them out (`editsFor`), placed at once as the conversation is
  * idle, and the runs it now withholds (`WithheldDoc`), in one commit.
- * Each compaction under way stops first: its summary may hold what it
- * read before the write, and the next one reads the context as edited.
- * Only while the conversation is idle.
+ *
+ * Each compaction under way stops first, as its summary may hold what it
+ * read before the write; the next reads the context as edited. A summary
+ * that came while a run went waits in pi's queue (`pi.inbox`, kept through
+ * a stop) for the next write with edits, and would land with this one,
+ * over the context the edits were made for: a write with no edits places
+ * it first. The commit is refused should a run go, anything wait in the
+ * queue, or another summary head the context than the one read: the guard
+ * then still holds every request, and the next turn withholds again.
  */
 export const withhold = async (
   harness: Harness,
@@ -434,13 +535,31 @@ export const withhold = async (
     // oxlint-disable-next-line no-await-in-loop -- one after another
     await harness.abortTask(taskId, context);
   }
+  const queued = await harness.snapshot(InboxDoc, conversation.id, context);
+  if ((queued?.items.length ?? 0) > 0) {
+    await conversation.submit(
+      { type: "write", entry: { kind: withheldKind, edits: [] } },
+      context
+    );
+  }
   const view = await conversation.context(context);
+  const cut = await cutRuns(conversation, view, context);
   await conversation.commit(async (tx) => {
+    const running = await tx.doc(LiveDoc, conversation.id);
+    const inbox = await tx.doc(InboxDoc, conversation.id);
+    const head = await tx.latestHeadMarker(conversation.id);
+    if (
+      running.run !== undefined ||
+      inbox.items.length > 0 ||
+      head?.id !== view.head?.id
+    ) {
+      throw new Error("The chat's context changed as it was withheld from.");
+    }
     const doc = await tx.doc(WithheldDoc, conversation.id);
     const added = new Set(
       [...withheld].filter((run) => !doc.runs.includes(run))
     );
-    const edits = editsFor(view, withheld, added);
+    const edits = editsFor(view, withheld, added, cut);
     if (edits.length > 0) {
       await conversation.admit(tx, {
         type: "write",
