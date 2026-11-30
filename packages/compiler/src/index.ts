@@ -94,8 +94,8 @@ export {
 } from "./increments.ts";
 export type {
   BuildMetrics,
+  FreshRecords,
   IncrementalBuild,
-  Increments,
   LintRecord,
   ModuleRecord,
 } from "./increments.ts";

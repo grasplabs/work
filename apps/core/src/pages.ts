@@ -15,7 +15,6 @@ import {
   expressionTypeCheck,
   generatedWorkflowErrors,
   pageIncrementKeys,
-  moduleRecordOf,
   withTypeCheck,
 } from "@grasp-os/compiler";
 import type {
@@ -1157,15 +1156,14 @@ export const compiledPreview = async (
   const ran = Date.now();
   // Only a record of one of its own files under the key the build gives
   // that file is kept, so nothing is kept under a key it doesn't stand for.
+  // Kept as the compiler answered it, its text: the compiler checks a
+  // record again as it reuses it (`moduleRecordOf`).
   const { modules: fresh } = answer.fresh;
   records.keep(
     keys,
     Object.fromEntries(
-      Object.entries(fresh).flatMap(([key, record]) =>
-        keyed[record.path] === key &&
-        moduleRecordOf(record, record.path) !== undefined
-          ? [[key, JSON.stringify(record)]]
-          : []
+      Object.entries(fresh).flatMap(([key, { path, text }]) =>
+        keyed[path] === key ? [[key, text]] : []
       )
     )
   );

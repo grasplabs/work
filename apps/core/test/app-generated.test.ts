@@ -5,13 +5,14 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { draftOf } from "../src/app-drafted.ts";
 import type { Release } from "../src/app-releases.ts";
 import { createApp, findVersion, readTree, versionFiles } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { draftServerBuild } from "../src/save-builds.ts";
 import { definitionOf, redefined, withFiles } from "./app-definitions.ts";
 import { notesFiles } from "./app-releases-harness.ts";
 import { commitDefined } from "./apps.ts";
+import { gateVerdict } from "./draft-verdicts.ts";
 import { appWith, artifactKey, failure, person, seal } from "./sealed-apps.ts";
 
 // `server/_generated/` as part of an App's own files (app-definition.ts
@@ -290,12 +291,11 @@ export const secret = query({ args: {}, returns: v.string(), handler: () => "sec
     );
     const { tree } = await findVersion(env, fixture.app, 1);
     const files = await readTree(env, fixture.app, tree);
-    // The draft's check says so first, by name.
-    const checked = await draftServerBuild(env, {
-      app: fixture.app,
-      version: 1,
-      files: Object.fromEntries(files),
-    });
+    // The draft's gate says so first, by name: its draft, which changes
+    // nothing yet, shows the version.
+    const { revision } = await draftOf(env, fixture.app);
+    const { builds } = await gateVerdict(fixture.app, revision);
+    const checked = builds.server;
     let refused: object = {};
     try {
       await seal(fixture);

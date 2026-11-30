@@ -70,6 +70,7 @@ import {
 } from "./increments.ts";
 import type {
   BuildMetrics,
+  FreshRecords,
   Handed,
   IncrementalBuild,
   ModuleRecord,
@@ -734,7 +735,7 @@ export const buildPagesIncrementally = async (
     reuse = noIncrements(),
   }: { preview?: boolean; frame?: boolean; reuse?: Handed } = {}
 ): Promise<IncrementalBuild<Unchecked<PageBuild>>> => {
-  const fresh = noIncrements();
+  const fresh: FreshRecords = { modules: {} };
   const metrics: BuildMetrics = { compiled: 0, reused: 0 };
   const done = (
     built: PageBuild,
@@ -822,7 +823,10 @@ export const buildPagesIncrementally = async (
     );
     if ("record" in result) {
       take(result.record);
-      fresh.modules[key] = result.record;
+      fresh.modules[key] = {
+        path: result.record.path,
+        text: JSON.stringify(result.record),
+      };
       metrics.compiled += 1;
     } else {
       errors.push(...result.errors);

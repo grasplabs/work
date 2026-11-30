@@ -575,6 +575,33 @@ describe("an App's gate", { timeout: 180_000 }, () => {
     }).toStrictEqual({ outcome: "refused", answered: 500, kept: 500 });
   });
 
+  it("refuses a draft whose server code throws as it registers each time it is asked, keeping no verdict of it: the sandbox's deadline or the platform may have stopped it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    const written = await saveDraft(
+      env,
+      app,
+      read.revision,
+      {
+        changes: {
+          "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\nthrow new Error("Not registered.");\n`,
+        },
+      },
+      await agentWriting(builder, chatId)
+    );
+    const builds = countingBuilds();
+    const from = builds.mark();
+    const again = await appPreview(env, app).checked(written.revision);
+
+    expect({
+      written: written.gate.outcome,
+      again: again.outcome,
+      rebuilt: builds.since(from).pageChecks,
+    }).toStrictEqual({ written: "refused", again: "refused", rebuilt: 1 });
+  });
+
   it("answers a gate whose builds couldn't run as unchecked, keeps no verdict, and builds again at the next check", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

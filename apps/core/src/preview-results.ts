@@ -163,9 +163,13 @@ export class PreviewResults<Said> {
    * approved packages, one revoked as malware among them): nothing built
    * or failed before stands for it any more, so no frame is handed a
    * build that bundles what is no longer approved, and the next build
-   * builds the draft again.
+   * builds the draft again: one under way builds once more after it, so
+   * the asks it overtook are answered by that build.
    */
   drop(): void {
+    if (this.#running !== undefined) {
+      this.#again = true;
+    }
     this.#generation += 1;
     this.#storage.delete(resultKey);
     this.#failed = undefined;

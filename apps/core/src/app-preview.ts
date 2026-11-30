@@ -524,6 +524,16 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
+   * Forgets every build and verdict of the draft: what decides them (the
+   * App's approved packages) changed under the same revision. A build
+   * under way keeps nothing, and the draft is built again after it.
+   */
+  #dropBuilt(): void {
+    this.#results.drop();
+    this.#gate.dropVerdicts();
+  }
+
+  /**
    * Builds what the preview shows now through the gate (app-gate.ts),
    * unless it is built already: told by every change of the App's draft
    * and of its approved packages (drafts.ts `preparePreview`), so that
@@ -540,8 +550,7 @@ export class AppPreview extends DurableObject<Env> {
     Prepared | undefined
   > {
     if (packages === true) {
-      this.#results.drop();
-      this.#gate.dropVerdicts();
+      this.#dropBuilt();
     }
     return await this.#results.prepare(async () => {
       try {
@@ -688,6 +697,7 @@ export class AppPreview extends DurableObject<Env> {
     if (
       refused === undefined &&
       outcome !== "unchecked" &&
+      run.passing !== true &&
       this.#results.holds(generation)
     ) {
       this.#gate.keepVerdict(revision, base, outcome, builds);
@@ -935,7 +945,7 @@ export class AppPreview extends DurableObject<Env> {
       return undefined;
     }
     if (await bundlesRevoked(this.env, kept.graphs)) {
-      this.#results.drop();
+      this.#dropBuilt();
       return undefined;
     }
     return kept;

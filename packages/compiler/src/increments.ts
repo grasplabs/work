@@ -57,11 +57,6 @@ export interface ModuleRecord {
   classes: ClassSite[];
 }
 
-/** What a build is handed of earlier ones, or keeps of its own: records by key. */
-export interface Increments {
-  modules: Record<string, ModuleRecord>;
-}
-
 /**
  * How much of a build was done now and how much reused: counts, as the
  * compiler's isolate can't time its own work (a Worker's clock stands
@@ -74,10 +69,20 @@ export interface BuildMetrics {
   reused: number;
 }
 
+/**
+ * What a build made now for the next to reuse: each record as the JSON
+ * text core keeps, with the path it is of beside it, so core keeps it
+ * without ever holding the records parsed, all at once, next to their
+ * text (at 2,000 files those objects alone are about 24 MB).
+ */
+export interface FreshRecords {
+  modules: Record<string, { path: string; text: string }>;
+}
+
 /** A build, what it kept for the next, and how it came about. */
 export interface IncrementalBuild<Build> {
   built: Build;
-  fresh: Increments;
+  fresh: FreshRecords;
   metrics: BuildMetrics;
 }
 
@@ -91,7 +96,7 @@ export interface Handed {
 }
 
 /** No records. */
-export const noIncrements = (): Increments => ({ modules: {} });
+export const noIncrements = (): Handed => ({ modules: {} });
 
 const keyOf = async (parts: readonly unknown[]): Promise<string> =>
   await sha256Hex(JSON.stringify([incrementSchema, ...parts]));

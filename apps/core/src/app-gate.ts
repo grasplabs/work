@@ -10,6 +10,9 @@ import {
 import type { Diagnostic } from "@grasp-os/compiler";
 import { symbolicModules } from "@grasp-os/runtime/host";
 import type { SavedBuild } from "@grasp-os/shared/apps";
+import { appErrors } from "@grasp-os/shared/apps";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { eq } from "drizzle-orm";
@@ -39,7 +42,7 @@ import { filesOf } from "./drafts.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
-import { buildFailed, stagedPreview } from "./preview-build.ts";
+import { stagedPreview } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
 
 // The one gate every change of an App's draft passes before its preview
@@ -487,6 +490,35 @@ export interface GateFrame {
 }
 
 /**
+ * What the draft's seal refuses it for that is the draft's own doing, the
+ * same at every try, and a change of it fixes: refused, saying why. Every
+ * other way a seal stops (its wait passed, `version.seal_slow`; the
+ * sandbox away; an entry kept in R2 that doesn't read; storage) couldn't
+ * run, and the gate answers unchecked, building again at the next ask.
+ *
+ * | Code | Raised by | Refused |
+ * | --- | --- | --- |
+ * | `version.build_failed` | `builtCode`, `checkedCode` | yes |
+ * | `version.inspection_failed` | `inspected` | yes, never kept (app-preview.ts `#gateNow`) |
+ * | `version.invalid_manifest` | `readManifest` | yes |
+ * | `version.function_undeclared` | `requireDeclaredFunctions` | yes |
+ * | `version.invalid_migration` | `requireMigrationsTarget` | yes |
+ * | `dependency.revoked` | `requireApprovedPackages` | yes |
+ * | `version.seal_slow`, `version.manifest_corrupt`, `version.artifact_corrupt`, any other | | no: unchecked |
+ */
+const sealRefused = (error: unknown): error is Error & { code: string } =>
+  error instanceof Error &&
+  isExpectedError(error) &&
+  (draftSealFailures.has(error.code) || error.code === "dependency.revoked");
+
+/** What the server check finds of the draft's code itself, by inspecting it again (`gate`). */
+const inspectedAgain: ReadonlySet<string> = new Set([
+  "version.build_failed",
+  "version.function_undeclared",
+  "dependency.revoked",
+]);
+
+/**
  * The pages of a draft (its `files`, by path) through the gate: built
  * against the references the release its calls run on generates (its
  * seal, `release`), reusing the module records `store` keeps;
@@ -501,7 +533,7 @@ const gatePages = async (
   env: Env,
   store: GateStore,
   source: { app: AppId; version: number; files: Record<string, string> },
-  release: () => Promise<Release | null>
+  release: () => Promise<Release>
 ): Promise<{ pages: SavedBuild; frame?: GateFrame }> => {
   const { app } = source;
   let frame: GateFrame | undefined;
@@ -510,12 +542,11 @@ const gatePages = async (
     let unread: Error | undefined;
     const withReferences = await withReferencesText(source.files, async () => {
       try {
-        const sealed = await release();
-        return sealed === null
-          ? undefined
-          : ((await releaseReferences(sealed, source.files)) ?? undefined);
+        return (
+          (await releaseReferences(await release(), source.files)) ?? undefined
+        );
       } catch (error) {
-        if (buildFailed(error)) {
+        if (sealRefused(error)) {
           standIn = true;
         } else {
           // The seal couldn't be had now (the sandbox away, its wait
@@ -566,6 +597,14 @@ export interface GateRun {
   builds: GateBuilds;
   /** The pages staged for its frame, once they compiled on real references. */
   frame?: GateFrame;
+  /**
+   * Its verdict isn't kept: its seal was refused as its registration ran
+   * (`version.inspection_failed`), which may be the sandbox's deadline or
+   * a platform error as well as the App's code throwing. Refused each
+   * time all the same; only built again at the next ask, which the seal's
+   * failures kept for a minute keep cheap (draft-seals.ts).
+   */
+  passing?: true;
 }
 
 /**
@@ -605,34 +644,39 @@ export const gate = async (
   // never disagree on whether it registered (a sandbox ending one of two
   // inspections would check the pages against stand-ins while the server
   // passed, or the other way round).
-  let sealing: Promise<Release | null> | undefined;
-  const release = async (): Promise<Release | null> => {
-    sealing ??= timedStage(
-      "sealMs",
-      async () => await draftRelease(env, app, draft, sealer)
-    );
+  let sealing: Promise<Release> | undefined;
+  const release = async (): Promise<Release> => {
+    sealing ??= timedStage("sealMs", async () => {
+      const sealed = await draftRelease(env, app, draft, sealer);
+      // What the preview shows always holds something (app-preview.ts
+      // `#shownOf`).
+      if (sealed === null) {
+        throw appErrors.create("app.not_running");
+      }
+      return sealed;
+    });
     return await sealing;
   };
+  let passing = false;
   const inspection = async (): Promise<DraftInspection> => {
     try {
       const sealed = await release();
-      return sealed === null
-        ? await inspectDraft(env, app, files, { profile: "preview" })
-        : { manifest: sealed.app };
+      return { manifest: sealed.app };
     } catch (error) {
-      // Refused at its build or type check, which the server check runs
-      // itself, against the references its registration generates: so
-      // inspected for that, as the seal inspects it. A draft whose seal
-      // fails never passes, its pages checked against stand-ins, so the
-      // two inspections can't let it through on a disagreement. Whatever
-      // else the seal refuses it for, its own doing, the server check
-      // names, as a failed inspection of its own would.
-      if (buildFailed(error) && error instanceof Error) {
-        return Reflect.get(error, "code") === "version.build_failed"
-          ? await inspectDraft(env, app, files, { profile: "preview" })
-          : { failed: error };
+      if (!sealRefused(error)) {
+        throw error;
       }
-      throw error;
+      passing = error.code === "version.inspection_failed";
+      // What the server check finds itself, and names each where it is,
+      // against the references its registration generates: its code that
+      // doesn't build or type-check, a function it doesn't declare as it
+      // registers it, a package no longer approved. So inspected for
+      // that, as the seal inspects it. A draft whose seal refuses it never
+      // passes, its pages checked against stand-ins, so the two
+      // inspections can't let it through on a disagreement.
+      return inspectedAgain.has(error.code)
+        ? await inspectDraft(env, app, files, { profile: "preview" })
+        : { failed: error };
     }
   };
   const [{ pages, frame }, server, lint] = await Promise.all([
@@ -652,5 +696,6 @@ export const gate = async (
     outcome: verdictOf(builds),
     builds,
     ...(frame === undefined ? {} : { frame }),
+    ...(passing ? { passing: true as const } : {}),
   };
 };

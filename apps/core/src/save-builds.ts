@@ -14,7 +14,6 @@ import { log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
-import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
 import { checkAppCode } from "./pages.ts";
@@ -151,30 +150,46 @@ export const savedBuild = async (
   }
 };
 
-/** Where inspecting server code located what it threw (app-inspection.ts). */
+/**
+ * What a refusal of server code that builds says beside its message: where
+ * inspecting it located what it threw (app-inspection.ts), or the
+ * migration whose `toSchema` isn't the schema's hash, and that hash
+ * (migration-run.ts `requireMigrationsTarget`).
+ */
 const inspectionDetailsSchema = z.object({
   message: z.string().optional(),
   file: z.string().optional(),
   line: z.number().int().positive().optional(),
   column: z.number().int().positive().optional(),
+  migration: z.string().optional(),
+  toSchema: z.string().optional(),
 });
 
 /**
- * Why inspecting server code that builds refused it, as one diagnostic:
+ * Why sealing server code that builds refused it, as one diagnostic:
  * what its registration threw, at the line of the App's file it threw
- * from when its stack named one, or the SDK's reason its manifest doesn't
- * read.
+ * from when its stack named one; the SDK's reason its manifest doesn't
+ * read; or the migration to point at the schema's hash.
  */
 const inspectionProblem = (
   error: Error & { details?: unknown }
 ): Diagnostic => {
   const details = inspectionDetailsSchema.safeParse(error.details);
-  const { message: said = "", ...at } = details.success ? details.data : {};
+  const {
+    message: said = "",
+    migration,
+    toSchema,
+    ...at
+  } = details.success ? details.data : {};
+  const named =
+    migration === undefined || toSchema === undefined
+      ? said
+      : `Migration \`${migration}\`: set its toSchema to "${toSchema}".`;
   return {
     ...at,
     rule: "server",
     severity: "error",
-    message: said === "" ? error.message : `${error.message} ${said}`,
+    message: named === "" ? error.message : `${error.message} ${named}`,
   };
 };
 
@@ -186,7 +201,7 @@ const inspectionProblem = (
  * binds changes no type: only the seal's `contracts.json` records a
  * binding's pin. So what a check passes,
  * the seal's type check passes too. `inspection` is the one its pages'
- * references come from too, when its caller shares one (`inspectDraft`).
+ * references come from too (app-gate.ts `gate`: the draft's seal's).
  *
  * Server code that doesn't build or register is type-checked all the same,
  * against the stand-ins inspection loads (`symbolicModules`, typed `any`):
@@ -268,13 +283,12 @@ const checkedDraftCode = async (
  * no app.ts and schema.ts fails there, saying so); `none` when it has
  * no server code. Never throws, as
  * `savedBuild`. `inspection` is the one its caller shares with the
- * pages' build (`inspectDraft`), its own otherwise.
+ * pages' build (app-gate.ts `gate`).
  */
 export const draftServerBuild = async (
   env: Env,
   source: Pick<SavedSource, "app" | "version" | "files">,
-  inspection: () => Promise<DraftInspection> = async () =>
-    await inspectDraft(env, source.app, source.files, { profile: "preview" })
+  inspection: () => Promise<DraftInspection>
 ): Promise<SavedBuild> =>
   await savedBuild(
     "server",
