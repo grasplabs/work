@@ -254,6 +254,14 @@ const stopOf = (diagnostics: readonly unknown[]): unknown =>
       diagnostic.rule === "check"
   );
 
+/**
+ * Whether a check ran into its memory's ceiling: the one finding the
+ * checker gives then, an App's limit (the compiler's type-check.ts
+ * `tooHeavy`).
+ */
+const ranIntoCeiling = (diagnostics: readonly Diagnostic[]): boolean =>
+  diagnostics.some(({ rule }) => rule === "limits");
+
 const megabyte = 1024 * 1024;
 
 /** What the type checker answers (the compiler's checker.ts `TypeCheckAnswer`). */
@@ -1232,7 +1240,7 @@ export const compiledPreview = async (
       const state = records.checkState("pages");
       const request = await checkedWith(plan.request);
       const kept = state.read(request);
-      const { diagnostics, state: next } = await checkerRun(
+      const incremental = await checkerRun(
         runner,
         {
           ...plan.request,
@@ -1240,13 +1248,21 @@ export const compiledPreview = async (
         },
         "pages"
       );
+      // Its state takes a check a little more memory than a whole one
+      // (about 1 MB at 2,000 files): one that ran into the ceiling is
+      // checked again whole, keeping nothing, so the verdict there is a
+      // whole check's, as publishing's.
+      const whole = ranIntoCeiling(incremental.diagnostics);
+      const { diagnostics, state: next } = whole
+        ? await checkerRun(runner, plan.request, "pages")
+        : incremental;
       // Its state kept only as it ran to its conclusion (the gate's one
       // rule: nothing unfinished is kept); else let go of, so the next
       // check is whole.
       const concluded = stopOf(diagnostics) === undefined;
       state.keep(request, concluded ? next : undefined);
       noteStages({
-        pagesTypeCheck: kept === undefined ? "full" : "incremental",
+        pagesTypeCheck: kept === undefined || whole ? "full" : "incremental",
         pagesTypeCheckMs: Date.now() - checking,
         pagesTypeCheckStateBytes: concluded ? (next?.length ?? 0) : 0,
       });

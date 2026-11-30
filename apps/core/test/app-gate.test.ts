@@ -749,6 +749,78 @@ describe("an App's gate", { timeout: 180_000 }, () => {
     });
   });
 
+  it("checks a write's pages again whole when its incremental check ran into the ceiling, keeping no state", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { id: chatId } = await startedChat(builder, "Build");
+    const writer = await agentWriting(builder, chatId);
+    const read = await draftOf(env, app);
+    const kept = await saveDraft(
+      env,
+      app,
+      read.revision,
+      { changes: { "src/routes/index.tsx": deskSaying("Kept") } },
+      writer
+    );
+    const asked: string[] = [];
+    // Its state is what takes the incremental check over: whole, it fits.
+    const atCeiling = async (request: unknown): Promise<unknown> => {
+      const incremental =
+        typeof request === "object" &&
+        request !== null &&
+        "incremental" in request;
+      asked.push(incremental ? "incremental" : "whole");
+      return await Promise.resolve({
+        diagnostics: incremental
+          ? [
+              {
+                rule: "limits",
+                severity: "error",
+                message:
+                  "The type check needs more memory than one check may use.",
+              },
+            ]
+          : [],
+        files: 1,
+        memoryBytes: 0,
+        cold: false,
+      });
+    };
+    const { LOADER: loader } = env;
+    env.LOADER = loaderAnswering(loader, "check", atCeiling);
+    let written: Awaited<ReturnType<typeof saveDraft>>;
+    try {
+      written = await saveDraft(
+        env,
+        app,
+        kept.revision,
+        { changes: { "src/routes/index.tsx": deskSaying("Heavy") } },
+        writer
+      );
+    } finally {
+      env.LOADER = loader;
+    }
+    const states = await runInDurableObject(
+      appPreview(env, app),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ rows: number }>("SELECT count(*) AS rows FROM check_states")
+          .one().rows
+    );
+
+    expect({
+      asked,
+      outcome: written.gate.outcome,
+      errors: errorsOf(written.gate),
+      states,
+    }).toStrictEqual({
+      asked: ["incremental", "whole"],
+      outcome: "passed",
+      errors: 0,
+      states: 0,
+    });
+  });
+
   it("answers and keeps at most 500 findings of each build, the write and a later lookup alike", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
