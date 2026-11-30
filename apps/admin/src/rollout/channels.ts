@@ -19,14 +19,26 @@
  *   tried again (`resumeRollout`); Retry tries one client's failed deploy
  *   again, pinned or not, from its Setup (`retryClient`).
  * - Pin, unpin and move change one client's fields (`pinClient`,
- *   `setClientChannel`).
+ *   `setClientChannel`), and so do its maintenance window
+ *   (`setMaintenanceWindow`) and letting its release deploy outside it,
+ *   by hand, for an urgent one (`deployOutsideWindow`).
  *
  * A channel's history is its `channel.promote` events in the audit log.
  */
 import "@tanstack/react-start/server-only";
 import { canMove } from "@grasp-os/shared/release-apply";
 import { releaseIdSchema } from "@grasp-os/shared/release-id";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
@@ -41,6 +53,7 @@ import {
   channels,
   clientDeploys,
   clients,
+  clientWorkers,
   releases,
   rollouts,
 } from "../db/schema.ts";
@@ -51,7 +64,9 @@ import { previousChannel, promotionRefusal } from "./desired.ts";
 import type { Promotion } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
 import { liveRolloutStatuses } from "./plan.ts";
-import { channelReleases, runningSql } from "./targets.ts";
+import { secretsBehindOf } from "./shared-secrets.ts";
+import { channelReleases, runningSql, targetReleaseOf } from "./targets.ts";
+import { isWindowOpen, maintenanceWindowSchema, windowOf } from "./windows.ts";
 
 /** The audit action every change of a channel's release is recorded as. */
 const promoteAction = "channel.promote";
@@ -268,6 +283,21 @@ const pointChannel = async (
       : [];
   const results = await db.batch([
     ...startRollout(db, actor, { channel, releaseId, rolloutId }, when, now),
+    // Before the move, while `when` still reads the channel as it was.
+    // A leave to deploy outside a window is for one release: it goes
+    // once the channel moves to another, never to apply if it returns.
+    db
+      .update(clients)
+      .set({ outsideWindowReleaseId: null })
+      .where(
+        and(
+          eq(clients.channel, channel),
+          isNull(clients.pinnedReleaseId),
+          isNotNull(clients.outsideWindowReleaseId),
+          ne(clients.outsideWindowReleaseId, releaseId),
+          when
+        )
+      ),
     move,
     auditIfChanged(db, actor, {
       action: promoteAction,
@@ -281,7 +311,7 @@ const pointChannel = async (
     }),
     ...alerted,
   ]);
-  return results[3].length > 0;
+  return results[4].length > 0;
 };
 
 /**
@@ -683,7 +713,8 @@ export const setClientChannel = async (
       staff,
       db
         .update(clients)
-        .set({ channel, updatedAt: new Date() })
+        // Its leave to deploy outside its window was for its old channel's release.
+        .set({ channel, outsideWindowReleaseId: null, updatedAt: new Date() })
         .where(asShown(clientId, shown)),
       {
         action: "client.channel",
@@ -739,7 +770,12 @@ export const pinClient = async (
       staff,
       db
         .update(clients)
-        .set({ pinnedReleaseId: releaseId, updatedAt: new Date() })
+        // Its leave to deploy outside its window was for the release before.
+        .set({
+          pinnedReleaseId: releaseId,
+          outsideWindowReleaseId: null,
+          updatedAt: new Date(),
+        })
         .where(asShown(clientId, shown)),
       {
         ...(releaseId === null
@@ -759,4 +795,164 @@ export const pinClient = async (
       (client) => client.pinnedReleaseId === releaseId
     );
   }
+};
+
+/** Setting a client's maintenance window, or taking it away (`null`). */
+export const windowSchema = z.object({
+  clientId: z.string().min(1),
+  window: maintenanceWindowSchema.nullable(),
+});
+export type WindowInput = z.infer<typeof windowSchema>;
+
+/**
+ * Sets client `input.clientId`'s maintenance window, as `staff`, audited
+ * (`client.maintenance_window`, with the window, or `cleared`): from the
+ * next rollout pass, it takes deploys only while it's open, and a leave
+ * to deploy outside the window it had is taken back. Nothing when it
+ * changes nothing.
+ */
+export const setMaintenanceWindow = async (
+  env: Env,
+  staff: Staff,
+  input: WindowInput
+): Promise<void> => {
+  const db = adminDatabase(env.DB);
+  const { clientId, window } = windowSchema.parse(input);
+  await assertClient(db, clientId);
+  const stored = window === null ? null : JSON.stringify(window);
+  const current = clients.maintenanceWindow;
+  await actIfChanged(
+    db,
+    staff,
+    db
+      .update(clients)
+      // A leave to deploy outside the window it had goes with it.
+      .set({
+        maintenanceWindow: stored,
+        outsideWindowReleaseId: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(clients.id, clientId),
+          stored === null
+            ? isNotNull(current)
+            : or(isNull(current), ne(current, stored))
+        )
+      ),
+    {
+      action: "client.maintenance_window",
+      clientId,
+      detail:
+        window === null
+          ? { cleared: true }
+          : {
+              days: window.days.join(","),
+              from: window.from,
+              to: window.to,
+              timeZone: window.timeZone,
+            },
+    }
+  );
+};
+
+/**
+ * Letting a client's release deploy outside its maintenance window: the
+ * release the staff member confirmed.
+ */
+export const outsideWindowSchema = z.object({
+  clientId: z.string().min(1),
+  releaseId: releaseIdSchema,
+});
+
+/**
+ * Lets client `input.clientId` take release `input.releaseId`, the one it
+ * should run now, outside its maintenance window, as `staff`, audited
+ * (`client.outside_window`, the release its target): for an urgent
+ * release, one organization by hand. The rollout pass then deploys it in
+ * its turn, window or not; once it's done, or the window changes, that
+ * leave is taken back (src/rollout/deploy.ts, `setMaintenanceWindow`).
+ * Refused for a client with no window (`no_window`) or whose window is
+ * open now (`window_open`), with no release to take (`no_target`), for a
+ * release that isn't the one it should run now (`target_changed`: the
+ * page staff confirmed on is out of date), and when it runs that release
+ * already (`up_to_date`).
+ */
+export const deployOutsideWindow = async (
+  env: Env,
+  staff: Staff,
+  input: z.infer<typeof outsideWindowSchema>,
+  now = new Date()
+): Promise<void> => {
+  const db = adminDatabase(env.DB);
+  const { clientId, releaseId } = outsideWindowSchema.parse(input);
+  const client = await db
+    .select({
+      window: clients.maintenanceWindow,
+      channel: clients.channel,
+      pinnedReleaseId: clients.pinnedReleaseId,
+    })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  if (client === undefined) {
+    throw new RolloutError("unknown_client", `No client ${clientId}`);
+  }
+  const window = windowOf(client.window);
+  if (window === null) {
+    throw new RolloutError("no_window", `${clientId} has no window`);
+  }
+  if (isWindowOpen(window, now)) {
+    throw new RolloutError("window_open", `${clientId}'s window is open`);
+  }
+  const target = await targetReleaseOf(db, clientId);
+  if (target?.releaseId === null || target === undefined) {
+    throw new RolloutError("no_target", `${clientId} has no release to take`);
+  }
+  if (target.releaseId !== releaseId) {
+    throw new RolloutError(
+      "target_changed",
+      `${clientId} should run ${target.releaseId} now, not ${releaseId}`
+    );
+  }
+  const running = await db
+    .selectDistinct({ releaseId: clientWorkers.releaseId })
+    .from(clientWorkers)
+    .where(eq(clientWorkers.clientId, clientId));
+  // On its release already, it may still need a deploy: the shared
+  // secrets it was given are behind Secrets Store's (a rotation, a leaked
+  // secret revoked), which can't wait a week for its window.
+  if (
+    running.length === 1 &&
+    running[0]?.releaseId === releaseId &&
+    !(await secretsBehindOf(env, db, clientId))
+  ) {
+    throw new RolloutError("up_to_date", `${clientId} runs ${releaseId}`);
+  }
+  await actIfChanged(
+    db,
+    staff,
+    db
+      .update(clients)
+      .set({ outsideWindowReleaseId: releaseId, updatedAt: now })
+      .where(
+        and(
+          eq(clients.id, clientId),
+          // Only for the window and the target it was let through for: a
+          // window, pin, channel or channel release changed since (whose
+          // own write took leaves back) takes none.
+          eq(clients.maintenanceWindow, client.window ?? ""),
+          eq(clients.channel, client.channel),
+          sql`${clients.pinnedReleaseId} IS ${client.pinnedReleaseId}`,
+          client.pinnedReleaseId === null
+            ? sql`EXISTS (SELECT 1 FROM ${channels} WHERE ${channels.id} = ${client.channel} AND ${channels.releaseId} = ${releaseId})`
+            : undefined,
+          or(
+            isNull(clients.outsideWindowReleaseId),
+            ne(clients.outsideWindowReleaseId, releaseId)
+          )
+        )
+      ),
+    { action: "client.outside_window", clientId, target: releaseId }
+  );
 };

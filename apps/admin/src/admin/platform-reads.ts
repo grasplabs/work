@@ -31,6 +31,8 @@ export const staffActions = [
   "client.channel",
   "client.pin",
   "client.unpin",
+  "client.maintenance_window",
+  "client.outside_window",
   "client.rotate_secrets",
   "client.apply_settings",
   "client.sign_in",

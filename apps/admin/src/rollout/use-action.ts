@@ -18,6 +18,15 @@ const refusals: Readonly<Record<RolloutErrorCode, string>> = {
   unknown_client: "There's no such organization.",
   client_changed:
     "The organization changed just now: look at it again before you change it.",
+  no_window:
+    "That organization has no maintenance window: it takes each release in its turn already.",
+  window_open:
+    "Its maintenance window is open: it takes the release in its turn now.",
+  target_changed:
+    "That organization should run another release now: look at it again before deploying.",
+  up_to_date: "That organization runs that release already.",
+  no_target:
+    "That organization has no release to take yet: its channel has none, and it isn't pinned.",
 };
 
 /** A staff action on a channel or a client's release (`useAction`), its refusals worded. */

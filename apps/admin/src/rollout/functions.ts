@@ -16,6 +16,8 @@ import type { ChangePreview } from "./change-preview.ts";
 import { changeSchema } from "./change.ts";
 import {
   channelSchema,
+  deployOutsideWindow,
+  outsideWindowSchema,
   pinClient,
   pinSchema,
   promoteRelease,
@@ -25,6 +27,8 @@ import {
   retryClient,
   retryClientSchema,
   setClientChannel,
+  setMaintenanceWindow,
+  windowSchema,
 } from "./channels.ts";
 import { driftOf } from "./drift.ts";
 import type { ClientDrift } from "./drift.ts";
@@ -104,6 +108,24 @@ export const setChannelFn = createServerFn({ method: "POST" })
     async ({ data, context }) =>
       await change(async () => {
         await setClientChannel(env, context.staff, data);
+      })
+  );
+
+export const setWindowFn = createServerFn({ method: "POST" })
+  .validator(windowSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await setMaintenanceWindow(env, context.staff, data);
+      })
+  );
+
+export const deployOutsideWindowFn = createServerFn({ method: "POST" })
+  .validator(outsideWindowSchema)
+  .handler(
+    async ({ data, context }) =>
+      await change(async () => {
+        await deployOutsideWindow(env, context.staff, data);
       })
   );
 

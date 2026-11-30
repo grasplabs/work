@@ -15,18 +15,25 @@ import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "./channels.ts";
 import type { PromotionEvent } from "./channels.ts";
-import { promotableReleases, stateOf } from "./desired.ts";
+import { promotableReleases, stateOf, targetOf } from "./desired.ts";
 import type { ClientState, Promotion, SharedByWorker } from "./desired.ts";
+import { isAdmissible } from "./plan.ts";
 import { eachPage } from "./scheduler.ts";
 import { desiredShared } from "./shared-secrets.ts";
 import { channelReleases } from "./targets.ts";
+import { nextWindowOpening } from "./windows.ts";
 
 /** One client of a channel, as its progress shows it. */
 export interface ClientProgress {
   id: string;
   name: string;
-  /** Where it stands; `pinned` for a client on a release of its own. */
-  state: ClientState | "pinned";
+  /**
+   * Where it stands; `pinned` for a client on a release of its own,
+   * `window` for one that waits for its maintenance window to open.
+   */
+  state: ClientState | "pinned" | "window";
+  /** When its maintenance window next opens, while it waits for it; else null. */
+  windowOpensAt: Date | null;
   /** The release its Workers run; null when they don't run one. */
   running: string | null;
   /** The release it's pinned to; null when it follows the channel. */
@@ -55,6 +62,18 @@ export interface ChannelProgress {
   promotable: { releaseId: string; back: boolean }[];
 }
 
+/** Where a client stands, as the page says it. */
+const shownState = (
+  state: ClientState,
+  pinnedReleaseId: string | null,
+  outsideWindow: boolean
+): ClientProgress["state"] => {
+  if (pinnedReleaseId !== null && state === "up_to_date") {
+    return "pinned";
+  }
+  return outsideWindow ? "window" : state;
+};
+
 /** One channel's progress, its clients read a page at a time. */
 const progressOf = async (
   db: AdminDatabase,
@@ -67,6 +86,7 @@ const progressOf = async (
     imported,
     notes,
     halted,
+    now,
   }: {
     releases: Awaited<ReturnType<typeof channelReleases>>;
     desired: SharedByWorker | null;
@@ -75,19 +95,25 @@ const progressOf = async (
     imported: readonly string[];
     notes: ReadonlyMap<string, string>;
     halted: ReadonlySet<Channel>;
+    now: Date;
   }
 ): Promise<ChannelProgress> => {
   const rows: ClientProgress[] = [];
   await eachPage(db, channel, desired, (page) => {
     for (const row of page) {
       const state = stateOf(row, releases);
+      const outside =
+        state === "waiting" &&
+        row.window !== null &&
+        !isAdmissible(row, targetOf(row, releases), now);
       rows.push({
         id: row.id,
         name: names.get(row.id) ?? row.id,
-        state:
-          row.pinnedReleaseId !== null && state === "up_to_date"
-            ? "pinned"
-            : state,
+        state: shownState(state, row.pinnedReleaseId, outside),
+        windowOpensAt:
+          outside && row.window !== null
+            ? (nextWindowOpening(row.window, now) ?? null)
+            : null,
         running: row.running,
         pinnedReleaseId: row.pinnedReleaseId,
         error: state === "failed" ? (row.deploy?.error ?? null) : null,
@@ -125,9 +151,10 @@ const progressOf = async (
 /** How many changes of a channel's release the Platform page lists: the latest. */
 export const historyShown = 20;
 
-/** Every channel's progress, Edge first, and the latest changes of a channel's release. */
+/** Every channel's progress at `now`, Edge first, and the latest changes of a channel's release. */
 export const channelsProgress = async (
-  env: Env
+  env: Env,
+  now = new Date()
 ): Promise<{ channels: ChannelProgress[]; history: PromotionEvent[] }> => {
   const db = adminDatabase(env.DB);
   const releases = await channelReleases(db);
@@ -151,6 +178,7 @@ export const channelsProgress = async (
     notes: new Map(deployable.map(({ id, notes }) => [id, notes])),
     imported,
     halted: new Set(haltedRows.map(({ channel }) => channel)),
+    now,
   };
   const channels = await Promise.all(
     channelIds.map(async (channel) => await progressOf(db, channel, context))

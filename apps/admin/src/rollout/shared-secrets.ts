@@ -43,6 +43,7 @@ import { sharedSecretPrints } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
+import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
 import { driftOf } from "./drift.ts";
 import type { ClientDrift } from "./drift.ts";
@@ -352,4 +353,25 @@ export const checkRevocation = async (
     revocable: names.filter((name) => (behind[name] ?? []).length === 0),
     behind,
   };
+};
+
+/**
+ * Whether client `clientId`'s shared secrets are behind Secrets Store's
+ * (`isSecretsBehind`): a deploy of the release it runs would deliver new
+ * ones (a rotation, a leaked secret revoked).
+ */
+export const secretsBehindOf = async (
+  env: Env,
+  db: AdminDatabase,
+  clientId: string
+): Promise<boolean> => {
+  const provision = await db
+    .select({ progress: clientProvisions.progress })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return isSecretsBehind(
+    deliveredShared(provision?.progress ?? null),
+    await desiredShared(env)
+  );
 };

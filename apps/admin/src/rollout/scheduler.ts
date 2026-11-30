@@ -93,6 +93,7 @@ import type {
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";
 import { channelReleases, deliveredShared, runningSql } from "./targets.ts";
+import { windowOf } from "./windows.ts";
 
 /** How many clients a pass reads at once. */
 const pageSize = 200;
@@ -112,6 +113,8 @@ const factColumns = {
   channel: clients.channel,
   pinnedReleaseId: clients.pinnedReleaseId,
   group: clients.rolloutGroup,
+  window: clients.maintenanceWindow,
+  outsideWindowReleaseId: clients.outsideWindowReleaseId,
   size: sizeSql,
   running: runningSql,
   progress: clientProvisions.progress,
@@ -159,6 +162,8 @@ const clientPage = async (
     channel: row.channel,
     pinnedReleaseId: row.pinnedReleaseId,
     group: row.group,
+    window: windowOf(row.window),
+    outsideWindowReleaseId: row.outsideWindowReleaseId,
     platformFaults: row.deployPlatformFaults ?? 0,
     size: row.size,
     running: row.running,
@@ -835,13 +840,13 @@ const alertSetAside = async (
   }
 };
 
-/** One pass over every channel: steps 1 to 4 of the file's comment. */
+/** One pass over every channel at `now`: steps 1 to 4 of the file's comment. */
 const passOnce = async (
   env: Env,
   db: AdminDatabase,
-  renew: () => Promise<boolean>
+  renew: () => Promise<boolean>,
+  now: Date
 ): Promise<void> => {
-  const now = new Date();
   await healRollouts(db, now);
   const releases = await channelReleases(db);
   // Before the clients: a rollout resumed after this is read as halted,
@@ -890,18 +895,22 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
  * The rollout pass, while it holds the lease: once, and once more when a
  * deploy ended as it ran. Nothing while another pass (or an older admin's
  * reconciler) holds it, or while the admin has no CLIENT_DOMAIN, so no
- * client can be deployed.
+ * client can be deployed. `clock` says what time it is: which
+ * maintenance windows are open.
  */
-export const rolloutPass = async (env: Env): Promise<void> => {
+export const rolloutPass = async (
+  env: Env,
+  clock: () => Date = () => new Date()
+): Promise<void> => {
   if (clientDomain(env) === null) {
     return;
   }
   const db = adminDatabase(env.DB);
   await withLease(db, "reconciler", passLeaseMs, async (renew) => {
     const since = new Date();
-    await passOnce(env, db, renew);
+    await passOnce(env, db, renew, clock());
     if (await endedSince(db, since)) {
-      await passOnce(env, db, renew);
+      await passOnce(env, db, renew, clock());
     }
   });
 };

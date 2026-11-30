@@ -52,6 +52,8 @@ const org = (
   group: "normal",
   size: 0,
   platformFaults: 0,
+  window: null,
+  outsideWindowReleaseId: null,
   ...overrides,
 });
 
@@ -766,4 +768,85 @@ describe("a whole fleet", () => {
       });
     }
   );
+});
+
+/** Weeknights from 22:00 to 02:00 the next day, in Amsterdam: closed on the facts' Saturday morning. */
+const weeknights = {
+  days: ["mon", "tue", "wed", "thu", "fri"],
+  from: "22:00",
+  to: "02:00",
+  timeZone: "Europe/Amsterdam",
+} satisfies Organization["window"];
+
+/** Friday 23:00 in Amsterdam: weeknights' window open. */
+const fridayNight = new Date("2026-11-27T22:00:00Z");
+
+describe("maintenance windows", () => {
+  it("passes over an organization outside its window, takes the rest, and neither fails nor finishes the rollout on it", () => {
+    const organizations = [
+      org("a-windowed", { window: weeknights }),
+      org("b"),
+      org("c", { size: 5 }),
+    ];
+
+    const result = simulate(factsOf(organizations));
+    const plan = planPass(factsOf(result.organizations));
+
+    expect({
+      order: result.order,
+      status: result.rollouts[0]?.status,
+      counts: plan.counts.get("r-stable"),
+      halt: plan.halt,
+    }).toStrictEqual({
+      order: ["b", "c"],
+      // Running still: it waits for one organization's window.
+      status: "running",
+      counts: { done: 2, failed: 0, inFlight: 0, following: 3 },
+      halt: [],
+    });
+  });
+
+  it("takes it once its window opens, and outside it only the release staff let through", () => {
+    const windowed = org("a-windowed", { window: weeknights });
+    const others = [org("b"), org("c")].map((organization) =>
+      deployed(organization, "r-stable", "done")
+    );
+
+    const open = planPass(factsOf([windowed, ...others], { now: fridayNight }));
+    const letThrough = planPass(
+      factsOf([{ ...windowed, outsideWindowReleaseId: release }, ...others])
+    );
+    const anotherLetThrough = planPass(
+      factsOf([{ ...windowed, outsideWindowReleaseId: before }, ...others])
+    );
+
+    expect({
+      open: idsOf(open.admit),
+      letThrough: idsOf(letThrough.admit),
+      anotherLetThrough: idsOf(anotherLetThrough.admit),
+    }).toStrictEqual({
+      open: ["a-windowed"],
+      letThrough: ["a-windowed"],
+      anotherLetThrough: [],
+    });
+  });
+
+  it("holds a deploy outside any rollout to the window too", () => {
+    // Pinned to a release it doesn't run: a deploy outside every rollout.
+    const pinned = org("pinned", {
+      window: weeknights,
+      pinnedReleaseId: next,
+    });
+
+    const closed = planPass(factsOf([pinned]));
+    const open = planPass(factsOf([pinned], { now: fridayNight }));
+
+    expect({
+      closed: idsOf(closed.admit),
+      open: open.admit,
+    }).toStrictEqual({
+      closed: [],
+      open: [{ clientId: "pinned", releaseId: next, rolloutId: null }],
+    });
+  });
 });

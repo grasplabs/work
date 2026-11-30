@@ -26,7 +26,7 @@ import { z } from "zod";
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
-import { clientDeploys, clientProvisions } from "../db/schema.ts";
+import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
@@ -120,6 +120,28 @@ const isUnrestored = (error: string): error is (typeof unrestored)[number] =>
   unrestored.some((code) => code === error);
 
 /**
+ * Client `clientId`'s leave to deploy `releaseId` outside its maintenance
+ * window taken back, once run `runId` deployed it: as a statement after
+ * the one that records the deploy done.
+ */
+const doneOutsideWindow = (
+  db: AdminDatabase,
+  clientId: string,
+  runId: string,
+  releaseId: string
+) =>
+  db
+    .update(clients)
+    .set({ outsideWindowReleaseId: null })
+    .where(
+      and(
+        eq(clients.id, clientId),
+        eq(clients.outsideWindowReleaseId, releaseId),
+        sql`EXISTS (SELECT 1 FROM ${clientDeploys} WHERE ${clientDeploys.clientId} = ${clientId} AND ${clientDeploys.runId} = ${runId} AND ${clientDeploys.status} = 'done')`
+      )
+    );
+
+/**
  * Records run `runId`'s deploy of client `clientId` ended, `error` null
  * when it worked, and gives the client back, audited once, and alerted:
  * only while the client's deploy is still this run's. A failure restored
@@ -178,9 +200,17 @@ export const recordEnd = async (
             ...(cause === undefined ? {} : { cause }),
           },
         },
-    gaveBack
-      ? []
-      : [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]
+    [
+      ...(gaveBack
+        ? []
+        : [releaseRun(db, clientId, runId, held?.attempt, held?.attemptKey)]),
+      // A release staff let deploy outside the client's window, once it's
+      // done: a later deploy of it (shared secrets, a set-back) waits for
+      // the window again (src/rollout/channels.ts, `deployOutsideWindow`).
+      ...(error === null
+        ? [doneOutsideWindow(db, clientId, runId, releaseId)]
+        : []),
+    ]
   );
   // A failed deploy alerts staff once, and the next one that works says
   // it recovered (src/alerts/alert.ts).
