@@ -189,7 +189,7 @@ describe("the product's old name", () => {
     }
   );
 
-  it("fails the check in a catalog or page people read, naming where", () => {
+  it("fails the check in any file of the apps and packages, comments and tests too, naming where", () => {
     const files = [
       {
         path: "apps/web/src/locales/nl/messages.po",
@@ -231,7 +231,16 @@ describe("the product's old name", () => {
         text: "# Brief\n\nWrite to the person as\nGrasp\n  OS does.\n",
       },
       { path: "apps/core/test/fixtures/page.html", text: "<p>Grasp OS</p>\n" },
-      { path: "apps/web/src/routes/index.tsx", text: '"Grasp OS"\n' },
+      {
+        path: "packages/shared/src/names.ts",
+        text: [
+          "/** Where Grasp Work runs. */",
+          'export const worker = "grasp-os-core";',
+          "",
+        ].join("\n"),
+      },
+      // Outside the apps and packages: the check's own files name both.
+      { path: "scripts/check-product-name.ts", text: "// Grasp OS\n" },
     ];
     const read = new Set(readPaths(files.map(({ path }) => path)));
 
@@ -255,6 +264,10 @@ describe("the product's old name", () => {
       'apps/core/blueprints/desk/blueprint.json:3: "Grasp OS"',
       // Wrapped across lines, named where it starts.
       'apps/core/src/skills/brief/SKILL.md:4: "Grasp\\n  OS"',
+      // A test's fixture is held to it as well.
+      'apps/core/test/fixtures/page.html:1: "Grasp OS"',
+      // A comment, where the code name beside it passes.
+      'packages/shared/src/names.ts:1: "Grasp Work"',
     ]);
   });
 });

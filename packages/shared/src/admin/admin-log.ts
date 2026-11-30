@@ -10,7 +10,7 @@ import type { TrailEntry } from "./trail.ts";
  * time. Each entry says what it is about and who did it, so the list can be narrowed; what two of
  * the three sources both tell is told once. Pure.
  *
- * Grasp OS's onboarding area shows the log core keeps itself, day by day and as CSV
+ * The web app's onboarding area shows the log core keeps itself, day by day and as CSV
  * (apps/web/src/onboarding/staff-log.ts), adapted from this.
  */
 

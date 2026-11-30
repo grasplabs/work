@@ -196,7 +196,7 @@ export const apiBudget = sqliteTable("api_budget", {
 });
 
 /**
- * A client: one deployment of Grasp OS, placed in a hosting destination
+ * A client: one deployment of Grasp, placed in a hosting destination
  * (src/hosting/), where its operation provisions and releases it.
  */
 export const clients = sqliteTable(

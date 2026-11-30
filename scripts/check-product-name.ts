@@ -1,23 +1,18 @@
 /**
- * What clients and buyers read outside code names the product Grasp, never
- * Grasp Work or Grasp OS (GRA-143): the frontend's translation catalogs, HTML
- * pages and manifests, the skills and templates the platform sends or
- * shows, and the built-in Apps' files, which the root lint leaves to the
- * page build (vite.config.ts). Strings in other code are held by the
- * lint (`grasp/no-old-product-name`).
+ * The apps and packages name the product Grasp, never Grasp Work or Grasp
+ * OS (GRA-143), in every file: the translation catalogs, pages, manifests,
+ * skills and templates clients read, the built-in Apps' files, and the
+ * code with its comments and tests, so neither name comes back where we
+ * read it either. Code names (`grasp-os`) are never matched. The lint
+ * (`grasp/no-old-product-name`) says the same of a string as it is written.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { findOldProductNames } from "./lint/old-product-name.ts";
 
-/**
- * The files people read that the lint doesn't: by extension in the apps
- * and packages, and every file of a built-in App, with the manifest that
- * names and describes it to builders (`blueprint.json`).
- */
-const readFiles =
-  /^(?:(?:apps|packages)\/.+\.(?:po|html|md|txt|webmanifest|xml|svg)|apps\/core\/blueprints\/[^/]+\/(?:files\/.+|blueprint\.json))$/u;
+/** The files held to the name: everything in the apps and packages. */
+const readFiles = /^(?:apps|packages)\//u;
 
 /** The line of `text` its character `index` is on. */
 const lineIn = (text: string, index: number): number =>
@@ -100,12 +95,9 @@ const readPieces = (
     ? poMessages(text).map(({ value, line }) => ({ value, lineOf: () => line }))
     : [{ value: text, lineOf: (index) => lineIn(text, index) }];
 
-/** Not what clients read: tests and their fixtures. */
-const notRead = /(?:^|\/)(?:test|tests|e2e)\/|\.test\.[cm]?[jt]sx?$/u;
-
-/** Which of `paths` people read: those `readFiles` names and `notRead` doesn't. */
+/** Which of `paths` are held to the name: those `readFiles` names. */
 export const readPaths = (paths: readonly string[]): string[] =>
-  paths.filter((path) => readFiles.test(path) && !notRead.test(path));
+  paths.filter((path) => readFiles.test(path));
 
 /**
  * Each place in `files` that names the old product, with what it found
@@ -133,10 +125,10 @@ const main = (): void => {
     // A tracked file deleted and not yet staged is listed, but not there.
     .filter((path) => path !== "" && existsSync(path));
   const found = oldProductNames(
-    readPaths(paths).map((path) => ({
-      path,
-      text: readFileSync(path, "utf-8"),
-    }))
+    readPaths(paths)
+      .map((path) => ({ path, text: readFileSync(path, "utf-8") }))
+      // Binary files (images, WebAssembly, model weights) are no one's text.
+      .filter(({ text }) => !text.includes("\0"))
   );
   if (found.length > 0) {
     console.error(

@@ -206,7 +206,7 @@ const factsOf = (interview: HeldInterview): { facts: number; out: number } =>
   };
 
 /** The day something happened, as the number of days since the interviews started. */
-/** Which Stephen held an interview, in which language and when it started, as Grasp OS's core says: none it doesn't say. */
+/** Which Stephen held an interview, in which language and when it started, as its core says: none it doesn't say. */
 const heldBy = (
   interview: HeldInterview
 ): { stephen?: string; language?: string; startedAt?: string } => ({
