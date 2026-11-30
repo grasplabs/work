@@ -29,7 +29,7 @@ import { promotableReleases, stateOf } from "./desired.ts";
 import type { ChannelReleases, ClientState, Promotion } from "./desired.ts";
 import { runSteps } from "./org-rollout.ts";
 import type { RunStep } from "./org-rollout.ts";
-import { isPlatformFault, queueOf, standingOf } from "./plan.ts";
+import { isPlatformFault, queueOf, rolloutLimits, standingOf } from "./plan.ts";
 import type { Organization, Rollout, Standing } from "./plan.ts";
 import { clientRowOf, eachPage } from "./scheduler.ts";
 import { desiredShared } from "./shared-secrets.ts";
@@ -254,14 +254,22 @@ const lengthOf = async (db: AdminDatabase): Promise<DeployLength | null> => {
   );
 };
 
-/** Why a client failed or was set aside, in plain words; null otherwise. */
+/**
+ * Why a client failed or was set aside, in plain words; null otherwise.
+ * Set aside, it also says how often it failed and what staff do next.
+ */
 const reasonOf = (
   shown: ClientProgress["state"],
   error: string | null
-): string | null =>
-  (shown === "failed" || shown === "set_aside") && error !== null
-    ? operationErrorWords(error)
-    : null;
+): string | null => {
+  if (error === null || (shown !== "failed" && shown !== "set_aside")) {
+    return null;
+  }
+  const words = operationErrorWords(error);
+  return shown === "set_aside"
+    ? `its deploy failed ${rolloutLimits.platformFaultsToSetAside} times in a row. ${words} Press Retry on its Setup to try it again.`
+    : words;
+};
 
 /** How long a deploy usually takes, when a deploy at `step` since `since` has run past when one is late; else null. */
 const lateOf = (

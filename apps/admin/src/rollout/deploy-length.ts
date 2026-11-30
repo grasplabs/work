@@ -5,6 +5,7 @@
  * it, `client_deploys`), a rollout's or one outside a rollout alike: each
  * takes the same steps. Pure: src/rollout/progress.ts reads the lengths.
  */
+import "@tanstack/react-start/server-only";
 
 /** How many recent done deploys it is measured on. */
 export const measuredDeploys = 30;

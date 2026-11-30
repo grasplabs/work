@@ -418,7 +418,7 @@ describe("the Discord alert card", () => {
       {
         title: "Set aside from its rollout: Acme",
         description: [
-          "Acme was set aside from the rollout of 26.11.7 at <t:1795851192:t>: its deploys kept failing for a reason in the platform, not in the release. Cloudflare refused a request the deploy needed: the code names its status and error.",
+          "Acme was set aside from the rollout of 26.11.7 at <t:1795851192:t>: its deploys kept failing for a reason in the platform, not in the release. Cloudflare failed a request the deploy needed, on its side.",
           "The rollout goes on without it. Someone needs to retry it on its Setup page, or resume the rollout, once what stopped it is fixed.",
         ],
         fields: [

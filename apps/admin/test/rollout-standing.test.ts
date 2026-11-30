@@ -410,7 +410,7 @@ describe("where an organization stands", () => {
         retryingAfterAPlatformFault:
           "Waiting for its window: opens 16:00 UTC · trying again after a platform fault",
         setAside:
-          "Set aside after platform faults: Cloudflare refused a request the deploy needed: the code names its status and error.",
+          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare refused a request the deploy needed: too many requests at once. Press Retry on its Setup to try it again.",
         pinned: "Pinned to 26.11.39",
         pinnedBehind: "Waiting for its window: opens 16:00 UTC",
         secretsBehind: "Waiting for its window: opens 16:00 UTC",
@@ -435,7 +435,7 @@ describe("where an organization stands", () => {
         retryingAfterAPlatformFault:
           "Waiting for the rollout to resume · trying again after a platform fault",
         setAside:
-          "Set aside after platform faults: Cloudflare refused a request the deploy needed: the code names its status and error.",
+          "Set aside after platform faults: its deploy failed 3 times in a row. Cloudflare refused a request the deploy needed: too many requests at once. Press Retry on its Setup to try it again.",
         pinned: "Pinned to 26.11.39",
         // Outside any rollout: a halt holds neither up.
         pinnedBehind: "Waiting for its window: opens 16:00 UTC",

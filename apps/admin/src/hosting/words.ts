@@ -142,6 +142,19 @@ const storeSecretMissing = /^store_secret_missing: (?<name>\w+)$/u;
 /** What a lost attempt is recorded as, before the step it reached (`attemptLostCode`). */
 const attemptLost = /^attempt_lost: (?<step>\w+)$/u;
 
+/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
+const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
+
+/** What Cloudflare answering a request the deploy needed with `status` means, in plain words. */
+const cloudflareWords = (status: number): string => {
+  if (status === 429) {
+    return "Cloudflare refused a request the deploy needed: too many requests at once.";
+  }
+  return status >= 500
+    ? "Cloudflare failed a request the deploy needed, on its side."
+    : "Cloudflare refused a request the deploy needed.";
+};
+
 /**
  * Why an operation stopped, by the code it recorded: its own, the
  * inventory's, or a deploy's (a Cloudflare answer, a deploy's refusal).
@@ -159,9 +172,11 @@ export const operationErrorWords = (code: string): string => {
   if (step !== undefined) {
     return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
   }
-  return code.startsWith("cloudflare_")
-    ? "Cloudflare refused a request the deploy needed: the code names its status and error."
-    : "A step of the deploy stopped it: the code says why.";
+  const status = cloudflareStatus.exec(code)?.groups?.status;
+  if (status !== undefined) {
+    return cloudflareWords(Number(status));
+  }
+  return "A step of the deploy stopped it: the code says why.";
 };
 
 /**
@@ -257,9 +272,6 @@ const failureCauses = {
 const causesByCode: ReadonlyMap<string, FailureCause> = new Map(
   Object.entries(failureCauses)
 );
-
-/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
-const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
 
 /**
  * What a provisioning that stopped with `code` needs (`FailureCause`).
