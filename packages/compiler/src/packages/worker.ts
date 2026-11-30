@@ -103,6 +103,11 @@ export default class PackageBuilder extends WorkerEntrypoint {
       }
       modules[entry] = "";
     }
-    return { ok: true, modules, refused: answer.refused };
+    return {
+      ok: true,
+      modules,
+      refused: answer.refused,
+      commonJs: answer.commonJs,
+    };
   }
 }

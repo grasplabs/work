@@ -435,6 +435,8 @@ export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     modules: z.record(packageEntrySchema, z.string()),
     refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
+    commonJs: z.array(packageEntrySchema),
   }),
   z.strictObject({
     ok: z.literal(false),

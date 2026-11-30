@@ -1053,42 +1053,16 @@ interface Origin {
 }
 
 /**
- * `origin`, re-exported through a module on the way to it, which is free
- * of side effects or not (`free`).
+ * What resolving a name an ES module exports comes to (`resolveExport`):
+ * where it is defined; `null`, no export of that name; `ambiguous`, two
+ * `export *` giving it from different modules, which the module system
+ * makes no export, and an import of it an error; or `unknown`, where a
+ * module on the way can't be read (CommonJS, JSON, outside the build).
  */
-const via = (origin: Origin, free: boolean): Origin => ({
-  ...origin,
-  passes: true,
-  passedFree: origin.passedFree && free,
-});
+type Resolution = Origin | null | "ambiguous" | "unknown";
 
-const sameOrigin = (one: Origin, other: Origin): boolean =>
-  one.name === other.name &&
-  one.at.key === other.at.key &&
-  one.at.file === other.at.file;
-
-/**
- * The names an `export *` of a module gives (`inner`, the names of the
- * module it names), added to the names its other stars give (`starred`),
- * through a module free of side effects or not (`free`): one two of them
- * give from different modules is undefined, no export.
- */
-const addStarred = (
-  starred: Map<string, Origin | undefined>,
-  free: boolean,
-  inner: ReadonlyMap<string, Origin>
-): void => {
-  for (const [name, origin] of inner) {
-    if (name !== "default") {
-      const seen = starred.get(name);
-      if (!starred.has(name)) {
-        starred.set(name, via(origin, free));
-      } else if (seen !== undefined && !sameOrigin(seen, origin)) {
-        starred.set(name, undefined);
-      }
-    }
-  }
-};
+/** A module's export statements, as es-module-lexer reads them, types left out. */
+type Statements = ReturnType<typeof parseModule>[1];
 
 /**
  * The most modules a name is followed through, one re-exporting the
@@ -1097,104 +1071,152 @@ const addStarred = (
  */
 const maxReexportDepth = 64;
 
+const sameOrigin = (one: Origin, other: Origin): boolean =>
+  one.name === other.name &&
+  one.at.key === other.at.key &&
+  one.at.file === other.at.file;
+
 /**
- * Where each name the ES module `start` exports is defined, following its
- * re-exports (`export { a } from`, `export * from`) as the bundler links
- * them, from each module's own export statements (es-module-lexer); and
- * whether that is every name it exports, which it isn't when an
- * `export *` leads to a module this can't read (CommonJS, JSON, outside
- * the build). Next.js reads a package's barrel the same way
- * (`optimizePackageImports`). A name two `export *` give from different
- * modules is no export, as the module system has it. A chain of
- * re-exports deeper than `maxReexportDepth` is refused.
+ * A resolver of the names ES module `start` (the entry `entry`) exports,
+ * one name at a time, as the module system resolves them
+ * (ResolveExport, ECMA-262 16.2.1.6.3): following re-exports by name and
+ * `export *` from each module's own export statements (es-module-lexer),
+ * a module and name already on the way to it giving nothing (a cycle),
+ * and a name two stars give from different modules ambiguous. Next.js
+ * reads a package's barrel the same way (`optimizePackageImports`). Each
+ * name is resolved on its own, so nothing found while a cycle was open
+ * stands for another name. A chain of re-exports deeper than
+ * `maxReexportDepth` is refused.
  */
-const originsOf = (
+const exportResolver = (
   entry: string,
   start: Located,
   resolve: Resolve,
   packages: ReadonlyMap<string, Unpacked>
-): { origins: Map<string, Origin>; complete: boolean } => {
-  let complete = true;
-  const done = new Map<string, Map<string, Origin> | undefined>();
-  const walking = new Set<string>();
-  const walk = (
-    at: Located,
-    depth: number
-  ): Map<string, Origin> | undefined => {
+): ((name: string) => Resolution) => {
+  // Each module's export statements, read once; undefined for one this
+  // can't read.
+  const exportsByModule = new Map<string, Statements | undefined>();
+  const statementsOf = (at: Located) => {
     const id = `${at.key}/${at.file}`;
-    if (done.has(id)) {
-      return done.get(id);
+    if (!exportsByModule.has(id)) {
+      const read = sourceOf(
+        { namespace: "pkg", pluginData: at satisfies Located },
+        packages
+      );
+      exportsByModule.set(
+        id,
+        read === undefined || !isModule(read.source)
+          ? undefined
+          : parseModule(read.source)[1].filter((each) => !each.typeOnly)
+      );
     }
-    // A cycle of `export *`: nothing more from where it started.
-    if (walking.has(id)) {
-      return new Map();
+    return exportsByModule.get(id);
+  };
+  /** The module `from` names in `at`, if it is one of the build's. */
+  const moduleOf = (from: string, at: Located): Located | undefined => {
+    const resolved = resolve(from, at, "import-statement");
+    return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
+      ? resolved.pluginData
+      : undefined;
+  };
+  const resolveIn = (
+    at: Located,
+    name: string,
+    seen: Set<string>,
+    depth: number
+  ): Resolution => {
+    const id = `${at.key}/${at.file}\0${name}`;
+    if (seen.has(id)) {
+      return null;
     }
+    seen.add(id);
     if (depth > maxReexportDepth) {
       throw new RefusedError(
         `${entry} re-exports its names through more than ${maxReexportDepth} modules, one after another: more than a build follows.`
       );
     }
-    const read = sourceOf(
-      { namespace: "pkg", pluginData: at satisfies Located },
-      packages
+    const statements = statementsOf(at);
+    if (statements === undefined) {
+      return "unknown";
+    }
+    const free = packages.get(at.key)?.sideEffectFree(at.file) === true;
+    const here: Origin = { at, name, passes: false, passedFree: true };
+    // oxlint-disable-next-line no-use-before-define -- each resolves through the other
+    const own = byName(at, here, statements, seen, depth);
+    const found =
+      own ??
+      // oxlint-disable-next-line no-use-before-define -- as above
+      (name === "default" ? null : starred(at, name, statements, seen, depth));
+    // Found past `at`: re-exported through it on the way.
+    return found === here || typeof found !== "object" || found === null
+      ? found
+      : { ...found, passes: true, passedFree: found.passedFree && free };
+  };
+  /**
+   * What `at` exports as `here.name` by a statement of its own, if one
+   * does: `here` for a name it defines, a namespace (`export * as ns`),
+   * or a module this can't follow, as far as this reads.
+   */
+  const byName = (
+    at: Located,
+    here: Origin,
+    statements: Statements,
+    seen: Set<string>,
+    depth: number
+  ): Resolution | undefined => {
+    const { name } = here;
+    const own = statements.find(
+      (each) => each.type !== "reexport-all" && each.name === name
     );
-    if (read === undefined || !isModule(read.source)) {
-      done.set(id, undefined);
+    if (own === undefined) {
       return undefined;
     }
-    walking.add(id);
-    const free = packages.get(at.key)?.sideEffectFree(at.file) === true;
-    // The names of the module `from` names here, if it is one this reads.
-    const follow = (from: string): Map<string, Origin> | undefined => {
-      const resolved = resolve(from, at, "import-statement");
-      return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
-        ? walk(resolved.pluginData, depth + 1)
+    const inner =
+      own.type === "reexport" && own.importName !== null
+        ? moduleOf(own.from, at)
         : undefined;
-    };
-    const own = new Map<string, Origin>();
-    // A name from two stars' different modules: undefined.
-    const starred = new Map<string, Origin | undefined>();
-    for (const each of parseModule(read.source)[1]) {
-      if (each.typeOnly) {
-        continue;
-      }
+    if (inner === undefined || own.type !== "reexport") {
+      return here;
+    }
+    const found = resolveIn(inner, own.importName ?? name, seen, depth + 1);
+    return found === "unknown" ? here : found;
+  };
+  /** What the `export *` of `at` give as `name`: one module's, or none. */
+  const starred = (
+    at: Located,
+    name: string,
+    statements: Statements,
+    seen: Set<string>,
+    depth: number
+  ): Resolution => {
+    let given: Origin | null = null;
+    let unknown = false;
+    for (const each of statements) {
       if (each.type === "reexport-all") {
-        const inner = follow(each.from);
-        if (inner === undefined) {
-          complete = false;
-        } else {
-          addStarred(starred, free, inner);
+        const inner = moduleOf(each.from, at);
+        const found =
+          inner === undefined
+            ? "unknown"
+            : resolveIn(inner, name, seen, depth + 1);
+        if (found === "ambiguous") {
+          return found;
         }
-        continue;
-      }
-      // A re-export by name is this module's export whatever the module
-      // it names turns out to be; where it can't be followed, it is
-      // defined here.
-      const inner =
-        each.type === "reexport" && each.importName !== null
-          ? follow(each.from)?.get(each.importName)
-          : undefined;
-      own.set(
-        each.name,
-        inner === undefined
-          ? { at, name: each.name, passes: false, passedFree: true }
-          : via(inner, free)
-      );
-    }
-    for (const [name, origin] of starred) {
-      if (origin !== undefined && !own.has(name)) {
-        own.set(name, origin);
+        if (found === "unknown") {
+          unknown = true;
+        } else if (found !== null) {
+          if (given === null) {
+            given = found;
+          } else if (!sameOrigin(given, found)) {
+            return "ambiguous";
+          }
+        }
       }
     }
-    walking.delete(id);
-    done.set(id, own);
-    return own;
+    // A star this can't read may give the name too, from elsewhere.
+    return unknown ? "unknown" : given;
   };
-  const origins = walk(start, 0);
-  return {
-    origins: origins ?? new Map<string, Origin>(),
-    complete: complete && origins !== undefined,
-  };
+  return (name) => resolveIn(start, name, new Set(), 0);
 };
 
 const quoted = (text: string): string => JSON.stringify(text);
@@ -1245,9 +1267,10 @@ const commonJsFacade = (entry: string, names: readonly string[]): string => {
  * where every module it passes through on the way is free of side effects
  * by its package (`sideEffects`): those the bundler would leave out of the
  * build anyway, so it never reads the others they name (the barrel files
- * of icon sets name thousands). A name the entry doesn't export is left
- * out, where its exports are known: the compiler refuses an import of it,
- * where the App's code imports it. With no name left, it imports the
+ * of icon sets name thousands). A name the entry surely doesn't export is
+ * left out: the compiler refuses an import of it, where the App's code
+ * imports it. One that is ambiguous, or that this can't follow for sure,
+ * is re-exported from the entry, for the bundler to resolve. With no name left, it imports the
  * entry for what it does as it loads.
  */
 const moduleFacade = (
@@ -1258,16 +1281,16 @@ const moduleFacade = (
   specifierOf: (at: Located) => string,
   packages: ReadonlyMap<string, Unpacked>
 ): string => {
-  const { origins, complete } = originsOf(entry, start, resolve, packages);
+  const resolveExport = exportResolver(entry, start, resolve, packages);
   const lines = names.flatMap((name) => {
-    const origin = origins.get(name);
-    if (origin === undefined) {
-      return complete
-        ? []
-        : [`export { ${quoted(name)} } from ${quoted(entry)};`];
+    const origin = resolveExport(name);
+    if (origin === null) {
+      return [];
     }
+    // Ambiguous, or not known for sure: never guessed, but left to the
+    // bundler, from the entry itself, whose answer stands.
     return [
-      origin.passes && origin.passedFree
+      typeof origin === "object" && origin.passes && origin.passedFree
         ? `export { ${quoted(origin.name)} as ${quoted(name)} } from ${quoted(specifierOf(origin.at))};`
         : `export { ${quoted(name)} } from ${quoted(entry)};`,
     ];
@@ -1277,13 +1300,15 @@ const moduleFacade = (
 
 /**
  * What a build of an entry starts from (esbuild's options), and whether
- * it is a module standing in for an ES module entry by name.
+ * it is a module standing in for an ES module entry by name (`narrowed`),
+ * or for a CommonJS one (`commonJs`).
  */
 interface Start {
   options:
     | { entryPoints: string[] }
     | { stdin: { contents: string; loader: "js" } };
   narrowed: boolean;
+  commonJs: boolean;
 }
 
 /**
@@ -1305,10 +1330,11 @@ const startOf = (
         stdin: { contents: commonJsFacade(entry, names), loader: "js" },
       },
       narrowed: false,
+      commonJs: true,
     };
   }
   return names.includes(wholeEntry) || read === undefined
-    ? { options: { entryPoints: [entry] }, narrowed: false }
+    ? { options: { entryPoints: [entry] }, narrowed: false, commonJs: false }
     : {
         options: {
           stdin: {
@@ -1324,6 +1350,7 @@ const startOf = (
           },
         },
         narrowed: true,
+        commonJs: false,
       };
 };
 
@@ -1396,6 +1423,9 @@ export const buildLock = async (
   // Each entry on its own: one that can't run here (a page's chart in an
   // isolate, say) leaves the others, and says why.
   const unbuilt: Record<string, string[]> = {};
+  // Which built modules stand in for a CommonJS entry: their `"*"` export
+  // is its namespace, whatever an ES module may call one of its names.
+  const commonJs: string[] = [];
   for (const entry of lock.entries) {
     const names = takenOf(entry);
     if (names === undefined) {
@@ -1453,9 +1483,13 @@ export const buildLock = async (
         result = await bundled({
           options: { entryPoints: [entry] },
           narrowed: false,
+          commonJs: false,
         });
       }
       modules[entry] = result.outputFiles[0]?.text ?? "";
+      if (start.commonJs) {
+        commonJs.push(entry);
+      }
     } catch (error) {
       // esbuild fails a build with its messages, and following the
       // entry's re-exports with a refusal; anything else is thrown on.
@@ -1470,5 +1504,5 @@ export const buildLock = async (
       unbuilt[entry] = refusalsOf(messages);
     }
   }
-  return { ok: true, modules, refused: unbuilt };
+  return { ok: true, modules, refused: unbuilt, commonJs };
 };

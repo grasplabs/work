@@ -135,6 +135,7 @@ export const runBuilder = async (
   return {
     ok: true,
     refused: parsed.data.refused,
+    commonJs: parsed.data.commonJs,
     modules: Object.fromEntries(
       Object.keys(parsed.data.modules).map((entry) => [
         entry,
@@ -144,10 +145,14 @@ export const runBuilder = async (
   };
 };
 
-/** What one build of a graph makes: each entry's module, or why not. */
+/**
+ * What one build of a graph makes: each entry's module, or why not, and
+ * which modules stand in for a CommonJS entry.
+ */
 interface Bundled {
   modules: Record<string, string>;
   refused: Record<string, string[]>;
+  commonJs: string[];
 }
 
 /**
@@ -221,7 +226,7 @@ const bundle = async (
       refusals: built.data.refusals,
     });
   }
-  const { modules, refused } = built.data;
+  const { modules, refused, commonJs } = built.data;
   if (
     lock.entries.some(
       (entry) =>
@@ -230,13 +235,14 @@ const bundle = async (
   ) {
     throw new Error("The package builder left out an entry.");
   }
-  return { modules, refused };
+  return { modules, refused, commonJs };
 };
 
 /** A cached build's text, read back as it was written. */
 const bundledSchema = z.object({
   modules: z.record(z.string(), z.string()),
   refused: z.record(z.string(), z.array(z.string())),
+  commonJs: z.array(z.string()),
 });
 
 /**
@@ -307,7 +313,7 @@ export const buildPackages = async (
     throw packageErrors.create("package.scan_overdue");
   }
   const imports = taken(lock.entries);
-  const { modules, refused } = cached
+  const { modules, refused, commonJs } = cached
     ? await bundleCached(env, subject, lock, graphHash, target, imports)
     : await bundle(env, subject, lock, target, imports);
   const db = drizzle(env.DB);
@@ -325,7 +331,7 @@ export const buildPackages = async (
       },
     }),
   ]);
-  return { approval, modules, refused };
+  return { approval, modules, refused, commonJs };
 };
 
 /**
@@ -360,7 +366,7 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { modules, refused } = await buildPackages(
+  const { modules, refused, commonJs } = await buildPackages(
     env,
     { type: "system" },
     subject,
@@ -375,5 +381,5 @@ export const appPackageModules = async (
   );
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
-  return JSON.stringify({ graphHash, modules, refused });
+  return JSON.stringify({ graphHash, modules, refused, commonJs });
 };

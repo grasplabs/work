@@ -877,6 +877,96 @@ const shown = deep();`)
     });
   });
 
+  it("never guess where a name of a cycle of export * comes from: one two of its modules give differently is refused, another through the same cycle imported", async () => {
+    const name = named("tangled");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+        sideEffects: false,
+      },
+      files: {
+        "index.js": 'export * from "./a.js";\nexport * from "./b.js";',
+        "a.js": 'export * from "./b.js";\nexport * from "./d.js";',
+        "b.js": 'export * from "./a.js";\nexport * from "./c.js";',
+        "c.js":
+          'export const x = () => "x of c";\nexport const y = () => "y of c";',
+        "d.js": 'export const x = () => "x of d";',
+      },
+    });
+    const page = (taken: string) =>
+      withPage(
+        showing(`import { ${taken} } from ${JSON.stringify(name)};
+
+const shown = ${taken}();`)
+      );
+    const fixture = await appWith(page("y"), "Charts");
+    const request = await approved(fixture, [name]);
+
+    const unique = await buildPages(env, page("y").files, fixture.app);
+    const ambiguous = await buildPages(env, page("x").files, fixture.app);
+    const code = packageModuleOf(unique, name, request.graphHash) ?? "";
+
+    expect({
+      unique: ["y of c", "x of c", "x of d"].filter((text) =>
+        code.includes(text)
+      ),
+      ambiguous: ambiguous.ok,
+      // The diagnostics as JSON: the message's quotes escaped.
+      said: saidOf(ambiguous).includes(
+        JSON.stringify(`"${name}" doesn't export "x"`).slice(1, -1)
+      ),
+    }).toStrictEqual({
+      unique: ["y of c"],
+      ambiguous: false,
+      said: true,
+    });
+  });
+
+  it('take an ES module that calls one of its names "*" as any ES module: its namespace by import * as and import(), never that name', async () => {
+    const page = await chart();
+    const starred = named("starred");
+    await publish({
+      name: starred,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js": 'export const value = 1;\nexport { value as "*" };',
+      },
+    });
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import * as all from ${JSON.stringify(starred)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => {
+    const loaded = await import(${JSON.stringify(starred)});
+    return args.n * all.value + loaded.value * 10;
+  },
+});
+`,
+    });
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, starred]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+
+    const called = await calledAs(
+      fixture.owner,
+      fixture.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 2 }
+    );
+
+    expect(called).toMatchObject({ ok: true, value: 12 });
+  });
+
   it("refuse a page's build that imports a name its package doesn't export, saying where, never leaving it to fail in the page", async () => {
     const date = await dates();
     const files =

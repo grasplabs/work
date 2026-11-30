@@ -146,9 +146,10 @@ describe("a page's imports", () => {
 
   it("hold an approved package's imports to what its built module exports, a CommonJS package's namespace and import() taken from its whole", () => {
     const graph = "b".repeat(64);
-    const [common, dates] = [
+    const [common, dates, starred] = [
       packageModuleName("common", graph),
       packageModuleName("dates", graph),
+      packageModuleName("starred", graph),
     ];
     // As the package builder makes them: a CommonJS entry's names read off
     // its exports, its whole Vite's namespace of it; an ES module's names.
@@ -158,8 +159,11 @@ describe("a page's imports", () => {
         common:
           'const e=1;const w={};export{e as double,w as "*",e as default};',
         dates: "const f=1;export{f as format};",
+        // An ES module that calls one of its names "*": no namespace.
+        starred: 'const value=1;export{value,value as "*"};',
       },
       refused: {},
+      commonJs: new Set(["common"]),
     };
     const imported = {
       app: new Set<string>(),
@@ -170,7 +174,7 @@ describe("a page's imports", () => {
       rewriteImports(
         code,
         "src/lib/maths.ts",
-        new Set([common, dates]),
+        new Set([common, dates, starred]),
         kit,
         imported,
         bundled
@@ -185,11 +189,16 @@ describe("a page's imports", () => {
       ),
       loaded: rewrite('const m=import("common");const d=import("dates");'),
       reexported: rewrite('export{"*" as all}from"common";'),
+      esStarred: rewrite(
+        'import*as all from"starred";import{"*" as one}from"starred";const m=import("starred");export*from"starred";'
+      ),
     }).toStrictEqual({
       named: `import maths,{double}from${JSON.stringify(common)};import{format}from${JSON.stringify(dates)};`,
       whole: `import{"default" as maths,"*" as all}from${JSON.stringify(common)};import*as d from${JSON.stringify(dates)};`,
       loaded: `const m=import(${JSON.stringify(common)}).then((m)=>m["*"]);const d=import(${JSON.stringify(dates)});`,
       reexported: `export{"*" as all}from${JSON.stringify(common)};`,
+      // Its namespace, its own "*" by name, and every name re-exported.
+      esStarred: `import*as all from${JSON.stringify(starred)};import{"*" as one}from${JSON.stringify(starred)};const m=import(${JSON.stringify(starred)});export*from${JSON.stringify(starred)};`,
     });
     expect(() => rewrite('import{"*" as all}from"dates";')).toThrow(
       '"dates" doesn\'t export "*"'

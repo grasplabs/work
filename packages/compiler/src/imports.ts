@@ -176,7 +176,9 @@ const packageStatement = (
 ): string | undefined => {
   const specifier = site.specifier ?? "";
   const exported = exportsOfEntry(bundled, specifier);
-  const whole = exported.has(wholeEntry);
+  // Said by the package builder, never read off the names: an ES module
+  // may call one of its own exports `"*"`.
+  const whole = bundled.commonJs.has(specifier);
   if (site.type === "dynamic") {
     return whole
       ? `import(${JSON.stringify(module)}).then((m)=>m[${JSON.stringify(wholeEntry)}])`
