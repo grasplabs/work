@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   frontendDirectives,
+  interviewDirectives,
+  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
 import linguiMacro from "@lingui/babel-plugin-lingui-macro";
@@ -64,8 +66,10 @@ const preamble = createHash("sha256")
   .update(react.preambleCode.replace("__BASE__", "/"))
   .digest("base64");
 
-const devPolicy = (origin: string): string => {
-  const production = frontendDirectives(origin);
+const devPolicy = (origin: string, pathname: string): string => {
+  const production = isInterviewPagePath(pathname)
+    ? interviewDirectives(origin)
+    : frontendDirectives(origin);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({
     ...production,
@@ -87,7 +91,10 @@ const devServerPolicy: Plugin = {
     server.middlewares.use((request, response, next) => {
       response.setHeader(
         "content-security-policy",
-        devPolicy(`http://${request.headers.host ?? "localhost:5173"}`)
+        devPolicy(
+          `http://${request.headers.host ?? "localhost:5173"}`,
+          new URL(request.url ?? "/", "http://localhost").pathname
+        )
       );
       next();
     });

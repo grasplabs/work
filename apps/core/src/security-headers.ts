@@ -4,6 +4,8 @@ import { chatFilesPrefix } from "@grasp-os/shared/chat";
 import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
   frontendDirectives,
+  interviewDirectives,
+  isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
@@ -12,12 +14,18 @@ import { pageFramePath, pageModulePath } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
 
 /**
- * The Content Security Policy of everything core serves but the page
- * frame, on a deployment people reach at `origin` (`frontendDirectives`
- * says what each directive is for).
+ * The Content Security Policy of everything core serves at `pathname` but
+ * the page frame, on a deployment people reach at `origin`
+ * (`frontendDirectives` says what each directive is for); the interview
+ * page's also lets it reach its voice conversation's hosts
+ * (`interviewDirectives`).
  */
-const contentSecurityPolicy = (origin: string): string =>
-  policy(frontendDirectives(origin));
+const contentSecurityPolicy = (origin: string, pathname: string): string =>
+  policy(
+    isInterviewPagePath(pathname)
+      ? interviewDirectives(origin)
+      : frontendDirectives(origin)
+  );
 
 /** Where core serves the SDK docs (docs.ts), among the frontend's files. */
 export const docsPath = "/docs";
@@ -227,7 +235,10 @@ export const setSecurityHeaders = (
   } else if (url.pathname !== pageFramePath) {
     // The docs' answers carry their own, naming their inline code (docs.ts).
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
-      headers.set("content-security-policy", contentSecurityPolicy(origin));
+      headers.set(
+        "content-security-policy",
+        contentSecurityPolicy(origin, url.pathname)
+      );
     }
     // A page opened from another site keeps no handle on its opener, and
     // that site none on it: a page's frame could otherwise post what it
