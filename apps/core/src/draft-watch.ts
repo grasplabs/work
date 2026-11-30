@@ -156,9 +156,14 @@ export class DraftWatch extends DurableObject<Env> {
    * build it (drafts-rpc.ts).
    */
   override fetch(request: Request): Response {
-    // An App's pages follow the App's own object (app-preview.ts).
+    // RELEASE WINDOW (contract: the release after this one): an App's
+    // page a Worker of the release before still follows here is held,
+    // told nothing, so its follow neither fails, logging, nor ends to
+    // start again; nothing tells it, and what this object kept of the
+    // App's draft is never sent. An App's pages follow the App's own
+    // object (app-preview.ts).
     if (!(this.ctx.id.name ?? "").startsWith("workflow:")) {
-      return new Response(null, { status: 404 });
+      return this.#followers.follow(request, { told: false });
     }
     return this.#followers.follow(request);
   }
