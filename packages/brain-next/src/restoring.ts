@@ -27,9 +27,7 @@ export const restoreFailedSql = `state = 'failed', finished_at = ?1,
  * confirmation, a retire, an extraction mark) moved the store's write
  * stamp past the one it recorded as it failed. A writer's erasure moves
  * the stamp too, but is no write: it moves that record along with it
- * (`erasureKeepsFailedSql`). One an older release failed recorded none:
- * read as 0, any write of memories at all gives it up, never the other
- * way.
+ * (`erasureKeepsFailedSql`).
  */
 export const memoriesWrittenSinceSql = `(SELECT coalesce(max(latest), 0) FROM memory_stamps)
   > coalesce(restores.held_stamp, 0)`;

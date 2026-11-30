@@ -1041,9 +1041,9 @@ describe("embedder, several texts a call", () => {
 });
 
 /**
- * What an older release (one that kept no row count or width) leaves in
- * the storage of the object behind `stub` when it copies `model`: its
- * constructor's table, and its copy, `files` in parts and rows.
+ * What a copy of `model` written before the row count and width were kept
+ * leaves in the storage of the object behind `stub`: its constructor's
+ * table, and its copy, `files` in parts and rows.
  */
 const asOlderRelease = async (
   stub: DurableObjectStub<Int8Embedder>,
@@ -1188,30 +1188,7 @@ describe("embedder, waking", () => {
     ]);
   });
 
-  it("copies its model again after an older release ran another model in its storage, and names each vector by the model that made it", async () => {
-    // An older release rolled back to (one that kept no row count or width)
-    // runs the deep model, whose table has as many rows of the same width
-    // as this one's; then this release runs again.
-    await upload(int8Model, int8Files);
-    const text = reference.embeddings[0]?.text ?? "";
-    const stub = env.INT8.getByName("rolled-back");
-    await stub.embed(text);
-    await evict(stub);
-    await asOlderRelease(
-      env.INT8.getByName("rolled-back"),
-      deepInt8Model,
-      deepInt8Files
-    );
-    await evict(env.INT8.getByName("rolled-back"));
-    const { vector, model } =
-      await env.INT8.getByName("rolled-back").embed(text);
-    expect([model.name, bitsOf(vector)]).toStrictEqual([
-      "fixture-int8",
-      int8Bits[0],
-    ]);
-  });
-
-  it("copies its model again, refusing nothing, after an older release copied the same model without its rows and width", async () => {
+  it("copies its model again, refusing nothing, when its copy of the same model was written without its rows and width", async () => {
     await upload(int8Model, int8Files);
     const text = reference.embeddings[0]?.text ?? "";
     const stub = env.INT8.getByName("rolled-back-same");

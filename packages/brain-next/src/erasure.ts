@@ -17,11 +17,7 @@ import type {
 import { foldIdentifier } from "./entities.ts";
 import { eraseEventsIn, tagSlices } from "./events.ts";
 import { hashOf, releaseVectors } from "./files.ts";
-import {
-  deleteMemories,
-  eraseMemoriesOfSource,
-  eraseMemoriesOn,
-} from "./forget.ts";
+import { deleteMemories, eraseMemoriesOn } from "./forget.ts";
 import {
   erasedBySql,
   lineageOfWriter,
@@ -100,10 +96,8 @@ import { removeVectorsOf, repackBlocks } from "./vectors.ts";
 //
 // Memories go with what they rest on (forget.ts): those drawn from a
 // version are hidden with it (memories.ts reads none whose version an
-// erasure holds) and deleted with it, and again by the replay at start
-// (`replayMemoryErasures`). An entity no
-// memory mentions any more goes with them, its names and identifiers
-// with it.
+// erasure holds) and deleted with it. An entity no memory mentions any
+// more goes with them, its names and identifiers with it.
 //
 // A writer's erasure (an App's memories when its data is reset or its
 // store deleted) covers the memories of the writer's lineage learned
@@ -380,9 +374,7 @@ const isKnownGroup = (sql: SqlStorage, subject: string): boolean =>
 
 /**
  * A source entry's body (its ledger object's text): `{"group":true}` when
- * the key was erased as a group's (`groupBody`), empty otherwise. Older
- * entries are all empty, and an older release never reads a source
- * entry's body: it applies a group's entry as its key's alone.
+ * the key was erased as a group's (`groupBody`), empty otherwise.
  */
 const groupBody = JSON.stringify({ group: true });
 
@@ -1889,8 +1881,8 @@ export const replayStep = async ({
     for (const { key } of page.objects) {
       const entry = entryOf(key);
       if (entry === undefined && !personEntryPattern.test(key)) {
-        // A key this release can't read (a later release's, kept through a
-        // rollback): never passed, so nothing after it is skipped.
+        // A key this release can't read: never passed, so nothing after
+        // it is skipped.
         throw new Error("A key of the erasure ledger can't be read");
       }
       const isNew = entry !== undefined && !isApplied(sql, key);
@@ -2047,67 +2039,4 @@ export const deleteStoreObjects = async (
     }
   }
   return true;
-};
-
-/**
- * Replays on memories what the erasures of sources the store recorded
- * since it last did covered (a writer's needs none: its record hides what
- * it covers, and the tick deletes it, `eraseWriterBatch`), as the store starts, in one transaction:
- * every memory drawn from each. So an erasure an older release recorded,
- * which knew no memories (an admin's rollback), reaches them after the
- * roll forward; one this release applied finds nothing more. Only those above the mark (`memory_erasure_replay`) are read, and
- * the mark moves past them, so a start with none recorded since reads one
- * row. (The mark orders by `erasures`' rowid: a column of its own would
- * be null on every row an older release writes.) Answers how many it
- * replayed.
- */
-export const replayMemoryErasures = (sql: SqlStorage): number => {
-  const through =
-    sql
-      .exec<{ through: number }>(
-        "SELECT through FROM memory_erasure_replay WHERE id = 1"
-      )
-      .toArray()
-      .at(0)?.through ?? 0;
-  // The mark moves past every row recorded since, a source's or not: a
-  // person's, which the shared store recorded until GRA-1903, covers
-  // nothing here.
-  const last = sql
-    .exec<{ rowid: number | null }>(
-      "SELECT max(rowid) AS rowid FROM erasures WHERE rowid > ?",
-      through
-    )
-    .one().rowid;
-  if (last === null) {
-    return 0;
-  }
-  const recorded = sql
-    .exec<{ subject: string }>(
-      `SELECT subject FROM erasures
-      WHERE rowid > ? AND kind = 'source' ORDER BY rowid`,
-      through
-    )
-    .toArray();
-  const sets: number[] = [];
-  for (const { subject } of recorded) {
-    // The source's, and those of each source added in it as a group.
-    for (const { source } of sql
-      .exec<{ source: string }>(
-        `SELECT ?1 AS source UNION
-        SELECT subject AS source FROM source_subjects WHERE group_subject = ?1`,
-        subject
-      )
-      .toArray()) {
-      sets.push(...eraseMemoriesOfSource(sql, source));
-    }
-  }
-  for (const readerSet of new Set(sets)) {
-    dropUnusedReaderSet(sql, readerSet);
-  }
-  sql.exec(
-    `INSERT INTO memory_erasure_replay (id, through) VALUES (1, ?1)
-    ON CONFLICT (id) DO UPDATE SET through = ?1`,
-    last
-  );
-  return recorded.length;
 };

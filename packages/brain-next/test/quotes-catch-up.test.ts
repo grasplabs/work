@@ -1,8 +1,8 @@
 // The catch-up of quotes (catch-up.ts; GRA-1915, the threat model is on
 // the issue): what an add leaves unjudged is judged by the store's tick,
 // and until then what a reader reads of it depends on nothing they can't
-// read. Each case (a restore, an older release's version add and late
-// add, new word rules, a migration that makes `memories` anew) is run on
+// read. Each case (a restore, new word rules, a migration that makes
+// `memories` anew) is run on
 // generated sequences against twins and the oracle (quote-twins.ts), and
 // skipping its catch-up is shown to fail the oracle. Then the paging's
 // recovery claims, each deterministic.
@@ -17,7 +17,6 @@ import type { CatchUpLimits } from "../src/catch-up.ts";
 import { reindexWords } from "../src/words.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import {
-  apply,
   generator,
   runAround,
   series,
@@ -25,7 +24,7 @@ import {
   tick,
   unique,
 } from "./quote-twins.ts";
-import type { Event, Reading, Side } from "./quote-twins.ts";
+import type { Event } from "./quote-twins.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
@@ -53,17 +52,6 @@ const caughtUp = async (): Promise<void> => {
   throw new Error("The catch-up was still due after 50 ticks");
 };
 
-/** Each side: the store as it is, and each twin with the groups it holds. */
-const sidesOf = (
-  real: Side,
-  readings: readonly Reading[]
-): { side: Side; places: readonly number[] | "all" }[] => [
-  { side: real, places: "all" },
-  ...readings.flatMap(({ twin, places }) =>
-    twin === undefined ? [] : [{ side: twin, places }]
-  ),
-];
-
 /** What a source's judging holds: its pointer's `judged_row`, and its in and out rows. */
 const judgingOf = (sql: SqlStorage, source: string) => ({
   judged:
@@ -87,36 +75,6 @@ const judgingOf = (sql: SqlStorage, source: string) => ({
     )
     .toArray(),
 });
-
-/** `source`'s judging put back to `judging`, as a release that judges nothing left it. */
-const putBackJudging = (
-  sql: SqlStorage,
-  source: string,
-  judging: ReturnType<typeof judgingOf>
-): void => {
-  sql.exec("DELETE FROM memory_ins WHERE source = ?", source);
-  sql.exec("DELETE FROM memory_outs WHERE source = ?", source);
-  for (const { memory } of judging.ins) {
-    sql.exec(
-      "INSERT INTO memory_ins (memory, source) VALUES (?, ?)",
-      memory,
-      source
-    );
-  }
-  for (const { memory, pair } of judging.outs) {
-    sql.exec(
-      "INSERT INTO memory_outs (memory, source, pair) VALUES (?, ?, ?)",
-      memory,
-      source,
-      pair
-    );
-  }
-  sql.exec(
-    "UPDATE current_versions SET judged_row = ? WHERE source = ?",
-    judging.judged,
-    source
-  );
-};
 
 /** One step of the catch-up, as the tick runs it, with `limits` and `bucket` (the store's when not given). */
 const step = async (
@@ -172,85 +130,6 @@ const cases: Record<string, (groups: readonly string[]) => Disrupt> = {
     }
     return at;
   },
-  // An older release's version add: the pointer moved, nothing judged.
-  "an older release's version": (groups) => async (real, readings, at) => {
-    for (const { side, places } of sidesOf(real, readings)) {
-      // oxlint-disable-next-line no-await-in-loop -- one side at a time
-      const before = await inStore((sql) => judgingOf(sql, side.source));
-      // oxlint-disable-next-line no-await-in-loop -- one side at a time
-      await apply(
-        side,
-        at,
-        { kind: "version", group: 0, line: false },
-        places,
-        groups
-      );
-      if (side.current === at) {
-        // oxlint-disable-next-line no-await-in-loop -- one side at a time
-        await inStore((sql) => {
-          putBackJudging(sql, side.source, before);
-        });
-      }
-    }
-    return at + 1;
-  },
-  // An older release's late add on the first version: no in or out row,
-  // and the mark not moved past it.
-  "an older release's late memory": (groups) => async (real, readings, at) => {
-    for (const { side, places } of sidesOf(real, readings)) {
-      // oxlint-disable-next-line no-await-in-loop -- one side at a time
-      await apply(side, at, { kind: "late", on: 0 }, places, groups);
-      const memory = side.memories.get(at)?.id;
-      if (memory !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- one side at a time
-        await inStore((sql) => {
-          const { row } = sql
-            .exec<{ row: number }>(
-              "SELECT row FROM memories WHERE id = ?",
-              memory
-            )
-            .one();
-          sql.exec("DELETE FROM memory_ins WHERE memory = ?", row);
-          sql.exec("DELETE FROM memory_outs WHERE memory = ?", row);
-          sql.exec(
-            "UPDATE memory_judging SET through = min(through, ?) WHERE id = 1",
-            row - 1
-          );
-        });
-      }
-    }
-    return at + 1;
-  },
-  // An older release's late memory while a pass is under way: every
-  // source unjudged, a page of two memories judged of each, then the late
-  // memory on the first version (behind the place when the pass is past
-  // that version).
-  "an older release's late memory during an unfinished pass":
-    (groups) => async (real, readings, at) => {
-      const sides = sidesOf(real, readings);
-      await inStore((sql) => {
-        for (const { side } of sides) {
-          sql.exec("DELETE FROM memory_ins WHERE source = ?", side.source);
-          sql.exec("DELETE FROM memory_outs WHERE source = ?", side.source);
-          sql.exec(
-            "UPDATE current_versions SET judged_row = NULL WHERE source = ?",
-            side.source
-          );
-        }
-        sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
-      });
-      for (const _side of sides) {
-        // oxlint-disable-next-line no-await-in-loop -- a page of each side, by turn
-        await step(limits(2));
-      }
-      return (
-        (await cases["an older release's late memory"]?.(groups)(
-          real,
-          readings,
-          at
-        )) ?? at
-      );
-    },
   // A release with new word rules: its rebuild's first batch.
   "new word rules": () => async (_real, _readings, at) => {
     await inStore((sql, storage) => {
@@ -308,12 +187,8 @@ describe("the catch-up against twins and the oracle", () => {
           const found = await runAround(groups, seriesFor(name, random), {
             disrupt,
             settle: caughtUp,
-            // A restore's own ticks, and the pages a pass under way took,
-            // catch up some sources before others.
-            compareBefore:
-              name !== "restore" &&
-              name !==
-                "an older release's late memory during an unfinished pass",
+            // A restore's own ticks catch up some sources before others.
+            compareBefore: name !== "restore",
           });
           before.push(...found.before);
           after.push(...found.after);
@@ -325,38 +200,7 @@ describe("the catch-up against twins and the oracle", () => {
     300_000
   );
 
-  it("answers as the twins and the oracle when an older release adds a late memory behind an unfinished pass", async () => {
-    // One memory on the first version, two on the second: a page of two
-    // leaves the place on the second, behind it the late memory on the first.
-    const groups = [unique("ga"), unique("gb"), unique("gc")];
-    const { before, after } = await runAround(
-      groups,
-      [
-        { kind: "version", group: 0, line: true },
-        { kind: "version", group: 0, line: true },
-        { kind: "late", on: 1 },
-        { kind: "late", on: 1 },
-        { kind: "version", group: 0, line: false },
-      ],
-      {
-        disrupt:
-          cases["an older release's late memory during an unfinished pass"]?.(
-            groups
-          ) ??
-          (async (_real, _readings, at) => {
-            await Promise.resolve();
-            return at;
-          }),
-        settle: caughtUp,
-        // The pass took its pages of each side at a turn of its own.
-        compareBefore: false,
-      }
-    );
-
-    expect({ before, after }).toStrictEqual({ before: [], after: [] });
-  }, 120_000);
-
-  it("fails the oracle in every case when its catch-up is skipped, and when the mark is set past a late memory", async () => {
+  it("fails the oracle in every case when its catch-up is skipped", async () => {
     const groups = [unique("ga")];
     // The first version says the line, the second doesn't: the first
     // memory, and a late one on the first version, are out.
@@ -377,33 +221,9 @@ describe("the catch-up against twins and the oracle", () => {
       });
       skipped[name] = after.some((line) => line.includes(" oracle: "));
     }
-    const late = cases["an older release's late memory"];
-    const { after: markPast } = await runAround(groups, events, {
-      disrupt: async (real, readings, at) => {
-        const count = (await late?.(groups)(real, readings, at)) ?? at;
-        // The mutant: the mark set past it, as a first write without a gap check would.
-        await inStore((sql) => {
-          sql.exec(
-            `INSERT INTO memory_judging (id, through)
-            VALUES (1, (SELECT max(row) FROM memories))
-            ON CONFLICT (id) DO UPDATE SET through = excluded.through`
-          );
-        });
-        return count;
-      },
-      settle: caughtUp,
-      compareBefore: false,
-    });
-
-    expect({
-      skipped,
-      markPast: markPast.some((line) => line.includes(" oracle: ")),
-    }).toStrictEqual({
-      skipped: Object.fromEntries(
-        Object.keys(cases).map((name) => [name, true])
-      ),
-      markPast: true,
-    });
+    expect(skipped).toStrictEqual(
+      Object.fromEntries(Object.keys(cases).map((name) => [name, true]))
+    );
   }, 300_000);
 });
 
@@ -646,11 +466,11 @@ describe("the catch-up's pages", () => {
     }).toStrictEqual({ placed: 1, left: 0 });
   });
 
-  it("moves the mark on with each add only past what was judged, and never sets it where there is none", async () => {
+  it("moves the mark on with each add, and never sets it where there is none", async () => {
     await inStore((sql) => {
       sql.exec("DELETE FROM memory_judging");
     });
-    const { source } = await outSource(1);
+    await outSource(1);
     const none = await inStore(
       (sql) => sql.exec("SELECT 1 FROM memory_judging").toArray().length
     );
@@ -667,86 +487,13 @@ describe("the catch-up's pages", () => {
           .one().row,
       }));
     const scanned = await last();
-    // An older release's add: a memory with no judgment, the mark not moved.
-    await inStore((sql) => {
-      sql.exec(
-        `INSERT INTO memories (id, entity, type, statement, quote, source, version,
-          subject, lineage, lineage_order, speaker, learned_at, readers, one_value)
-        SELECT ?, entity, type, statement, quote, source, version, subject,
-          lineage, lineage_order, speaker, learned_at, readers, one_value
-        FROM memories WHERE source = ? LIMIT 1`,
-        crypto.randomUUID(),
-        source
-      );
-    });
-    await outSource(1);
-    const behind = await last();
 
     expect({
       none,
       atLast: scanned.through === scanned.last,
-      behind: behind.through < behind.last,
-    }).toStrictEqual({ none: 0, atLast: true, behind: true });
+    }).toStrictEqual({ none: 0, atLast: true });
   });
 });
-
-/** A source with `texts` as its versions, and memories quoting `quotes` on the version of each index: its key, readers and version numbers. */
-const versioned = async (
-  texts: readonly string[],
-  quotesOn: ReadonlyMap<number, readonly string[]>
-) => {
-  const group = unique("g");
-  const access: Access = { kind: "audience", group };
-  const source = unique("doc");
-  const versions: number[] = [];
-  for (const [at, text] of texts.entries()) {
-    // oxlint-disable-next-line no-await-in-loop -- a version at a time
-    const { version } = await shared().addSource({
-      source,
-      change: crypto.randomUUID(),
-      text,
-      access,
-    });
-    versions.push(version);
-    const quotes = quotesOn.get(at) ?? [];
-    if (quotes.length > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- a version at a time
-      await shared().addMemories({
-        change: crypto.randomUUID(),
-        access,
-        entities: [{ key: "c", kind: "customer", names: [`${source} Group`] }],
-        memories: quotes.map((quote, index) => ({
-          about: "c",
-          type: "fact" as const,
-          statement: `${source} says ${at} ${index}.`,
-          speaker: { kind: "outside" as const },
-          basis: { kind: "source" as const, source, version, quote },
-        })),
-      });
-    }
-  }
-  const reader: PersonReader = { person: unique("p"), groups: [group] };
-  return { source, reader, versions };
-};
-
-/** An older release's late memory on `version` of `source`: a copy of one there, no in or out row, the mark not moved. */
-const olderLateMemory = async (source: string, version: number) =>
-  await inStore((sql) => {
-    const id = crypto.randomUUID();
-    sql.exec(
-      `INSERT INTO memories (id, entity, type, statement, quote, source, version,
-        subject, lineage, lineage_order, speaker, learned_at, readers, one_value)
-      SELECT ?, entity, type, statement || ' late', quote, source, version, subject,
-        lineage, lineage_order, speaker, learned_at, readers, one_value
-      FROM memories WHERE source = ? AND version = ? ORDER BY row LIMIT 1`,
-      id,
-      source,
-      version
-    );
-    return sql
-      .exec<{ row: number }>("SELECT row FROM memories WHERE id = ?", id)
-      .one().row;
-  });
 
 /** Every table and text column in the shared store holding `key` as a value. */
 const holding = async (key: string): Promise<string[]> =>
@@ -774,41 +521,7 @@ const holding = async (key: string): Promise<string[]> =>
       )
   );
 
-const lines = [
-  "Alpha one two",
-  "Bravo three four",
-  "Charlie five six",
-  "Delta seven eight",
-];
-
 describe("what the catch-up leaves behind it", () => {
-  it("judges a late memory an older release added behind an unfinished pass's place", async () => {
-    const { source, reader, versions } = await versioned(
-      [lines.join(". "), `${lines.join(". ")}. More.`, "Nothing of it."],
-      new Map([
-        [0, lines],
-        [1, lines],
-      ])
-    );
-    await unjudge(source);
-    await inStore((sql) => {
-      sql.exec("UPDATE memory_judging SET turn = NULL WHERE id = 1");
-    });
-    // A page of five: four on the first version, one on the second.
-    await step(limits(5));
-    const late = await olderLateMemory(source, versions[0] ?? 0);
-    await caughtUp();
-
-    expect({
-      ended: await endedOf(source, reader),
-      lateOut: await inStore(
-        (sql) =>
-          sql.exec("SELECT 1 FROM memory_outs WHERE memory = ?", late).toArray()
-            .length
-      ),
-    }).toStrictEqual({ ended: 9, lateOut: 1 });
-  });
-
   it("holds no source's key once the source whose turn it was is erased, nor a turn once nothing is left", async () => {
     const { source } = await outSource(2);
     await unjudge(source);

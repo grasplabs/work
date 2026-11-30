@@ -755,9 +755,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "the erasure ledger's record: SHA-256 of a source's key, a writer's lineage or an erased person's id (D2)",
   },
   "brainStore.erasing_versions": { kept: "erasures under way, by row" },
-  "brainStore.erased_versions": {
-    kept: "what an older release's erasure hid, by SHA-256 of a source's key",
-  },
   "brainStore.person_erasure_subjects": {
     kept: "what a person's erasure closed: their address by SHA-256, closed for good, and their card by its id",
   },
@@ -800,7 +797,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "SHA-256 of change keys and ids, so an erased add is never made again",
   },
   "brainStore.memory_erase_failures": noPerson,
-  "brainStore.memory_erasure_replay": noPerson,
   "brainStore.memory_stamps": noPerson,
   "brainStore.memory_outs": noPerson,
   "brainStore.memory_ins": noPerson,
@@ -844,7 +840,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
 export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
-  "brainStore.erased_versions": ["subject"],
   "brainStore.erasures": ["subject"],
   "brainStore.export_sources": ["subject"],
   "brainStore.known_groups": ["subject"],

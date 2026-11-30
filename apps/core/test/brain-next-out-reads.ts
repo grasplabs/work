@@ -881,40 +881,6 @@ export const transcriptOf = (text: string) => ({
 });
 
 /**
- * Makes `world`'s current version one an older release added: the
- * pointer moved past `judgedVersion`, nothing judged against it, no in
- * or out row of the source's.
- */
-export const asIfOlderVersion = async (
-  world: OutWorld,
-  judgedVersion: number
-) => {
-  const { version } = await rowsOf(world, judgedVersion, "keep");
-  await inStoreOf("brain", (sql) => {
-    sql.exec("DELETE FROM memory_ins WHERE source = ?", world.key);
-    sql.exec("DELETE FROM memory_outs WHERE source = ?", world.key);
-    sql.exec(
-      "UPDATE current_versions SET judged_row = ? WHERE source = ?",
-      version,
-      world.key
-    );
-  });
-};
-
-/** Makes `world`'s memory `name` one an older release added late: no in or out row, the mark not past it. */
-export const asIfOlderLate = async (world: OutWorld, name: string) => {
-  const { memory } = await rowsOf(world, 1, name);
-  await inStoreOf("brain", (sql) => {
-    sql.exec("DELETE FROM memory_ins WHERE memory = ?", memory);
-    sql.exec("DELETE FROM memory_outs WHERE memory = ?", memory);
-    sql.exec(
-      "UPDATE memory_judging SET through = min(through, ?) WHERE id = 1",
-      memory - 1
-    );
-  });
-};
-
-/**
  * Leaves `world`'s source as a pass of the catch-up under way past
  * memory `name` would: unjudged, its place after that memory.
  */

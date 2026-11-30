@@ -18,13 +18,12 @@ import type { CurrentVersion, QuoteIndex } from "./quotes.ts";
 // unjudged (quotes.ts), so an out memory reads current no longer than the
 // catch-up takes. A source is unjudged when its pointer's `judged_row` is
 // not its `version_row`: after a restore (restored pointers have none),
-// after an older release moved the pointer, after new word rules (words.ts
-// `reindexWords` clears every one), or after a migration that makes
-// `memories` anew (which must clear them, schema.ts). The index
-// `current_versions_unjudged_idx` lists them. And a memory an older
-// release added unjudged, resting on an earlier version of a judged
-// source, is found above the mark (`memory_judging.through`) and makes its
-// source unjudged, so its source's pass judges it.
+// after new word rules (words.ts `reindexWords` clears every one), or
+// after a migration that makes `memories` anew (which must clear them,
+// schema.ts). The index `current_versions_unjudged_idx` lists them. And a
+// memory resting on an earlier version of a judged source is found above
+// the mark (`memory_judging.through`) and makes its source unjudged, so
+// its source's pass judges it.
 //
 // A source is judged by a full pass against its current version's text,
 // as a version's add with no judged version before it would
