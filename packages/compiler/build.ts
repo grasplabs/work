@@ -1908,11 +1908,21 @@ const typeChunks = async (
     }
     resolved[specifier] = found;
   }
-  // Each package.json as far as resolution reads it.
+  // Each package.json as far as resolution reads it, and a check of the
+  // kit still reads every file it read: one it no longer reads is one
+  // whose subpath the trim dropped, and its types would be `any`.
   for (const [file, text] of Object.entries(kept)) {
     if (path.posix.basename(file) === "package.json") {
       kept[file] = resolutionManifest(file, text, kept);
     }
+  }
+  const trimmed = readByKit(kept, specifiers);
+  const lost = [...read].filter((file) => !trimmed.read.has(file));
+  const gained = [...trimmed.read].filter((file) => !read.has(file));
+  if (trimmed.error !== undefined || lost.length > 0 || gained.length > 0) {
+    throw new Error(
+      `The kit's trimmed package.json files change what a check reads: ${trimmed.error === undefined ? "" : `${messageOf(trimmed.error)}; `}no longer ${lost.join(", ") || "nothing"}, now ${gained.join(", ") || "nothing"}`
+    );
   }
   return { files: kept, resolved };
 };

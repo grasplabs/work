@@ -2,10 +2,12 @@
  * The type checker, as it runs in an isolate of its own: it type-checks
  * the App files it is handed against the kit's type chunks, with tsrs
  * (type-check.ts), and answers the diagnostics and what the check took.
- * It has no bindings and no network, and keeps nothing between checks but
- * their count: every check is a fresh instance of tsrs's module, so the
- * isolate is shared by every App of a release, and one that is recycled
- * starts again under the same name. Kept apart from the compiler's: tsrs
+ * It has no bindings and no network, and keeps nothing of any check
+ * between checks, only their count and the index of the kit's
+ * directories, made from the kit alone (type-check.ts `kitDirectories`):
+ * every check is a fresh instance of tsrs's module, so the isolate is
+ * shared by every App of a release, and one that is recycled starts again
+ * under the same name. Kept apart from the compiler's: tsrs
  * takes about as much memory as the compiler's transform, and together
  * they would leave little before the isolate's limit.
  *

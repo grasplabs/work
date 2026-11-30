@@ -272,13 +272,26 @@ const checkAnswerSchema = z.object({
 
 /**
  * `request` as a part of its check's key: each file by its path and its
- * bytes' SHA-256, in the request's order, one file's digest at a time, so
- * no copy of the App's text is made for the key.
+ * bytes' SHA-256, in the request's order. Hashing copies a file's bytes,
+ * so it goes one file at a time: at most one file's copy at once, never
+ * a copy of the App's text. A file that isn't bytes is refused, never
+ * hashed as another (an empty file).
  */
-const requestKeyPart = async ({ files, ...rest }: TypeCheckRequest) => {
+export const requestKeyPart = async ({
+  files,
+  ...rest
+}: Omit<TypeCheckRequest, "files"> & {
+  // Its files as the compiler's answer carried them: checked here.
+  readonly files: Readonly<Record<string, unknown>>;
+}): Promise<
+  Omit<TypeCheckRequest, "files"> & { files: [string, string][] }
+> => {
   const digests: [string, string][] = [];
   for (const [path, bytes] of Object.entries(files)) {
-    // oxlint-disable-next-line no-await-in-loop -- one file's digest at a time
+    if (!(bytes instanceof Uint8Array)) {
+      throw new TypeError(`The type check's ${path} isn't bytes.`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one file's copy at a time
     digests.push([path, await sha256HexOfBytes(bytes)]);
   }
   return { ...rest, files: digests };

@@ -61,12 +61,15 @@ const checkMb = 128;
 
 /**
  * What a check of 2,000 files (about 3 M characters) may take of the
- * checker's heap over its files, in MB, as core hands them (build-heap.ts
- * `largeApp`). No file's text is a string there: the kit's types are a
- * blob of UTF-8 and the App's files UTF-8 (src/checker.ts). Measured in
- * November 2026: 4.5 MB; the checker before, which held the kit's types
- * and the App's files as strings, 16 MB; the App's files as strings alone
- * take 6 MB.
+ * checker's heap over its files, as core hands them (build-heap.ts
+ * `largeApp`), in MiB, as V8's `--max-heap-size` takes it. No file's text
+ * is a string there: the kit's types are a blob of UTF-8 and the App's
+ * files UTF-8 (src/checker.ts). The cap is the files' heap (`loadedMb`,
+ * in MB of 10^6 bytes, rounded up) taken as MiB, plus this: 25 MiB for
+ * today's 18.6 MB. Measured in November 2026: the check passed at 23 MiB
+ * and failed at 22, three runs each; the checker before, which held the
+ * kit's types and the App's files as strings, failed at 32 MiB and passed
+ * at 36; the App's files as strings alone take 6 MB (5.7 MiB).
  */
 const heldMb = 6;
 
