@@ -318,6 +318,39 @@ describe("the Google Workspace connector's scoping", () => {
     ]);
     expect(google.sent).toStrictEqual([]);
   });
+
+  it("takes a mailbox only as one plain address, so its message's From header says nothing more, even when a permission names it", async () => {
+    const connection = await connected();
+    // None is an RFC 5321 mailbox: a quote, an angle bracket, a second
+    // address, a line separator.
+    const odd = [
+      `"ceo"@example.com`,
+      `<${invoices}>`,
+      `${invoices},thief@evil.test`,
+      `ceo\u2028Bcc: thief@evil.test@example.com`,
+    ];
+    const refusals = await Promise.all(
+      odd.map(
+        async (userId) =>
+          await toolError(
+            call(
+              connection,
+              "gmail.users.messages.send.create",
+              { userId, subject: "Hi", body: "Hi", to: ["a@example.com"] },
+              { resource: userId, idempotencyKey: crypto.randomUUID() }
+            )
+          )
+      )
+    );
+    expect(refusals).toStrictEqual([
+      alias("userId"),
+      alias("userId"),
+      alias("userId"),
+      // A line separator no path segment holds: refused at the args.
+      "Invalid input: value.invalid_segment at userId",
+    ]);
+    expect(google.sent).toStrictEqual([]);
+  });
 });
 
 /** The stamp headers of the raw message a Gmail request carried. */

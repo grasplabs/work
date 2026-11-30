@@ -1,4 +1,4 @@
-import { ToolError } from "@grasp-os/sdk/connector";
+import { ToolError, v } from "@grasp-os/sdk/connector";
 import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // Google's APIs, as this connector's tools reach them: gmail.googleapis.com
@@ -27,14 +27,21 @@ export const apisHost = "www.googleapis.com";
 export const sheetsHost = "sheets.googleapis.com";
 
 /**
+ * An address as `v.string().email()` holds one: an RFC 5321 mailbox,
+ * ASCII and unquoted. A path argument's one format is `segment`, so the
+ * handler holds it to this too.
+ */
+const address = v.string().email();
+
+/**
  * Refuses `value` of the argument `name` unless it names a mailbox or a
- * calendar by its address, never by Google's alias for the token's own
- * (`me`, `primary`), so a call's capability binds every request to the
- * address it names. A path argument is one segment (`segment`), which is
- * its one format: whether the address is one is Google's to say.
+ * calendar by its address (`address`), never by Google's alias for the
+ * token's own (`me`, `primary`), so a call's capability binds every
+ * request to the address it names, and a mailbox's address is all its
+ * message's `From` header says.
  */
 export const checkAddressed = (name: string, value: string): void => {
-  if (!value.includes("@")) {
+  if (address["~standard"].validate(value).issues !== undefined) {
     throw new ToolError(
       `Invalid input: ${name} is an address, never one of Google's aliases`,
       { code: "invalid" }
