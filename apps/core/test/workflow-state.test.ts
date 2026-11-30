@@ -63,15 +63,10 @@ const counting = async () => {
   return { ada, uma, workflow };
 };
 
-/**
- * A running run of `workflowId`, for `principal`; started in the retired
- * restricted mode if `restricted`, as a core before the retirement, or a
- * release behind in the 15 minutes after a deploy, wrote it.
- */
+/** A running run of `workflowId`, for `principal`. */
 const running = async (
   workflowId: string,
-  principal: Acting,
-  restricted = false
+  principal: Acting
 ): Promise<string> => {
   const id = crypto.randomUUID();
   const db = drizzle(env.DB);
@@ -86,7 +81,6 @@ const running = async (
     principalId: principal.userId,
     authorityGeneration: 0,
     inputHash: "input",
-    restricted,
     createdAt: new Date(),
   });
   await db.insert(workflowResourceRuns).values({
@@ -98,7 +92,6 @@ const running = async (
     principalId: principal.userId,
     status: "running",
     createdAt: new Date(),
-    restricted,
   });
   return id;
 };
@@ -271,16 +264,6 @@ describe("a workflow's state", () => {
         { run: later, step: "count", keys: 1 },
       ],
     });
-  });
-
-  it("takes a write from a run started in the retired restricted mode as from any run", async () => {
-    const { uma, workflow } = await counting();
-    const run = await running(workflow.id, uma, true);
-
-    expect({
-      written: await write(run, "count", { n: 1 }),
-      nextRunReads: await workflowStateOf(env, workflow.id),
-    }).toStrictEqual({ written: "ok", nextRunReads: { n: 1 } });
   });
 
   it("takes no write from a run that ended, or once its workflow is gone, and goes with its workflow", async () => {

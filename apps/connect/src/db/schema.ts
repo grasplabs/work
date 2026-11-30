@@ -369,8 +369,8 @@ export const connectionTools = sqliteTable(
  * is out, `done` once its result is stored, `failed` once the tool's error
  * is stored (a tool may have acted before it failed, so that is final too),
  * `unknown` when the call failed after it may have reached the server,
- * `declined` when a workflow run's held side effect was declined or
- * dropped (`output` says why): its step's retry fails, never asks again;
+ * `declined` when its held side effect was declined (`output` says
+ * why): the same call made again fails, never asks again;
  * and, for a call of unknown outcome its person resolved, `resolved` when
  * they said it happened (never sent again) and `freed` when they said it
  * didn't (one more send of the same input takes the key, `running` again).
@@ -443,8 +443,7 @@ export const idempotentCalls = sqliteTable(
      * a resolution of it, and connect compares the resolution with. Its
      * `restricted` says a recovery of the call needs its person: a
      * recovery was refused since for needing their confirmation
-     * (`requireConfirmation`), or its capability said `restricted`
-     * (idempotency.ts `keptOf`).
+     * (`requireConfirmation`).
      */
     origin: text(),
     /**
@@ -530,10 +529,9 @@ export const pendingActions = sqliteTable(
     permissionId: text("permission_id"),
     context: text().notNull(),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column pending_actions.restricted).
-     * Restricted mode is retired (GRA-1940): nothing reads it, and every
-     * row is written false. A connect a release behind still writes and
-     * reads it while a deploy rolls out.
+     * RELEASE WINDOW (contract #2970: drop column
+     * pending_actions.restricted). Restricted mode is retired (GRA-1940):
+     * nothing reads it, and every row is written false.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),

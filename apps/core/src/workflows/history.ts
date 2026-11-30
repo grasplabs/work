@@ -413,8 +413,9 @@ const coreStepOf = (
       : undefined;
   }
   // Its waits for the person: event waits their decision wakes, with
-  // checks between (host.ts, `#waitWhileHeld`), and an unknown outcome's
-  // first sleep.
+  // checks between, and an unknown outcome's first sleep, as a run that
+  // recorded a hold before restricted mode was retired journaled them
+  // (host.ts, `isHeldMarker`).
   if (step.kind === "sleep" || step.kind === "waitForEvent") {
     return waitOf(record, {
       taskId: told.taskId,

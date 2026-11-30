@@ -5589,11 +5589,9 @@ export const workflowStartReceipts = sqliteTable(
     /** When retention removed its input and parameter values. */
     detailsRemovedAt: timestamp("details_removed_at"),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column
+     * RELEASE WINDOW (contract #2970: drop column
      * workflow_start_receipts.restricted). Restricted mode is retired
-     * (GRA-1940): nothing reads it, and every receipt is written false. A
-     * core a release behind still writes and reads it while a deploy
-     * rolls out.
+     * (GRA-1940): nothing reads it, and every receipt is written false.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
@@ -5702,11 +5700,9 @@ export const workflowResourceRuns = sqliteTable(
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column
+     * RELEASE WINDOW (contract #2970: drop column
      * workflow_resource_runs.restricted). Restricted mode is retired
-     * (GRA-1940): nothing reads it, and every run is written false. A core
-     * a release behind still writes and reads it while a deploy rolls
-     * out.
+     * (GRA-1940): nothing reads it, and every run is written false.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**

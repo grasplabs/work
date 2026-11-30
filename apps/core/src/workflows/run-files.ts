@@ -1,5 +1,4 @@
 import { fileErrors } from "@grasp-os/shared/app-files";
-import { connectErrors } from "@grasp-os/shared/connect";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type {
   AttachmentBytes,
@@ -966,57 +965,6 @@ export const attachRunFiles = async (
       ),
     },
   };
-};
-
-/**
- * The bytes of the files `entries` name, read again from `runId`'s own
- * finished files by what a held write was shown (GRA-887): each entry's
- * name, type, size and SHA-256, all four, must be those of a file of the
- * run that is still there. A file deleted or swept since (the run's
- * retention) is `connect.files_changed`, and nothing is sent: only what the
- * person decided on goes out.
- */
-export const attachedAgain = async (
-  env: Env,
-  runId: string,
-  entries: readonly AttachmentEntry[]
-): Promise<AttachmentBytes> => {
-  if (entries.length === 0) {
-    return {};
-  }
-  const digests = [...new Set(entries.map(({ sha256 }) => sha256))];
-  const rows = await drizzle(env.DB)
-    .select()
-    .from(workflowRunFiles)
-    .where(
-      and(
-        eq(workflowRunFiles.runId, runId),
-        eq(workflowRunFiles.state, "done"),
-        inList(workflowRunFiles.sha256, digests)
-      )
-    );
-  const bytes: AttachmentBytes = {};
-  for (const entry of entries) {
-    const row = rows.find(
-      (each) =>
-        each.sha256 === entry.sha256 &&
-        each.name === entry.name &&
-        each.type === entry.type &&
-        each.size === entry.size
-    );
-    if (row === undefined) {
-      throw connectErrors.create("connect.files_changed");
-    }
-    if (!Object.hasOwn(bytes, entry.sha256)) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one file at a time
-        bytes[entry.sha256] = await wholeFile(env, row);
-      } catch {
-        throw connectErrors.create("connect.files_changed");
-      }
-    }
-  }
-  return bytes;
 };
 
 /** Most chunks one sweep deletes at a time: R2's bound for one delete. */

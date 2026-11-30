@@ -95,7 +95,7 @@ describe("Workspace schema", () => {
         migrations: migrations.migrations,
       });
       state.storage.sql.exec(
-        `INSERT INTO chats (id, title, created_at, restricted, person_id, agent_id) VALUES ('old', 'Old', 1, 0, '${person}', 'agent-1')`
+        `INSERT INTO chats (id, title, created_at, person_id, agent_id) VALUES ('old', 'Old', 1, '${person}', 'agent-1')`
       );
       migrateOnWake(state, beforeTheCut);
       return state.storage.sql.exec("SELECT id, via FROM chats").toArray();
@@ -116,7 +116,7 @@ describe("Workspace schema", () => {
         migrations: migrations.migrations,
       });
       for (const statement of [
-        `INSERT INTO chats (id, title, created_at, restricted, person_id, agent_id) VALUES ('owned', 'Owned', 1, 1, '${person}', 'agent-1'), ('nobodys', 'Nobody', 2, 0, NULL, NULL), ('no-agent', 'No agent', 3, 0, '${person}', NULL)`,
+        `INSERT INTO chats (id, title, created_at, person_id, agent_id) VALUES ('owned', 'Owned', 1, '${person}', 'agent-1'), ('nobodys', 'Nobody', 2, NULL, NULL), ('no-agent', 'No agent', 3, '${person}', NULL)`,
         "INSERT INTO chat_messages (chat_id, message, created_at) VALUES ('owned', '{\"n\":1}', 1), ('nobodys', '{}', 2), ('owned', '{\"n\":2}', 3), ('no-agent', '{}', 4)",
         "INSERT INTO chat_sources (chat_id, source_id, created_at) VALUES ('owned', 'collection-1', 1), ('nobodys', 'collection-1', 1), ('no-agent', 'collection-2', 1)",
       ]) {
@@ -131,7 +131,7 @@ describe("Workspace schema", () => {
       const rows = (query: string) => state.storage.sql.exec(query).toArray();
       expect({
         chats: rows(
-          "SELECT id, title, restricted, person_id AS personId, agent_id AS agentId FROM chats ORDER BY id"
+          "SELECT id, title, person_id AS personId, agent_id AS agentId FROM chats ORDER BY id"
         ),
         messages: rows(
           "SELECT chat_id AS chatId, message FROM chat_messages ORDER BY id"
@@ -142,7 +142,6 @@ describe("Workspace schema", () => {
           {
             id: "owned",
             title: "Owned",
-            restricted: 1,
             personId: person,
             agentId: "agent-1",
           },
@@ -177,7 +176,7 @@ describe("Workspace schema", () => {
       await state.storage.deleteAll();
       migrateOnWake(state, beforeTheCut);
       for (const statement of [
-        `INSERT INTO chats (id, title, created_at, restricted, person_id, agent_id, last_at) VALUES ('kept', 'Kept', 1, 0, '${person}', 'agent-1', 1), ('going', 'Going', 1, 0, '${person}', 'agent-1', 1)`,
+        `INSERT INTO chats (id, title, created_at, person_id, agent_id, last_at) VALUES ('kept', 'Kept', 1, '${person}', 'agent-1', 1), ('going', 'Going', 1, '${person}', 'agent-1', 1)`,
         `INSERT INTO chat_messages (id, chat_id, message, created_at) VALUES (1, 'kept', '{"role":"user"}', 1), (2, 'kept', '{"role":"assistant"}', 2)`,
         "INSERT INTO chat_search_text (message_id, chat_id, said, folded) VALUES (1, 'kept', 'Hello', 'hello')",
         "INSERT INTO chat_sources (chat_id, source_id, created_at) VALUES ('kept', 'collection-1', 1)",

@@ -40,10 +40,9 @@ export const chats = sqliteTable(
       .notNull()
       .default(sql`0`),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column chats.restricted). Restricted
-     * mode is retired (GRA-1940): nothing reads it, and a chat gets its
-     * default. A core a release behind still reads it while a deploy
-     * rolls out.
+     * RELEASE WINDOW (contract #2970: drop column chats.restricted).
+     * Restricted mode is retired (GRA-1940): nothing reads it, and a chat
+     * gets its default.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**

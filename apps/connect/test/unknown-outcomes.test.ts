@@ -646,29 +646,24 @@ describe("a native connector's call of unknown outcome", () => {
         idempotencyKey: "run-9:draft",
       });
     const recoverable = await pending();
-    // As a core a release behind signs it for a context in the retired
-    // restricted mode: its person must confirm.
-    const restricted = await outcome(
-      callAs(
-        agentFor(connection.person.userId),
-        {
-          connectionId: connection.id,
-          resource: invoices,
-          action: "mail.createDraft",
-          input: email,
-          idempotencyKey: "run-9:draft",
-        },
-        { restricted: true }
-      )
+    // The same call, its person there now: they must confirm it.
+    const confirming = await outcome(
+      callAs(agentFor(connection.person.userId, "agent-chat", "interactive"), {
+        connectionId: connection.id,
+        resource: invoices,
+        action: "mail.createDraft",
+        input: email,
+        idempotencyKey: "run-9:draft",
+      })
     );
     expect({
       recoverable,
-      restricted,
+      confirming,
       after: await pending(),
       writes: writes().length,
     }).toStrictEqual({
       recoverable: false,
-      restricted: "connect.outcome_unknown",
+      confirming: "connect.outcome_unknown",
       after: true,
       writes: 1,
     });

@@ -119,9 +119,7 @@ export interface ConnectResult {
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
    * finds the same held action while it waits, and is held as a new one
-   * once that is decided. A workflow run's call is never
-   * answered so: it fails with `connect.held`, and core waits for the
-   * person's decision before running the step again.
+   * once that is decided.
    */
   pending?: PendingReference;
 }
@@ -1896,8 +1894,8 @@ export const heldInSchema = z.enum(["grasp", "chat_app"]);
 export type HeldIn = z.infer<typeof heldInSchema>;
 
 /**
- * Why a held action's or an unknown outcome's input isn't shown
- * (`PendingAction.withheld`): `revoked` once the run that made the call
+ * Why an unknown outcome's input isn't shown (`UnknownOutcome.withheld`):
+ * `revoked` once the run that made the call
  * may no longer read what it read; `unchecked` while that can't be checked
  * (Grasp can't reach what it needs right now), until a later read shows
  * it.
@@ -1976,22 +1974,14 @@ export interface PendingAction {
   idempotencyKey: string;
   /**
    * The exact input it runs with once confirmed, as JSON text: there for
-   * the person to see, whatever `description` shows; empty while
-   * `withheld`.
+   * the person to see, whatever `description` shows.
    */
   input: string;
   /**
    * SHA-256 of its resource and input: confirming names it, so only what
-   * the person was shown runs. Empty while `withheld`.
+   * the person was shown runs.
    */
   inputHash: string;
-  /**
-   * Present when its input isn't shown (no `description`, `input`,
-   * `inputHash` or `attachments` with it), its run having read what it may
-   * no longer read, or that not checked: it can't be confirmed, only
-   * declined, which sends nothing.
-   */
-  withheld?: InputWithheld;
   /**
    * The files it attaches, each by name, type, size and digest (GRA-887):
    * only a native action that takes files has any. Confirming it needs
@@ -2801,14 +2791,9 @@ export interface ConnectApi
    */
   heldOutcome: (request: HeldOutcomeRequest) => Promise<HeldOutcome>;
   /**
-   * Drops a workflow run's held action whose run has ended, found when its
-   * person came to confirm it.
-   */
-  dropForEndedRun: (request: HeldRequest) => Promise<void>;
-  /**
-   * Drops every held action of the workflow runs `runs`, which have ended
-   * for their retention (core's src/workflows/retention.ts): nothing may
-   * keep their inputs past it. Dropping again drops nothing.
+   * Drops the inputs connect keeps of the calls of unknown outcome of the
+   * workflow runs `runs`, which have ended for their retention (core's
+   * src/workflows/retention.ts). Dropping again drops nothing.
    */
   dropForEndedRuns: (request: EndedRuns) => Promise<void>;
   /**
@@ -2838,9 +2823,8 @@ export interface ConnectApi
   declineChatActions: (request: DeclineChatActions) => Promise<number>;
   /**
    * Whether any side effect with idempotency key `idempotencyKey`, acting
-   * for `onBehalfOf`, still waits for that person: held for them, or of
-   * unknown outcome, unresolved and not recoverable now. A workflow run
-   * waits before running a step whose side effect was held again.
+   * for `onBehalfOf`, still waits for that person: of unknown outcome,
+   * unresolved and not recoverable now.
    */
   anyPending: (request: PendingKey) => Promise<boolean>;
   /**
@@ -3216,10 +3200,6 @@ export const connectErrors = defineErrorFamily({
     "This isn't the action you were shown, so nothing was done. Look at it again.",
   "connect.files_changed":
     "The files this action attaches aren't the ones you were shown (a file was deleted, or isn't the same), so nothing was done.",
-  "connect.held":
-    "This action waits for the person it acts for to confirm it. Try again once they have.",
-  "connect.run_ended":
-    "The workflow run this action was held for has ended, so it was dropped and won't run.",
   "connect.declined":
     "The person this action acts for declined it, or it was dropped when its connection or person went, so it won't run.",
   "connect.connection_changed":

@@ -44,7 +44,7 @@ import { runEngine } from "./engine.ts";
 //   engine refuses its effects after its end anyway.
 // - A forged or stray event of a wake's type wakes a run for nothing: the
 //   run finds nothing decided, and waits again for the time it had left
-//   (`RunHost.waitForDecision`, `#waitWhileHeld`).
+//   (`RunHost.waitForDecision`).
 // - The timed checks of a held wait stay, longer apart, as the backstop
 //   for holds connect ends by itself (a disconnect, a person removed, a
 //   binding revoked, an unknown outcome connect may now recover), and for

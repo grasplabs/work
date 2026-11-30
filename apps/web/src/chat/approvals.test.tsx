@@ -609,19 +609,6 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("show nothing of a withheld visit's addresses, as of any withheld input", async () => {
-    await shown([{ ...visit, input: "", inputHash: "", withheld: "revoked" }]);
-
-    const text = pageText();
-    expect({
-      host: text.includes("example.com"),
-      withheld: text.includes(
-        "Its details are withheld, so it can only be declined."
-      ),
-      approves: approves().map(({ usable }) => usable),
-    }).toStrictEqual({ host: false, withheld: true, approves: [false] });
-  });
-
   it("show an email as itself, every value it has no place for beside it, those its tool doesn't describe too, say how many only the exact input shows and when it ends unanswered, every recipient whole, and send it for exactly the input shown", async () => {
     const endsAt = "2026-11-15T23:00:00.000Z";
     const long = "jan.devries@noordkade-holding.example-mail-relay.test";
@@ -781,80 +768,6 @@ describe("a step's held calls", () => {
         { id: email.id, decision: "approve", inputHash: email.inputHash },
       ],
     ]);
-  });
-
-  it("keep Approve all from a call whose input is withheld, say why, and send nothing when it is pressed", async () => {
-    const { decides } = await shown([
-      issue,
-      action({
-        id: "pending-7",
-        withheld: "revoked",
-        input: "",
-        inputHash: "",
-      }),
-    ]);
-
-    const all = button("Approve all");
-    const reason = document.querySelector(
-      `#${CSS.escape(all.getAttribute("aria-describedby") ?? "")}`
-    );
-    const held = {
-      disabled: all.getAttribute("aria-disabled") ?? String(all.disabled),
-      reason: reason?.textContent,
-      approves: approves().filter(({ usable }) => usable).length,
-    };
-    await press("Approve all");
-
-    expect({ held, decides }).toStrictEqual({
-      held: {
-        disabled: "true",
-        reason: "Its details are withheld, so it can only be declined.",
-        approves: 1,
-      },
-      decides: [],
-    });
-  });
-
-  it("read a call's input again while it couldn't be checked, and once it is, let it be approved", async () => {
-    const unchecked = action({
-      id: "pending-7",
-      withheld: "unchecked",
-      input: "",
-      inputHash: "",
-    });
-    const { hold } = await shown([issue, unchecked]);
-    const before = button("Approve all").getAttribute("aria-disabled");
-    hold([issue, action({ id: "pending-7" })]);
-    await later(60_000);
-    // Its row changed: every answer holds a moment.
-    await later(pauseMs);
-
-    expect({
-      before,
-      after: button("Approve all").getAttribute("aria-disabled"),
-      approves: approves().filter(({ usable }) => usable).length,
-    }).toStrictEqual({ before: "true", after: null, approves: 2 });
-  });
-
-  it("drop all of a call's input at once when core says it changed and connect withholds it since", async () => {
-    const { hold, changed } = await shown([issue]);
-    const before = pageText().includes("Send the invoice");
-    hold([{ ...issue, input: "", inputHash: "", withheld: "revoked" }]);
-    await changed();
-
-    expect({
-      before,
-      after: pageText().includes("Send the invoice"),
-      withheld: pageText().includes(
-        "Its details are withheld, so it can only be declined."
-      ),
-      approves: approves().map(({ usable }) => usable),
-    }).toStrictEqual({
-      before: true,
-      after: false,
-      withheld: true,
-      approves: [false],
-    });
   });
 
   it("flip a call as it is pressed, before core answers, and leave the others to answer", async () => {
@@ -1020,71 +933,6 @@ describe("a step's held calls", () => {
     }).toStrictEqual({
       status: "Create issue: Declined",
       answers: false,
-    });
-  });
-
-  it("keep a row's Decline and Approve in their places while its input can't be checked, once it is, and while it can only be declined", async () => {
-    const unchecked = { ...issue, input: "", withheld: "unchecked" as const };
-    const { hold, changed } = await shown([unchecked]);
-    const before = answersOf();
-    hold([issue]);
-    await later(60_000);
-    const checked = answersOf();
-    hold([{ ...issue, input: "", withheld: "revoked" }]);
-    await changed();
-
-    expect({ before, checked, revoked: answersOf() }).toStrictEqual({
-      before: ["Decline: Create issue", "Approve: Create issue"],
-      checked: ["Decline: Create issue", "Approve: Create issue"],
-      revoked: ["Decline: Create issue", "Approve: Create issue"],
-    });
-  });
-
-  it("read again only while a call can't be checked and the tab is seen, and never once it is gone", async () => {
-    const checked = await shown([issue]);
-    const before = checked.lists();
-    await later(60_000);
-    const whileChecked = checked.lists() - before;
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-
-    const unchecked = await shown([
-      { ...issue, input: "", withheld: "unchecked" },
-    ]);
-    // Hidden: no read until it is seen again.
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "hidden",
-    });
-    const atHide = unchecked.lists();
-    await later(60_000);
-    const whileHidden = unchecked.lists() - atHide;
-    Reflect.deleteProperty(document, "visibilityState");
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await settled();
-    const onShow = unchecked.lists() - atHide;
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    const atUnmount = unchecked.lists();
-    await later(60_000);
-
-    expect({
-      whileChecked,
-      whileHidden,
-      onShow,
-      afterUnmount: unchecked.lists() - atUnmount,
-    }).toStrictEqual({
-      whileChecked: 0,
-      whileHidden: 0,
-      onShow: 1,
-      afterUnmount: 0,
     });
   });
 

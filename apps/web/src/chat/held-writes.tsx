@@ -367,48 +367,15 @@ export const declineHeld =
   };
 
 /**
- * Why a held write shows nothing of what it would send (core's
- * `withheld`): its run may no longer read what it read, or that can't be
- * checked now. Either way it can only be declined.
- */
-const WithheldInput = ({
-  withheld,
-  id,
-}: {
-  withheld: NonNullable<PendingAction["withheld"]>;
-  id?: string;
-}) => (
-  <p id={id} role="note">
-    <Text as="span" size="sm">
-      {withheld === "revoked" ? (
-        <Trans>
-          What this would send is withheld: the run that asked for it may no
-          longer read what it read, so you can only decline it.
-        </Trans>
-      ) : (
-        <Trans>
-          What this would send can&apos;t be shown right now, so you can only
-          decline it for now. Try again in a moment.
-        </Trans>
-      )}
-    </Text>
-  </p>
-);
-
-/**
  * Where a held write would act and when it was asked for, and everything
- * it would send: what a person reads before they confirm it. Nothing of
- * it while withheld (`WithheldInput`).
+ * it would send: what a person reads before they confirm it.
  */
 export const HeldWriteDetails = ({
   action,
   shown,
-  withheldId,
 }: {
   action: PendingAction;
   shown: Shown;
-  /** The id of the line that says why it is withheld, if it is. */
-  withheldId?: string;
 }) => {
   const { t } = useLingui();
   const { description, resource } = action;
@@ -446,37 +413,31 @@ export const HeldWriteDetails = ({
           </Trans>
         </Badge>
       ) : null}
-      {action.withheld === undefined ? (
-        <>
-          {description === undefined ? null : (
-            <Described
-              description={description}
-              onShowAll={(input) => {
-                shown.onShowAll(input);
-              }}
-            />
-          )}
-          {description?.complete === false ? (
-            <p role="note">
-              <Text as="span" size="sm">
-                <Trans>
-                  More will be sent than is shown above. Read exactly what will
-                  be sent before you confirm.
-                </Trans>
-              </Text>
-            </p>
-          ) : null}
-          <ExactInput
-            input={action.input}
-            onOpen={() => {
-              shown.onInputOpen();
-            }}
-            shown={description?.complete === true}
-          />
-        </>
-      ) : (
-        <WithheldInput id={withheldId} withheld={action.withheld} />
+      {description === undefined ? null : (
+        <Described
+          description={description}
+          onShowAll={(input) => {
+            shown.onShowAll(input);
+          }}
+        />
       )}
+      {description?.complete === false ? (
+        <p role="note">
+          <Text as="span" size="sm">
+            <Trans>
+              More will be sent than is shown above. Read exactly what will be
+              sent before you confirm.
+            </Trans>
+          </Text>
+        </p>
+      ) : null}
+      <ExactInput
+        input={action.input}
+        onOpen={() => {
+          shown.onInputOpen();
+        }}
+        shown={description?.complete === true}
+      />
       {shown.unseen ? (
         <Quiet id={shown.unseenId}>
           <Trans>

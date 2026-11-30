@@ -460,19 +460,12 @@ const visitsOf = (
  * and run. The held action a person just confirmed (`held`) runs. Every
  * side effect of a turn nobody was there for (`unattended`) is held,
  * whoever makes it.
- *
- * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
- * core a release behind still signs a call of a context in the retired
- * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
- * deploy: held, as that release expects, so nothing it holds back goes
- * out unconfirmed meanwhile. This release's core never signs it.
  */
 const mustHold = (
-  { restricted, unattended, authority }: CapabilityClaims,
+  { unattended, authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean =>
-  held === undefined &&
-  (restricted === true || unattended || authority.mode === "interactive");
+  held === undefined && (unattended || authority.mode === "interactive");
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
