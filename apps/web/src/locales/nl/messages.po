@@ -7828,14 +7828,6 @@ msgstr "Eerste dag"
 msgid "First run {when}"
 msgstr "Eerste keer {when}"
 
-#: src/interview/words.ts
-msgid "First what your team handles overall, then who takes care of what. {name}, in a few words, what does your team do?"
-msgstr "Eerst wat je team in grote lijnen doet, daarna wie wat oppakt. {name}, wat doet je team, in een paar woorden?"
-
-#: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Eerst je werk in grote lijnen, daarna zoomen we in op één onderdeel. {name}, wat doe je hier, in een paar zinnen?"
-
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Eerst laat ik je heel even zien hoe alles werkt. Je kunt gewoon tegen me praten, zoals je tegen een collega zou doen."
@@ -17362,10 +17354,6 @@ msgstr "Klantenservice"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Prima, plak je sleutel maar, dan controleer ik of hij werkt."
 
-#: src/interview/words.ts
-msgid "Sure, let’s go on in English."
-msgstr "Prima, we gaan verder in het Nederlands."
-
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Geschorst"
@@ -20333,14 +20321,6 @@ msgstr "Week in review"
 msgid "Weekly reporter"
 msgstr "Weekverslaggever"
 
-#: src/interview/words.ts
-msgid "Welcome back. {question}"
-msgstr "Welkom terug. {question}"
-
-#: src/interview/words.ts
-msgid "Welcome back. Ready to continue?"
-msgstr "Welkom terug. Zullen we verdergaan?"
-
 #: src/activity/audit-words.ts
 msgid "Went back to an earlier version"
 msgstr "Teruggegaan naar een eerdere versie"
@@ -20828,10 +20808,6 @@ msgstr "Wat je hebt gekozen"
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Wat je elke keer krijgt"
-
-#: src/interview/words.ts
-msgid "What you said could not be written down yet. It is kept. Try again in a moment."
-msgstr "Wat je hebt gezegd kon nog niet worden opgeschreven. Het is bewaard. Probeer het zo opnieuw."
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

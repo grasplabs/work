@@ -4,16 +4,13 @@ import type {
   InterviewPhase,
   VoiceTag,
 } from "@grasp-os/shared/interview-turn";
-import type {
-  VoiceAnswered,
-  VoiceLine,
-} from "@grasp-os/shared/interview-voice";
+import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
-import { answerVoice, isRefused } from "./api.ts";
+import { isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import type { DotSign } from "./dot-signs.ts";
 import { openEar } from "./ear.ts";
@@ -27,7 +24,7 @@ import {
   update,
 } from "./kept.ts";
 import { joinLive } from "./live.ts";
-import type { AgentOpening, Live, LiveDoing, LiveSegment } from "./live.ts";
+import type { Live, LiveDoing, LiveSegment } from "./live.ts";
 import {
   hangUp,
   micMuted,
@@ -36,6 +33,7 @@ import {
   watchLevel,
   watchMute,
 } from "./mic.ts";
+import { checkedNotes, toldBack } from "./notes.ts";
 import {
   afterTurn,
   approved,
@@ -59,10 +57,10 @@ import type { LoopWords } from "./words.ts";
 // Their words show over the box as they are heard, and go into the
 // transcript as each stretch is settled. Whoever can't or won't talk
 // types to the same agent, in a conversation without sound: his answers
-// come as text, and stand on the stage to be read. Core writes down what
-// was said after each answer, from the conversation as the page heard it
-// (`/api/interview/voice`); an answer it couldn't write down is asked
-// with again at the next, and before the end.
+// come as text, and stand on the stage to be read. The agent writes down
+// what was said as it talks, through the page's `note` tool (live.ts):
+// each fact is checked against their last answers as the page heard them
+// (`notedLive`), and kept only when its words were said.
 //
 // At the end he sums it up himself, in the conversation: that summary is
 // the only one (the owner's ask, 2026-11-28). It stands on the stage as he
@@ -74,8 +72,8 @@ import type { LoopWords } from "./words.ts";
 //
 // Nothing goes on quietly in another way when the conversation can't be
 // had. When core opens none, the bar at the top says why, as core said
-// it; when it drops, that it dropped; when what they said can't be
-// written down, that. Each with a way to try again where that can help.
+// it; when it drops, that it dropped. Each with a way to try again where
+// that can help.
 //
 // Every answer typed is measured from when it was sent
 // (answer-meter.ts), and told on `window` as a `loopEventName` event, so
@@ -223,12 +221,6 @@ const announce = (event: LoopEvent): void => {
 const meter = answerMeter((answer) => {
   announce({ measured: answer });
 });
-const pause = async (ms: number): Promise<void> => {
-  // oxlint-disable-next-line promise/avoid-new -- setTimeout has no promise form in browsers
-  await new Promise<void>((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-};
 
 /** How long a line stands before he goes on: the time it takes to say it. */
 export const sayingMs = (line: string): number =>
@@ -330,9 +322,6 @@ let firstName = "";
 /** Their first name, as the page told it: the guide greets them by it. */
 export const loopFirstName = (): string => firstName;
 
-/** Whether they lead a team and tell about its work, not their own. */
-let leads = false;
-
 /** The company's name, as the page knows it: he says where he looks, in the guide. */
 let company = "";
 export const loopCompany = (): string => company;
@@ -340,10 +329,9 @@ export const setLoopCompany = (name: string | undefined): void => {
   company = (name ?? "").trim();
 };
 
-/** Who he talks to, by the name the page knows them by, and whether they lead their team. */
-export const setLoopName = (name: string, lead = false): void => {
+/** Who he talks to, by the name the page knows them by. */
+export const setLoopName = (name: string): void => {
   firstName = name.trim();
-  leads = lead;
 };
 
 /** His last question, while it waits for its answer: none once they answered it, or he asked none. */
@@ -367,63 +355,37 @@ let switching: "language" | "type" | null = null;
 let toldTimeUp = false;
 
 /**
- * What the agent's first line and prompt are filled in with (its dynamic
- * variables): his opening, new or coming back, and their name. Without
- * a name the agent's own opening stands.
+ * What the agent is told as a conversation opens, after core's context:
+ * where the interview stands, as what is known, never as an instruction
+ * (the agent takes no dynamic variables, and its first line is its own).
+ * How long it ran before and, coming back, why it opens again and the
+ * question that was open.
  */
-const openingFor = (
+const openingNoteFor = (
   told: LoopWords,
   back: boolean,
   minutes: number
-): AgentOpening => {
-  const known = {
-    ...(firstName === "" ? {} : { first_name: firstName }),
-    // The minutes before this conversation: the agent counts its own on top.
-    minutes_used: String(Math.floor(minutes)),
-  };
+): string => {
+  const ran = told.minutesNote(Math.floor(minutes));
   const switched = switching;
   switching = null;
-  if (back && switched === "language") {
-    // The question that was open is in the language before: he says he goes on in the new one,
-    // and asks it again in it himself.
-    return {
-      variables: { opening: told.languageSwitched, ...known },
-      note: told.languageNote,
-    };
+  if (!back) {
+    return ran;
   }
-  if (back && switched === "type") {
-    const open = openQuestion();
-    return {
-      variables: { opening: open ?? told.welcomeBack, ...known },
-      note: told.typedNote,
-    };
+  if (switched === "language") {
+    return [ran, told.languageNote].join("\n");
   }
-  if (back) {
-    // His first line is the agent's own, `{{opening}}`: back, it asks only whether they're ready.
-    // Back to one whose minutes were over, he goes straight on to sum it up.
-    const summing = sumUpOnJoin;
-    sumUpOnJoin = false;
-    // The question that was open, asked again as he comes back: it stood on the stage before, and
-    // "Ready to continue?" took its place (a simulated run, 2026-11-28).
-    const open = summing ? null : openQuestion();
-    if (open !== null) {
-      return {
-        variables: { opening: told.welcomeBackTo(open), ...known },
-        note: told.backAskedNote,
-      };
-    }
-    return {
-      variables: { opening: told.welcomeBack, ...known },
-      note: summing ? told.timeUpNote : told.backNote,
-    };
+  const open = openQuestion();
+  const openNote = open === null ? [] : [told.openQuestionNote(open)];
+  if (switched === "type") {
+    return [ran, told.typedNote, ...openNote].join("\n");
   }
-  return {
-    variables:
-      firstName === ""
-        ? known
-        : { opening: told.opening(firstName, leads), ...known },
-    note: null,
-  };
+  // Back to one whose minutes were over: it is at its summary.
+  const summing = sumUpOnJoin;
+  sumUpOnJoin = false;
+  return summing
+    ? [ran, told.backNote, told.timeUpNote].join("\n")
+    : [ran, told.backNote, ...openNote].join("\n");
 };
 
 /** Where the interview stands, as core is told it with each call. */
@@ -453,20 +415,12 @@ const standingOf = (told: LoopWords) => {
 let live: Live | null = null;
 /** The one being opened or held is without sound: they type, and his answers come as text. */
 let liveTextOnly = false;
-/** Its pass, kept after it is left until everything said in it is written down. */
-let livePass: string | null = null;
-/** What the session heard, kept with its pass, for core to write down from. */
-let liveSaid: (() => VoiceLine[]) | null = null;
-/** An answer couldn't be written down: what they said since `liveNoted` is still owed. */
-let notesBehind = false;
-/** The conversation being left, until what was said in it is written down or given up. */
+/** The conversation being left, until it is closed. */
 let leaving: Promise<void> = Promise.resolve();
 /** What they typed while no conversation was open: said to him once one is. */
 let unsent: string[] = [];
 /** Our own ear beside the session, for their words as they talk (`overhearLive`). */
 let liveEar: Ear | null = null;
-/** How many of their answers in the session are written down. */
-let liveNoted = 0;
 /** Their stretches still being heard, by ID: the words over the box. */
 const liveHeard = new Map<string, string>();
 /** What they typed before the conversation began (in the guide): said to him after his first line. */
@@ -497,9 +451,9 @@ const flushEarly = (): void => {
     })
   );
   // Told to him as what they typed before his question, never as its answer: "ok ready" was taken
-  // for their job (a simulated run, 2026-11-29). He answers it if it asks something, then asks again.
+  // for their job (a simulated run, 2026-11-29).
   session.nudge(
-    `While you showed them around, before your first question, they typed: "${typed.slice(0, 500)}". This is not the answer to your question. If it asks or tells you something, answer it in one short sentence, then ask your first question again. If it only says they are ready, just wait for their answer.`
+    `Before the first question, while the guide played, they typed: "${typed.slice(0, 500)}". It is not an answer to a question.`
   );
 };
 
@@ -636,126 +590,36 @@ const holdForSummary = (held: boolean): void => {
   }
 };
 
-/** What core wrote down after an answer: kept. */
-const tookLive = (answered: VoiceAnswered): void => {
-  liveNoted = answered.noted;
-  const { turn } = answered;
-  if (turn !== null) {
-    const { facts, changes, phase } = turn;
-    update((progress) =>
-      afterTurn(
-        progress,
-        {
-          facts,
-          changes,
-          phase,
-          wants: progress.wants,
-        },
-        { answered: lastAnswer(), kind: kindNow() }
-      )
-    );
-    if (facts.length > 0 && on) {
-      wroteDown();
-    }
-  }
-};
-
-let liveNoting: Promise<void> | null = null;
-let liveNoteOwed = false;
-/** How long their answer is waited for, and how often, when the conversation as heard here doesn't hold it yet. */
-const liveNoteWaitMs = 1500;
-const liveNoteTries = 4;
+/** What the agent is told when a note comes from a conversation the page is no longer in. */
+const notNoted = "Nothing written down: this conversation is over.";
 
 /**
- * Core writes down what they said since the last answer noted: one call at
- * a time, as core asks, and once more when they said more meanwhile.
+ * What the agent wrote down with its `note` tool, kept as far as it holds
+ * (notes.ts `checkedNotes`): checked against this conversation as the
+ * page heard it. Answers what the agent is told back.
  */
-const noteLive = async (): Promise<void> => {
-  liveNoteOwed = true;
-  if (liveNoting !== null) {
-    await liveNoting;
-    return;
-  }
-  // oxlint-disable-next-line no-use-before-define -- the run below
-  liveNoting = notingLive();
-  try {
-    await liveNoting;
-  } finally {
-    liveNoting = null;
-  }
-};
-
-/**
- * One answer written down, while one is owed: null once nothing more can
- * be. One that core couldn't write down stays owed (`notesBehind`):
- * `liveNoted` stands where it was, so the next request covers it.
- */
-const noteOnce = async (waited: number): Promise<number | null> => {
-  liveNoteOwed = false;
-  const pass = livePass;
-  const told = words;
-  const standing = told === null ? null : standingOf(told);
-  if (pass === null || standing === null) {
-    return null;
-  }
-  const noted = liveNoted;
-  const said = liveSaid?.() ?? [];
-  const answered = await answerVoice({
-    action: "answer",
-    ...standing,
-    pass,
+const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
+  const before = progressNow();
+  const { turn, dropped } = checkedNotes(
     noted,
-    // Only a new session is told what came before.
-    before: [],
     said,
-  });
-  if (isRefused(answered)) {
-    notesBehind = true;
-    return null;
+    before.facts.filter(({ out }) => out !== true).map(({ id }) => id),
+    before.phase
+  );
+  update((progress) =>
+    afterTurn(
+      progress,
+      { ...turn, wants: progress.wants },
+      { answered: lastAnswer(), kind: kindNow() }
+    )
+  );
+  const had = new Set(before.facts.map(({ id }) => id));
+  const added = progressNow().facts.filter(({ id }) => !had.has(id));
+  if (added.length > 0 && on) {
+    wroteDown();
   }
-  notesBehind = false;
-  if (answered.noted === noted && waited < liveNoteTries) {
-    // Their answer isn't heard here yet: a moment later.
-    liveNoteOwed = true;
-    await pause(liveNoteWaitMs);
-    return waited + 1;
-  }
-  tookLive(answered);
-  return 0;
+  return toldBack(added, turn.changes.length, dropped);
 };
-
-/** Answers written down one after another, as long as one is owed. */
-const notingLive = async (waited = 0): Promise<void> => {
-  if (!liveNoteOwed) {
-    return;
-  }
-  const next = await noteOnce(waited);
-  if (next !== null) {
-    await notingLive(next);
-  }
-};
-
-/** How long after each try what was said is asked to be written down once more, in ms. */
-const noteAgainMs = [800, 2000];
-
-/**
- * Whether everything said in the conversation is written down. What
- * wasn't is asked for again, a moment apart: before the end and a new
- * conversation, neither of which may miss it.
- */
-const written = async (): Promise<boolean> => {
-  for (const wait of noteAgainMs) {
-    if (!notesBehind) {
-      return true;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- backing off between tries
-    await pause(wait);
-    // oxlint-disable-next-line no-await-in-loop -- one try at a time
-    await noteLive();
-  }
-  return !notesBehind;
-};
-
 /** Their words over the box: every stretch of theirs still being heard. */
 const liveWords = (): string => [...liveHeard.values()].join(" ").trim();
 
@@ -780,9 +644,6 @@ const keepResting = (): void => {
     update((progress) =>
       withSpoken(progress, { from: "person", text: sentence, at: Date.now() })
     );
-  }
-  if (resting.length > 0) {
-    void noteLive();
   }
 };
 
@@ -969,12 +830,8 @@ const livePart = (part: InterviewPhase): void => {
   update((progress) => steered(progress, { phase: part, wants: "answer" }));
 };
 
-/**
- * The session is left: what they said last is written down first, unless
- * `quick`, as when the page is left; then it is closed. What couldn't be
- * written down stays owed, with the pass and what was heard (`written`).
- */
-const left = async (quick: boolean): Promise<void> => {
+/** The session is left, and closed. */
+const left = async (): Promise<void> => {
   const session = live;
   liveEar?.close();
   liveEar = null;
@@ -1015,21 +872,7 @@ const left = async (quick: boolean): Promise<void> => {
   if (toldTimeUp) {
     sumUpOnJoin = true;
   }
-  if (session === null) {
-    return;
-  }
-  const pass = livePass;
-  if (quick) {
-    notesBehind = false;
-  } else {
-    await noteLive();
-  }
-  // Not when another conversation was opened meanwhile: the pass is that one's then.
-  if (livePass === pass && !notesBehind) {
-    livePass = null;
-    liveSaid = null;
-  }
-  await session.close();
+  await session?.close();
 };
 
 /** The conversation ended as it wasn't the person the link is for; kept for this page only. */
@@ -1078,21 +921,16 @@ export const useStoppedForNow = (): boolean =>
     () => false
   );
 /**
- * Paused with something written down, they say they are done: what was said is written down, then
- * it is agreed as it stands, as when he hangs up after his summary. A way out when he said goodbye
- * but the page couldn't tell it was the end. False when it couldn't be written down yet.
+ * Paused with something written down, they say they are done: it is agreed as it stands, as when
+ * he hangs up after his summary. A way out when he said goodbye but the page couldn't tell it was
+ * the end.
  */
-export const doneNow = async (): Promise<boolean> => {
+export const doneNow = async (): Promise<void> => {
   await leaving;
-  // What was said, written down first.
-  if (!(await written())) {
-    return false;
-  }
   toldTimeUp = false;
   sumUpOnJoin = false;
   update(approved);
   approveWhenKept();
-  return true;
 };
 
 /**
@@ -1109,43 +947,21 @@ export const carryOnAfterStop = (): void => {
 };
 
 /** Leaves the session (`left`), and has whoever opens the next one wait until it is left. */
-const leaveLive = async ({ quick = false } = {}): Promise<void> => {
-  leaving = left(quick);
+const leaveLive = async (): Promise<void> => {
+  leaving = left();
   await leaving;
-};
-
-/** What they said couldn't be written down: said in the bar at the top, with `again` to try once more. */
-const notWritten = (again: () => void): void => {
-  show("idle", { sign: null });
-  if (words !== null) {
-    stuck(words.notNoted, again);
-  }
 };
 
 /**
  * The agent summed up what they said, heard whether it is right and said
- * goodbye, then hung up: the session is left, what was said written down,
- * and it is agreed as it stands. No second summary is read back here.
+ * goodbye, then hung up: the session is left, and it is agreed as it
+ * stands. No second summary is read back here.
  */
 const toEnd = async (): Promise<void> => {
   const count = liveCount;
   show("thinking");
   await leaveLive();
-  // oxlint-disable-next-line no-use-before-define -- the rest of it, also when tried again
-  await endWritten(count + 1);
-};
-
-/** The end, once what was said is written down: nothing is agreed to that misses an answer. */
-const endWritten = async (count: number): Promise<void> => {
-  const done = await written();
-  if (!on || liveCount !== count) {
-    return;
-  }
-  if (!done) {
-    notWritten(() => {
-      show("thinking");
-      void endWritten(count);
-    });
+  if (!on || liveCount !== count + 1) {
     return;
   }
   rest();
@@ -1322,7 +1138,7 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     ended: () => {
       if (mine() && words !== null) {
-        // It dropped: what was said is kept and written down, and they are told, with a way to go
+        // It dropped: what was said is kept, and they are told, with a way to go
         // on; it opens again by itself once the connection is back.
         void leaveLive();
         notOpened(navigator.onLine ? words.dropped : words.offline, true);
@@ -1332,7 +1148,7 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     notThem: () => {
       if (mine()) {
         // Not the person the link is for: it ends here, said on a screen of its own (page.tsx).
-        void leaveLive({ quick: true });
+        void leaveLive();
         // What whoever it was said here is taken out, and kept so: none of it is the person's.
         const from = sessionFrom;
         update((progress) => withoutStranger(progress, from));
@@ -1358,15 +1174,18 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     finished: () => {
       if (mine()) {
-        // He summed it up, they agreed and he said goodbye: what was said is written down, and that is the end.
+        // He summed it up, they agreed and he said goodbye: that is the end.
         void toEnd();
       }
     },
+    // He writes down what was just said: checked against this conversation as heard, and kept.
+    note: (noted) =>
+      mine() && live !== null ? notedLive(noted, live.said()) : notNoted,
     failed: () => {
       if (mine() && words !== null) {
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
         // typed, it is said as one that could not start.
-        void leaveLive({ quick: true });
+        void leaveLive();
         if (liveTextOnly) {
           notOpened(words.notStarted, true);
         } else {
@@ -1384,17 +1203,11 @@ const joinedLive = (joined: Live, count: number): void => {
   // Open: the clock goes on from here, what went before it isn't interview time.
   unheld();
   set({ joined: true });
-  livePass = joined.pass;
-  liveSaid = joined.said;
-  liveNoted = 0;
   // What they typed while there was none goes to him now, as their turn.
   for (const text of unsent) {
     joined.type(text);
   }
-  if (unsent.length > 0) {
-    unsent = [];
-    void noteLive();
-  }
+  unsent = [];
   if (joined.textOnly) {
     return;
   }
@@ -1466,16 +1279,9 @@ const converse = async (): Promise<void> => {
   // failures, 2026-11-28).
   heldSince ??= Date.now();
   const count = liveCount;
-  // The one before is left first, and what was said in it written down: a new one's notes start at its own answers.
+  // The one before is left first.
   await leaving;
-  const done = await written();
   if (!on || liveCount !== count) {
-    return;
-  }
-  if (!done) {
-    notWritten(() => {
-      void converse();
-    });
     return;
   }
   if (progressNow().mode === "talk" && !(await reachMic())) {
@@ -1513,8 +1319,8 @@ const converse = async (): Promise<void> => {
     },
     handlersFor(count),
     liveTextOnly,
-    // Back after a pause or a reload: no new hello, just whether they're ready to go on.
-    openingFor(told, before.length > 0, minutesAt(now, Date.now()))
+    // Where it stands: back after a pause or a reload, why, and the question that was open.
+    openingNoteFor(told, before.length > 0, minutesAt(now, Date.now()))
   );
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
@@ -1589,7 +1395,6 @@ export const sendTyped = (text: string): void => {
     return;
   }
   live.type(typed);
-  void noteLive();
 };
 
 /** They agree with the summary he gave: their yes goes to him, as said. */
@@ -1719,15 +1524,14 @@ export const startLoop = (): void => {
 };
 
 /**
- * The conversation is left, and what was said in it written down, unless
- * the copy kept elsewhere took this one's place: then nothing of this one
- * is owed any more either.
+ * The conversation is left. Unless `keep`, as when the copy kept elsewhere
+ * took this one's place, nothing of this one is owed any more either.
  */
 export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   stopRejoining?.();
   unwatchConnection?.();
   on = false;
-  void leaveLive({ quick: !keep });
+  void leaveLive();
   if (!keep) {
     unsent = [];
     early = [];

@@ -21,11 +21,12 @@ import { stillOpen } from "./still-open.ts";
 import type { Took, TurnContext } from "./store.ts";
 
 // What Stephen is told about an interview, and what he writes down from
-// it. Every interview is one live conversation with Grasp's ElevenLabs
-// agent (voice.ts), which says his lines; after each answer core's notes'
-// model, Mistral's on Grasp's own key (src/platform-ai.ts) whatever
-// provider the organization connected, writes down what was said, as
-// checked JSON, from the brief made here. Ported from the prototype
+// it, in a turn of the Stephen Lab's (lab-turn.ts): a notes' model,
+// Mistral's on Grasp's own key (src/platform-ai.ts), writes down what was
+// said, as checked JSON, from the brief made here. An interview itself is
+// one live conversation with Grasp's ElevenLabs agent (voice.ts), which
+// writes down what was said itself, through a tool the page checks: none
+// of this runs for it but `companyOf`. Ported from the prototype
 // (grasplabs/prototype, packages/grasp: worker/interview.ts).
 //
 // What it must not do, from the threat model (GRA-307), and what stops it:
@@ -41,8 +42,8 @@ import type { Took, TurnContext } from "./store.ts";
 // - Write down what wasn't said: a fact whose words weren't said is left
 //   out (`checkedTurn`), and counted in the log, never with its words.
 //
-// The Stephen Lab still holds turns of its own from the same brief, his
-// line written by a model (lab-turn.ts): a local stack's alone.
+// The brief and the notes' model (`briefOf`, `write`, `notesTokens`) are the
+// lab's alone now, a local stack's, and go with it.
 
 /** What the gateway is told every call of an interview is for. */
 const purpose = "onboarding.interview";
@@ -52,8 +53,7 @@ const notesTokens = 4000;
 
 /**
  * What Stephen is told a brief from: the conversation, what he wrote down
- * and what just happened. The notes step fills it from a live
- * conversation (voice.ts), the lab's turns from fixed input (lab-turn.ts).
+ * and what just happened, as the lab's turns fill it (lab-turn.ts).
  */
 export type TurnAsked = InterviewTurnRequest;
 
@@ -163,9 +163,7 @@ const situationOf = (
 
 /**
  * What Stephen is told: where the interview stands (`situationOf`), the
- * conversation, and what just happened. The conversation comes from the
- * page, as it heard a live conversation with the agent (voice.ts), or
- * from the lab (lab-turn.ts).
+ * conversation, and what just happened, as the lab holds it (lab-turn.ts).
  */
 export const briefOf = (
   turn: TurnAsked,
@@ -244,9 +242,8 @@ export interface Writing {
 }
 
 /**
- * Asks the notes' model what to write down from what was just said: after
- * each answer of a live conversation (voice.ts), and in a turn of the
- * lab's (lab-turn.ts).
+ * Asks the notes' model what to write down from what was just said, in a
+ * turn of the lab's (lab-turn.ts).
  */
 export const write = async (
   { env, system, brief, signal, count }: Writing,

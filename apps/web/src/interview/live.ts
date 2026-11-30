@@ -27,9 +27,12 @@ import type { Refused } from "./api.ts";
 // override in its dashboard, or ElevenLabs refuses the conversation.
 //
 // The page starts the conversation with the token core asked for on
-// Grasp's key, and tells the agent who it talks with as context: its
-// prompt and first line are its own. What was said core can't read there:
-// the page sends it with each answer (`said`).
+// Grasp's key, and tells the agent what is known of who it talks with as
+// context: its prompt and first line are its own, and it takes no dynamic
+// variables, which a page could fill with anything. The agent writes down
+// what was said itself, as it talks, through the page's `note` tool
+// (`noteFunction`): the page checks each fact against what it heard
+// (loop.ts) and keeps it.
 //
 // Nothing said leaves the page but to ElevenLabs and core. The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
@@ -58,6 +61,12 @@ export interface LiveHandlers {
   doing: (doing: LiveDoing) => void;
   /** Stephen goes to another part of the interview (`partFunction`). */
   part: (part: InterviewPhase) => void;
+  /**
+   * Stephen writes down what was just said (`noteFunction`), with what the
+   * agent sent, unchecked: what is kept of it is checked against what the
+   * page heard. Answers what the agent is told back.
+   */
+  note: (noted: unknown) => string;
   /** It ended without the page closing it: dropped, or it broke off. */
   ended: () => void;
   /** Stephen ended it himself after his summary and goodbye: the interview is through. */
@@ -88,11 +97,11 @@ export interface LiveHandlers {
 
 /** A conversation the page is in. */
 export interface Live {
-  /** What core is sent back with each answer and the close. */
+  /** What core is sent back with the close. */
   pass: string;
   /** Held without sound: they type, and his answers come as text. */
   textOnly: boolean;
-  /** The conversation as the page heard it, for core to write down from. */
+  /** The conversation as the page heard it: what his notes are checked against. */
   said: () => VoiceLine[];
   /** Hands what they typed to Stephen in the conversation, as their turn. */
   type: (text: string) => void;
@@ -129,6 +138,14 @@ const firstLineMs = 10_000;
 /** What a client tool answers ElevenLabs: that the page took it. */
 const tookIt = "ok";
 
+/**
+ * The agent's client tool for writing down what was just said, as it
+ * talks: the facts and the changes to facts from before, in the shape the
+ * notes are checked in (@grasp-os/shared/interview-turn `notesSchema`). Set
+ * on the agent in its dashboard with the definition the pull request that
+ * added it gives, which expects a response: what the page kept.
+ */
+export const noteFunction = "note";
 /**
  * The agent's client tool for whoever isn't the person the link is for:
  * it calls it, says it can't go on with them, and ends the call.
@@ -257,27 +274,18 @@ export const warmAgent = (): void => {
 /**
  * Joins the conversation core opened with the agent, started by `start`;
  * null when it can't be. With `textOnly`, without sound: they type.
+ * `standing` is told to it after core's context: what the page knows of
+ * where the interview stands, as it opens.
  */
-/**
- * How the page opens the agent's conversation: its dynamic variables (his
- * `{{opening}}`, their name), and a note told after the conversation
- * before, on a resume.
- */
-export interface AgentOpening {
-  variables: Record<string, string>;
-  note: string | null;
-}
-const noOpening: AgentOpening = { variables: {}, note: null };
-
 export const joinAgent = async (
   join: VoiceSessionJoin,
   on: LiveHandlers,
   textOnly: boolean,
   start?: StartAgent,
-  opening: AgentOpening = noOpening
+  standing: string | null = null
 ): Promise<Live | null> => {
   let closed = false;
-  /** The conversation as heard here: what core writes down from. */
+  /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
   let theirs = 0;
@@ -388,13 +396,14 @@ export const joinAgent = async (
           }),
       // Without sound the SDK asks for no microphone, and the agent sends text alone.
       textOnly,
-      // The agent's own prompt stands; its first line too, but on a resume. Who they are comes as context.
+      // The agent's own prompt and first line stand: no overrides, no dynamic variables. What is
+      // known of them comes as context.
       stripAudioTags: true,
-      // Not overrides, which the agent refuses: slots its own first line ({{opening}}) and prompt
-      // leave open, each with its placeholder there. What core knows, then what the page knows.
-      dynamicVariables: { ...join.variables, ...opening.variables },
       clientTools: {
-        // He goes to another part: the page follows; the notes hear of it from the page.
+        // He writes down what was just said: the page checks it against what it heard, and keeps it.
+        [noteFunction]: (parameters: unknown) =>
+          closed ? tookIt : on.note(parameters),
+        // He goes to another part: the page follows.
         [partFunction]: (parameters: unknown) => {
           const part =
             typeof parameters === "object" &&
@@ -660,8 +669,8 @@ export const joinAgent = async (
       void close();
       endAs(ending ?? "notThem");
     };
-    // Who they are, and where they left off: the agent's own prompt does the rest.
-    const context = [join.context, opening.note ?? ""]
+    // What is known of them, and where they left off: the agent's own prompt does the rest.
+    const context = [join.context, standing ?? ""]
       .filter((part) => part !== "")
       .join("\n\n");
     if (context !== "") {
@@ -750,7 +759,7 @@ export const joinLive = async (
   request: Omit<Extract<InterviewVoiceRequest, { action: "open" }>, "textOnly">,
   on: LiveHandlers,
   textOnly: boolean,
-  opening: AgentOpening = noOpening
+  standing: string | null = null
 ): Promise<Live | Refused | null> => {
   // Spoken it needs WebRTC; typed, only a WebSocket, which every browser has.
   if (!textOnly && typeof RTCPeerConnection === "undefined") {
@@ -773,7 +782,7 @@ export const joinLive = async (
       // Core holds nothing open for it: nothing is lost.
     }
   };
-  const live = await joinAgent(opened, on, textOnly, undefined, opening);
+  const live = await joinAgent(opened, on, textOnly, undefined, standing);
   if (live === null) {
     await tellClosed();
     return null;

@@ -740,7 +740,7 @@ describe("AI providers in connect", () => {
       });
     });
 
-    it("asks for a conversation token of Grasp's ElevenLabs agent, or a typed conversation's signed address, or reads how it is set up, with Grasp's key alone, by GET, at their one path each", async () => {
+    it("asks for a conversation token of Grasp's ElevenLabs agent, or a typed conversation's signed address, or reads how it is set up or how long one conversation ran, with Grasp's key alone, by GET, at their one path each", async () => {
       const elevenKey = "test-platform-elevenlabs-key-0001";
       const withKey = connect({ ELEVENLABS_API_KEY: elevenKey });
       const host = "api.eu.residency.elevenlabs.io";
@@ -757,6 +757,7 @@ describe("AI providers in connect", () => {
           ...scope,
         });
       const agent = "agent_4601m8c6sznzezb9dms6fm6jp5vm";
+      const talk = "conv_01jx8k2m3n4p5q6r7s8t9v0w1x";
 
       const outcomes = {
         token: refusalOf(
@@ -765,8 +766,16 @@ describe("AI providers in connect", () => {
             await grant()
           )
         ),
-        // A typed conversation's signed address, with the same one query and nothing more.
+        // A typed conversation's signed address, with its conversation's ID, and nothing more.
         signed: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(
+              `${signedUrl}?agent_id=${agent}&include_conversation_id=true`
+            ),
+            await grant()
+          )
+        ),
+        signedNoId: refusalOf(
           await withKey.modelFetch(
             toElevenLabs(`${signedUrl}?agent_id=${agent}`),
             await grant()
@@ -775,9 +784,51 @@ describe("AI providers in connect", () => {
         signedMore: refusalOf(
           await withKey.modelFetch(
             toElevenLabs(
-              `${signedUrl}?agent_id=${agent}&include_conversation_id=true`
+              `${signedUrl}?agent_id=${agent}&include_conversation_id=true&x=1`
             ),
             await grant()
+          )
+        ),
+        // One conversation, once it ended: at its one path with no query, nothing below it, no list.
+        conversation: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(`https://${host}/v1/convai/conversations/${talk}`),
+            await grant()
+          )
+        ),
+        conversationQuery: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(`https://${host}/v1/convai/conversations/${talk}?x=1`),
+            await grant()
+          )
+        ),
+        conversationAudio: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(
+              `https://${host}/v1/convai/conversations/${talk}/audio`
+            ),
+            await grant()
+          )
+        ),
+        conversations: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(`https://${host}/v1/convai/conversations`),
+            await grant()
+          )
+        ),
+        conversationDeleted: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(
+              `https://${host}/v1/convai/conversations/${talk}`,
+              "DELETE"
+            ),
+            await grant()
+          )
+        ),
+        conversationOrganization: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(`https://${host}/v1/convai/conversations/${talk}`),
+            await grant({ credential: "organization" })
           )
         ),
         // Only the agent's ID: nothing more, nothing else.
@@ -863,7 +914,14 @@ describe("AI providers in connect", () => {
         outcomes: {
           token: "sent",
           signed: "sent",
+          signedNoId: "endpoint",
           signedMore: "endpoint",
+          conversation: "sent",
+          conversationQuery: "endpoint",
+          conversationAudio: "endpoint",
+          conversations: "endpoint",
+          conversationDeleted: "method",
+          conversationOrganization: "no_credential",
           noAgent: "endpoint",
           more: "endpoint",
           notAnAgent: "endpoint",
@@ -885,7 +943,13 @@ describe("AI providers in connect", () => {
           {
             method: "GET",
             host,
-            path: `/v1/convai/conversation/get-signed-url?agent_id=${agent}`,
+            path: `/v1/convai/conversation/get-signed-url?agent_id=${agent}&include_conversation_id=true`,
+            key: elevenKey,
+          },
+          {
+            method: "GET",
+            host,
+            path: `/v1/convai/conversations/${talk}`,
             key: elevenKey,
           },
           {

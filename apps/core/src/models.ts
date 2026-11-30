@@ -21,6 +21,8 @@ import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   agentConfigPath,
+  agentConversationPath,
+  agentSignedUrlQuery,
   agentTokenQuery,
   aiProviderIdSchema,
   aiProviders,
@@ -3688,6 +3690,97 @@ const agentVoice = async (
   }
 };
 
+/** What core reads of a conversation that ended (`agentConversation`): nothing it said. */
+const agentConversationSchema = z.object({
+  agent_id: z.string(),
+  status: z.string(),
+  metadata: z.object({ call_duration_secs: z.number().min(0) }),
+});
+
+/** How a conversation with one of Grasp's own voice agents stands, as its provider says. */
+export interface AgentConversation {
+  /** The agent that held it. */
+  agent: string;
+  /** `initiated`, `in-progress`, `processing`, `done` or `failed`, as ElevenLabs names them. */
+  status: string;
+  /** How long it ran, in seconds. */
+  seconds: number;
+}
+
+/**
+ * How one conversation with one of Grasp's own voice agents stands, read
+ * from its provider through connect with Grasp's key, by the ID it was
+ * opened with: no model is called and nothing is said. What the provider
+ * answers holds the conversation's transcript too; only whose agent held
+ * it, whether it is over and how long it ran are read, and nothing of it
+ * is kept or logged. Undefined when it can't be read.
+ */
+const agentConversation = async (
+  env: Env,
+  model: string,
+  conversation: string
+): Promise<AgentConversation | undefined> => {
+  const ref = parseAgentRef(model);
+  const path = `/v1/convai/conversations/${conversation}`;
+  if (ref === undefined || !agentConversationPath.test(path)) {
+    return undefined;
+  }
+  const target = platformTargetOf(env, await routesOrFailed(env), ref.provider);
+  if (typeof target === "string") {
+    return undefined;
+  }
+  try {
+    const answered = await connectRequest(
+      env,
+      target,
+      path,
+      { method: "GET", headers: { accept: "application/json" } },
+      {
+        providerRequest: crypto.randomUUID(),
+        endsAt: Date.now() + agentTokenRequestMs,
+      }
+    );
+    const read = agentConversationSchema.safeParse(
+      answered.ok ? await answered.json() : null
+    );
+    if (!answered.ok) {
+      await answered.body?.cancel();
+    }
+    if (!read.success) {
+      log.warn("model.agent_conversation_unread", { status: answered.status });
+      return undefined;
+    }
+    return {
+      agent: read.data.agent_id,
+      status: read.data.status,
+      seconds: read.data.metadata.call_duration_secs,
+    };
+  } catch (error) {
+    log.warn("model.agent_conversation_unread", errorFields(error));
+    return undefined;
+  }
+};
+
+/**
+ * Where a conversation with `ref` is asked at its provider, and with what
+ * query: a token, or for a typed one (`textOnly`) a signed address, which
+ * comes with its conversation's ID, as a token does by itself: what the
+ * conversation is read by once it ended (`agentConversation`). None when
+ * the provider has no agents.
+ */
+const conversationAsked = (
+  ref: AgentRef,
+  { textOnly }: Pick<ConversingSession, "textOnly">
+): { tokens: string; query: string } | undefined => {
+  const spec = aiProviders[ref.provider];
+  const tokens = textOnly ? spec.agentSignedUrls : spec.agentTokens;
+  const query = `?agent_id=${encodeURIComponent(ref.id)}${textOnly ? "&include_conversation_id=true" : ""}`;
+  return tokens !== undefined &&
+    (textOnly ? agentSignedUrlQuery : agentTokenQuery).test(query)
+    ? { tokens, query }
+    : undefined;
+};
+
 /**
  * Opens a conversation with one of Grasp's own voice agents through the
  * gateway: asks its provider for a conversation token with Grasp's key,
@@ -3706,17 +3799,11 @@ const openConversation = async (
 ): Promise<Response> => {
   const call = parseCall(conversingSchema, fields);
   const ref = parseAgentRef(call.model);
-  const spec = ref === undefined ? undefined : aiProviders[ref.provider];
-  const tokens = call.textOnly ? spec?.agentSignedUrls : spec?.agentTokens;
-  const query =
-    ref === undefined ? "" : `?agent_id=${encodeURIComponent(ref.id)}`;
-  if (
-    ref === undefined ||
-    tokens === undefined ||
-    !agentTokenQuery.test(query)
-  ) {
+  const asked = ref === undefined ? undefined : conversationAsked(ref, call);
+  if (ref === undefined || asked === undefined) {
     return await refuse(env, call, { code: "model.not_allowed" });
   }
+  const { tokens, query } = asked;
   try {
     createAuditEvent(conversingEntry(call, ref, largestConversed), "core");
   } catch {
@@ -3990,4 +4077,13 @@ export const models = (env: Env) => ({
    */
   agentVoice: async (model: string): Promise<string | undefined> =>
     await agentVoice(env, model),
+  /**
+   * How a conversation with one of Grasp's own voice agents stands
+   * (`agentConversation`), by its ID; undefined when it can't be read.
+   */
+  agentConversation: async (
+    model: string,
+    conversation: string
+  ): Promise<AgentConversation | undefined> =>
+    await agentConversation(env, model, conversation),
 });

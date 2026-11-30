@@ -7,7 +7,6 @@ import {
   interviewPhases,
   interviewSecretSchema,
 } from "./interview-links.ts";
-import type { StephenTurn } from "./interview-turn.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
@@ -17,9 +16,9 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 // the conversation with what core answers, through ElevenLabs's own SDK,
 // and its audio goes between the browser and ElevenLabs. Someone who can't
 // or won't talk types to the same agent, in a conversation without sound.
-// After each answer the page asks core to write down what was said, with
-// the conversation as it heard it, and core answers the facts. What they
-// put right in the read-back afterwards is written down the same way.
+// The agent writes down what was said itself, as it talks, through a tool
+// the page holds (`note`, the web app's interview/live.ts): the page checks
+// each fact against what it heard and keeps it. Core writes nothing down.
 
 export const interviewVoicePath = "/api/interview/voice";
 
@@ -27,14 +26,14 @@ export const interviewVoicePath = "/api/interview/voice";
 export const interviewVoiceMaxBytes = 768 * 1024;
 
 /**
- * The name of the one function Stephen calls in a conversation, as a
- * client tool of the agent's: the part of the interview he moves to
- * (`interviewPhases`), so the page and the notes know where it stands.
- * The page answers it, and sends the part with each answer.
+ * The name of a function Stephen calls in a conversation, as a client
+ * tool of the agent's: the part of the interview he moves to
+ * (`interviewPhases`), so the page knows where it stands. The page
+ * answers it.
  */
 export const partFunction = "part";
 
-/** Where the interview stands, as the page holds it: what it sends each time. */
+/** Where the interview stands, as the page holds it: what it opens a conversation with. */
 const standing = {
   secret: interviewSecretSchema,
   locale: interviewLocaleSchema,
@@ -78,35 +77,10 @@ export const interviewVoiceRequestSchema = z.discriminatedUnion("action", [
     textOnly: z.boolean().default(false),
   }),
   /**
-   * Write down what was said since `noted` of their answers: once one more
-   * of theirs was heard. One at a time: the page sends the next once this
-   * one answered, with the `noted` it answered, or the same answers are
-   * written down twice.
-   */
-  z.strictObject({
-    action: z.literal("answer"),
-    ...standing,
-    /** The conversation's pass: only an answer of a conversation core opened is written down. */
-    pass: voicePassSchema,
-    /**
-     * How many of their answers in this conversation were written down
-     * already: 0 for each one opened, a resume's too, whatever came before.
-     */
-    noted: z.int().min(0).max(interviewLimits.lines),
-    /**
-     * This conversation as the page heard it, as core doesn't read it at
-     * ElevenLabs: their words as the agent heard them, and his as he said
-     * them. A line they typed says so (`typed`): what is written down from
-     * it must quote it as it stands.
-     */
-    said: z
-      .array(interviewLineSchema.pick({ from: true, text: true, typed: true }))
-      .max(interviewLimits.lines),
-  }),
-  /**
    * The page left the conversation, which it ended at ElevenLabs itself:
-   * it is over, paused, or they withdrew. Taken on the pass
-   * alone, whatever the link's state.
+   * it is over, paused, or they withdrew. Taken on the pass alone,
+   * whatever the link's state. Core asks ElevenLabs how long it ran; the
+   * close itself says nothing of that.
    */
   z.strictObject({
     action: z.literal("close"),
@@ -144,19 +118,14 @@ export interface VoiceJoining {
    */
   location: "eu-residency" | "us";
   /**
-   * Who the agent talks with, the language they chose and, on a resume,
-   * what was said before: told to it as context as the conversation
-   * begins. Its prompt and first line are its own.
+   * What is known of who the agent talks with, the language they chose,
+   * what was written down so far and, on a resume, what was said before:
+   * told to it as context as the conversation begins, never as an
+   * instruction. Its prompt and first line are its own: it takes no
+   * dynamic variables.
    */
   context: string;
-  /**
-   * The agent's dynamic variables core knows (its prompt's `{{company}}`,
-   * `{{team_phrase}}`, `{{interview_kind_phrase}}`, `{{work_phrase}}`,
-   * `{{language}}`): the page adds the ones it knows (`{{opening}}`,
-   * `{{first_name}}`, `{{minutes_used}}`).
-   */
-  variables: Record<string, string>;
-  /** What the page sends back with each answer and the close. */
+  /** What the page sends back with the close. */
   pass: string;
 }
 
@@ -166,17 +135,4 @@ export interface VoiceLine {
   text: string;
   /** They typed it. */
   typed?: true;
-}
-
-/** What core answers after an answer. */
-export interface VoiceAnswered {
-  /** How many of their answers are written down now; the same as sent when no new one was heard yet. */
-  noted: number;
-  /**
-   * What was written down from it, checked against what was said; null when
-   * nothing new was said. Its facts have no ID yet: the page gives each one
-   * as it keeps them. A request sent again with the same `noted` writes
-   * the same facts again: the page sends each once.
-   */
-  turn: Pick<StephenTurn, "facts" | "changes" | "phase"> | null;
 }

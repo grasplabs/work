@@ -601,7 +601,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.kickoff": { company: "the kickoff, as staff brought it in" },
   "onboarding.voice_use": { kept: "today's voice seconds, gone tomorrow" },
   "onboarding.voice_holds": {
-    kept: "today's open conversation's seconds, gone tomorrow",
+    kept: "nothing: no longer written (voice_conversations)",
+  },
+  "onboarding.voice_conversations": {
+    kept: "today's conversations' seconds and ElevenLabs IDs, gone tomorrow",
   },
   "onboarding.audit_outbox": {
     kept: "audit events on their way to the log (D2)",

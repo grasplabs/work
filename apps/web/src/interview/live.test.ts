@@ -12,6 +12,7 @@ import {
 import {
   asksToType,
   joinAgent,
+  noteFunction,
   notThemFunction,
   stopFunction,
   typeFunction,
@@ -25,7 +26,9 @@ import type { LiveHandlers, LiveSegment, StartAgent } from "./live.ts";
 // and what our ear heard that the agent never took up goes again. The
 // agent hanging up after his goodbye ends the interview; a drop does not.
 // Without sound, the conversation is started as text only, what they type
-// goes to him marked as typed, and nothing is muted or hushed.
+// goes to him marked as typed, and nothing is muted or hushed. What the
+// agent writes down with its `note` tool goes to the loop as it sent it,
+// and its answer back to the agent.
 
 type Options = Parameters<StartAgent>[0];
 
@@ -70,6 +73,7 @@ const joined = async (textOnly = false) => {
   const segments: LiveSegment[] = [];
   const ends: string[] = [];
   const poses: string[] = [];
+  const notes: unknown[] = [];
   const on: LiveHandlers = {
     segment: (segment) => {
       segments.push(segment);
@@ -79,6 +83,10 @@ const joined = async (textOnly = false) => {
     },
     part: () => {
       // No parts here.
+    },
+    note: (noted) => {
+      notes.push(noted);
+      return "Written down: [f1] step: You check it.";
     },
     ended: () => {
       ends.push("ended");
@@ -108,7 +116,6 @@ const joined = async (textOnly = false) => {
         : { conversationToken: "token" }),
       location: "eu-residency",
       context: "You are talking with Tim.",
-      variables: { company: "Acme" },
       pass: "pass",
     },
     on,
@@ -119,7 +126,7 @@ const joined = async (textOnly = false) => {
   if (live === null || options === null) {
     throw new Error("not joined");
   }
-  return { live, options, started, segments, ends, poses };
+  return { live, options, started, segments, ends, poses, notes };
 };
 
 /** A line of the conversation, as the SDK tells one. */
@@ -152,13 +159,27 @@ describe("the live interview with the ElevenLabs agent", () => {
     vi.useRealTimers();
   });
 
-  it("sends no overrides, and tells the agent who it talks with, once, as it starts", async () => {
+  it("sends no overrides nor dynamic variables, and tells the agent who it talks with, once, as it starts", async () => {
     const { options, started } = await joined();
     expect(options.overrides).toBeUndefined();
-    // What core knows of who they are fills the agent's own placeholders.
-    expect(options.dynamicVariables).toStrictEqual({ company: "Acme" });
+    // Anything the page fills in there is the page's to change: what is known of them is context.
+    expect(options.dynamicVariables).toBeUndefined();
     expect(options.stripAudioTags).toBeTruthy();
     expect(started.updates).toStrictEqual(["You are talking with Tim."]);
+  });
+
+  it("hands what the agent writes down to the loop as it sent it, answers the agent what the loop kept, and takes none once it is closed", async () => {
+    const { live, options, notes } = await joined();
+    const note = options.clientTools?.[noteFunction];
+    const noted = { facts: [{ tag: "step" }], changes: "not a list" };
+    const answered = await note?.(noted);
+    await live.close();
+    const late = await note?.({ facts: [] });
+    expect({ answered, late, notes }).toStrictEqual({
+      answered: "Written down: [f1] step: You check it.",
+      late: "ok",
+      notes: [noted],
+    });
   });
 
   it("never shows our own ear's words: only the agent's, which are the ones kept", async () => {

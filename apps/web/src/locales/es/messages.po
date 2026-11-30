@@ -7828,14 +7828,6 @@ msgstr "Primer día"
 msgid "First run {when}"
 msgstr "Primera ejecución: {when}"
 
-#: src/interview/words.ts
-msgid "First what your team handles overall, then who takes care of what. {name}, in a few words, what does your team do?"
-msgstr "Primero lo que hace tu equipo en general, luego quién se encarga de qué. {name}, en pocas palabras, ¿qué hace tu equipo?"
-
-#: src/interview/words.ts
-msgid "First your work as a whole, then we zoom in on one part of it. {name}, in a sentence or two, what do you do here?"
-msgstr "Primero tu trabajo en general, luego entramos en detalle en una parte. {name}, en una o dos frases, ¿a qué te dedicas aquí?"
-
 #: src/interview/guide.tsx
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Primero te enseño muy rápido cómo funciona todo. Puedes hablarme con total naturalidad, como lo harías con un compañero."
@@ -17362,10 +17354,6 @@ msgstr "Atención al cliente"
 msgid "Sure—paste your key and I’ll check that it works."
 msgstr "Perfecto, pega tu clave y comprobaré que funciona."
 
-#: src/interview/words.ts
-msgid "Sure, let’s go on in English."
-msgstr "Claro, sigamos en español."
-
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendido"
@@ -20333,14 +20321,6 @@ msgstr "Resumen semanal"
 msgid "Weekly reporter"
 msgstr "Reportero semanal"
 
-#: src/interview/words.ts
-msgid "Welcome back. {question}"
-msgstr "Hola de nuevo. {question}"
-
-#: src/interview/words.ts
-msgid "Welcome back. Ready to continue?"
-msgstr "Hola de nuevo. ¿Seguimos?"
-
 #: src/activity/audit-words.ts
 msgid "Went back to an earlier version"
 msgstr "Volvió a una versión anterior"
@@ -20828,10 +20808,6 @@ msgstr "Lo que elegiste"
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Lo que recibes cada vez"
-
-#: src/interview/words.ts
-msgid "What you said could not be written down yet. It is kept. Try again in a moment."
-msgstr "Lo que has dicho aún no se ha podido anotar. Está guardado. Vuelve a intentarlo en un momento."
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

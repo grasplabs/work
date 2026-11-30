@@ -5,16 +5,15 @@ import type {
   InterviewSaved,
 } from "@grasp-os/shared/interview-links";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
-import type {
-  VoiceAnswered,
-  VoiceSessionJoin,
-} from "@grasp-os/shared/interview-voice";
+import type { VoiceSessionJoin } from "@grasp-os/shared/interview-voice";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { platformAi } from "../src/platform-ai.ts";
+import { platformElevenLabsKey } from "./connect-providers.ts";
 import {
   answering,
   approveAgreed,
@@ -27,22 +26,23 @@ import {
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { carrying, plan, release } from "./platform-providers.ts";
 import { unique } from "./sign-in.ts";
 
-// The onboarding's durability (GRA-339): its Worker restarted while what
-// someone just said in their interview is being written down, and in the
-// middle of a team's drawing, as a deploy restarts it. Everything kept
-// lives in the Onboarding object, so that is what restarts here, with the
-// notes' request under way; the model provider, the outside system, is
-// faked behind connect. The
-// end-to-end journeys (e2e/*-journey.e2e.ts) can't do this: one local
-// server serves every Playwright test, and it can't be restarted under
-// them. What must not happen:
+// The onboarding's durability (GRA-339): its Worker restarted while a
+// conversation of someone's interview is being closed, and in the middle
+// of a team's drawing, as a deploy restarts it. Everything kept lives in
+// the Onboarding object, so that is what restarts here, with ElevenLabs
+// being asked how the conversation ran; the providers, the outside
+// systems, are faked behind connect. The end-to-end journeys
+// (e2e/*-journey.e2e.ts) can't do this: one local server serves every
+// Playwright test, and it can't be restarted under them. What must not
+// happen:
 //
 // - What was said before the restart lost, or kept twice once the page
-//   asks again and saves again.
-// - The notes the restart cut across going uncounted: their model was
-//   asked, and what it took is on the bill.
+//   saves again.
+// - What the conversation didn't run never given back, or given back
+//   twice once the page closes it again.
 // - A drawing cut off by the restart never drawn, or drawn twice: the
 //   team's pieces of work doubled, or its links sent twice.
 
@@ -81,19 +81,6 @@ const restart = async (): Promise<void> => {
   await until(() => done.aborted);
 };
 
-/** What the notes' model answers: the one thing they said. */
-const checked = {
-  tag: "step",
-  text: "You check it in Exact.",
-  record: "Check it in Exact.",
-  quote: "I check it in Exact",
-};
-const notes: ProviderReply = {
-  text: JSON.stringify({ facts: [checked], changes: [] }),
-  inputTokens: 1600,
-  outputTokens: 60,
-};
-
 /** Saves the page's progress on the link, from the version it holds. */
 const save = async (
   link: Device,
@@ -125,29 +112,7 @@ const progressOf = (
   addedAt: 0,
 });
 
-/** Has core write down what was said in the conversation `pass` opened, as the page asks after an answer. */
-const askNotes = async (
-  link: Device,
-  pass: string,
-  said: InterviewLine[]
-): Promise<Response> =>
-  await postedOnLink(interviewVoicePath, {
-    ...link,
-    action: "answer",
-    locale: "en",
-    facts: [],
-    phase: "steps",
-    minutes: 4,
-    pass,
-    noted: 0,
-    said: said.map(({ from, text }) => ({ from, text })),
-  });
-
-/**
- * Calls the onboarding counted for `purpose`, on whichever model: an
- * interview's notes run on Grasp's own (src/platform-ai.ts), a team's map
- * on the organization's.
- */
+/** Calls the onboarding counted for `purpose`: a team's map, on the organization's model. */
 const callsFor = async (purpose: string): Promise<number> => {
   const rows = await onboardingStore(env).usage();
   return rows
@@ -156,8 +121,9 @@ const callsFor = async (purpose: string): Promise<number> => {
 };
 
 describe("the onboarding after a restart", { timeout: 60_000 }, () => {
-  it("loses nothing of an interview whose notes a restart cut across, and keeps nothing twice once the page asks again", async () => {
+  it("loses nothing of an interview whose conversation's close a restart cut across, gives back what it didn't run once, and keeps nothing twice once the page saves again", async () => {
     const { link, person } = await openedFor();
+    const who = `link:${person}:heard`;
     const asked: InterviewLine = {
       from: "stephen",
       text: "What do you do first with an invoice?",
@@ -166,93 +132,89 @@ describe("the onboarding after a restart", { timeout: 60_000 }, () => {
       from: "person",
       text: "I check it in Exact.",
     };
-    const before = await save(link, 0, progressOf([asked, answer]));
+    // What the agent wrote down as they talked, kept by the page.
+    const fact: InterviewFact = {
+      id: "f1",
+      tag: "step",
+      text: "You check it in Exact.",
+      record: "Check it in Exact.",
+    };
+    const before = await save(link, 0, progressOf([asked, answer], [fact]));
+    const talk = `conv_${unique()}`;
+    await plan(platformElevenLabsKey, [
+      {
+        status: 200,
+        body: { token: "conversation-token", conversation_id: talk },
+      },
+      // How it ran, held half answered until the object restarted.
+      {
+        hold: `{"agent_id":"${platformAi.agent.id}","status":"done",`,
+        resume: {
+          release: talk,
+          rest: '"metadata":{"call_duration_secs":120}}',
+        },
+      },
+    ]);
     const opening = await postedOnLink(interviewVoicePath, {
       ...link,
       action: "open",
       event: "resume",
       locale: "en",
-      facts: [],
+      facts: [{ id: fact.id, tag: fact.tag, text: fact.text }],
       phase: "steps",
       minutes: 4,
+      before: [asked, answer],
     });
     const { pass }: VoiceSessionJoin = await opening.json();
-    // Counted from here: after the conversation itself, which is counted as it opens.
-    const counted = await callsFor("interviews");
+    const held = await onboardingStore(env).voiceSaid(who);
 
-    // What they said is being written down, the notes half written, when the object restarts.
-    const reached = Promise.withResolvers<null>();
-    const held = Promise.withResolvers<null>();
-    await answering(
-      [
-        {
-          ...notes,
-          pause: {
-            at: 12,
-            until: held.promise,
-            reached: () => {
-              reached.resolve(null);
-            },
-          },
-        },
-      ],
-      async () => {
-        const cut = askNotes(link, pass, [asked, answer]);
-        await reached.promise;
-        await restart();
-        held.resolve(null);
-        // The page never keeps what this one answers: it left the request for lost.
-        const lost = await cut;
-        await lost.body?.cancel();
-        return null;
-      }
-    );
-
-    // The page asks for the same notes again, and saves what came of them.
-    const { result: again } = await answering([notes], async () => {
-      const answered = await askNotes(link, pass, [asked, answer]);
-      const written: VoiceAnswered = await answered.json();
-      return written;
+    // The page closes it; ElevenLabs is asked how it ran, and the object restarts meanwhile.
+    const closing = postedOnLink(interviewVoicePath, {
+      ...link,
+      action: "close",
+      pass,
     });
-    const fact: InterviewFact = {
-      id: "f1",
-      tag: "step",
-      text: checked.text,
-      record: checked.record,
-    };
-    const after = await save(
-      link,
-      before.version,
-      progressOf([asked, answer], [fact])
-    );
-    // A page that never heard back saves it once more: refused, as stale.
-    const twice = await save(
-      link,
-      before.version,
-      progressOf([asked, answer], [fact])
-    );
-    const kept = await onboardingStore(env).practiceInterviewOf(person);
-    // The notes the restart cut across are counted for what they took, once their model answered.
     await vi.waitFor(
       async () => {
-        if ((await callsFor("interviews")) - counted < 2) {
-          throw new Error("Not counted yet");
+        const read = await carrying(`/v1/convai/conversations/${talk}`);
+        if (read.length === 0) {
+          throw new Error("Not asked yet");
         }
       },
-      { timeout: 10_000, interval: 100 }
+      { timeout: 10_000, interval: 50 }
     );
+    await restart();
+    await release(talk);
+    const closed = await closing;
+    await closed.body?.cancel();
+    const settled = await onboardingStore(env).voiceSaid(who);
+    // Closed once more: nothing more comes back.
+    const again = await postedOnLink(interviewVoicePath, {
+      ...link,
+      action: "close",
+      pass,
+    });
+    await again.body?.cancel();
+
+    // A page that never heard back saves once more: refused, as stale.
+    const twice = await save(link, 0, progressOf([asked, answer], [fact]));
+    const kept = await onboardingStore(env).practiceInterviewOf(person);
     expect({
-      again: { noted: again.noted, facts: again.turn?.facts },
-      saved: [before.saved, after.saved, twice.saved],
+      held,
+      closed: closed.status,
+      settled,
+      again: await onboardingStore(env).voiceSaid(who),
+      saved: [before.saved, twice.saved],
       lines: kept?.progress?.lines.map(({ text }) => text),
       facts: kept?.progress?.facts.map(({ text }) => text),
-      calls: (await callsFor("interviews")) - counted,
     }).toStrictEqual({
-      again: { noted: 1, facts: [checked] },
-      saved: [true, true, false],
+      held: platformAi.agent.maxConversationSeconds,
+      closed: 204,
+      settled: 120,
+      again: 120,
+      saved: [true, false],
       lines: [asked.text, answer.text],
-      facts: [checked.text],
-      calls: 2,
+      facts: [fact.text],
     });
   });
 

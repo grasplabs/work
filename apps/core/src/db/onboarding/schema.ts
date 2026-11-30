@@ -680,10 +680,10 @@ export const voiceUse = sqliteTable(
 );
 
 /**
- * The live conversation open on someone's link (onboarding/voice.ts), one
- * at most: the seconds held for it against their listening that day
- * (`voiceUse`), and when it opened, so what it didn't use is given back
- * once it ends or the next one opens. Nothing that was said.
+ * No longer read or written: `voiceConversations` took its place, as a
+ * person may hold more than one conversation a day that waits for what
+ * ElevenLabs reports. Made by 0050 and 0052, which never reached main:
+ * squashing the two (review of #2669, 3.8) takes it out with them.
  */
 export const voiceHolds = sqliteTable("voice_holds", {
   who: text().primaryKey(),
@@ -691,12 +691,35 @@ export const voiceHolds = sqliteTable("voice_holds", {
   seconds: real().notNull(),
   /** ISO 8601. */
   at: text().notNull(),
-  /**
-   * Which conversation it is held for, as its pass names it: only that
-   * conversation's close or failed start gives it back.
-   */
   hold: text(),
 });
+
+/**
+ * Each live conversation opened on someone's link today
+ * (onboarding/voice.ts), until what it didn't use is given back: the
+ * seconds held for it against their listening that day (`voiceUse`),
+ * which are the agent's longest conversation, and its ID at ElevenLabs,
+ * which is asked how long it really ran once it ended. Nothing that was
+ * said. The days before today go.
+ */
+export const voiceConversations = sqliteTable(
+  "voice_conversations",
+  {
+    /** The conversation's own name, as its pass names it. */
+    hold: text().primaryKey(),
+    who: text().notNull(),
+    day: text().notNull(),
+    seconds: real().notNull(),
+    /** ISO 8601. */
+    at: text().notNull(),
+    /**
+     * Its ID at ElevenLabs, once it opened there; none before, or for a
+     * typed one ElevenLabs named none for, which is never given back.
+     */
+    conversation: text(),
+  },
+  (table) => [index("voice_conversations_who").on(table.who)]
+);
 
 /**
  * The text each interview ran on (onboarding/interviewer-text.ts), as its

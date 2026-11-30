@@ -14,10 +14,10 @@ import type {
 
 // What Grasp's own models are told of an interview, whole: who Stephen is
 // and how he talks (@grasp-os/shared/interviewers/stephen), how the
-// interview goes, what he follows up on, and what he writes down. The
-// notes' model reads it after each answer of a live conversation
-// (voice.ts), whose lines the ElevenLabs agent says from its own prompt;
-// a turn of the Stephen Lab's speaks from it too (lab-turn.ts). Ported
+// interview goes, what he follows up on, and what he writes down. A turn
+// of the Stephen Lab's speaks and writes down from it (lab-turn.ts); a
+// live conversation is the ElevenLabs agent's, from its own prompt
+// (voice.ts). Ported
 // from the prototype (grasplabs/prototype, packages/grasp:
 // worker/stephen.ts, and WRITING and READ_BACK in worker/interview.ts),
 // and since changed here: the whole job first and AI last, a task as a

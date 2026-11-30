@@ -33,19 +33,15 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const words: LoopWords = {
   locale: "en",
   yes: "Yes, that’s correct.",
-  opening: () => "Hi.",
-  welcomeBack: "Welcome back.",
-  welcomeBackTo: (question) => `Welcome back. ${question}`,
+  minutesNote: (minutes) => `Ran ${minutes} minutes.`,
   backNote: "Back.",
-  backAskedNote: "Back, asked.",
-  languageSwitched: "Sure, let’s go on in English.",
+  openQuestionNote: (question) => `Open: ${question}`,
   languageNote: "Switched language.",
   typedNote: "Typing now.",
   timeUpNote: "Time is up.",
   notStarted: "The interview could not start. Try again.",
   dropped: "The conversation with Stephen was cut off.",
   offline: "No connection.",
-  notNoted: "What you said could not be written down yet.",
   elsewhere: "Open in another tab.",
 };
 
