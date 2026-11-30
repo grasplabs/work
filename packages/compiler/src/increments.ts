@@ -30,8 +30,11 @@ import {
 //   kit (classes.ts), and the lint runs over every file: "incremental"
 //   never skips a gate.
 
-/** Part of every key: a change to what a record holds or means misses every one. */
-export const incrementSchema = "i3";
+/**
+ * Part of every key: a change to what a record holds or means, or to how
+ * its key is formed, misses every one.
+ */
+export const incrementSchema = "i4";
 
 /** A module's transform, as a build keeps it. */
 export interface ModuleRecord {
@@ -89,30 +92,56 @@ const keyOf = async (parts: readonly unknown[]): Promise<string> =>
   await sha256Hex(JSON.stringify([incrementSchema, ...parts]));
 
 /**
- * The key of the transform of `path` (`source`) in a build whose
- * modules are `known` and whose types may name `typeFiles`.
+ * A list of paths as one part of a key: the SHA-256 of the list sorted,
+ * as JSON. In whatever order the list comes, the same paths are the same
+ * digest, and any path added, removed or renamed is another.
  */
-export const moduleKey = async ({
-  path,
-  source,
-  known,
-  typeFiles,
-  preview,
-}: {
-  path: string;
-  source: string;
-  known: readonly string[];
-  typeFiles: readonly string[];
-  preview: boolean;
-}): Promise<string> =>
-  await keyOf([
-    "module",
-    preview,
-    path,
-    source,
-    known.toSorted(),
-    typeFiles.toSorted(),
+const pathsDigest = async (paths: readonly string[]): Promise<string> =>
+  await sha256Hex(JSON.stringify(paths.toSorted()));
+
+/**
+ * The key of each transform of `sources` (path and source) in a build
+ * whose modules are `known` and whose types may name `typeFiles`, as
+ * `pageSources` gives them: its path and source, those two lists and
+ * whether it is a preview's. Each list is in every key as its digest
+ * (`pathsDigest`), worked out once for the build: as the list itself, a
+ * build of N files held N keys of N paths each at once, some 200 MB at
+ * 2,000 files.
+ */
+export const moduleKeys = async (
+  {
+    sources,
+    known,
+    typeFiles,
+  }: {
+    sources: readonly (readonly [path: string, source: string])[];
+    known: readonly string[];
+    typeFiles: readonly string[];
+  },
+  preview: boolean
+): Promise<(readonly [path: string, source: string, key: string])[]> => {
+  const [knownDigest, typeFilesDigest] = await Promise.all([
+    pathsDigest(known),
+    pathsDigest(typeFiles),
   ]);
+  return await Promise.all(
+    sources.map(
+      async ([path, source]) =>
+        [
+          path,
+          source,
+          await keyOf([
+            "module",
+            preview,
+            path,
+            source,
+            knownDigest,
+            typeFilesDigest,
+          ]),
+        ] as const
+    )
+  );
+};
 
 /**
  * What a pages build compiles of `app` (its build files): its front
@@ -253,18 +282,11 @@ export const pageIncrementKeys = async (
 ): Promise<{ modules: Record<string, string> }> => {
   const { [packageModulesFile]: bundled, ...given } = files;
   const app = buildFiles(given);
-  const { sources, known, typeFiles } = pageSources(
-    app,
-    packageModulesByName(bundledPackagesOf(bundled)).keys()
+  const keyed = await moduleKeys(
+    pageSources(app, packageModulesByName(bundledPackagesOf(bundled)).keys()),
+    preview
   );
-  const modules = await Promise.all(
-    sources.map(
-      async ([path, source]) =>
-        [
-          path,
-          await moduleKey({ path, source, known, typeFiles, preview }),
-        ] as const
-    )
-  );
-  return { modules: Object.fromEntries(modules) };
+  return {
+    modules: Object.fromEntries(keyed.map(([path, , key]) => [path, key])),
+  };
 };
