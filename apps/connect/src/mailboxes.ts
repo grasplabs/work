@@ -8,9 +8,9 @@ import type { McpTool } from "./mcp.ts";
 // Which mailboxes a chat's agent reaches (GRA-724): its person's own,
 // through their own connection, and the shared mailboxes their company
 // pointed it at for them (core's shared-mailboxes.ts, in the capability
-// core signs). A native mail tool whose resource is a mailbox (its
-// manifest's `mail` and `resource`) takes any mailbox the account may
-// open, so it is checked here, where the call's mailbox is known, not only
+// core signs). A native mail tool takes, as its resource (its manifest's
+// `mail` and `resource`), any mailbox the account may open, so it is
+// checked here, where the call's mailbox is known, not only
 // in core. The ways it can fail, which the tests start
 // from: a shared mailbox read without a pointer, or by someone it doesn't
 // name; another case or spelling of an address passing for one pointed
@@ -51,17 +51,20 @@ export const requirePointedMailbox = (
   tool: Pick<McpTool, "resourceField" | "mail">,
   input: Readonly<Record<string, Json>>
 ): void => {
-  const mailTool = tool.mail === true && tool.resourceField === "mailbox";
+  const { mail, resourceField } = tool;
   // Core signs the mailboxes into every capability of a chat's agent; one
   // without them (a core from before them) isn't held to them.
   if (
     claims.authority.subject.type !== "agent" ||
     claims.mailboxes === undefined ||
-    !mailTool
+    mail !== true ||
+    resourceField === undefined
   ) {
     return;
   }
-  const { mailbox } = input;
+  const mailbox = Object.hasOwn(input, resourceField)
+    ? input[resourceField]
+    : undefined;
   if (typeof mailbox !== "string") {
     throw connectErrors.create("connect.mailbox_not_pointed");
   }

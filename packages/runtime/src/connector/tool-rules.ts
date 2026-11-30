@@ -1056,16 +1056,46 @@ interface Findings {
 }
 
 /**
+ * `properties` of `inputSchema` but its own top-level property `mailbox`,
+ * the one a declared mail tool's mailbox is in (its resource), which
+ * names nobody a change acts on: connect holds a chat agent's call to its
+ * person's own mailbox or one pointed at for them (mailboxes.ts), and an
+ * App's or a workflow's to the one its permission names. Another property
+ * of the same name, deeper in, still counts.
+ */
+const withoutMailbox = (
+  properties: readonly Property[],
+  inputSchema: Json,
+  mailbox: string | undefined
+): readonly Property[] => {
+  const mailboxSchema =
+    mailbox !== undefined &&
+    isRecord(inputSchema) &&
+    isRecord(inputSchema.properties) &&
+    Object.hasOwn(inputSchema.properties, mailbox)
+      ? inputSchema.properties[mailbox]
+      : undefined;
+  return mailboxSchema === undefined
+    ? properties
+    : properties.filter(
+        ([property, schema]) => property !== mailbox || schema !== mailboxSchema
+      );
+};
+
+/**
  * What the rules find in the tool `name` taking `inputSchema`, sending
- * to `paths`: a server's tool has none.
+ * to `paths`: a server's tool has none. A declared mail tool's `mailbox`
+ * is no one a change acts on (`withoutMailbox`).
  */
 const findingsOf = (
   name: string,
   inputSchema: Json,
-  paths: readonly string[]
+  paths: readonly string[],
+  mailbox?: string
 ): Findings => {
   const words = wordsOf(name);
   const properties = allProperties(inputSchema);
+  const actedOn = withoutMailbox(properties, inputSchema, mailbox);
   // A draft is written for its person to send: whoever it is addressed to
   // is reached only by the send, which is a tool of its own. Only a draft
   // that is written, not one that is sent, approved or acted on otherwise.
@@ -1088,8 +1118,11 @@ const findingsOf = (
   const pathDelivers = pieces.some(
     (piece) => pieceMayDeliver(piece) && !(draft && writesDraftAnswer(piece))
   );
-  const names = (starts: readonly string[], to: "none" | "first" | "either") =>
-    properties.some((property) => namesPeople(property, starts, to));
+  const names = (
+    starts: readonly string[],
+    to: "none" | "first" | "either",
+    among: readonly Property[] = properties
+  ) => among.some((property) => namesPeople(property, starts, to));
   const sends = ([property]: Property) =>
     sendingStems.some((stem) => property.toLowerCase().includes(stem));
   const known = new Map<Json, boolean>();
@@ -1117,7 +1150,7 @@ const findingsOf = (
             mayBeFlag(property[1], inputSchema, known))
       ),
     targets:
-      names(targetWords, draft ? "none" : "either") ||
+      names(targetWords, draft ? "none" : "either", actedOn) ||
       (!draft && words.some(delivers)) ||
       pathDelivers ||
       properties.some(sends),
@@ -1210,6 +1243,10 @@ export interface DeclaredTool {
   reach: ToolReach;
   routes: readonly { method: string; path: string }[];
   contract: { input: Json };
+  /** The input property that selects its resource. */
+  resource: string | null;
+  /** Whether it reads, changes or sends email (its manifest's `mail`). */
+  mail?: unknown;
 }
 
 /**
@@ -1218,7 +1255,8 @@ export interface DeclaredTool {
  * or sending to a path that changes or delivers, is a change, and a tool
  * the rules find reaching others reaches others. They find that where its
  * input names people it reaches, its name or a path delivers to them, or
- * it writes where people talk. Whether
+ * it writes where people talk; not in a mail tool's `mailbox`
+ * (`findingsOf`). Whether
  * what it reads, or only sorts (`mail.label`), is the person's own or
  * others' conversations stays the declaration's to say: the rules only
  * guess it from a name word.
@@ -1227,9 +1265,10 @@ export const ruledDeclaration = (
   name: string,
   input: Json,
   declared: { readOnly: boolean; reach: ToolReach },
-  paths: readonly string[]
+  paths: readonly string[],
+  mailbox?: string
 ): { readOnly: boolean; reach: ToolReach } => {
-  const found = findingsOf(name, input, paths);
+  const found = findingsOf(name, input, paths, mailbox);
   const readOnly = declared.readOnly && !found.changes;
   const reachesOthers =
     reachOf(found, readOnly, declared.reach) === "others" ||
@@ -1249,8 +1288,11 @@ export const ruledDeclaration = (
  */
 export const declarationProblem = (
   name: string,
-  { readOnly, reach, routes, contract }: DeclaredTool
+  { readOnly, reach, routes, contract, resource, mail }: DeclaredTool
 ): string | undefined => {
+  // A mail tool's resource is the mailbox connect holds its calls to.
+  const mailbox =
+    mail === undefined || resource === null ? undefined : resource;
   if (isNeverTool(name)) {
     return "Grasp never runs it";
   }
@@ -1261,7 +1303,7 @@ export const declarationProblem = (
     return "it is read-only, so it sends only GET and HEAD requests";
   }
   const declared = { readOnly, reach };
-  const byName = ruledDeclaration(name, contract.input, declared, []);
+  const byName = ruledDeclaration(name, contract.input, declared, [], mailbox);
   if (byName.readOnly !== readOnly) {
     return "it is read-only, but its name says it changes something";
   }
@@ -1272,7 +1314,8 @@ export const declarationProblem = (
     name,
     contract.input,
     declared,
-    routes.map(({ path }) => path)
+    routes.map(({ path }) => path),
+    mailbox
   );
   if (ruled.readOnly !== readOnly) {
     return "it is read-only, but a route's path says it changes or delivers something";

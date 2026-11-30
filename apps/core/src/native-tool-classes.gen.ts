@@ -20,7 +20,7 @@ export const nativeToolClasses: Readonly<
     "gmail.users.messages.attachments.get": "read-own",
     "gmail.users.messages.get": "read-own",
     "gmail.users.messages.list": "read-own",
-    "gmail.users.messages.modify.create": "change-own",
+    "gmail.users.messages.modify.create": "reach-others",
     "gmail.users.messages.send.create": "reach-others",
     "spreadsheets.get": "read-company",
     "upload.drive.files.create": "change-own",
@@ -91,9 +91,9 @@ export const nativeItemReads: Readonly<
 
 /**
  * Each native tool that reads, changes or sends email (its manifest's
- * `mail`), by its connector's provider, then its name: whether its
- * resource is a mailbox, and the input properties holding the addresses
- * it mails. Core holds them to the mail rules: the shared-mailbox
+ * `mail`), by its connector's provider, then its name: the input
+ * property its mailbox is in (its resource), and the input properties
+ * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -104,7 +104,7 @@ export const nativeMailTools: Readonly<
       Record<
         string,
         {
-          readonly mailbox: boolean;
+          readonly mailbox: string | null;
           readonly recipients: readonly string[];
         }
       >
@@ -112,25 +112,25 @@ export const nativeMailTools: Readonly<
   >
 > = {
   "google": {
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.label": {"mailbox":true,"recipients":[]},
-    "mail.labels": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
+    "gmail.users.drafts.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
+    "gmail.users.labels.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.attachments.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.get": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.list": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.modify.create": {"mailbox":"userId","recipients":[]},
+    "gmail.users.messages.send.create": {"mailbox":"userId","recipients":["to","cc","bcc"]},
   },
   "microsoft": {
-    "mail.categorise": {"mailbox":true,"recipients":[]},
-    "mail.createDraft": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.createReplyDraft": {"mailbox":true,"recipients":[]},
-    "mail.flag": {"mailbox":true,"recipients":[]},
-    "mail.get": {"mailbox":true,"recipients":[]},
-    "mail.list": {"mailbox":true,"recipients":[]},
-    "mail.move": {"mailbox":true,"recipients":[]},
-    "mail.readAttachment": {"mailbox":true,"recipients":[]},
-    "mail.send": {"mailbox":true,"recipients":["to","cc","bcc"]},
-    "mail.thread": {"mailbox":true,"recipients":[]},
+    "mail.categorise": {"mailbox":"mailbox","recipients":[]},
+    "mail.createDraft": {"mailbox":"mailbox","recipients":["to","cc","bcc"]},
+    "mail.createReplyDraft": {"mailbox":"mailbox","recipients":[]},
+    "mail.flag": {"mailbox":"mailbox","recipients":[]},
+    "mail.get": {"mailbox":"mailbox","recipients":[]},
+    "mail.list": {"mailbox":"mailbox","recipients":[]},
+    "mail.move": {"mailbox":"mailbox","recipients":[]},
+    "mail.readAttachment": {"mailbox":"mailbox","recipients":[]},
+    "mail.send": {"mailbox":"mailbox","recipients":["to","cc","bcc"]},
+    "mail.thread": {"mailbox":"mailbox","recipients":[]},
   },
 };
 

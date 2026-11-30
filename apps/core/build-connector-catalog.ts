@@ -177,15 +177,15 @@ export const syncsOf = (
 
 /** A native mail tool, as core holds it to the mail rules. */
 export interface MailTool {
-  readonly mailbox: boolean;
+  readonly mailbox: string | null;
   readonly recipients: readonly string[];
 }
 
 /**
  * Each native tool that reads, changes or sends email (its manifest's
- * `mail`), by its connector's provider, then its name: whether its
- * resource is a mailbox, and the input properties holding the addresses
- * it mails, none for one that mails no one.
+ * `mail`), by its connector's provider, then its name: the input
+ * property its mailbox is in (its resource), and the input properties
+ * holding the addresses it mails, none for one that mails no one.
  */
 export const mailToolsOf = (
   manifests: readonly z.infer<typeof connectorManifestSchema>[]
@@ -196,7 +196,7 @@ export const mailToolsOf = (
     for (const [tool, { mail, resource }] of Object.entries(actions)) {
       if (mail !== undefined) {
         tools.set(tool, {
-          mailbox: resource === "mailbox",
+          mailbox: resource,
           recipients: mail === true ? [] : mail.recipients,
         });
       }
@@ -299,9 +299,9 @@ ${tableSource(itemReads)}
 
 /**
  * Each native tool that reads, changes or sends email (its manifest's
- * \`mail\`), by its connector's provider, then its name: whether its
- * resource is a mailbox, and the input properties holding the addresses
- * it mails. Core holds them to the mail rules: the shared-mailbox
+ * \`mail\`), by its connector's provider, then its name: the input
+ * property its mailbox is in (its resource), and the input properties
+ * holding the addresses it mails. Core holds them to the mail rules: the shared-mailbox
  * pointer (tool-classes.ts), a card's word that the turn read mail
  * (channels/held.ts) and a run's mail stamps (workflows/mail-stamps.ts).
  */
@@ -312,7 +312,7 @@ export const nativeMailTools: Readonly<
       Record<
         string,
         {
-          readonly mailbox: boolean;
+          readonly mailbox: string | null;
           readonly recipients: readonly string[];
         }
       >

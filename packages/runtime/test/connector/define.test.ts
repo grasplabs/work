@@ -485,6 +485,34 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
+  it("reads a mail tool's mailbox, which connect holds its call to, as no one a change reaches, and nothing else", () => {
+    const relabel = (args: Record<string, ReturnType<typeof v.string>>) =>
+      ({
+        description: "Relabels a message",
+        readOnly: false,
+        reach: "own",
+        routes: ["POST /v1/users/{userId}/labels"],
+        args: { userId: v.string().segment(), ...args },
+        resource: "userId",
+        returns: Stock,
+        handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+      }) as const;
+    expect(
+      named("labels.update", tool({ ...relabel({}), mail: true }))
+    ).not.toThrow();
+    // Not a mail tool: its user is someone a change acts on.
+    expect(named("labels.update", tool(relabel({})))).toThrow(
+      "labels.update: its input names people or places it reaches"
+    );
+    // Any other user it names still is.
+    expect(
+      named(
+        "labels.update",
+        tool({ ...relabel({ assignee: v.string() }), mail: true })
+      )
+    ).toThrow("labels.update: its input names people or places it reaches");
+  });
+
   it("refuses a benign name for a route whose path names what Grasp never does, but not for a parameter's name", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(

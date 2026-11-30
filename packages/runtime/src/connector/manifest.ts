@@ -256,9 +256,9 @@ const actionManifestSchema = z.strictObject({
    * It reads or changes email (`true`), or mails someone: a write whose
    * `recipients` input properties hold the addresses it mails. Mail tools
    * are held by the platform's mail rules: a chat's agent reaches only its
-   * person's own mailbox or one pointed at for them (with resource
-   * `mailbox`), a card says the turn read mail, and a run's mail is
-   * stamped with its recipients (core's workflows/mail-stamps.ts).
+   * person's own mailbox or one pointed at for them (a mail tool's
+   * resource is its mailbox), a card says the turn read mail, and a run's
+   * mail is stamped with its recipients (core's workflows/mail-stamps.ts).
    */
   mail: z
     .union([

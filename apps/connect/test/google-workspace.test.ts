@@ -9,7 +9,9 @@ import { nativeConnector } from "../src/bundled-connectors.ts";
 import { connections } from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
+  agentFor,
   auditEvents,
+  callAs,
   connectAccount,
   outcome,
   ownAccount,
@@ -226,6 +228,33 @@ describe("the Google Workspace connector's scoping", () => {
       { resource: invoices }
     );
     expect(paths()).toStrictEqual([`${mailboxPath}/labels`]);
+  });
+
+  it("lets a chat's agent reach its person's own mailbox, and another only once pointed at for them", async () => {
+    const connection = await connected();
+    const labelsAs = async (userId: string, mailboxes: string[]) =>
+      await outcome(
+        callAs(
+          agentFor(connection.person.userId),
+          {
+            connectionId: connection.id,
+            action: "gmail.users.labels.list",
+            input: { userId },
+          },
+          { mailboxes }
+        )
+      );
+    expect({
+      own: await labelsAs(connection.person.email.toUpperCase(), []),
+      other: await labelsAs(invoices, []),
+      anotherPointed: await labelsAs(invoices, [ceo]),
+    }).toStrictEqual({
+      own: "ok",
+      other: "connect.mailbox_not_pointed",
+      anotherPointed: "connect.mailbox_not_pointed",
+    });
+    expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
+    await expect(labelsAs(invoices, [invoices])).resolves.toBe("ok");
   });
 
   it("keeps a call for one calendar out of every other", async () => {
