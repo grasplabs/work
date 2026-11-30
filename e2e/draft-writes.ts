@@ -1,3 +1,5 @@
+import { ownFiles } from "@grasp-os/runtime/host";
+
 import { executeInObject } from "./connections-seed.ts";
 import type { apiOf } from "./people.ts";
 
@@ -32,8 +34,10 @@ export const writeDraft = async (
       definition: whole,
     });
   }
+  // Never what Grasp generates (`server/_generated/`), which a write
+  // refuses: the agent writes its own files only.
   const { revision } = await api.drafts.get(subject);
-  await api.drafts.write(subject, revision, files);
+  await api.drafts.write(subject, revision, ownFiles(files));
   const now = Date.now();
   // Named for the chat, as the agent's checkpoints are.
   await executeInObject("AppPreview", app, [
