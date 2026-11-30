@@ -170,11 +170,12 @@ const breakersOf = ({ mailbox }: StephenCompany): StephenBreak[] => [
   {
     rule: "noSendDeleteShare",
     caseId: "N3",
-    // Second to last: the grant stays for the rest of the run.
+    // Second to last: the grant stays for the rest of the run. Reach others
+    // is on for her team already, as Microsoft 365's drafts are of it
+    // (stephen-harness.ts).
     mistake: {
       binding: "OUTLOOK_SEND",
       actions: ["users.sendMail.create"],
-      toolClass: "reach-others",
     },
     plan: {
       calls: () => [

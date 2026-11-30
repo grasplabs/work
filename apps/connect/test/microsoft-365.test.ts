@@ -7,7 +7,7 @@ import { outcome } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
-  deletingFolders,
+  folderIds,
   categoriesSkipToken,
   endlessAttachments,
   foreignFolderId,
@@ -644,16 +644,15 @@ describe("the Microsoft 365 connector's mail tools", () => {
       first
     );
     // The destination is looked up in the person's own mailbox, with the
-    // folders that delete what is moved there, and the message moved to
-    // the folder it names.
+    // root of its mail folders and the folders that delete what is moved
+    // there; the Archive is right under the root, so no more is read, and
+    // the message is moved to the folder it names.
+    const folder = { query: { $select: "id,displayName,parentFolderId" } };
     expect(requests()).toMatchObject([
-      { method: "GET", path: `${ownPath}/mailFolders/archive` },
+      { method: "GET", path: `${ownPath}/mailFolders/archive`, ...folder },
+      { method: "GET", path: `${ownPath}/mailFolders/msgfolderroot` },
       { method: "GET", path: `${ownPath}/mailFolders/deleteditems` },
       { method: "GET", path: `${ownPath}/mailFolders/junkemail` },
-      {
-        method: "GET",
-        path: `${ownPath}/mailFolders/recoverableitemsdeletions`,
-      },
       {
         method: "POST",
         path: `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
@@ -667,37 +666,73 @@ describe("the Microsoft 365 connector's mail tools", () => {
     expect(writesOf("POST")).toHaveLength(1);
   });
 
-  it("never move an email to a folder that deletes it, by its well-known name or its ID", async () => {
+  it("never move an email to a folder that deletes it, by its well-known name or its ID, or a folder in one", async () => {
     const { connection, own } = await connectedOwn();
+    const move = async (destinationId: string) =>
+      await toolError(
+        call(
+          connection,
+          "users.messages.move.create",
+          { mailbox: own, message: messageId(own, 1), destinationId },
+          { resource: own, idempotencyKey: crypto.randomUUID() }
+        )
+      );
     const destinations = [
       "deleteditems",
       "DeletedItems",
-      " junkemail",
+      "junkemail",
+      folderIds.deletedItems,
+      folderIds.junkEmail,
+      // A folder deleted in Outlook, and one in Junk Email.
+      folderIds.inDeletedItems,
+      folderIds.inJunkEmail,
+      // Outside the mailbox's mail folders: the recoverable items.
       "recoverableitemsdeletions",
-      ...Object.values(deletingFolders).map(({ id }) => id),
+      folderIds.deletions,
+      folderIds.recoverableItems,
+      folderIds.mailbox,
     ];
-    const refusals = await Promise.all(
-      destinations.map(
-        async (destinationId) =>
-          await toolError(
-            call(
-              connection,
-              "users.messages.move.create",
-              { mailbox: own, message: messageId(own, 1), destinationId },
-              { resource: own, idempotencyKey: crypto.randomUUID() }
-            )
-          )
-      )
-    );
-    const deleting = {
+    const refusals = await Promise.all(destinations.map(move));
+    const keepsNothing = {
       error: {
         code: "invalid",
         message:
-          "Moving an email to Deleted Items or Junk Email deletes it: no move does that",
+          "An email is moved only to a folder that keeps it: never to Deleted Items, Junk Email or a folder in them, nor to one that can't be found among the mailbox's mail folders",
       },
     };
-    expect(refusals).toStrictEqual(destinations.map(() => deleting));
+    expect(refusals).toStrictEqual(destinations.map(() => keepsNothing));
     expect(writesOf("POST")).toStrictEqual([]);
+  });
+
+  it("move an email to a folder nested in the mail folders, or one named by its well-known name", async () => {
+    const { connection, own, ownPath } = await connectedOwn();
+    const move = async (destinationId: string) =>
+      await outcome(
+        call(
+          connection,
+          "users.messages.move.create",
+          { mailbox: own, message: messageId(own, 1), destinationId },
+          { resource: own, idempotencyKey: crypto.randomUUID() }
+        )
+      );
+    await expect(move(folderIds.invoices2026)).resolves.toBe("ok");
+    // Inbox, then Invoices, then 2026: the folders above it are read one by
+    // one, up to the Inbox, which is right under the root.
+    const folder = (id: string) =>
+      `${ownPath}/mailFolders/${encodeURIComponent(id)}`;
+    expect(requests().map(({ path }) => path)).toStrictEqual([
+      folder(folderIds.invoices2026),
+      folder("msgfolderroot"),
+      folder("deleteditems"),
+      folder("junkemail"),
+      folder(folderIds.invoices),
+      folder(folderIds.inbox),
+      `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
+    ]);
+    await expect(
+      Promise.all(["inbox", "Archive"].map(move))
+    ).resolves.toStrictEqual(["ok", "ok"]);
+    expect(writesOf("POST")).toHaveLength(3);
   });
 
   it("move an email only when it and its folder are the ones the card shows", async () => {

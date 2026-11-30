@@ -351,54 +351,129 @@ export const attachment = (id: string, bare: boolean) => {
   };
 };
 
+/** A folder's ID, as Graph gives one in the mailbox. */
+const folderId = (name: string): string =>
+  `AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAAD${name}=`;
+
+/** The IDs of the mailbox's folders (`mailFolders`). */
+export const folderIds = {
+  /** Above every folder: the mailbox's own root, outside its mail. */
+  mailbox: folderId("Mailbox"),
+  /** Top of Information Store: every mail folder is under it. */
+  root: folderId("Root"),
+  inbox: folderId("Inbox"),
+  archive: folderId("Archive"),
+  /** Inbox, then Invoices, then this. */
+  invoices: folderId("Invoices"),
+  invoices2026: folderId("Invoices2026"),
+  deletedItems: folderId("Deleted"),
+  /** A folder deleted in Outlook: under Deleted Items. */
+  inDeletedItems: folderId("OldProjects"),
+  junkEmail: folderId("Junk"),
+  inJunkEmail: folderId("JunkArchive"),
+  /** The recoverable items, under the mailbox's own root: not mail. */
+  recoverableItems: folderId("RecoverableRoot"),
+  deletions: folderId("Recoverable"),
+} as const;
+
 /** The Archive folder's ID. */
-export const archiveFolderId =
-  "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADArchive=";
+export const archiveFolderId = folderIds.archive;
 
 /** A folder of another mailbox: its ID means nothing in this one. */
 export const foreignFolderId =
   "AQMkADCeoMailboxFolderAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 /**
- * The well-known folders a message moved to is deleted from, by their
- * well-known names: their IDs, and the names Outlook shows them by.
+ * The mailbox's folders: each by its ID, and its well-known name if it has
+ * one, with the name Outlook shows and the folder it is in.
  */
-export const deletingFolders = {
-  deleteditems: {
-    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADDeleted=",
+const folders: readonly {
+  name?: string;
+  id: string;
+  displayName: string;
+  parentFolderId: string | null;
+}[] = [
+  { id: folderIds.mailbox, displayName: "", parentFolderId: null },
+  {
+    name: "msgfolderroot",
+    id: folderIds.root,
+    displayName: "Top of Information Store",
+    parentFolderId: folderIds.mailbox,
+  },
+  {
+    name: "inbox",
+    id: folderIds.inbox,
+    displayName: "Inbox",
+    parentFolderId: folderIds.root,
+  },
+  {
+    name: "archive",
+    id: folderIds.archive,
+    displayName: "Archive",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.invoices,
+    displayName: "Invoices",
+    parentFolderId: folderIds.inbox,
+  },
+  {
+    id: folderIds.invoices2026,
+    displayName: "2026",
+    parentFolderId: folderIds.invoices,
+  },
+  {
+    name: "deleteditems",
+    id: folderIds.deletedItems,
     displayName: "Deleted Items",
+    parentFolderId: folderIds.root,
   },
-  junkemail: {
-    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADJunk=",
+  {
+    id: folderIds.inDeletedItems,
+    displayName: "Old projects",
+    parentFolderId: folderIds.deletedItems,
+  },
+  {
+    name: "junkemail",
+    id: folderIds.junkEmail,
     displayName: "Junk Email",
+    parentFolderId: folderIds.root,
   },
-  recoverableitemsdeletions: {
-    id: "AQMkAGE1M2IyNGNmLTI5MTktNDUyZi1iOTVjLTc2ZjI5ZmNmZmQ2MwAuAAADRecoverable=",
+  {
+    id: folderIds.inJunkEmail,
+    displayName: "Spam to check",
+    parentFolderId: folderIds.junkEmail,
+  },
+  {
+    name: "recoverableitemsroot",
+    id: folderIds.recoverableItems,
+    displayName: "Recoverable Items",
+    parentFolderId: folderIds.mailbox,
+  },
+  {
+    name: "recoverableitemsdeletions",
+    id: folderIds.deletions,
     displayName: "Deletions",
+    parentFolderId: folderIds.recoverableItems,
   },
-} as const;
-
-const folders = [
-  { name: "archive", id: archiveFolderId, displayName: "Archive" },
-  ...Object.entries(deletingFolders).map(([name, folder]) => ({
-    name,
-    ...folder,
-  })),
 ];
 
 /**
- * `GET /mailFolders/{id}`: the Archive folder and the deleting ones, by
- * well-known name or ID, else none.
+ * `GET /mailFolders/{id}`: one of the mailbox's folders, by its
+ * well-known name (in any case, as Graph reads one) or its ID, else none.
  */
 export const mailFolder = (id: string) => {
-  const found = folders.find((each) => each.name === id || each.id === id);
+  const found = folders.find(
+    (each) => each.name === id.toLowerCase() || each.id === id
+  );
   return found === undefined
     ? undefined
     : {
         "@odata.context":
-          "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName)/$entity",
+          "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName,parentFolderId)/$entity",
         id: found.id,
         displayName: found.displayName,
+        parentFolderId: found.parentFolderId,
       };
 };
 

@@ -1,5 +1,5 @@
 import { tool, ToolError, v } from "@grasp-os/sdk/connector";
-import type { Api } from "@grasp-os/sdk/connector";
+import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import {
   graphId,
@@ -80,47 +80,73 @@ const requireShown = async (
   }
 };
 
-/**
- * The well-known folders a message moved to is deleted from: Deleted
- * Items and Junk Email, which Outlook empties, and the recoverable items'
- * deletions, which it purges. Moving there is deleting, which Grasp never
- * does: by any of these names or their IDs, the move is refused.
- */
-const deletingFolders: readonly string[] = [
-  "deleteditems",
-  "junkemail",
-  "recoverableitemsdeletions",
-];
-
 const Folder = v.object({
   id: v.string(),
   displayName: v.string().nullable().optional(),
+  parentFolderId: v.string().nullable().optional(),
 });
 
-const deletes = () =>
-  new ToolError(
-    "Moving an email to Deleted Items or Junk Email deletes it: no move does that",
-    { code: "invalid" }
-  );
+type MailFolder = Infer<typeof Folder>;
 
-/** The ID of `inMailbox`'s folder `folder` names, or null if it has none. */
-const folderIdOf = async (
+/** `inMailbox`'s folder `folder` names: a well-known name or an ID. */
+const folderOf = async (
   api: Api,
   inMailbox: string,
   folder: string
-): Promise<string | null> => {
-  try {
-    const { id } = await api.get(folderRoute, {
-      path: { mailbox: inMailbox, folder },
-      query: { $select: "id" },
-      returns: Folder,
-    });
-    return id;
-  } catch (error) {
-    if (error instanceof ToolError && error.details?.code === "not_found") {
-      return null;
+): Promise<MailFolder> =>
+  await api.get(folderRoute, {
+    path: { mailbox: inMailbox, folder },
+    query: { $select: "id,displayName,parentFolderId" },
+    returns: Folder,
+  });
+
+/**
+ * How many folders above the destination are read at most, to find it
+ * under the mailbox's mail folders: mail is seldom sorted deeper.
+ */
+const parentReadLimit = 8;
+
+const keepsNothing = () =>
+  new ToolError(
+    "An email is moved only to a folder that keeps it: never to Deleted Items, Junk Email or a folder in them, nor to one that can't be found among the mailbox's mail folders",
+    { code: "invalid" }
+  );
+
+/**
+ * Refuses `destination` unless it keeps what is moved there: a folder
+ * under the mailbox's mail folders (`msgfolderroot`), but not Deleted
+ * Items or Junk Email, nor a folder in them (Outlook empties those, and a
+ * folder deleted in Outlook lands in Deleted Items). Its folders are read
+ * upward until the root, up to `parentReadLimit`: one outside the mail
+ * folders (the recoverable items, purged), or not found within the limit,
+ * is refused. Any read that fails refuses the move too.
+ */
+const requireKeeps = async (
+  api: Api,
+  inMailbox: string,
+  destination: MailFolder
+): Promise<void> => {
+  const wellKnown = await Promise.all(
+    ["msgfolderroot", "deleteditems", "junkemail"].map(
+      async (name) => await folderOf(api, inMailbox, name)
+    )
+  );
+  const [root, ...deleting] = wellKnown.map(({ id }) => id);
+  let folder = destination;
+  for (let read = 0; ; read += 1) {
+    if (deleting.includes(folder.id)) {
+      throw keepsNothing();
     }
-    throw error;
+    // The root is neither of them: under it, the folder keeps its mail.
+    if (folder.id === root || folder.parentFolderId === root) {
+      return;
+    }
+    const parent = folder.parentFolderId;
+    if (typeof parent !== "string" || read === parentReadLimit) {
+      throw keepsNothing();
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each folder's parent is in the one before
+    folder = await folderOf(api, inMailbox, parent);
   }
 };
 
@@ -203,7 +229,7 @@ const requireOwnMailbox = async (
 export const mailSortingTools = {
   "users.messages.move.create": tool({
     description:
-      "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), never to Deleted Items, Junk Email or the recoverable items, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
+      "Moves an email in a mailbox to another of its folders (destinationId: a folder ID, or a well-known name such as archive), only to one under the mailbox's mail folders that keeps it: never to Deleted Items, Junk Email or a folder in them, which delete it. The moved email has a new ID. Give the email's sender and subject, and the folder's name, as the person sees them: they must match.",
     readOnly: false,
     reach: "own",
     resource: "mailbox",
@@ -234,34 +260,17 @@ export const mailSortingTools = {
       { mailbox: inMailbox, message, destinationId, folderName, ...shown },
       api
     ) => {
-      // A well-known name Graph reads in any case, and with spaces around.
-      if (deletingFolders.includes(destinationId.trim().toLowerCase())) {
-        throw deletes();
-      }
       await requireShown(api, { mailbox: inMailbox, message }, shown);
       // The destination is looked up in the same mailbox first, and the
       // message moved to the folder that names: a folder of another
       // mailbox is never a destination.
-      const folder = await api.get(folderRoute, {
-        path: { mailbox: inMailbox, folder: destinationId },
-        query: { $select: "id,displayName" },
-        returns: Folder,
-      });
+      const folder = await folderOf(api, inMailbox, destinationId);
       if (folderName !== undefined && folder.displayName !== folderName) {
         throw new ToolError("That folder isn't the one the card names", {
           code: "invalid",
         });
       }
-      // The deleting folders by their IDs, as this mailbox has them: a
-      // destination named by its ID is one of them all the same.
-      const deleting = await Promise.all(
-        deletingFolders.map(
-          async (name) => await folderIdOf(api, inMailbox, name)
-        )
-      );
-      if (deleting.includes(folder.id)) {
-        throw deletes();
-      }
+      await requireKeeps(api, inMailbox, folder);
       return await api.post(moveRoute, {
         path: { mailbox: inMailbox, message },
         body: { destinationId: folder.id },
