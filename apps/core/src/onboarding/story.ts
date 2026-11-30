@@ -31,9 +31,6 @@ import { onboardingStore } from "./store.ts";
 // name, and counts as carrying sensitive data; and what it took is counted
 // in the onboarding's AI use.
 
-/** The most a story takes to write: a part is a few short sentences. */
-const storyTokens = 1000;
-
 /** What the page does when there is no story: it reads the lines as they stand. */
 const asTheyStand = (status: number): Response =>
   Response.json(
@@ -105,7 +102,6 @@ export const interviewStoryResponse = async (
       system,
       input: `The lines of this part:\n${asked.lines.map(({ id, text }) => `- [${id}] ${text}`).join("\n")}\n\nTell them back.`,
       schema: storySchema,
-      maxTokens: storyTokens,
       signal: request.signal,
     });
     ctx.waitUntil(

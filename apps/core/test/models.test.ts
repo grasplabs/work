@@ -107,8 +107,10 @@ const opus = "anthropic/claude-opus-4-8";
 const opus46 = "anthropic/claude-opus-4-6";
 const sol = "openai/gpt-5.6-sol";
 const mistralSmall = "mistral/mistral-small-latest";
-/** A model whose window is small: GPT-4's 8,191 tokens, on OpenRouter. */
-const smallWindow = "openrouter/openai/gpt-4";
+/** A small model: GPT-4 on OpenRouter, which writes at most 4,096 tokens. */
+const smallModel = "openrouter/openai/gpt-4";
+/** A model that may write as many tokens as its window holds. */
+const wholeWindow = "mistral/magistral-medium-latest";
 
 /** The request body a call to `model` at `effort` sent the provider. */
 const sentAt = async (
@@ -758,7 +760,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
     }
   });
 
-  it("caps the answer's length at the call's limit, or a default, never above what the model can answer", async () => {
+  it("caps the answer's length at the call's limit, never above the model's maximum, and at that maximum when the call names none", async () => {
     const { provider, providerEnv } = await withProvider([
       answer("One"),
       answer("Two"),
@@ -782,34 +784,39 @@ describe("model gateway", { timeout: 30_000 }, () => {
         z.object({ max_output_tokens: z.number() }).parse(body)
           .max_output_tokens
     );
-    // GPT-5.4 may write 128,000 tokens, but an answer takes at most a
-    // quarter of its 272,000-token window.
-    expect(sentLimits).toStrictEqual([500, 16_384, 68_000]);
+    // GPT-5.4 may write 128,000 tokens, as pi's agent asks of it: a model
+    // that thinks long has room left to answer.
+    expect(sentLimits).toStrictEqual([500, 128_000, 128_000]);
   });
 
-  it("keeps a small window's default answer to a quarter of it, so the request has room", async () => {
+  it("leaves a request room in the window for its input, where the model could write the whole window", async () => {
     const { provider, providerEnv } = await withProvider([answer("Hi.")], {
-      models: [smallWindow],
+      models: [wholeWindow],
     });
 
     await models(providerEnv).call({
-      model: smallWindow,
+      model: wholeWindow,
       input: "Write something.",
       purpose: "chat.turn",
       trigger: newPerson(),
       work: work(),
     });
 
-    // GPT-4's window is 8,191 tokens, which the answer's cap counts
-    // against.
-    expect(provider.requests.map(({ body }) => body)).toMatchObject([
-      { max_completion_tokens: 2047 },
-    ]);
+    // Magistral Medium may write 262,144 tokens, its whole window, which
+    // the answer's cap counts against.
+    const caps = provider.requests.map(
+      ({ body }) =>
+        z.object({ max_completion_tokens: z.number() }).parse(body)
+          .max_completion_tokens
+    );
+    expect(caps).toStrictEqual([expect.any(Number)]);
+    expect(caps[0]).toBeGreaterThan(0);
+    expect(caps[0]).toBeLessThan(262_144);
   });
 
-  it("refuses a call through a binding that asks for more than the model can answer, never cutting it short", async () => {
+  it("refuses a call through a binding that asks for more than the model can answer", async () => {
     const { provider, providerEnv } = await withProvider([answer("Hi.")], {
-      models: [smallWindow],
+      models: [smallModel],
     });
     const working = work();
     const appId =
@@ -818,7 +825,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
         : undefined;
     const call = async (maxTokens: number) =>
       await models(providerEnv).call({
-        model: smallWindow,
+        model: smallModel,
         input: "Write something.",
         maxTokens,
         purpose: "app.resource",
@@ -830,15 +837,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
         },
       });
 
-    // A quarter of GPT-4's 8,191-token window, and one token more.
-    await expect(call(2048)).rejects.toMatchObject({
+    // GPT-4 writes at most 4,096 tokens.
+    await expect(call(4097)).rejects.toMatchObject({
       code: "model.answer_too_long",
     });
     expect(provider.requests).toStrictEqual([]);
-    await call(2047);
-    expect(provider.requests.map(({ body }) => body)).toMatchObject([
-      { max_completion_tokens: 2047 },
-    ]);
+    await call(4096);
+    expect(provider.requests).toHaveLength(1);
   });
 
   it("keeps a paid answer when the audit log is down, and appends its event later", async () => {

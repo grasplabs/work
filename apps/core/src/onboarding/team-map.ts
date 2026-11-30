@@ -210,7 +210,6 @@ export const drawTeamMap = async (
     system: mapSystem,
     input: promptOf(brief),
     schema: mapSchema,
-    maxTokens: 16_000,
   });
   count({
     purpose: "drawing",

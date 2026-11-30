@@ -61,9 +61,6 @@ const shownQuestions = 300;
 /** Most characters of the message and of the answer the model reads. */
 const readChars = 4000;
 
-const answerTokens = 300;
-/** Enough for `{"answered": false}` and nothing more. */
-const judgedTokens = 20;
 const sortTimeoutMs = 20_000;
 
 const instructions = `You sort one message a person sent to Stephen, their company's assistant, and say what kind of question it was. You get JSON: the message, the company's topics (id and name) and questions people asked before (id, topic and wording).
@@ -191,7 +188,6 @@ const namedFrom = async (
         questions,
       }),
       schema: sortedSchema,
-      maxTokens: answerTokens,
       timeoutMs: sortTimeoutMs,
       purpose: "stephen.requests.sort",
       trigger: actorOf({ userId, staff: false }, platform),
@@ -254,7 +250,6 @@ const judgedFrom = async (
         answer: answer.slice(0, readChars),
       }),
       schema: judgedSchema,
-      maxTokens: judgedTokens,
       timeoutMs: sortTimeoutMs,
       purpose: "stephen.requests.judge",
       trigger: actorOf({ userId, staff: false }, platform),

@@ -73,11 +73,6 @@ import type { Took, TurnContext } from "./store.ts";
 /** What the gateway is told every call of an interview is for. */
 const purpose = "onboarding.interview";
 
-/** The most the line's model writes: six short lines. */
-const lineTokens = 400;
-/** The most the notes' model writes: the facts of one answer. */
-const notesTokens = 4000;
-
 /**
  * A turn as Stephen is asked for it: the page's request, without the link
  * it came on, and without the interviewer it names. The onboarding's pages
@@ -313,10 +308,7 @@ const speak = async (
   model: string,
   onText: (written: string) => void
 ): Promise<string> => {
-  const agent = await models(env).agent({
-    ...session(model),
-    maxTokens: lineTokens,
-  });
+  const agent = await models(env).agent(session(model));
   const stream: AssistantMessageEventStream = agent.stream(
     agent.model,
     normalizeContext({
@@ -362,7 +354,6 @@ export const write = async (
     system,
     input: `${brief}\n\n${onlyNotes}`,
     schema: notesSchema,
-    maxTokens: notesTokens,
     signal,
   };
   try {

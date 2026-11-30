@@ -144,37 +144,22 @@ import type { ConversingRef, HearingRef, VoiceRef } from "./voice-models.ts";
 // lineage's host calls).
 
 /**
- * How long an answer may be when the call doesn't say: enough for a long
- * answer, well below what most models could write (and bill) in one go.
+ * The most tokens a request's answer may take: the call's cap, never above
+ * the model's own maximum; none for a call that names none. Without one,
+ * pi asks for the model's maximum, as its own agent does, and fits every
+ * request's cap into the window left after its input
+ * (`clampMaxTokensToContext`), its thinking within it as each API counts
+ * it. Anthropic's adaptive thinking, OpenAI's responses and chat
+ * completions count the thinking inside the cap, so a cap of ours would
+ * leave a model that thinks long no room for its answer.
  */
-const defaultMaxTokens = 16_384;
-
-/**
- * An answer takes at most one in this many of the model's window. Some
- * providers count the answer's cap against the window and refuse a request
- * whose total is over it, so on a small one an answer of the whole window
- * would leave nothing for the request itself.
- */
-const windowPerAnswer = 4;
-
-/**
- * The longest answer `model` can usefully give one request: its own
- * maximum, and no more than its share of the window. The one measure both
- * a model binding's approval and every call go by.
- */
-const usableAnswer = (model: Model<Api>): number =>
-  model.contextWindow > 0
-    ? Math.min(
-        model.maxTokens,
-        Math.floor(model.contextWindow / windowPerAnswer)
-      )
-    : model.maxTokens;
-
-/** The most tokens a request's answer may take, as the request says it. */
 const answerTokens = (
   call: { maxTokens?: number },
   model: Model<Api>
-): number => Math.min(call.maxTokens ?? defaultMaxTokens, usableAnswer(model));
+): number | undefined =>
+  call.maxTokens === undefined
+    ? undefined
+    : Math.min(call.maxTokens, model.maxTokens);
 
 /**
  * How long a call read whole (`call`) may take, retries included, when it
@@ -198,8 +183,8 @@ const streamIdleMs = 5 * 60_000;
 
 /**
  * The longest a streamed request may take in all, however much it sends:
- * its grant to connect ends then (`notAfter`), well past any answer a
- * request's token limit allows.
+ * its grant to connect ends then (`notAfter`). Only an answer near a
+ * large model's whole maximum streams that long.
  */
 const streamCeilingMs = maxTimeoutMs;
 
@@ -327,8 +312,9 @@ const sessionShape = {
   /** `<provider>/<model>`, one the deployment allows. */
   model: z.string().min(1),
   /**
-   * The most tokens the answer may take: capped at what the model can
-   * usefully give (`usableAnswer`), or refused for a call through a binding.
+   * The most tokens the answer may take, its thinking's among them where
+   * the API counts it there: capped at the model's maximum, or refused for
+   * a call through a binding. Without one, pi's default ({@link answerTokens}).
    */
   maxTokens: z.int().positive().optional(),
   /**
@@ -537,16 +523,14 @@ export interface ModelAnswer<Output> {
 }
 
 /**
- * The longest answer model `<provider>/<model>` can usefully give one
- * request (`usableAnswer`); undefined for a model the gateway doesn't
- * offer. A model binding is approved only when its declaration's longest
- * request fits (resource-model.ts), and a call through a binding that asks
- * for more is refused, never cut short.
+ * The longest answer model `<provider>/<model>` can give one request: its
+ * maximum, as pi's catalog gives it; undefined for a model the gateway
+ * doesn't offer. A model binding is approved only when its declaration's
+ * longest request fits (resource-model.ts), and a call through a binding
+ * that asks for more is refused, never cut short to the model's maximum.
  */
-export const usableAnswerTokens = (model: string): number | undefined => {
-  const ref = parseModelRef(model);
-  return ref === undefined ? undefined : usableAnswer(ref.catalog);
-};
+export const usableAnswerTokens = (model: string): number | undefined =>
+  parseModelRef(model)?.catalog.maxTokens;
 
 const noUsage: Usage = {
   input: 0,
@@ -1954,7 +1938,7 @@ const admit = async (
   if (
     call.binding !== undefined &&
     call.maxTokens !== undefined &&
-    call.maxTokens > usableAnswer(endpoint.model)
+    call.maxTokens > endpoint.model.maxTokens
   ) {
     return await refuse(env, call, { code: "model.answer_too_long" });
   }
@@ -3645,15 +3629,11 @@ export interface AgentModel {
   /** The model at the deployment's gateway, as the loop names it. */
   model: Model<Api>;
   /**
-   * The tokens a request may send: the model's context window, as pi's
-   * catalog gives it, less what each request keeps for the answer.
-   * `undefined` when the catalog gives the model no window.
-   */
-  inputTokens: number | undefined;
-  /**
    * Streams one request, with the tools its transcript declares. Whatever
    * model the loop passes, the request goes to this one, through the
-   * gateway. Never throws: a failure is the stream's last event.
+   * gateway, with the cap the loop asks for (pi's compaction asks for
+   * one), else the session's. Never throws: a failure is the stream's
+   * last event.
    */
   stream: (
     model: Model<Api>,
@@ -3679,15 +3659,12 @@ const agentModel = async (
   const { model } = await admit(env, session);
   return {
     model,
-    inputTokens:
-      model.contextWindow > 0
-        ? Math.max(model.contextWindow - answerTokens(session, model), 0)
-        : undefined,
     stream: (_model, context, options) => {
       const out = createAssistantMessageEventStream();
       // What fed this request: whatever the loop has read by now.
       const request: Session = {
         ...session,
+        maxTokens: options?.maxTokens ?? session.maxTokens,
         provenance: [...new Set([...session.provenance, ...provenance()])],
       };
       // The loop reads the answer from `out` as it streams in.
