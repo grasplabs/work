@@ -15,6 +15,7 @@ import { z } from "zod";
 import { NodeModule } from "../pinned-wasm.ts";
 import {
   diagnosticsOfRun,
+  kitTypesOf,
   typeCheck,
   typeCheckRequest,
 } from "../src/type-check.ts";
@@ -164,8 +165,7 @@ export const call${i} = (verb: Verbs${i}) => (api${i}[verb] as (value: Verbs${i}
 
 /** `files` checked as App code is (type-check.ts), with nothing of the kit. */
 const checked = (module: WebAssembly.Module, files: Record<string, string>) =>
-  typeCheck(module, { files: {}, resolved: {} }, typeCheckRequest(files))
-    .diagnostics;
+  typeCheck(module, kitTypesOf({}, {}), typeCheckRequest(files)).diagnostics;
 
 /**
  * The deepest the shadow stack goes for `files` (tsrs's own census: fill
@@ -231,7 +231,7 @@ describe("tsrs.wasm", () => {
     const grown = (module: WebAssembly.Module) => {
       const run = typeCheck(
         module,
-        { files: {}, resolved: {} },
+        kitTypesOf({}, {}),
         typeCheckRequest(files)
       );
       return {
@@ -329,7 +329,7 @@ describe("tsrs.wasm", () => {
     );
     expect(parseReply(run.reply)).toStrictEqual([]);
     const [stopped, ...rest] = diagnosticsOfRun(run, {
-      files: { "src/sum.ts": "" },
+      files: { "src/sum.ts": new Uint8Array() },
       root: "/node_modules/",
     });
     expect(rest).toStrictEqual([]);

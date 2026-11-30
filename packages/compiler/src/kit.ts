@@ -130,10 +130,16 @@ export const compilerAssets = {
   checker: "checker.js",
   /**
    * What the type check reads of the kit (type-check.ts `KitTypes`): the
-   * type chunks, the libraries they name, and where each module App code
-   * may import resolves among them.
+   * type chunks and the libraries they name, one file's UTF-8 after
+   * another, which the checker's isolate is loaded with as a data module
+   * of this name.
    */
-  types: "types.json",
+  types: "types.bin",
+  /**
+   * Where each of them is in `types` (type-check.ts `KitTypesIndex`), and
+   * where each module App code may import resolves among them.
+   */
+  typesIndex: "types-index.json",
   /** tsrs's WebAssembly, the type checker's, as pinned (tsrs-wasm/). */
   tsrsWasm: "tsrs.wasm",
   /** What tsrs.wasm changes from tsrs's own module, and tsrs's NOTICE and LICENSE (tsrs-wasm/wasm.ts). */
@@ -154,8 +160,8 @@ export const compilerLock = (assets: string): string =>
 /** The name the compiler's isolate has `Kit` under, as a JSON module. */
 export const kitModule = "kit.json";
 
-/** The name the type checker's isolate has `KitTypes` under, as a JSON module. */
-export const typesModule = "types.json";
+/** The name the type checker's isolate has `KitTypesIndex` under, as a JSON module. */
+export const typesModule = "types-index.json";
 
 /**
  * The React SDK pages use (spec 10.1, 10.7.1): the platform's session

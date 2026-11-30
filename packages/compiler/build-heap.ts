@@ -19,15 +19,20 @@
  *   check them (src/checked-build.ts), and prints each build's outcome
  *   and the heap after its compile, one JSON line each. It fails should
  *   a build fail, and V8 ends it should the heap pass the cap.
- * - `node build-heap.ts check <release> <answers.json>` type-checks each
+ * - `node build-heap.ts check <release> <answers>` type-checks each
  *   build in the release's checker, and prints what each check took: its
  *   time, the files it read, the heap and tsrs's WebAssembly memory.
+ * - `node --expose-gc build-heap.ts loaded` makes the files of a check of
+ *   2,000 files (`largeApp`) and prints the heap they leave, after a GC;
+ *   `node --expose-gc --max-heap-size=<MB> build-heap.ts held <release>`
+ *   makes the same files and checks them in the release's checker: V8
+ *   ends it should the heap pass the cap.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { getHeapStatistics } from "node:v8";
+import { deserialize, getHeapStatistics, serialize } from "node:v8";
 
 import { z } from "zod";
 
@@ -38,6 +43,7 @@ import type { Unchecked } from "./src/checked-build.ts";
 import type { TypeCheckAnswer } from "./src/checker.ts";
 import type { Diagnostic } from "./src/diagnostic.ts";
 import { compilerAssets, kitModule, typesModule } from "./src/kit.ts";
+import { generatedTarget } from "./src/type-check.ts";
 import type { TypeCheckRequest } from "./src/type-check.ts";
 import type { CompileTarget } from "./src/worker.ts";
 
@@ -170,10 +176,15 @@ const wasmStub = (release: string, file: string): string =>
   `import { readFileSync } from "node:fs";
 export default new WebAssembly.Module(readFileSync(${JSON.stringify(path.join(release, file))}));`;
 
+/** A data module of the release: its bytes, as an isolate's module has them. */
+const dataStub = (release: string, file: string): string =>
+  `import { readFileSync } from "node:fs";
+export default new Uint8Array(readFileSync(${JSON.stringify(path.join(release, file))})).buffer;`;
+
 /** The release's JSON modules, by the name its isolates import each by. */
 const jsonModules: Readonly<Record<string, string>> = {
   [kitModule]: compilerAssets.kit,
-  [typesModule]: compilerAssets.types,
+  [typesModule]: compilerAssets.typesIndex,
 };
 
 /** The release module `file`'s default export, constructed as its isolate's entrypoint. */
@@ -193,8 +204,8 @@ const entrypointOf = async (
 
 /**
  * Has the release's modules load as their isolates load them: the kit's
- * JSON modules, the WebAssembly compiled, and `cloudflare:workers`, of
- * which they use the entrypoint class alone.
+ * JSON and data modules, the WebAssembly compiled, and
+ * `cloudflare:workers`, of which they use the entrypoint class alone.
  */
 const hookRelease = (release: string): void => {
   const stubs: Record<string, string> = {
@@ -203,6 +214,7 @@ const hookRelease = (release: string): void => {
     "./esbuild.wasm": wasmStub(release, compilerAssets.esbuildWasm),
     "./tsrs.wasm": wasmStub(release, compilerAssets.tsrsWasm),
     "./oxc.wasm": wasmStub(release, compilerAssets.oxcWasm),
+    [`./${compilerAssets.types}`]: dataStub(release, compilerAssets.types),
   };
   registerHooks({
     resolve: (specifier, context, next) => {
@@ -261,12 +273,12 @@ const answerSchema = z.object({
 /**
  * Builds every blueprint's targets in one compiler, as its shared isolate
  * builds them, printing the heap after each, and keeps the answers in
- * `answersJson` for their checks (`checkAll`).
+ * `answersFile` for their checks (`checkAll`).
  */
 const buildAll = async (
   release: string,
   filesJson: string,
-  answersJson: string
+  answersFile: string
 ): Promise<void> => {
   const all = blueprintsSchema.parse(
     JSON.parse(readFileSync(filesJson, "utf-8"))
@@ -303,7 +315,8 @@ const buildAll = async (
       answers.push({ blueprint, target, answer });
     }
   }
-  writeFileSync(answersJson, JSON.stringify(answers));
+  // As structured clones: a check's files are bytes, as they cross RPC.
+  writeFileSync(answersFile, serialize(answers));
 };
 
 /**
@@ -313,11 +326,11 @@ const buildAll = async (
  */
 const checkAll = async (
   release: string,
-  answersJson: string
+  answersFile: string
 ): Promise<void> => {
   const answers = z
     .array(answerSchema)
-    .parse(JSON.parse(readFileSync(answersJson, "utf-8")));
+    .parse(deserialize(readFileSync(answersFile)));
   hookRelease(release);
   // SAFETY: the release's checker module is src/checker.ts built, whose
   // default export is the entrypoint of this shape.
@@ -366,8 +379,78 @@ const checkAll = async (
   }
 };
 
+/**
+ * An App's files as core hands them to the checker, for a check of the
+ * size the 2,000-file measurement checked (findings: 2,000 files, about 3 M
+ * characters): UTF-8 alone, each made from its text and the text let go.
+ * Every file has a character past Latin-1 (V8 holds such a string at two
+ * bytes a character), so a string of any file's text would take 6 MB in
+ * all. One file reads React's types from the kit, so the check reads kit
+ * files too. The same files every time: no randomness, no clock.
+ */
+const largeApp = (): Record<string, Uint8Array> => {
+  const encoder = new TextEncoder();
+  const files: Record<string, Uint8Array> = {
+    "src/node.ts": encoder.encode(
+      'import type { ReactNode } from "react";\n\n// → React\nexport type Node = ReactNode;\n'
+    ),
+  };
+  for (let at = 0; at < 2000; at += 1) {
+    const name = `value${String(at).padStart(4, "0")}`;
+    const lines = [`// ${name} → its values\n`];
+    for (let line = 0; line < 21; line += 1) {
+      lines.push(
+        `export const ${name}x${line}: string = ${JSON.stringify(`${name} ${line} → ${"x".repeat(14)}`)};\n`
+      );
+    }
+    files[`src/values/${name}.ts`] = encoder.encode(lines.join(""));
+  }
+  return files;
+};
+
+/**
+ * Type-checks `largeApp` in the release's checker alone, as its own
+ * isolate does, and prints what it read and found: V8 ends it should the
+ * heap pass its cap on the way.
+ */
+const checkHeld = async (release: string): Promise<void> => {
+  const files = largeApp();
+  hookRelease(release);
+  // SAFETY: the release's checker module is src/checker.ts built, whose
+  // default export is the entrypoint of this shape.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const checker = (await entrypointOf(
+    release,
+    compilerAssets.checker
+  )) as Checker;
+  const { diagnostics, files: read } = checker.check({
+    files,
+    options: generatedTarget.options,
+  });
+  console.info(
+    JSON.stringify({
+      files: Object.keys(files).length,
+      bytes: Object.values(files).reduce((sum, { length }) => sum + length, 0),
+      read,
+      diagnostics: diagnostics.length,
+    })
+  );
+};
+
 const [mode, ...args] = process.argv.slice(2);
-if (mode === "files") {
+if (mode === "loaded") {
+  // The App's files alone, once made: what `held` adds the checker to.
+  const files = largeApp();
+  console.info(
+    JSON.stringify({
+      files: Object.keys(files).length,
+      loadedMb: Math.round(heapUsed() / 1e5) / 10,
+    })
+  );
+} else if (mode === "held") {
+  const [release = ""] = args;
+  await checkHeld(release);
+} else if (mode === "files") {
   const [out = "", ...folders] = args;
   const all = await blueprintFiles(folders);
   const { [limitsBase]: base } = all;
@@ -385,6 +468,6 @@ if (mode === "files") {
   await checkAll(release, answers);
 } else {
   throw new Error(
-    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers.json> | check <release> <answers.json>"
+    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release>"
   );
 }
