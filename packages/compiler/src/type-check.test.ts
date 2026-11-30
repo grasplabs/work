@@ -8,7 +8,7 @@ import {
   typeCheck,
   typeCheckRequest,
 } from "./type-check.ts";
-import type { TypeTarget } from "./type-check.ts";
+import type { TscRun, TypeTarget } from "./type-check.ts";
 
 // The type check on its own: tsrs's WebAssembly, run in memory over a kit
 // of two packages, one the App is given and one it isn't. Whatever syntax
@@ -209,23 +209,48 @@ describe("what a check counts", () => {
   });
 });
 
-/** What reading a run of `exitCode` that replied `diagnostics` and said `stderr` says, as `rule severity`. */
+/** A run of `exitCode` that replied `diagnostics`, said nothing and grew to 32 MiB. */
+const run = (exitCode: number, diagnostics?: unknown[]): TscRun => ({
+  exitCode,
+  reply:
+    diagnostics === undefined
+      ? new Uint8Array()
+      : new TextEncoder().encode(JSON.stringify(diagnostics)),
+  stderr: "",
+  memoryBytes: 32 * 1024 * 1024,
+});
+
+/** What reading `tsc` of the App's `paths` says, as `rule severity`. */
 const read = (
-  exitCode: number,
-  diagnostics?: unknown[],
-  stderr = ""
+  tsc: TscRun,
+  paths: readonly string[] = ["a.ts"],
+  unreported: readonly string[] = []
 ): string[] =>
-  diagnosticsOfRun(
-    {
-      exitCode,
-      reply:
-        diagnostics === undefined
-          ? new Uint8Array()
-          : new TextEncoder().encode(JSON.stringify(diagnostics)),
-      stderr,
-    },
-    { files: { "a.ts": new Uint8Array() }, root: "/.kit/node_modules/" }
-  ).map(({ rule, severity }) => `${rule} ${severity}`);
+  diagnosticsOfRun(tsc, {
+    files: Object.fromEntries(paths.map((path) => [path, new Uint8Array()])),
+    root: "/.kit/node_modules/",
+    unreported,
+  }).map(({ rule, severity }) => `${rule} ${severity}`);
+
+/**
+ * tsrs's host's words for a trap (`@tsrs/wasm/core`), after what the
+ * module said before it: Rust's allocator's, for memory it couldn't have.
+ */
+const trapped = (cause: string, said = "") =>
+  `${said}error: tsrs.wasm trapped (${cause}); a stack overflow on deeply nested code or running out of memory are the usual causes\n`;
+
+/** A run that crashed as its allocator asked for 2,160,000 bytes more than it had grown to, `memoryBytes`. */
+const allocationFailed = (memoryBytes: number): TscRun => ({
+  ...run(5),
+  stderr: trapped(
+    "RuntimeError: unreachable",
+    "memory allocation of 2160000 bytes failed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  ),
+  memoryBytes,
+});
+
+/** As a check stopped at the ceiling grew (measured on the pinned module, November 2026). */
+const atTheCeiling = allocationFailed(97_255_424);
 
 describe("a run of tsc", () => {
   const kitError = {
@@ -237,38 +262,16 @@ describe("a run of tsc", () => {
     text: "Cannot find name 'Missing'.",
   };
 
-  it("passes only a clean exit, or a failure some error explains, the kit's included, and says a run out of room is the App's limit", () => {
+  it("passes only a clean exit, or a failure some error explains, the kit's included", () => {
     expect({
-      clean: read(0),
-      failedEmpty: read(1),
-      failedWarned: read(2, [{ ...kitError, category: 0 }]),
-      failedOnTheKit: read(2, [kitError]),
-      crashed: read(5),
-      // tsrs's host's words for a trap (`@tsrs/wasm/core`), after Rust's
-      // allocator's for memory past the module's ceiling.
-      outOfMemory: read(
-        5,
-        undefined,
-        "memory allocation of 4194304 bytes failed\nerror: tsrs.wasm trapped (RuntimeError: unreachable); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
-      ),
-      outOfItsStack: read(
-        5,
-        undefined,
-        "error: tsrs.wasm trapped (RuntimeError: memory access out of bounds); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
-      ),
-      outOfTheEnginesStack: read(
-        5,
-        undefined,
-        "error: tsrs.wasm trapped (RangeError: Maximum call stack size exceeded); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
-      ),
-      trappedOtherwise: read(
-        5,
-        undefined,
-        "error: tsrs.wasm trapped (RuntimeError: unreachable); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
-      ),
-      invalidProject: read(3, [kitError]),
+      clean: read(run(0)),
+      failedEmpty: read(run(1)),
+      failedWarned: read(run(2, [{ ...kitError, category: 0 }])),
+      failedOnTheKit: read(run(2, [kitError])),
+      crashed: read(run(5)),
+      invalidProject: read(run(3, [kitError])),
       unreadable: diagnosticsOfRun(
-        { exitCode: 0, reply: new TextEncoder().encode("{"), stderr: "" },
+        { ...run(0), reply: new TextEncoder().encode("{") },
         { files: {}, root: "/.kit/node_modules/" }
       ).map(({ rule, severity }) => `${rule} ${severity}`),
     }).toStrictEqual({
@@ -278,12 +281,96 @@ describe("a run of tsc", () => {
       // The kit's own error is never the App's; the failure has its cause.
       failedOnTheKit: [],
       crashed: ["check error"],
-      outOfMemory: ["limits error"],
-      outOfItsStack: ["limits error"],
-      outOfTheEnginesStack: ["limits error"],
-      trappedOtherwise: ["check error"],
       invalidProject: ["check error"],
       unreadable: ["check error"],
+    });
+  });
+
+  it("says only a check of the App's own code that ran into the ceiling is past the App's limit, and every other crash a stop that's checked again", () => {
+    const pages = ["src/routes/index.tsx"];
+    expect({
+      pagesAtTheCeiling: read(atTheCeiling, pages),
+      serverCodeAtTheCeiling: read(atTheCeiling, [
+        "server/deals.ts",
+        "tests/deals.test.ts",
+      ]),
+      // The host refused memory well under the ceiling: not the App's.
+      belowTheCeiling: read(allocationFailed(48 * 1024 * 1024), pages),
+      // Whether V8's stack runs out depends on how far the isolate has
+      // compiled the module, not on the files alone.
+      outOfTheEnginesStack: read(
+        {
+          ...run(5),
+          stderr: trapped("RangeError: Maximum call stack size exceeded"),
+        },
+        pages
+      ),
+      // Past the module's own stack, or a fault of tsrs's.
+      outOfBounds: read(
+        {
+          ...run(5),
+          stderr: trapped("RuntimeError: memory access out of bounds"),
+        },
+        pages
+      ),
+      trappedOtherwise: read(
+        { ...run(5), stderr: trapped("RuntimeError: unreachable") },
+        pages
+      ),
+      // The host's own code (a generated workflow's): its stops are tried
+      // again, never a verdict.
+      hostCodeAtTheCeiling: read(atTheCeiling, [".grasp/workflow.ts"]),
+      // Only files whose diagnostics another check reports.
+      othersAtTheCeiling: read(
+        atTheCeiling,
+        ["server/deals.ts"],
+        ["server/deals.ts"]
+      ),
+    }).toStrictEqual({
+      pagesAtTheCeiling: ["limits error"],
+      serverCodeAtTheCeiling: ["limits error"],
+      belowTheCeiling: ["check error"],
+      outOfTheEnginesStack: ["check error"],
+      outOfBounds: ["check error"],
+      trappedOtherwise: ["check error"],
+      hostCodeAtTheCeiling: ["check error"],
+      othersAtTheCeiling: ["check error"],
+    });
+  });
+
+  it("names what ran into the ceiling, and what to do, by what was checked", () => {
+    const said = (paths: readonly string[], unreported: string[] = []) =>
+      diagnosticsOfRun(atTheCeiling, {
+        files: Object.fromEntries(
+          paths.map((path) => [path, new Uint8Array()])
+        ),
+        root: "/.kit/node_modules/",
+        unreported,
+      }).map(({ message }) => message);
+    const cause =
+      "needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause.";
+    expect({
+      pages: said(
+        [
+          "src/routes/orders/index.tsx",
+          "src/routes/orders/$id.tsx",
+          "server/orders.ts",
+          "server/_generated/api.ts",
+        ],
+        ["server/orders.ts"]
+      ),
+      onePage: said(["src/routes/index.tsx"]),
+      serverCode: said(["server/orders.ts", "tests/orders.test.ts"]),
+    }).toStrictEqual({
+      pages: [
+        `The type check of src/routes/orders/ (2 files and what they import) ${cause} Split the pages, or simplify the types they share.`,
+      ],
+      onePage: [
+        `The type check of src/routes/ (1 file and what it imports) ${cause} Split the pages, or simplify the types they share.`,
+      ],
+      serverCode: [
+        `The type check of the App's server code (2 files and what they import) ${cause} Simplify the types the server code and its tests share.`,
+      ],
     });
   });
 });
@@ -366,6 +453,7 @@ describe("where a diagnostic is in a file", () => {
           ])
         ),
         stderr: "",
+        memoryBytes: 32 * 1024 * 1024,
       },
       {
         files: { "a.ts": new TextEncoder().encode(text) },
