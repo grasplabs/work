@@ -169,18 +169,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // They go with the App (its preview's discard, app-removal.ts) and 30
   // days after they were last read (the build cache's sweep); an
   // organisation's deletion deletes its bucket.
-  "core.drafts": { company: "drafts of Apps and workflows they wrote" },
-  "core.draft_files": { company: "drafts of Apps and workflows they wrote" },
-  "core.draft_checkpoints": {
-    company: "drafts of Apps and workflows they wrote",
-  },
-  "core.draft_checkpoint_files": {
-    company: "drafts of Apps and workflows they wrote",
-  },
-  "core.draft_blobs": { company: "drafts of Apps and workflows they wrote" },
   // An App's or a workflow's draft in its own object (draft-store.ts),
-  // the company's as a draft here is; erased with the App or workflow,
-  // never with a person.
+  // the company's; erased with the App or workflow, never with a person.
   "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },
   "draftStore.checkpoints": {
     company: "drafts of Apps and workflows they wrote",
@@ -942,12 +932,6 @@ export const reviewedPersonColumns: Readonly<
     "subject_id",
     "subject_type",
   ],
-  // A draft's subject is the App or workflow it drafts, never a person.
-  "core.draft_blobs": ["subject_id", "subject_kind"],
-  "core.draft_checkpoint_files": ["subject_id", "subject_kind"],
-  "core.draft_checkpoints": ["person_id", "subject_id", "subject_kind"],
-  "core.draft_files": ["subject_id", "subject_kind"],
-  "core.drafts": ["subject_id", "subject_kind", "updated_by"],
   "core.erased_subjects": ["subject_hash", "user_id"],
   "core.event_sources": ["created_by"],
   "core.guest_chats": ["invited_by"],

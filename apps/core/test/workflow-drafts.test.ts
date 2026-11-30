@@ -111,28 +111,6 @@ const objectsFailing = (method: string, failure: () => Error): Env => ({
 });
 
 describe("a workflow's draft in its own object", () => {
-  it("starts from the version live, whatever the central draft tables still hold for it", async () => {
-    const ada = await person("builder");
-    const first = greetingOf(undefined, "v1");
-    const workflow = await publishedWorkflow(ada, first);
-    // As a Worker of the release before writes it, in the minutes after
-    // a deploy: never read by this one.
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, 1, 7, NULL, ?, ?)"
-      ).bind(workflow.id, Date.now(), ada.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', ?)"
-      ).bind(workflow.id, greetingOf(undefined, "Old")),
-    ]);
-    const draft = await workflowDraft(env, ada, workflow.id);
-
-    expect({ source: draft.source, revision: draft.revision }).toStrictEqual({
-      source: first,
-      revision: 2,
-    });
-  });
-
   it("keeps what a Worker of the release before made live, a roll back of its own too, setting the draft's own change aside to restore, as the system's", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
@@ -994,28 +972,6 @@ describe("a workflow's draft in its own object", () => {
         rowsOf(workflow.id, "blobs"),
       ])
     ).resolves.toStrictEqual([0, 0, 0]);
-  });
-
-  it("takes the central draft a release before kept of it with its workflow", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('workflow', ?, NULL, 3, NULL, ?, ?)"
-      ).bind(workflow.id, Date.now(), ada.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('workflow', ?, 'workflow.json', 'Secret default')"
-      ).bind(workflow.id),
-    ]);
-
-    await deleteWorkflowResource(env, ada, workflow.id);
-    const left = await env.DB.prepare(
-      "SELECT (SELECT count(*) FROM drafts WHERE subject_id = ?1) + (SELECT count(*) FROM draft_files WHERE subject_id = ?1) AS n"
-    )
-      .bind(workflow.id)
-      .first<{ n: number }>();
-
-    expect(left?.n).toBe(0);
   });
 
   it("is erased by the clock when its erasure at the deletion failed", async () => {

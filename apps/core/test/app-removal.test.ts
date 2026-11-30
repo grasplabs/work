@@ -391,34 +391,6 @@ describe("removing an App", slow, () => {
     });
   });
 
-  it("takes the central draft a release before kept of it", async () => {
-    const owner = await personApi("builder");
-    const app = await archivedApp(owner);
-    // As a Worker of a release before kept it, before the draft moved
-    // into the App's object.
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO drafts (subject_kind, subject_id, base, revision, definition, updated_at, updated_by) VALUES ('app', ?, 1, 7, NULL, ?, ?)"
-      ).bind(app, Date.now(), owner.userId),
-      env.DB.prepare(
-        "INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('app', ?, 'notes.md', 'Secret')"
-      ).bind(app),
-    ]);
-
-    await owner.api.apps.remove(app);
-
-    expect({
-      drafts: await rowCount(
-        "SELECT count(*) AS n FROM drafts WHERE subject_kind = 'app' AND subject_id = ?",
-        app
-      ),
-      files: await rowCount(
-        "SELECT count(*) AS n FROM draft_files WHERE subject_kind = 'app' AND subject_id = ?",
-        app
-      ),
-    }).toStrictEqual({ drafts: 0, files: 0 });
-  });
-
   it("ends the pages that follow its draft as gone", async () => {
     const owner = await personApi("builder");
     const app = await archivedApp(owner);
