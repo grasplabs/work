@@ -1,28 +1,32 @@
 import { expect } from "@playwright/test";
 
 import { test } from "./csp.ts";
+import { playAgent, shortInterview } from "./interview-agent.ts";
+import type { ShortInterview } from "./interview-agent.ts";
 import {
   addressOf,
-  answered,
-  first,
   invited,
   personIn,
-  readBack,
   signedInFor,
+  voiceless,
 } from "./interview-turns.ts";
 import { signInStaff } from "./people.ts";
 
 // An employee's interview, end to end on a phone (GRA-339): they open
 // their link at a phone's width, go through the screens before it, have
-// the interview by typing, agree to the read-back, and then delete it,
-// which leaves nothing of what they said. Stephen's turns are answered in
-// the browser, as core would (e2e/interview-turns.ts): the local stack
-// reaches no model. Its own Playwright project, after the onboarding's
-// and the interviews' (playwright.config.ts): sending a link tells the
-// team, and nothing undoes that.
+// the interview by typing with Grasp's agent, agree to its summary, and
+// then delete it, which leaves nothing of what they said. The agent is
+// played in the browser on the conversation's own socket
+// (e2e/interview-agent.ts). Its own Playwright project, after the
+// onboarding's and the interviews' (playwright.config.ts): sending a link
+// tells the team, and nothing undoes that.
 
 /** What Mila answers. */
 const said = "I check it in Exact, then I send it to Sam.";
+
+/** The agent's summary. */
+const summary =
+  "Let me sum it up. You check each invoice in Exact first, and when it is checked you send it to Sam, who takes it from there. That is the part of your work we talked about today. Is that right?";
 
 /** A small phone's screen, held in portrait, touched rather than clicked. */
 test.use({
@@ -42,37 +46,44 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   const run = crypto.randomUUID().slice(0, 8);
   const person = `mila-${run}`;
   const link = await invited(staff, person, "Mila");
-  const asked = await answered(page);
+  await voiceless(page);
+  const told: { interview?: ShortInterview } = {};
+  const played = await playAgent(page, async (agent) => {
+    told.interview = await shortInterview(agent, {
+      first: "Hi Mila, I'm Stephen. What do you do most?",
+      facts: [
+        {
+          tag: "system",
+          text: "You check the invoice in Exact.",
+          record: "Check the invoice in Exact.",
+          quote: "check it in Exact",
+        },
+      ],
+      summary,
+    });
+  });
 
-  // The screens before it: their language, who they talk with, what this is.
+  // The screens before it: their language, what this is, the guide.
   await signedInFor(page, addressOf(person));
   await page.goto(link);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Stephen", exact: true }).click();
-  await expect(
-    page.getByRole("heading", {
-      name: "Hi Mila, I’m Stephen. I’m an AI, and I work for Grasp.",
-    })
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Type instead, without sound" })
-    .click();
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Let’s start" }).click();
+  await page.getByRole("button", { name: "Type instead" }).click();
+  await page.getByRole("button", { name: "I’m ready" }).click();
 
   // The interview, typed.
-  await expect(page.getByText(first)).toBeVisible();
+  // Typed, his question stands on the stage to be read.
+  await expect(
+    page.getByRole("heading", { name: "What do you do most?" })
+  ).toBeVisible();
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
 
-  // The read-back, and they agree to it as it is.
-  await expect(page.getByText(readBack)).toBeVisible();
-  await expect(
-    page
-      .getByRole("list")
-      .filter({ hasText: "Exact" })
-      .getByRole("button", { name: /^Change: /u })
-  ).toHaveText(["You check the invoice in Exact.", "You send it to Sam."]);
-  await page.getByRole("button", { name: "Yes, that’s correct" }).click();
+  // The summary, and they agree to it as it is.
+  const shown = page.getByRole("region", { name: "Summary" });
+  await expect(shown).toContainText("you send it to Sam");
+  await shown.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Mila." })
   ).toBeVisible();
@@ -103,8 +114,16 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await expect(page.getByRole("heading").first()).toBeVisible();
   await expect(page.getByText(said)).toHaveCount(0);
   expect({
-    turns: asked.turns.map(({ event }) => event),
-    refused: asked.refused,
-  }).toStrictEqual({ turns: ["start", "answer"], refused: [] });
-  expect(cspViolations).toStrictEqual([]);
+    failed: played.failed,
+    opened: played.opened,
+    answer: told.interview?.answer,
+    yes: told.interview?.yes,
+    csp: cspViolations,
+  }).toStrictEqual({
+    failed: [],
+    opened: 1,
+    answer: said,
+    yes: "Yes, that’s correct.",
+    csp: [],
+  });
 });

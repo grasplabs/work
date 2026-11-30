@@ -1,7 +1,7 @@
 /**
  * The AI providers, as the e2e stack reaches them: a local server that
- * stands in for Mistral and Anthropic, so no request of a test leaves the
- * machine. Connect sends every fixed provider's request here instead of
+ * stands in for Mistral, Anthropic and ElevenLabs, so no request of a
+ * test leaves the machine. Connect sends every fixed provider's request here instead of
  * the provider's own host (its `AI_PROVIDER_ORIGIN`, set by
  * e2e/connect-config.ts), its path unchanged and the provider's host in
  * `x-forwarded-host`. It answers an agent's turn in a chat a script opens
@@ -9,7 +9,11 @@
  * streamed as the provider's API streams it, and
  * refuses every other request's key, as a provider refuses one it doesn't
  * know (401, in the provider's own error shape), which the chat tests show
- * as the model failing to answer (e2e/chat.e2e.ts). The global setup
+ * as the model failing to answer (e2e/chat.e2e.ts). For Grasp's
+ * ElevenLabs key it opens an interview's conversation with Grasp's agent
+ * and says how one went, as ElevenLabs does (`agentAnswer`); the
+ * conversation itself is the browser's, where a journey plays the agent
+ * (e2e/interview-agent.ts). The global setup
  * proves the stack's requests land here (`expectModelRequestsHere`).
  *
  * Started by Playwright beside the stack (playwright.config.ts), on the
@@ -23,7 +27,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { streamParts } from "../apps/core/test/provider-streams.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
 import { scriptedAnswer, scriptedTitle } from "./model-scripts.ts";
-import { modelFakeOrigin, modelFakePort } from "./stack.ts";
+import { e2eModelKey, modelFakeOrigin, modelFakePort } from "./stack.ts";
 
 /** Where the fake lists the requests it got: GET, as JSON. */
 const requestsPath = "/requests";
@@ -79,6 +83,76 @@ const apiOf = (
     : undefined;
 };
 
+/** The host Grasp's ElevenLabs key goes to (`platformRouteOf`), as connect names it. */
+const elevenLabsHost = "api.eu.residency.elevenlabs.io";
+
+/** Each conversation opened, by its ID: the agent it was opened with, and when. */
+const conversations = new Map<string, { agent: string; at: number }>();
+
+/** A new conversation's ID, in ElevenLabs's shape (`agentConversationId`). */
+const conversationIdOf = (): string =>
+  `conv_${crypto.randomUUID().replaceAll("-", "")}`;
+
+/**
+ * ElevenLabs's answer to `path` on Grasp's key, as its API gives it, or
+ * `undefined` for a path it isn't asked here: a conversation token, a
+ * typed conversation's signed address (with its conversation's ID, as
+ * core asks it), and how a conversation went, over as soon as it is
+ * asked, after as long as it has been open. The address is at
+ * ElevenLabs's usual host, as ElevenLabs answers it; core puts the host
+ * it asked at in its place. The key must be the stack's.
+ */
+const agentAnswer = (
+  path: string,
+  key: string | undefined
+): { status: number; body: unknown } | undefined => {
+  const url = new URL(path, "https://elevenlabs.invalid");
+  if (key !== e2eModelKey) {
+    return {
+      status: 401,
+      body: { detail: { status: "invalid_api_key", message: "Invalid key" } },
+    };
+  }
+  const agent = url.searchParams.get("agent_id") ?? "";
+  if (
+    url.pathname === "/v1/convai/conversation/token" ||
+    url.pathname === "/v1/convai/conversation/get-signed-url"
+  ) {
+    const id = conversationIdOf();
+    conversations.set(id, { agent, at: Date.now() });
+    if (url.pathname.endsWith("/token")) {
+      return { status: 200, body: { token: `e2e-${id}`, conversation_id: id } };
+    }
+    const signed = new URL("wss://api.elevenlabs.io/v1/convai/conversation");
+    signed.searchParams.set("agent_id", agent);
+    signed.searchParams.set("conversation_signature", `e2e-${id}`);
+    signed.searchParams.set("conversation_id", id);
+    return {
+      status: 200,
+      body: { signed_url: signed.href, conversation_id: id },
+    };
+  }
+  const read = /^\/v1\/convai\/conversations\/(?<id>conv_\w+)$/u.exec(
+    url.pathname
+  )?.groups?.id;
+  const opened = read === undefined ? undefined : conversations.get(read);
+  if (opened === undefined) {
+    return read === undefined
+      ? undefined
+      : { status: 404, body: { detail: "Conversation not found" } };
+  }
+  return {
+    status: 200,
+    body: {
+      agent_id: opened.agent,
+      status: "done",
+      metadata: {
+        call_duration_secs: Math.round((Date.now() - opened.at) / 1000),
+      },
+    },
+  };
+};
+
 /** A request's body as JSON, or `undefined` if it isn't any. */
 const parsed = (body: string): unknown => {
   try {
@@ -109,6 +183,18 @@ const serve = (): void => {
       chunks.push(chunk);
     });
     request.on("end", () => {
+      const key = request.headers["xi-api-key"];
+      const agent =
+        forwarded === elevenLabsHost
+          ? agentAnswer(path, typeof key === "string" ? key : undefined)
+          : undefined;
+      if (agent !== undefined) {
+        response.writeHead(agent.status, {
+          "content-type": "application/json",
+        });
+        response.end(JSON.stringify(agent.body));
+        return;
+      }
       const api = apiOf(path);
       const body = parsed(Buffer.concat(chunks).toString("utf-8"));
       const scripted =
@@ -133,6 +219,14 @@ const serve = (): void => {
     .listen(modelFakePort, "::1");
 };
 
+/** Every request the fake got so far, in order. */
+export const fakeModelRequests = async (): Promise<FakeModelRequest[]> => {
+  const response = await fetch(`${modelFakeOrigin}${requestsPath}`);
+  // SAFETY: the fake answers with its own list (`serve`).
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return (await response.json()) as FakeModelRequest[];
+};
+
 /**
  * Fails unless a request for each of `hosts` reached the fake: what the
  * stack sends a provider lands here, never at the provider. Each host's
@@ -142,10 +236,7 @@ const serve = (): void => {
 export const expectModelRequestsHere = async (
   hosts: readonly string[]
 ): Promise<void> => {
-  const response = await fetch(`${modelFakeOrigin}${requestsPath}`);
-  // SAFETY: the fake answers with its own list (`serve`).
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const got = (await response.json()) as FakeModelRequest[];
+  const got = await fakeModelRequests();
   const reached = new Set(got.map(({ forwardedHost }) => forwardedHost));
   const missing = hosts.filter((host) => !reached.has(host));
   if (missing.length > 0) {

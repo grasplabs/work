@@ -1,86 +1,102 @@
-import { writeFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-
 import { interviewApiPath } from "@grasp-os/shared/interview-links";
-import { interviewTurnRequestSchema } from "@grasp-os/shared/interview-turn";
 import { expect } from "@playwright/test";
-import type { Page, Route } from "@playwright/test";
-import { z } from "zod";
+import type { Page } from "@playwright/test";
 
 import { adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
+import { notes, playAgent, sumsUp } from "./interview-agent.ts";
 import {
-  adding,
   addressOf,
-  answerTo,
-  answered,
-  back,
-  changed,
-  first,
   invited,
   personIn,
-  readBack,
   signedInFor,
-  streamed,
-  wavOf,
+  voiceless,
 } from "./interview-turns.ts";
+import { fakeModelRequests } from "./model-fake.ts";
 import { signInStaff } from "./people.ts";
 import { origin } from "./stack.ts";
 
 // Someone's own interview, end to end (GRA-345, GRA-346, GRA-382,
 // GRA-1790): they open their link, sign in with the company's sign-in and
-// are back on it, choose their language and who they talk with, read what
-// this is, answer by typing, stop for now and carry on, put a line of the
-// read-back right, agree to it, and the interview is agreed in the store.
-// Another goes through the screens before it in Dutch and chooses Claire,
-// whose text and voice every turn then uses. A third removes a line of
-// theirs, and what was written from it is never said to anyone again.
-// The local stack reaches no model, so Stephen's turns are the browser's
-// (e2e/interview-turns.ts). The stack has no voice either: what the page
-// asks of `/api/speech` is noted and refused, so each line lights up
-// without sound; where a test hears Stephen, it is answered with silence
-// the length of the line. Its
-// own Playwright project, after the onboarding's (playwright.config.ts):
-// sending a link tells the team, and nothing undoes that.
+// are back on it, choose their language, agree to take part, choose to
+// type in the guide, and talk with Grasp's agent: it writes down what
+// they said as it talks, they stop for now and carry on, it sums the
+// interview up, they put something in it right and agree, and core keeps
+// it agreed to. The agent is played in the browser on the conversation's
+// own socket (e2e/interview-agent.ts), opened by core on Grasp's key at
+// the stack's fake ElevenLabs. Its own Playwright project, after the
+// onboarding's (playwright.config.ts): sending a link tells the team, and
+// nothing undoes that.
 
-/**
- * What the browser's fake microphone hears, over and over: half a second
- * of a voice-like tone, then a pause, so it is heard clearly above the
- * room, as someone speaking is. Written before the browser starts.
- */
-const voiceFile = path.join(os.tmpdir(), "grasp-e2e-voice.wav");
-writeFileSync(
-  voiceFile,
-  wavOf(
-    16_000,
-    Array.from({ length: 16_000 }, (_, at) =>
-      at < 8000 ? 0.4 * Math.sin((2 * Math.PI * 220 * at) / 16_000) : 0
-    )
-  )
-);
-
-// Sound plays without a press first, and the microphone is allowed without asking.
-test.use({
-  launchOptions: {
-    args: [
-      "--autoplay-policy=no-user-gesture-required",
-      "--use-fake-ui-for-media-stream",
-      "--use-fake-device-for-media-stream",
-      `--use-file-for-fake-audio-capture=${voiceFile}`,
-    ],
-  },
-});
-
-test("someone has their interview by typing, carries on after stopping, and agrees to the read-back", async ({
+test("someone has their interview typed, stops for now and carries on, puts the summary right and agrees to it", async ({
   page,
 }) => {
   const staff = await signInStaff();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `noor-${run}`;
   const link = await invited(staff, person, "Noor");
-  // Every turn the page asks for must be one core takes.
-  const asked = await answered(page);
+  await voiceless(page);
+  const told: Record<string, string> = {};
+  const played = await playAgent(page, async (agent, before) => {
+    if (before === 0) {
+      told.start = await agent.context();
+      agent.says("Hi Noor, I'm Stephen. What do you do most?");
+      const answer = await agent.heard();
+      told.answer = answer;
+      told.noted = await notes(agent, [
+        {
+          tag: "system",
+          text: "You check the invoice in Exact.",
+          record: "Check the invoice in Exact.",
+          quote: "check it in Exact",
+        },
+        {
+          tag: "handoff",
+          text: "You send it to Sam.",
+          record: "Send it to Sam.",
+          quote: "send it to Sam",
+        },
+        // Words they never said: left out.
+        {
+          tag: "system",
+          text: "You approve it in SAP.",
+          record: "Approve it in SAP.",
+          quote: "approve it in SAP",
+        },
+      ]);
+      agent.says("Thanks. And what happens after Sam has it?");
+      told.leaving = await agent.heard();
+      agent.says("Do you want to stop for now? What you said is kept.");
+      await agent.heard();
+      await agent.calls("stop_for_now", {});
+      agent.says("Bye for now. Open the same link to carry on.");
+      await agent.hangsUp();
+      return;
+    }
+    told.back = await agent.context();
+    await sumsUp(
+      agent,
+      "Let me sum it up. You check each invoice in Exact first, and when it is checked you send it to Sam, who takes it from there. That is the part of your work we talked about today. Is that right?"
+    );
+    told.change = await agent.heard();
+    told.changed = await notes(
+      agent,
+      [],
+      [
+        {
+          id: "f2",
+          text: "You send it to Kim in finance.",
+          record: "Send it to Kim in finance.",
+        },
+      ]
+    );
+    agent.says(
+      "Let me sum it up again. You check each invoice in Exact first, and when it is checked you send it to Kim in finance, who takes it from there. That is the part of your work we talked about today. Is that right now?"
+    );
+    told.yes = await agent.heard();
+    agent.says("Thank you, Noor. Goodbye.");
+    await agent.hangsUp();
+  });
 
   // They sign in with the company's sign-in, told first that it records
   // it, and come back to their interview (GRA-1790).
@@ -89,9 +105,7 @@ test("someone has their interview by typing, carries on after stopping, and agre
     page.getByRole("heading", { name: "Sign in to open your conversation" })
   ).toBeVisible();
   await expect(
-    page.getByText(
-      "Signing in is recorded by your company's sign-in, as every sign-in is."
-    )
+    page.getByText("Your company’s sign-in records it, like every sign-in.")
   ).toBeVisible();
   await page
     .getByRole("button", { name: /^Sign in with /u })
@@ -99,59 +113,65 @@ test("someone has their interview by typing, carries on after stopping, and agre
     .click();
   await page.getByLabel("Email").fill(addressOf(person));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Stephen", exact: true }).click();
+
+  // Their language, then what this is, and they agree to take part.
+  await page.getByRole("button", { name: "English" }).click();
   await expect(
-    page.getByRole("heading", {
-      name: "Hi Noor, I’m Stephen. I’m an AI, and I work for Grasp.",
-    })
+    page.getByRole("heading", { name: /^Hi Noor, got a few minutes/u })
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Type instead, without sound" })
-    .click();
-  await expect(page.getByText(first)).toBeVisible();
+  await page.getByRole("button", { name: "Let’s start" }).click();
 
-  // They stop, and the link carries on where it was, after a reload too.
-  await page.getByRole("button", { name: "Stop for now" }).click();
-  await expect(page.getByText("Your place is kept.")).toBeVisible();
-  await expect.poll(async () => await personIn(person)).toBe("incomplete");
-  await page.reload();
-  await expect(page.getByText(back)).toBeVisible();
+  // The guide shows the way round; they choose to type, and say they're ready.
+  await page.getByRole("button", { name: "Type instead" }).click();
+  await page.getByRole("button", { name: "I’m ready" }).click();
 
+  // He asks; they answer by typing, and what he wrote down is marked in their words.
+  await expect(
+    page.getByText("Hi Noor, I'm Stephen. What do you do most?")
+  ).toBeVisible();
   const answer = page.getByLabel("Your answer");
   await answer.fill("I check it in Exact, then I send it to Sam.");
   await answer.press("Enter");
-
-  // The read-back, a part at a time: a line put right where it is.
-  await expect(page.getByText(readBack)).toBeVisible();
-  const lines = page.getByRole("list").filter({ hasText: "Exact" });
-  const words = lines.getByRole("button", { name: /^Change: /u });
-  await expect(words).toHaveText([
-    "You check the invoice in Exact.",
-    "You send it to Sam.",
-  ]);
-  // How the work runs starts out shared with the team, each line its own to move.
   await expect(
-    lines.getByRole("button", { name: "Shared as how your team works" })
-  ).toHaveCount(2);
-  await page
-    .getByRole("button", { name: "Change: You send it to Sam." })
-    .click();
-  const field = page.getByLabel("Change: You send it to Sam.");
-  await field.fill("You send it to Kim.");
-  await field.press("Enter");
-  await expect(page.getByText(changed)).toBeVisible();
-  await expect(words).toHaveText([
-    "You check the invoice in Exact.",
-    "You send it to Kim in finance.",
+    page.getByText("Thanks. And what happens after Sam has it?")
+  ).toBeVisible();
+  // The transcript stands beside the stage where there is room for it.
+  await expect(
+    page.getByRole("button", { name: "Transcript" })
+  ).toHaveAttribute("aria-expanded", "true");
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
+  await expect(transcript.locator("mark")).toHaveText([
+    "check it in Exact",
+    "send it to Sam",
   ]);
-  await page.getByRole("button", { name: "Yes, that’s correct" }).click();
+
+  // They have to go: he asks whether they are sure, and lets them go.
+  await answer.fill("Sorry, I have to go now.");
+  await answer.press("Enter");
+  await expect(
+    page.getByText("Do you want to stop for now? What you said is kept.")
+  ).toBeVisible();
+  await answer.fill("Yes, please.");
+  await answer.press("Enter");
+  await expect(page.getByRole("heading", { name: "Paused" })).toBeVisible();
+  await expect.poll(async () => await personIn(person)).toBe("incomplete");
+
+  // Back on the link, the conversation opens again where it was: he sums
+  // it up, they put something right, and agree to it.
+  await page.reload();
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary).toContainText("you send it to Sam");
+  await summary.getByRole("button", { name: "Change something" }).click();
+  await answer.fill("Not Sam: I send it to Kim in finance.");
+  await answer.press("Enter");
+  await expect(summary).toContainText("you send it to Kim in finance");
+  await summary.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
 
-  // Core keeps it agreed to: both lines, as they were put right. Grasp's
-  // admin sees its numbers, never its words (GRA-329).
+  // Core keeps it agreed to, with both facts. Grasp's admin sees its
+  // numbers, never its words (GRA-329).
   await expect
     .poll(async () => {
       const { interviews } = await adminSnapshot();
@@ -159,63 +179,46 @@ test("someone has their interview by typing, carries on after stopping, and agre
       return { agreed: kept?.agreed, facts: kept?.facts };
     })
     .toStrictEqual({ agreed: true, facts: 2 });
+  // Each conversation core opened is read back from ElevenLabs once the
+  // page left it, for what it didn't use of its charge.
+  await expect
+    .poll(async () => {
+      const requests = await fakeModelRequests();
+      return requests.filter(({ path }) =>
+        path.startsWith("/v1/convai/conversations/")
+      ).length;
+    })
+    .toBeGreaterThanOrEqual(2);
   expect({
-    refused: asked.refused,
-    events: asked.turns.map(({ event }) => event),
+    failed: played.failed,
+    opened: played.opened,
+    start: {
+      who: told.start?.includes("You are talking with Noor, from Finance"),
+      language: told.start?.includes("They chose to talk in English."),
+    },
+    answer: told.answer,
+    noted: told.noted,
+    back: {
+      left: told.back?.includes("They are back to an interview they left."),
+      written: told.back?.includes("- [f2] handoff: You send it to Sam."),
+      said: told.back?.includes(
+        "Noor: I check it in Exact, then I send it to Sam."
+      ),
+    },
+    changed: told.changed,
+    yes: told.yes,
   }).toStrictEqual({
-    refused: [],
-    events: ["start", "resume", "answer", "readback"],
+    failed: [],
+    opened: 2,
+    start: { who: true, language: true },
+    answer: "I check it in Exact, then I send it to Sam.",
+    noted:
+      "Written down: [f1] system: You check the invoice in Exact. [f2] handoff: You send it to Sam. Left out: 1. A fact needs a known tag, a text, and a quote of their own words from their last answers.",
+    back: { left: true, written: true, said: true },
+    changed: "Nothing new written down. Changed: 1.",
+    yes: "Yes, that’s correct.",
   });
 });
-
-/**
- * Holds back core's answer to `page`'s next save, which core still takes:
- * `taken` once it has, and `release` lets the answer go (to a page gone
- * by then, which never hears it). As a save whose answer is lost when
- * the page closes, or is still on its way.
- */
-const holdNextSave = async (page: Page) => {
-  const taken = Promise.withResolvers<null>();
-  const released = Promise.withResolvers<null>();
-  let holding = true;
-  await page.route(`**${interviewApiPath}`, async (route: Route) => {
-    const body = route.request().postData() ?? "";
-    if (!holding || !body.includes('"action":"save"')) {
-      await route.fallback();
-      return;
-    }
-    holding = false;
-    const response = await route.fetch();
-    taken.resolve(null);
-    await released.promise;
-    // The page that asked is gone: nobody takes the answer.
-    await route.fulfill({ response }).catch(() => null);
-  });
-  return {
-    taken: taken.promise,
-    release: () => {
-      released.resolve(null);
-    },
-  };
-};
-
-/**
- * Holds the next page's opening read (`session`) until `open`: the save
- * the page sends as it goes leaves at `pagehide`, out of the test's sight,
- * and the next page's read could reach core first.
- */
-const holdOpening = async (page: Page): Promise<() => void> => {
-  const opened = Promise.withResolvers<null>();
-  await page.route(`**${interviewApiPath}`, async (route: Route) => {
-    if ((route.request().postData() ?? "").includes('"action":"session"')) {
-      await opened.promise;
-    }
-    await route.fallback();
-  });
-  return () => {
-    opened.resolve(null);
-  };
-};
 
 /** The interview core keeps on `link`, read as `page`'s person, as JSON. */
 const keptOn = async (page: Page, link: string): Promise<string> => {
@@ -226,87 +229,75 @@ const keptOn = async (page: Page, link: string): Promise<string> => {
   return await response.text();
 };
 
-/**
- * Core's answer that it kept a save of `page`'s whose progress holds
- * `holds`. The page keeps each change a moment after it, or as it goes,
- * and "Saved" shows until a save takes long: a reload before core kept
- * the change races the page's last save against the next page's read.
- */
-const keptWith = async (page: Page, holds: string): Promise<void> => {
-  await page.waitForResponse(async (response) => {
-    const request = response.request();
-    if (
-      new URL(response.url()).pathname !== interviewApiPath ||
-      request.method() !== "POST" ||
-      !(request.postData() ?? "").includes(holds)
-    ) {
-      return false;
-    }
-    const answer: unknown = await response.json();
-    return z.object({ saved: z.literal(true) }).safeParse(answer).success;
-  });
-};
+/** What `context` tells the agent of the conversation before, if anything. */
+const conversationBefore = (context: string | undefined): string =>
+  context?.split("The conversation before:")[1] ?? "";
 
-test("someone removes a line of theirs and takes out what was written from it, and neither is said to anyone again", async ({
+test("someone removes a line of theirs, it is never told to the agent again, and they come back to add something", async ({
   page,
 }) => {
   const staff = await signInStaff();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `ria-${run}`;
   const link = await invited(staff, person, "Ria");
-  const asked = await answered(page);
-  const written = `You check ${run} in Exact.`;
-  // Their first answer is written down with their words in it; every
-  // other turn as Stephen answers it.
-  let answers = 0;
-  await page.route("**/api/interview/turn", async (route: Route) => {
-    const turn = interviewTurnRequestSchema.parse(
-      route.request().postDataJSON()
-    );
-    const reply = answerTo(turn);
-    answers += turn.event === "answer" ? 1 : 0;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/x-ndjson",
-      body: streamed(
-        turn.event === "answer" && answers === 1
-          ? {
-              ...reply,
-              facts: reply.facts.map((fact, at) =>
-                at === 0 ? { ...fact, text: written, record: written } : fact
-              ),
-            }
-          : reply
-      ),
-    });
-  });
-  // What each turn tells core they said, to look for their words in.
-  const told: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().endsWith("/api/interview/turn")) {
-      told.push(request.postData() ?? "");
+  await voiceless(page);
+  const told: Record<string, string> = {};
+  const played = await playAgent(page, async (agent, before) => {
+    if (before === 0) {
+      await agent.context();
+      agent.says("Hi Ria, I'm Stephen. What do you do most?");
+      await agent.heard();
+      agent.says("Thanks. What do you do first with an invoice?");
+      return;
     }
+    if (before === 1) {
+      told.back = await agent.context();
+      await sumsUp(
+        agent,
+        "Let me sum it up. You told me about the invoices you handle, and that only you know some of what goes into checking them. That is the part of your work we talked about today. Is that right?"
+      );
+      told.yes = await agent.heard();
+      agent.says("Thank you, Ria. Goodbye.");
+      await agent.hangsUp();
+      return;
+    }
+    told.adding = await agent.context();
+    agent.says("Of course. What would you like to add?");
+    told.added = await agent.heard();
+    told.noted = await notes(agent, [
+      {
+        tag: "step",
+        text: "You book the invoice in Exact.",
+        record: "Book the invoice in Exact.",
+        quote: "book it in Exact",
+      },
+    ]);
+    await sumsUp(
+      agent,
+      "Let me sum it up once more. You handle the invoices, and once they are checked you book each of them in Exact. That is what you added today, on top of what we talked about before. Is that right?"
+    );
+    await agent.heard();
+    agent.says("Thanks again. Goodbye.");
+    await agent.hangsUp();
   });
 
   await signedInFor(page, addressOf(person));
   await page.goto(link);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Stephen", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Type instead, without sound" })
-    .click();
-  await expect(page.getByText(first)).toBeVisible();
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Let’s start" }).click();
+  await page.getByRole("button", { name: "Type instead" }).click();
+  await page.getByRole("button", { name: "I’m ready" }).click();
+  await expect(
+    page.getByText("Hi Ria, I'm Stephen. What do you do most?")
+  ).toBeVisible();
   const answer = page.getByLabel("Your answer");
   await answer.fill(`Only Ria knows ${run}, in Exact.`);
-  // The save after their answer lands in core, but its answer is still on
-  // its way when they remove their line and the page goes.
-  const lastSave = await holdNextSave(page);
   await answer.press("Enter");
-  await expect(page.getByText(readBack)).toBeVisible();
-  await lastSave.taken;
+  await expect(
+    page.getByRole("heading", { name: "What do you do first with an invoice?" })
+  ).toBeVisible();
 
   // Their own line, in the transcript only they read, removed once confirmed.
-  await page.getByRole("button", { name: "Transcript" }).click();
   const transcript = page.getByRole("complementary", { name: "Transcript" });
   await transcript
     .getByRole("button", {
@@ -319,134 +310,116 @@ test("someone removes a line of theirs and takes out what was written from it, a
     .click();
   await expect(transcript.getByText("Removed.")).toBeVisible();
   await expect(transcript.getByText(run)).toHaveCount(0);
-
-  // Kept removed by core, though the page went before it heard of its last
-  // save: after a reload, the transcript shows it removed.
-  const open = await holdOpening(page);
-  await page.reload();
-  lastSave.release();
-  // What the page sent as it went is kept: core's copy has the line removed.
+  // Core keeps it removed: after a reload, the transcript shows it so.
   await expect
     .poll(async () => await keptOn(page, link))
     .toContain('"removed":true');
-  open();
-  await page.getByRole("button", { name: "Transcript" }).click();
+  await page.reload();
   await expect(transcript.getByText("Removed.")).toBeVisible();
-  await page.getByRole("button", { name: "Transcript" }).click();
 
-  // What was written down from it is taken out of the read-back; the next
-  // turn, asked as they put another line right, carries neither.
-  const before = told.length;
-  await page.getByRole("button", { name: `Take out: ${written}` }).click();
-  await page
-    .getByRole("button", { name: "Change: You send it to Sam." })
-    .click();
-  const field = page.getByLabel("Change: You send it to Sam.");
-  await field.fill("You send it to Kim.");
-  await field.press("Enter");
-  await expect(page.getByText(changed)).toBeVisible();
-  await page.getByRole("button", { name: "The rest is correct" }).click();
+  // The conversation goes on without it: he sums it up, and they agree.
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary).toContainText("only you know");
+  await summary.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
   ).toBeVisible();
 
-  // Back from the same tab to add something: what they add is written down
-  // and kept, and what was erased doesn't come back.
+  // Back from the same tab to add something: what they add is written
+  // down and kept, and what they removed doesn't come back.
   await page.getByRole("button", { name: "Forgot something? Add it" }).click();
-  // He asks what they'd like to add before they answer.
-  await expect(page.getByText(adding)).toBeVisible();
-  const more = page.getByLabel("Your answer");
-  await more.fill("Then I book it in Exact.");
-  const added = keptWith(page, "You check the invoice in Exact.");
-  await more.press("Enter");
-  await expect(page.getByText(readBack)).toBeVisible();
-  await expect(page.getByText("You check the invoice in Exact.")).toBeVisible();
-  await expect(page.getByText("Saved")).toBeVisible();
-  await added;
+  await expect(
+    page.getByRole("heading", { name: "What would you like to add?" })
+  ).toBeVisible();
+  await answer.fill("Then I book it in Exact.");
+  await answer.press("Enter");
+  await expect(summary).toContainText("you book each of them in Exact");
+  await summary.getByRole("button", { name: "Yes, that's right" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Thank you, Ria." })
+  ).toBeVisible();
+  await expect
+    .poll(async () => {
+      const { interviews } = await adminSnapshot();
+      const kept = interviews.find((interview) => interview.person === person);
+      return { agreed: kept?.agreed, facts: kept?.facts };
+    })
+    .toStrictEqual({ agreed: true, facts: 1 });
   await page.reload();
-  await expect(page.getByText("You check the invoice in Exact.")).toBeVisible();
   expect({
-    asked: told.length > before,
+    failed: played.failed,
+    opened: played.opened,
     shown: await page.getByText(run).count(),
-    told: told.slice(before).some((body) => body.includes(run)),
-    refused: asked.refused,
-  }).toStrictEqual({ asked: true, shown: 0, told: false, refused: [] });
+    toldBefore: conversationBefore(told.back).includes(run),
+    toldAdding: conversationBefore(told.adding).includes(run),
+    back: told.back?.includes("They are back to an interview they left."),
+    adding: told.adding?.includes(
+      "They agreed to the summary before and came back to add or correct something."
+    ),
+    added: told.added,
+    noted: told.noted,
+  }).toStrictEqual({
+    failed: [],
+    opened: 3,
+    shown: 0,
+    toldBefore: false,
+    toldAdding: false,
+    back: true,
+    adding: true,
+    added: "Then I book it in Exact.",
+    noted: "Written down: [f1] step: You book the invoice in Exact.",
+  });
 });
 
-test("someone goes through the screens before the interview in Dutch, chooses Claire, and talks with her", async ({
+test("someone goes through the screens before the interview in Dutch, and talks with the agent in Dutch", async ({
   page,
 }) => {
   const staff = await signInStaff();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `lotte-${run}`;
   const link = await invited(staff, person, "Lotte");
-  const asked = await answered(page);
+  await voiceless(page);
+  const told: Record<string, string> = {};
+  const played = await playAgent(page, async (agent) => {
+    told.context = await agent.context();
+    agent.says("Hoi Lotte, ik ben Stephen. Wat doe je het meest?");
+    told.answer = await agent.heard();
+    agent.says("Dank je. Wat doe je als eerste met een factuur?");
+  });
 
-  // The device's language is marked; another is one press away, and the question is asked in it.
+  // The language is picked first, and everything after it is in it.
   await signedInFor(page, addressOf(person));
   await page.goto(link);
   await expect(
-    page.getByRole("button", { name: "English", exact: true })
-  ).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Nederlands", exact: true }).click();
+    page.getByRole("heading", { name: "Pick your language" })
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Nederlands" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Hoi Lotte, heb je even tijd/u })
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Laten we beginnen" }).click();
+  await page.getByRole("button", { name: "Liever typen" }).click();
+  await page.getByRole("button", { name: "Ik ben er klaar voor" }).click();
+
+  // The agent is told the language they chose, and they talk in it.
+  await expect(
+    page.getByText("Hoi Lotte, ik ben Stephen. Wat doe je het meest?")
+  ).toBeVisible();
+  const answer = page.getByLabel("Je antwoord");
+  await answer.fill("Ik controleer facturen in Exact.");
+  await answer.press("Enter");
   await expect(
     page.getByRole("heading", {
-      name: "In welke taal wil je dit interview doen?",
+      name: "Wat doe je als eerste met een factuur?",
     })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Doorgaan" }).click();
-
-  // Stephen and Claire each say who they are, in their own voice; neither is chosen beforehand.
-  await expect(
-    page.getByText("Kies door wie je geïnterviewd wilt worden.")
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Claire", exact: true }).click();
-
-  // What this is, with her; then the sound check, said in her voice.
-  await expect(
-    page.getByRole("heading", {
-      name: "Hoi Lotte, ik ben Claire. Ik ben een AI en ik werk voor Grasp.",
-    })
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Geluid en microfoon testen" })
-    .click();
-  await expect(
-    page.getByRole("heading", {
-      name: "Hoi Lotte, ik ben Claire, een AI. Kun je me horen?",
-    })
-  ).toBeVisible();
-  await expect
-    .poll(
-      () =>
-        asked.said.find(({ text }) => text.endsWith("Kun je me horen?"))
-          ?.speaker
-    )
-    .toBe("claire");
-  await page
-    .getByRole("button", { name: "Liever typen, zonder geluid" })
-    .click();
-
-  // The first turn is hers, and core keeps who was chosen.
-  await expect(page.getByText(first)).toBeVisible();
-  await expect(
-    page.getByText(/^Claire (?<doing>stelt een vraag|luistert|denkt na)\.$/u)
-  ).toBeAttached();
-  await expect
-    .poll(async () => {
-      const { interviews } = await adminSnapshot();
-      return interviews.find((interview) => interview.person === person)
-        ?.interviewer;
-    })
-    .toBe("claire");
   expect({
-    refused: asked.refused,
-    turns: asked.turns,
-    claire: asked.said.find(({ text }) => text === "En ik ben Claire.")
-      ?.speaker,
+    failed: played.failed,
+    language: told.context?.includes("They chose to talk in Dutch."),
+    answer: told.answer,
   }).toStrictEqual({
-    refused: [],
-    turns: [{ event: "start" }],
-    claire: "claire",
+    failed: [],
+    language: true,
+    answer: "Ik controleer facturen in Exact.",
   });
 });
