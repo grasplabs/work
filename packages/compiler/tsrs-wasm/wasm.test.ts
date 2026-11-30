@@ -158,7 +158,7 @@ describe("tsrs.wasm", () => {
     expect(version).toBe(said(theirsModule, ["--version"]));
   });
 
-  it("differs from it in the stack alone: 8 MiB for 80, and the memory above it", () => {
+  it("has a stack of 8 MiB for its 80, and starts with that much less memory", () => {
     expect([stackOf(ours), stackOf(theirs)]).toStrictEqual([8 * mib, 80 * mib]);
     expect(initialMemory(theirsModule) - initialMemory(oursModule)).toBe(
       72 * mib

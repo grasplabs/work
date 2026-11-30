@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Builds tsrs.wasm, the type checker's module (src/type-check.ts), from
-# tsrs's own source with tsrs's own build, changed in one setting only:
-# its shadow stack (`stack_size` below; upstream's is 80 MiB).
+# tsrs's own source with tsrs's own build, changed in two ways only: its
+# shadow stack, a build setting (`stack_size` below; upstream's is
+# 80 MiB), and the largest chunk its arena takes at once on wasm32, a
+# one-line patch of its source (patches/max-chunk.patch, which says why).
 # `build.sh <out dir>` writes tsrs.wasm there, with tsrs's LICENSE and
-# NOTICE (Apache-2.0), as its npm package ships them. Run by the Build
-# tsrs WASM workflow, which publishes the three; installs and builds only
+# NOTICE (Apache-2.0), as its npm package ships them, and the patch. Run
+# by the Build tsrs WASM workflow, which publishes the four; installs and builds only
 # download tsrs.wasm (wasm.ts), and CI's wasm job builds it again and
 # compares. Needs git, rustup, Node.js, curl, jq and openssl.
 #
@@ -15,13 +17,15 @@
 # Cargo.lock (`--locked`); its tools/wasm/build.sh, which sets the release
 # profile, the target and the flags and runs wasm-opt; binaryen 133's
 # wasm-opt, as tsrs's release job installs it; TypeScript's version
-# stamped as that job stamps it (TSRS_TS_VERSION); and the stack size.
+# stamped as that job stamps it (TSRS_TS_VERSION); the stack size; and
+# the patch.
 # It first builds tsrs's module exactly as tsrs releases it and, on the
 # machine tsrs's release job builds on (Linux x86_64), fails unless that
 # is the npm package's tsrs.wasm byte for byte, checked against the
-# lockfile's integrity: so the module shipped differs from upstream's in
-# the stack size alone. Elsewhere (a Mac) the code's layout differs, so
-# only the Linux build is the published one.
+# lockfile's integrity, before the patch touches the source: so the
+# module shipped differs from upstream's in the stack size and the patch
+# alone. Elsewhere (a Mac) the code's layout differs, so only the Linux
+# build is the published one.
 #
 # The version is the catalog's `@tsrs/wasm` (pnpm-workspace.yaml,
 # release.ts), the package whose JavaScript host runs the module: the
@@ -29,11 +33,16 @@
 # Renovate bumps the catalog, and CI fails until pin.json's `tsrs` is the
 # commit of tsrs's tag `v<version>`; a push of that runs the Build tsrs
 # WASM workflow, which publishes the build, and pin.json's `sha256` is
-# then the one it prints.
+# then the one it prints. Should the patch no longer apply to the new
+# source, the build says so: see what tsrs's
+# crates/tsrs_core/src/arena.rs does with `MAX_CHUNK` on wasm32 now, and
+# make the patch again against it, or delete it if tsrs caps chunks as
+# low itself.
 #
-# Back to tsrs's own module (once it ships a small stack, or one set at
-# run time): delete this folder, its workflow and action and CI's step,
-# and read `@tsrs/wasm/tsrs.wasm` in build.ts again.
+# Back to tsrs's own module (once it ships a small stack and small arena
+# chunks, or settings for them): delete this folder, its workflow and
+# action and CI's step, and read `@tsrs/wasm/tsrs.wasm` in build.ts
+# again.
 set -euo pipefail
 
 # The shadow stack: 8 MiB. Measured in workerd (November 2026): every
@@ -124,6 +133,11 @@ if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] && [ "$upstream" != "$published"
   exit 1
 fi
 echo "tsrs's own build: $upstream; @tsrs/wasm $version's tsrs.wasm: $published"
-# Ours: the same, but the stack.
+# Ours: the same, with the patch and the stack.
+if ! git apply "$here/patches/max-chunk.patch"; then
+  echo "patches/max-chunk.patch no longer applies to tsrs $version: see what crates/tsrs_core/src/arena.rs does with MAX_CHUNK on wasm32 now, and make the patch again against it (or delete it if tsrs caps chunks as low itself)" >&2
+  exit 1
+fi
 TSRS_WASM_STACK_SIZE="$stack_size" OUT="$out/tsrs.wasm" tools/wasm/build.sh
 cp LICENSE NOTICE "$out/"
+cp "$here/patches/max-chunk.patch" "$out/"
