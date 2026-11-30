@@ -4017,7 +4017,9 @@ export const agentReach = sqliteTable("agent_reach", {
  * An agent's wake-ups (agent-wakes.ts): when it takes a turn nobody asked
  * for, at the times `cron` names in `time_zone`, for the person
  * `person_id`, with the opening line an admin wrote as its question. Such
- * a turn only reads (`AgentScope.unattended`). `next_at` is the next time
+ * a turn only read; nothing fires them now, and a turn one started on an
+ * earlier release ends as its chat opens (chat-harness.ts
+ * `wokeBeforeRelease`). `next_at` is the next time
  * it fires, moved on as it fires, so one time fires once; `retry_at` is
  * set once after a fire that couldn't start. `workspace_id` and `chat_id`
  * are the chat its turns are in, in the person's own Workspace object,

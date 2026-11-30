@@ -1913,6 +1913,13 @@ export class AgentConversation {
       try {
         // A turn given up on meanwhile (`#giveUp`) is settled as lost: no
         // give-up comes while this open is under way.
+        // RELEASE WINDOW (chat-harness.ts `wokeBeforeRelease`): a turn a
+        // wake-up started ends before anything of it is set up, and its
+        // chat says why.
+        if (await harness.endWoken()) {
+          this.shown.stopped = turnStopError("overdue").message;
+          this.#surface.changed();
+        }
         await harness.setUpStored(this.#ctx.storage.kv.get(lostKey) === true);
         if (this.#current !== harness) {
           throw new Error("pi closed as it opened");
