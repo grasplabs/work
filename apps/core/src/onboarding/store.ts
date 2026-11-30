@@ -187,6 +187,7 @@ import {
   participations,
   people,
   readbacks,
+  teamCoLeads,
   teamCounts,
   teams,
   checkedDifferences,
@@ -1837,6 +1838,19 @@ export class Onboarding extends DurableObject<Env> {
     );
   }
 
+  /** Writes who else leads each team of `roster` (`teamCoLeads`), in place of every one kept, in the caller's transaction. */
+  #writeCoLeads(roster: Roster): void {
+    this.#db.delete(teamCoLeads).run();
+    for (const team of roster.teams) {
+      for (const [position, person] of (team.coLeads ?? []).entries()) {
+        this.#db
+          .insert(teamCoLeads)
+          .values({ team: team.id, person, position })
+          .run();
+      }
+    }
+  }
+
   /**
    * Writes who works where, in the caller's transaction. Whoever left the
    * list keeps nothing; with `late`, as staff put the list right, a team
@@ -1896,7 +1910,11 @@ export class Onboarding extends DurableObject<Env> {
     );
     this.#db.delete(teams).run();
     this.#db.delete(people).run();
-    for (const [position, team] of roster.teams.entries()) {
+    this.#writeCoLeads(roster);
+    for (const [
+      position,
+      { coLeads: _apart, ...team },
+    ] of roster.teams.entries()) {
       const was = mapped.get(team.id);
       this.#db
         .insert(teams)
@@ -12306,28 +12324,46 @@ export class Onboarding extends DurableObject<Env> {
     if (teamRows.length === 0) {
       return null;
     }
+    const listed = this.#db
+      .select()
+      .from(people)
+      .orderBy(asc(people.position))
+      .all()
+      .map(({ id, name, email, team, title, away }) => ({
+        id,
+        name,
+        email,
+        team,
+        title,
+        away,
+      }));
+    const teamOf = new Map(listed.map(({ id, team }) => [id, team]));
+    const coLeads = this.#db
+      .select()
+      .from(teamCoLeads)
+      .orderBy(asc(teamCoLeads.position))
+      .all();
     return {
-      teams: teamRows.map(({ id, name, lead, coLeads, does, off }) => ({
+      teams: teamRows.map(({ id, name, lead, does, off }) => ({
         id,
         name,
         lead,
-        coLeads,
+        // As the list was saved, past what a release before co-leads
+        // changed since (`teamCoLeads`): only someone still in the team,
+        // not its lead, beside a lead.
+        coLeads: coLeads
+          .filter(
+            ({ team, person }) =>
+              team === id &&
+              lead !== null &&
+              person !== lead &&
+              teamOf.get(person) === id
+          )
+          .map(({ person }) => person),
         does,
         off,
       })),
-      people: this.#db
-        .select()
-        .from(people)
-        .orderBy(asc(people.position))
-        .all()
-        .map(({ id, name, email, team, title, away }) => ({
-          id,
-          name,
-          email,
-          team,
-          title,
-          away,
-        })),
+      people: listed,
     };
   }
 

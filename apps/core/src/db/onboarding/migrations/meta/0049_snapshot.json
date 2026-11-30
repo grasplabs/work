@@ -1964,14 +1964,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "co_leads": {
-          "name": "co_leads",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
         "does": {
           "name": "does",
           "type": "text",
@@ -2206,6 +2198,45 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "team_co_leads": {
+      "name": "team_co_leads",
+      "columns": {
+        "team": {
+          "name": "team",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "person": {
+          "name": "person",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "team_co_leads_team_person_pk": {
+          "columns": [
+            "team",
+            "person"
+          ],
+          "name": "team_co_leads_team_person_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

@@ -77,11 +77,6 @@ export const teams = sqliteTable("teams", {
   name: text().notNull(),
   /** Its lead, by person: with several, the first, whom its map is drawn from. */
   lead: text(),
-  /** Who else leads it, by person, as JSON (`rosterTeamSchema.coLeads`). */
-  coLeads: text("co_leads", { mode: "json" })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
   /**
    * What it does, as the admin described it on the roster they saved: only
    * ever the admin's own words, which every member reads once confirmed
@@ -131,6 +126,26 @@ export const teams = sqliteTable("teams", {
    */
   nudgedOn: text("nudged_on"),
 });
+
+/**
+ * Who else leads a team (`rosterTeamSchema.coLeads`), by its id, in the
+ * order the admin gave them. Apart from `teams`: a release before co-leads
+ * saves the roster by deleting every team and inserting it again, under
+ * the same ids, without them, and never touches this table, so a rollback
+ * loses none. What such a release changed since is read past (the store's
+ * `#roster`): a co-lead no longer in the team, or now its lead, or of a
+ * team with no lead or gone, counts for nothing until the next save of
+ * the list writes them again.
+ */
+export const teamCoLeads = sqliteTable(
+  "team_co_leads",
+  {
+    team: text().notNull(),
+    person: text().notNull(),
+    position: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.team, table.person] })]
+);
 
 /** The people, in the order the admin gave them. */
 export const people = sqliteTable("people", {

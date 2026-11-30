@@ -1,6 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { OnboardingView, RosterInput } from "@grasp-os/shared/onboarding";
 import { onboardingPeopleMax, rosterSchema } from "@grasp-os/shared/onboarding";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -158,6 +159,49 @@ describe("the admin's onboarding", () => {
         "onboarding.invalid"
       );
     }
+  });
+
+  it("keeps a team's other leads through a list saved by a release from before them, counting only those still beside its lead", async () => {
+    const store = env.ONBOARDING.getByName(`co-leads-${crypto.randomUUID()}`);
+    const inSales = (id: string) => ({
+      ...person(id, "sales"),
+      title: "",
+      away: false,
+    });
+    await store.saveRoster(
+      {
+        teams: [
+          {
+            id: "sales",
+            name: "Sales",
+            lead: "lea",
+            coLeads: ["sam", "sid"],
+            does: "",
+            off: false,
+          },
+          { id: "ops", name: "Ops", lead: null, does: "", off: false },
+        ],
+        people: ["lea", "sam", "sid"].map(inSales),
+      },
+      { type: "system" }
+    );
+    // The release before co-leads saves the list as it did: every team
+    // deleted and inserted again under its id, without them. Sid moved to
+    // Ops on that list.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM teams");
+      state.storage.sql.exec(
+        "INSERT INTO teams (id, position, name, lead, does, off, minted) VALUES ('sales', 0, 'Sales', 'lea', '', 0, 1), ('ops', 1, 'Ops', NULL, '', 0, 1)"
+      );
+      state.storage.sql.exec("UPDATE people SET team = 'ops' WHERE id = 'sid'");
+    });
+    const view = await store.view();
+    expect(
+      view.roster?.teams.map(({ id, lead, coLeads }) => ({ id, lead, coLeads }))
+    ).toStrictEqual([
+      { id: "sales", lead: "lea", coLeads: ["sam"] },
+      { id: "ops", lead: null, coLeads: [] },
+    ]);
   });
 
   it("refuses a plan that starts in the past, or runs longer than six weeks", async () => {
