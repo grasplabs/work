@@ -1008,6 +1008,13 @@ export type AppCodeBuild =
   | {
       ok: true;
       modules: Record<string, string>;
+      /**
+       * Each of its own modules' source map, as a `data:` URL, by flat
+       * name: kept beside the modules, never in them, so the isolates that
+       * load the modules don't hold them. Read only to place an error in
+       * the App's files (core's app-inspection.ts).
+       */
+      maps?: Record<string, string>;
       /** The indexes its functions read (index-uses.ts). */
       indexReads?: IndexRead[];
       /**
@@ -1056,7 +1063,7 @@ const compileAppCodeFile = (
   functions: string[] = [],
   /** The App's approved packages, for why one of them didn't build for its server. */
   bundled?: BundledPackages
-): { code: string } | { errors: Diagnostic[] } => {
+): { code: string; map?: string } | { errors: Diagnostic[] } => {
   // With its source map, so a stack trace of the module is read back to
   // the line of the file to fix (core's app-inspection.ts).
   const transformed = stripTypes(path, source, { sourceMap: true });
@@ -1115,10 +1122,7 @@ const compileAppCodeFile = (
   }
   try {
     // Pointing imports elsewhere changes no line, so the map holds.
-    const code = rewriteAppCodeImports(compiled, path, files, bundled);
-    return {
-      code: map === undefined ? code : `${code}\n//# sourceMappingURL=${map}\n`,
-    };
+    return { code: rewriteAppCodeImports(compiled, path, files, bundled), map };
   } catch (error) {
     return {
       errors: [
@@ -1168,6 +1172,7 @@ const buildAppCodeNoting = (
   const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
+  const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   // Only server code becomes a module, whatever else is passed: what isn't
   // is refused above, and never compiled, should that check ever miss it.
@@ -1203,12 +1208,21 @@ const buildAppCodeNoting = (
     );
     if ("code" in result) {
       modules[name] = result.code;
+      if (result.map !== undefined) {
+        maps[name] = result.map;
+      }
     } else {
       errors.push(...result.errors);
     }
   }
   if (errors.length === 0) {
-    return { ok: true, modules, indexReads, functions: functions.toSorted() };
+    return {
+      ok: true,
+      modules,
+      maps,
+      indexReads,
+      functions: functions.toSorted(),
+    };
   }
   // A server file that doesn't parse, or isn't compiled as its name is
   // another's, hides what it exports: then none.

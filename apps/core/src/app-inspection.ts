@@ -84,21 +84,21 @@ const withoutStack = (message: string): string =>
 /** A frame of a stack trace in one of the App's modules: `app~app.js:12:5`. */
 const appFrame = /\b(?<module>app~[^\s:()]+\.js):(?<line>\d+):(?<column>\d+)/u;
 
-/** The source map a module of the App's server code ends with (the compiler's worker.ts). */
-const inlineMap =
-  /\n\/\/# sourceMappingURL=data:application\/json;charset=utf-8;base64,(?<map>[A-Za-z0-9+/=]+)\n?$/u;
+/** A source map as the compiler keeps it beside a module (its worker.ts `AppCodeBuild.maps`). */
+const mapUrl =
+  /^data:application\/json;charset=utf-8;base64,(?<map>[A-Za-z0-9+/=]+)$/u;
 
 /**
  * The line of the App's file that `line` and `column` (1-based) of its
- * compiled module `code` stand for, read through the source map the
- * module ends with; undefined when it has none, or maps nothing there.
+ * compiled module stand for, read through the module's source map
+ * `url`; undefined when it has none, or maps nothing there.
  */
 const sourceLine = (
-  code: string,
+  url: string | undefined,
   line: number,
   column: number
 ): number | undefined => {
-  const map = inlineMap.exec(code)?.groups?.map;
+  const map = mapUrl.exec(url ?? "")?.groups?.map;
   if (map === undefined) {
     return undefined;
   }
@@ -115,14 +115,14 @@ const sourceLine = (
 /**
  * Where in the App's own files `error` was thrown, by the first frame of
  * its stack (or of its message, which carries the stack when it crossed
- * from the sandbox host) in one of `modules`: its place in the module,
- * read back to the file's line through the module's source map; the
- * module's line should it have none. Nothing when no frame names one of
- * them.
+ * from the sandbox host) in one of `code`'s modules: its place in the
+ * module, read back to the file's line through the module's source map;
+ * the module's line should it have none. Nothing when no frame names one
+ * of them.
  */
 const thrownAt = (
   error: unknown,
-  modules: Readonly<Record<string, string>>
+  { modules, maps }: BuiltCode
 ): { file: string; line: number } | Record<string, never> => {
   const text = [
     error instanceof Error ? error.message : "",
@@ -137,8 +137,7 @@ const thrownAt = (
       return {
         file,
         line:
-          sourceLine(modules[frame.module] ?? "", line, Number(frame.column)) ??
-          line,
+          sourceLine(maps[frame.module], line, Number(frame.column)) ?? line,
       };
     }
   }
@@ -157,10 +156,15 @@ const buildDetails = (diagnostics: readonly Diagnostic[]) => ({
     })),
 });
 
+/** App code built: its modules by flat name, and their source maps beside them. */
+export interface BuiltCode {
+  modules: Record<string, string>;
+  maps: Readonly<Record<string, string>>;
+}
+
 /**
- * The App's code in `files` built with the host's generated modules,
- * as modules by flat name; `version.build_failed` with diagnostics if it
- * doesn't build.
+ * The App's code in `files` built with the host's generated modules;
+ * `version.build_failed` with diagnostics if it doesn't build.
  */
 export const builtCode = async (
   env: Env,
@@ -168,7 +172,7 @@ export const builtCode = async (
   /** Whose code it is: the App's ID. */
   app: string,
   options: BuildOptions = {}
-): Promise<Record<string, string>> => {
+): Promise<BuiltCode> => {
   const build = await buildAppCode(env, { ...files }, app, options);
   if (!build.ok) {
     throw versionErrors.create(
@@ -176,7 +180,7 @@ export const builtCode = async (
       buildDetails(build.diagnostics)
     );
   }
-  return build.modules;
+  return { modules: build.modules, maps: build.maps ?? {} };
 };
 
 /**
@@ -203,14 +207,14 @@ export const checkedCode = async (
 };
 
 /**
- * What the App's registration answers when `modules` load in an isolate
- * of their own, with the SDK's: its manifest's text, or
- * `version.inspection_failed` with what the App's code threw, or for
- * running past the sandbox's deadline.
+ * What the App's registration answers when `code`'s modules load in an
+ * isolate of their own, with the SDK's: its manifest's text, or
+ * `version.inspection_failed` with what the App's code threw, and where
+ * (`thrownAt`), or for running past the sandbox's deadline.
  */
 export const inspected = async (
   env: SandboxedEnv,
-  modules: Readonly<Record<string, string>>,
+  code: BuiltCode,
   sdk: Readonly<Record<string, string>>
 ): Promise<string> => {
   let text: unknown;
@@ -221,7 +225,7 @@ export const inspected = async (
       {
         mainModule: inspectModule,
         // The platform's modules last: no App module takes one's name.
-        modules: { ...modules, ...sdk, [inspectModule]: inspectMain },
+        modules: { ...code.modules, ...sdk, [inspectModule]: inspectMain },
       },
       "Inspect",
       "manifest"
@@ -236,7 +240,7 @@ export const inspected = async (
         0,
         maxFailure
       ),
-      ...thrownAt(error, modules),
+      ...thrownAt(error, code),
     });
   }
   if (typeof text !== "string") {

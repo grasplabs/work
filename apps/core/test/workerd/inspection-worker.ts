@@ -64,7 +64,10 @@ const inspect = async (env: SandboxedEnv, app: string): Promise<Outcome> => {
   try {
     const text = await inspected(
       env,
-      { [appModuleName(serverEntryPath)]: apps[app] ?? "" },
+      {
+        modules: { [appModuleName(serverEntryPath)]: apps[app] ?? "" },
+        maps: {},
+      },
       { [kitModuleName("@grasp-os/runtime/host")]: runner }
     );
     return { status: "inspected", text };
