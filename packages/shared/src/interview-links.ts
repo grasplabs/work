@@ -46,8 +46,8 @@ export const interviewPhases = [
 ] as const;
 
 /**
- * Which order the read-back's parts are read in (interview-story.ts
- * `readBackGroups`), as a number that goes up whenever that order changes.
+ * Which order the read-back's parts are read in, as a number that goes up
+ * whenever that order changes.
  * A place in the read-back (`confirmed`) is a page's number, and means
  * another page under another order: one kept under another number is not
  * trusted, and the read-back starts over (core's `#forSpeaker`). Agreeing

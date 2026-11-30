@@ -44,12 +44,11 @@ const agentVoices = {
  * it is said, live (`liveTranscription`: a dictation, the words over the
  * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
  * outside its conversation (`speech`) and the admin's onboarding
- * (`onboardingSpeech`), each with its own voices; and Mistral's models
- * write for an interview (`interview`). Its `notes` model writes down
+ * (`onboardingSpeech`), each with its own voices; and Mistral's model
+ * writes for an interview (`interview`). Its `notes` model writes down
  * what was said, which nobody waits for and the interview is for: Mistral
- * Medium. Its `line` model is the quick one, Mistral Small: it writes
- * Stephen's line in a turn of the Stephen Lab's (onboarding/lab-turn.ts). A live interview is a conversation with
- * Grasp's ElevenLabs agent (`agent`).
+ * Medium. A live interview is a conversation with Grasp's ElevenLabs
+ * agent (`agent`).
  */
 export const platformAi = {
   transcription: { provider: "openai", model: "gpt-4o-transcribe" },
@@ -70,7 +69,6 @@ export const platformAi = {
   },
   interview: {
     provider: "mistral",
-    line: "mistral/mistral-small-latest",
     notes: "mistral/mistral-medium-latest",
   },
   /**
@@ -88,4 +86,4 @@ export const platformAi = {
 
 /** Whether `model` is one the interview runs on, as the gateway names it. */
 export const isInterviewModel = (model: string): boolean =>
-  model === platformAi.interview.line || model === platformAi.interview.notes;
+  model === platformAi.interview.notes;

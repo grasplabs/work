@@ -125,8 +125,6 @@ const interviewOf = (facts: AdminInterviewFacts): AdminInterview => {
     feedback: facts.feedback,
     typed: facts.typed,
     interviewer: facts.interviewer,
-    version: facts.version,
-    locale: facts.locale,
   };
 };
 

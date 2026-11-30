@@ -15,7 +15,6 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
-import { labMarks, stephenVersion } from "../src/onboarding/lab-marks.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
@@ -449,9 +448,6 @@ describe("the admin snapshot", () => {
           feedback: null,
           typed: true,
           interviewer: null,
-          // No turn of Stephen's ran in it yet.
-          version: null,
-          locale: null,
           started: true,
           updated: today,
         },
@@ -472,29 +468,6 @@ describe("the admin snapshot", () => {
     expect(text).not.toContain(sentinel);
     expect(text).not.toContain("Their own sheet");
     expect(text).not.toContain("What does your team do all week?");
-  });
-
-  it("says which Stephen held each interview's last turn and in which language, and never the text", async () => {
-    const { ids, secret } = await running();
-    const store = onboardingStore(env);
-    const mark = await sha256Hex(secret);
-    const versionOf = async () => {
-      const response = await askAsConsole();
-      const snapshot = adminSnapshotSchema.parse(
-        JSON.parse(await response.text())
-      );
-      const lea = snapshot.interviews.find(({ person }) => person === ids.lea);
-      return lea === undefined ? undefined : [lea.version, lea.locale];
-    };
-
-    await expect(versionOf()).resolves.toStrictEqual([null, null]);
-    await store.turnRan(mark, {
-      mark: labMarks.lead.nl,
-      interviewer: "stephen",
-      locale: "nl",
-      version: stephenVersion,
-    });
-    await expect(versionOf()).resolves.toStrictEqual([stephenVersion, "nl"]);
   });
 
   it("counts every interview of a large roster, page after page", async () => {

@@ -44,8 +44,7 @@
     "release:model-files": "node scripts/release/upload-model-files.ts",
     "model-files": "node scripts/model-files.ts",
     "package:definition": "node scripts/package-definition.ts",
-    "parity": "node scripts/parity/run.ts",
-    "lab": "node scripts/lab/run.ts"
+    "parity": "node scripts/parity/run.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",

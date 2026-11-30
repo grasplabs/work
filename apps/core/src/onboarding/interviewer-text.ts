@@ -16,18 +16,14 @@ import type {
 // and how he talks (@grasp-os/shared/interviewers/stephen), how the
 // interview goes, what he follows up on, and what he writes down. The
 // notes' model reads it after each answer of a live conversation
-// (voice.ts), whose lines the ElevenLabs agent says from its own prompt;
-// a turn of the Stephen Lab's speaks from it too (lab-turn.ts). Ported
-// from the prototype (grasplabs/prototype, packages/grasp:
+// (voice.ts), whose lines the ElevenLabs agent says from its own prompt.
+// Ported from the prototype (grasplabs/prototype, packages/grasp:
 // worker/stephen.ts, and WRITING and READ_BACK in worker/interview.ts),
 // and since changed here: the whole job first and AI last, a task as a
-// kind of fact, what is still open and what the team already told. The
-// Stephen Lab measures a text by its mark, and has not measured this one
-// yet (lab-marks.ts).
+// kind of fact, what is still open and what the team already told.
 //
 // Each text has a mark: the SHA-256 of the text as the model gets it, in
-// its language, so a measurement of the lab's always names the Stephen it
-// measured, and the same text has the same mark here and in the lab.
+// its language, so the same text has the same mark.
 
 /**
  * What comes after who Stephen is (@grasp-os/shared/interviewers/stephen) when Grasp's own models

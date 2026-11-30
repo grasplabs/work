@@ -5,17 +5,14 @@ import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { connectionCallbackPath } from "@grasp-os/shared/connect";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { labPath } from "@grasp-os/shared/lab";
 import {
   pageLeaseHeader,
   pagePersonHeader,
 } from "@grasp-os/shared/page-limits";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
-import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import worker from "../src/index.ts";
 import { PageFrameRpc } from "../src/pages-rpc.ts";
 import { SessionRpc } from "../src/session-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
@@ -129,19 +126,6 @@ describe("Grasp staff's views, audited", () => {
             },
             body: "{}",
           }),
-      ],
-      [
-        "onboarding.lab",
-        async () =>
-          await worker.fetch(
-            new Request(`http://localhost:8787${labPath}`, {
-              method: "POST",
-              headers: { "content-type": "application/json", cookie: session },
-              body: "{}",
-            }),
-            { ...env, DEV_SKIP_ROUTER_SECRET: "true" },
-            createExecutionContext()
-          ),
       ],
       [
         "onboarding.speech",

@@ -76,8 +76,7 @@ const ratingWords = (rating: number): string => {
 /**
  * How Stephen did in this company's interviews, in short: what people
  * thought of it and how many who started also finished, as two figures,
- * then how many gave each rating. The rest (how long it takes, where they
- * stop) is in Stephen Lab, organization by organization. Counts only.
+ * then how many gave each rating. Counts only.
  */
 export const InterviewersDoing = ({ view }: { view: OrgView }) => {
   const stats = stephenOf(view);

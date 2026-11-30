@@ -12,22 +12,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { interviewerText } from "../src/onboarding/interviewer-text.ts";
 import type { InterviewerText } from "../src/onboarding/interviewer-text.ts";
-import {
-  everyLabMark,
-  labMarks,
-  marksDigest,
-} from "../src/onboarding/lab-marks.ts";
-
-// What the model that holds an interview is told (src/onboarding/), in
-// five languages, with a mark that names it, as the Stephen Lab names the
-// text it measures. How it can go wrong:
+// What the model that writes down an interview is told (src/onboarding/),
+// in five languages, with a mark that names it. How it can go wrong:
 //
 // - A language left half filled in: a placeholder said out loud, or the
 //   wrong form of address.
-// - A mark that doesn't name its text: two texts with one mark, or a mark
-//   the lab can't work out from the text alone.
-// - A word changed without its mark: a text held under the name of
-//   another, so a measurement or an interview names a Stephen it never met.
+// - A mark that doesn't name its text: two texts with one mark.
 
 interface Which {
   kind: InterviewKind;
@@ -119,27 +109,7 @@ describe("the interview", () => {
   );
 });
 
-describe("the marks' digest", () => {
-  it("names every mark at once, so no text changes under a version's name", async () => {
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(everyLabMark().join("\n"))
-    );
-    expect(everyLabMark()).toHaveLength(
-      interviewKinds.length * interviewLocales.length
-    );
-    expect(toHex(new Uint8Array(digest)).slice(0, 12)).toBe(marksDigest);
-  });
-});
-
 describe("the mark", () => {
-  it.each(everyText)(
-    "is the one kept for it, so no word changes without its mark and the version's name ($kind, $locale)",
-    (which) => {
-      expect(textOf(which).mark).toBe(labMarks[which.kind][which.locale]);
-    }
-  );
-
   it.each(everyText)(
     "is the SHA-256 of the text the model gets ($kind, $locale)",
     async (which) => {

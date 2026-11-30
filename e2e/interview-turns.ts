@@ -15,7 +15,6 @@ import { interviewTurnRequestSchema } from "@grasp-os/shared/interview-turn";
 import type {
   InterviewTurnRequest,
   StephenTurn,
-  TurnEvent,
 } from "@grasp-os/shared/interview-turn";
 import type { Page, Route } from "@playwright/test";
 import { z } from "zod";
@@ -64,6 +63,12 @@ const turnOf = (more: Partial<StephenTurn>): StephenTurn => ({
   approved: false,
   ...more,
 });
+
+/** One line of a turn as it was streamed. */
+type TurnEvent =
+  | { line: Pick<StephenTurn, "say" | "tone"> }
+  | { next: Pick<StephenTurn, "phase" | "wants"> }
+  | { turn: StephenTurn };
 
 /** A turn as it was streamed: his line, where it goes, then the whole turn. */
 export const streamed = (turn: StephenTurn): string => {

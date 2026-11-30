@@ -40,9 +40,6 @@ import type { Took, TurnContext } from "./store.ts";
 //   (model-rules.ts), so only models the rules allow for that are used.
 // - Write down what wasn't said: a fact whose words weren't said is left
 //   out (`checkedTurn`), and counted in the log, never with its words.
-//
-// The Stephen Lab still holds turns of its own from the same brief, his
-// line written by a model (lab-turn.ts): a local stack's alone.
 
 /** What the gateway is told every call of an interview is for. */
 const purpose = "onboarding.interview";
@@ -53,7 +50,7 @@ const notesTokens = 4000;
 /**
  * What Stephen is told a brief from: the conversation, what he wrote down
  * and what just happened. The notes step fills it from a live
- * conversation (voice.ts), the lab's turns from fixed input (lab-turn.ts).
+ * conversation (voice.ts).
  */
 export type TurnAsked = InterviewTurnRequest;
 
@@ -164,8 +161,7 @@ const situationOf = (
 /**
  * What Stephen is told: where the interview stands (`situationOf`), the
  * conversation, and what just happened. The conversation comes from the
- * page, as it heard a live conversation with the agent (voice.ts), or
- * from the lab (lab-turn.ts).
+ * page, as it heard a live conversation with the agent (voice.ts).
  */
 export const briefOf = (
   turn: TurnAsked,
@@ -202,7 +198,7 @@ export class TurnFailedError extends Error {
   }
 }
 
-export const lostThread = (): TurnFailedError =>
+const lostThread = (): TurnFailedError =>
   new TurnFailedError("Stephen lost his thread. Say it once more.", 502);
 
 /** Grasp has no key for the interview's provider here, or it has no host. */
@@ -213,7 +209,7 @@ const notSetUp = new Set(["model.not_allowed", "model.unconfigured"]);
  * interview that isn't set up (Grasp's key is missing) is not, and the
  * rest may be.
  */
-export const refusalOf = (code: string | undefined): TurnFailedError => {
+const refusalOf = (code: string | undefined): TurnFailedError => {
   // Which refusal it was is kept for whoever looks into it; the person is told only what to do.
   log.warn("interview.model_refused", { code: code ?? "unknown" });
   if (code === "model.rate_limited") {
@@ -225,7 +221,7 @@ export const refusalOf = (code: string | undefined): TurnFailedError => {
 };
 
 /** What every call of an interview tells the gateway. */
-export const session = (model: string) =>
+const session = (model: string) =>
   ({
     model,
     purpose,
@@ -245,8 +241,7 @@ export interface Writing {
 
 /**
  * Asks the notes' model what to write down from what was just said: after
- * each answer of a live conversation (voice.ts), and in a turn of the
- * lab's (lab-turn.ts).
+ * each answer of a live conversation (voice.ts).
  */
 export const write = async (
   { env, system, brief, signal, count }: Writing,

@@ -123,8 +123,6 @@ describe("the admin's frame", () => {
       "Organizations",
       "Labs",
       "Ask Grasp",
-      "Stephen Lab",
-      "Voice Lab",
     ].map((text) => sidebar.indexOf(text));
     const [acmeEntry, downEntry, waitingEntry] = [acme, down, waiting].map(
       ({ name }) => sidebarEntry(container, name)

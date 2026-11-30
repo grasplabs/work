@@ -711,10 +711,9 @@ export const interviewSettings = sqliteTable("interview_settings", {
   interviewer: text({ enum: ["stephen", "claire"] }).notNull(),
   locale: text().notNull(),
   /**
-   * Which Stephen that was, as one name for every text of a release
-   * (`stephenVersion` in onboarding/lab-marks.ts), so Grasp's admin can set
-   * the interviews of one version side by side; none for turns from before
-   * it was kept.
+   * Which Stephen that was: the agent that held its conversation
+   * (`agentVersion` in onboarding/voice.ts); none for turns from before it
+   * was kept.
    */
   version: text(),
 });
