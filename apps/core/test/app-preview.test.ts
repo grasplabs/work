@@ -1004,7 +1004,7 @@ const previewsOfTheReleaseBefore = (previews: Env["APP_PREVIEWS"]) =>
 
 /** R2 as `withHeldHead` holds it. */
 interface HeldHead {
-  /** Holds the first `head` of a key put since. */
+  /** Holds the first `head` from now of a key put during the test. */
   readonly arm: () => void;
   /** Answers once a `head` of `key` since `arm` was answered. */
   readonly answered: (key: string) => Promise<void>;
@@ -1025,10 +1025,12 @@ const until = async (done: () => boolean): Promise<void> => {
 };
 
 /**
- * Runs `test` with R2's `head`s noted, and the first of a key put since
- * `arm` held until `release`: a look whether a frame just staged still
- * is. In every isolate of the test's runtime, the preview object's
- * included; released and put back however it ends.
+ * Runs `test` with R2's puts noted from its start, its `head`s from
+ * `arm`, and the first `head` after `arm` of a key put during the test
+ * held until `release`: a look whether a frame staged during the test
+ * still is, whether it was staged before `arm` or after. In every isolate
+ * of the test's runtime, the preview object's included; released and put
+ * back however it ends.
  */
 const withHeldHead = async <T>(
   test: (r2: HeldHead) => Promise<T>
@@ -1049,15 +1051,13 @@ const withHeldHead = async <T>(
             key,
             ...rest,
           ]);
-          if (state.armed) {
-            put.add(key);
-          }
+          put.add(key);
           return done;
         };
       }
       if (property === "head") {
         return async (key: string): Promise<unknown> => {
-          if (put.has(key) && !state.reached) {
+          if (state.armed && put.has(key) && !state.reached) {
             state.reached = true;
             while (!state.released) {
               // oxlint-disable-next-line no-await-in-loop -- one look after the other
@@ -1541,6 +1541,57 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("answers what waits for a build under way as the App's approved packages change with the build after it: a package revoked as malware as the write built refuses the write", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    // Its stub, before the preview objects are wrapped below.
+    const preview = previewOf(app);
+    const { APP_PREVIEWS: previews } = env;
+    // The approval's and the rescan's own builds of the preview reach
+    // nothing: the test asks for each as the race needs it.
+    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
+    let gated: unknown;
+    let said: unknown;
+    try {
+      const request = await approvedFor(builder, app, [chart]);
+      // Its server code's packages built already: the first package build
+      // of the draft's build is its pages'.
+      await appPackageModules(env, app, "worker");
+      await withSandbox({ hold: "package build" }, async (sandbox) => {
+        // The write's own build of the draft, its gate, held as it builds
+        // the package its pages import, approved as it read it. The write
+        // waits for it, as does the check of its revision.
+        const writing = writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskCharting(chart),
+        });
+        await sandbox.reached();
+        const written = await revisionOf(builder, app);
+        const checking = preview.checked(written);
+        await reportToOsv(chart, "1.0.0", "MAL-2026-50103");
+        await rescannedUntil(request.id, rescanDue());
+        // What the rescan tells the preview, after the check on the same
+        // stub, answered once the object heard it.
+        const told = preview.prepare({ packages: true });
+        await preview.reports(0, 0);
+        sandbox.release();
+        await writing;
+        const checked = await checking;
+        const prepared = await told;
+        gated = checked.outcome;
+        said = prepared?.answer.outcome;
+      });
+    } finally {
+      env.APP_PREVIEWS = previews;
+    }
+
+    // Never the verdict of the build the revocation overtook.
+    expect({ gated, said }).toStrictEqual({
+      gated: "refused",
+      said: "refused",
+    });
+  });
+
   it("hands an ask that joined a build the build after a change of the App's approved packages that came as the next pass found the draft built", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -1554,7 +1605,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         await withHeldHead(async (r2) => {
           // The write, its own build of the draft (the App's object's, its
           // gate, which the write waits for) held at the inspection of its
-          // server code.
+          // server code; its pages' frame staged beside it, before or
+          // after the arm below.
           const writing = writeDraftNow(builder, app, {
             "src/routes/index.tsx": deskSaying("Newest"),
             "server/notes.ts": resealedNotes(),
@@ -1569,8 +1621,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           await preview.reports(0, 0);
           sandbox.release();
           // Once that build ends, the pass the join asked for finds the
-          // draft built, and looks
-          // whether its frame is staged: the packages change as it looks.
+          // draft built, and looks whether its frame is staged: the
+          // packages change as it looks.
           await r2.reached();
           const told = preview.prepare({ packages: true });
           await preview.reports(0, 0);

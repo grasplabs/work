@@ -133,8 +133,13 @@ export class AppPreview extends DurableObject<Env> {
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
   readonly #gate = new GateStore(this.ctx);
-  /** The gate under way, of the draft at `revision`: what it answers once done. */
-  #building: { revision: number; answer: Promise<GateAnswer> } | undefined;
+  /**
+   * The gate under way, of the draft at `revision`, begun at `generation`
+   * (preview-results.ts `begin`): what it answers once done.
+   */
+  #building:
+    | { revision: number; generation: number; answer: Promise<GateAnswer> }
+    | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
   /** The draft's builds for its frames (preview-results.ts). */
@@ -602,7 +607,7 @@ export class AppPreview extends DurableObject<Env> {
     const started = Date.now();
     const line: StageFields = { appId: this.#app, revision };
     const building = Promise.withResolvers<GateAnswer>();
-    this.#building = { revision, answer: building.promise };
+    this.#building = { revision, generation, answer: building.promise };
     let answer: GateAnswer;
     try {
       answer = await withStages(
@@ -802,10 +807,19 @@ export class AppPreview extends DurableObject<Env> {
     return answered === "late" ? { revision, outcome: "pending" } : answered;
   }
 
-  /** What the gate of the draft at `revision` under way answers, or else the next build's. */
+  /**
+   * What the gate of the draft at `revision` under way answers, unless
+   * what decides it changed as it ran (the App's approved packages,
+   * `prepare`), which makes its answer one of what no longer holds; or
+   * else the next build's, which that change asked for.
+   */
   async #buildOf(revision: number): Promise<GateAnswer | undefined> {
-    if (this.#building?.revision === revision) {
-      return await this.#building.answer;
+    const building = this.#building;
+    if (building?.revision === revision) {
+      const answer = await building.answer;
+      if (this.#results.holds(building.generation)) {
+        return answer;
+      }
     }
     const prepared = await this.prepare();
     return prepared?.answer;
