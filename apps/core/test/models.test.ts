@@ -805,13 +805,13 @@ describe("model gateway", { timeout: 30_000 }, () => {
   };
 
   // Each API names the cap its own way: Anthropic's messages `max_tokens`,
-  // OpenAI's responses `max_output_tokens`, chat completions
-  // `max_completion_tokens`. Claude Opus 4.8 and GPT-5.4 may write
+  // OpenAI's responses `max_output_tokens`, and Mistral's chat completions
+  // `max_tokens` (it refuses OpenAI's `max_completion_tokens`). Claude Opus 4.8 and GPT-5.4 may write
   // 128,000 tokens, Mistral Large 262,144 of its 1,048,576.
   it.each([
     [opus, "max_tokens", 128_000],
     [openai, "max_output_tokens", 128_000],
-    [mistralLarge, "max_completion_tokens", 262_144],
+    [mistralLarge, "max_tokens", 262_144],
   ])(
     "caps %s's answer at the call's limit or an App's bound, never above the model's maximum, and at that maximum when the call names none",
     async (model, field, maximum) => {
