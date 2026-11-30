@@ -4,7 +4,8 @@
  * Start's import protection then fails the browser's build if any of a
  * marked module's code survives into it, whatever it imports; this check
  * fails it when a module the browser's build left out entirely is left
- * unmarked, so a new server module can't slip past. Tests aren't the app's.
+ * unmarked, so a new server module can't slip past. Tests aren't the app's,
+ * nor are the files the import protection refuses outright.
  *
  * What it doesn't do: a module the browser keeps any code of is never
  * required to be marked, so this check protects nothing the browser uses.
@@ -28,6 +29,24 @@ import type { Plugin } from "vite-plus";
 
 /** The marker Start's import protection reads. */
 export const serverOnlyMarker = "@tanstack/react-start/server-only";
+
+/**
+ * The files Start's import protection refuses in the browser's build
+ * outright (vite.config.ts): its own default (`*.server.*`), the
+ * database's modules, and the tests' helpers. A module here needs no
+ * marker: the browser's build fails on any import of it already. So the
+ * database's schema stays loadable by drizzle-kit, whose loader can't
+ * resolve the marker (it is exported for `import` alone).
+ */
+export const browserDeniedFiles = [
+  "**/*.server.*",
+  "**/src/db/**",
+  "test/**",
+] as const;
+
+/** Whether the import protection refuses `file` in the browser already. */
+const isBrowserDenied = (file: string): boolean =>
+  browserDeniedFiles.some((pattern) => path.matchesGlob(file, pattern));
 
 /** The app's modules, in any language the build reads. */
 const sourceFile = /\.[cm]?[jt]sx?$/u;
@@ -61,7 +80,9 @@ export const unmarkedServerModules = (
   kept: ReadonlySet<string>
 ): string[] =>
   modulesUnder(src)
-    .filter((file) => !kept.has(file) && !isMarked(file))
+    .filter(
+      (file) => !kept.has(file) && !isBrowserDenied(file) && !isMarked(file)
+    )
     .map((file) => path.relative(src, file))
     .toSorted();
 

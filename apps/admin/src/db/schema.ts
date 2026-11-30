@@ -3,9 +3,13 @@
  * account (live Worker versions, secrets) is read from that account; the
  * token that reaches client accounts lives in Secrets Store, never here
  * (threat model R17).
+ *
+ * Unmarked server-only on purpose: the browser's build refuses `src/db/**`
+ * already (vite.config.ts, server-only-check.ts), and drizzle-kit loads
+ * this module, which can't resolve the marker. So it imports nothing
+ * marked either.
  */
 
-import "@tanstack/react-start/server-only";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
 import { sql } from "drizzle-orm";
 import {
@@ -17,10 +21,13 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { alertChannelIds } from "../alerts/alert-channels.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+
+/** Where the admin alerts staff (src/alerts/alert-channels.ts says how). */
+export const alertChannelIds = ["mail", "discord"] as const;
+export type AlertChannel = (typeof alertChannelIds)[number];
 
 /** A release CI built and published, imported once its blobs checked out. */
 export const releases = sqliteTable("releases", {
