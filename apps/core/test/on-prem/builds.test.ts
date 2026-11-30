@@ -1,5 +1,6 @@
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { wholeEntry } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -68,7 +69,8 @@ describe("a build task's CPU on-prem", () => {
         packages: {},
       },
       [],
-      "worker"
+      "worker",
+      { missing: [wholeEntry] }
     );
     expect({
       built: built.ok,

@@ -713,20 +713,22 @@ const cachedBuild = async <Build>(
 };
 
 /**
- * `select`, handing the build the App's approved packages too, bundled for
- * `target` (packages/build.ts `appPackageModules`): what its code may
- * import of npm, and nothing else.
+ * `select`, handing the build of `appFiles` the App's approved packages
+ * too, bundled for `target` down to what the files it picks take of them
+ * (packages/build.ts `appPackageModules`): what its code may import of
+ * npm, and nothing else.
  */
 const withPackages = async (
   env: BuildEnv,
   app: string,
   target: PackageTarget,
-  select: (files: AppFiles) => AppFiles
+  select: (files: AppFiles) => AppFiles,
+  appFiles: AppFiles
 ): Promise<(files: AppFiles) => AppFiles> => {
   // Refused where nothing bounds a build, before anything is read: as
   // the build itself would be.
   sessionHost(env);
-  const bundled = await appPackageModules(env, app, target);
+  const bundled = await appPackageModules(env, app, target, select(appFiles));
   return bundled === undefined
     ? select
     : (files) => ({ ...select(files), [packageModulesFile]: bundled });
@@ -749,7 +751,7 @@ export const buildPages = async (
     env,
     "page",
     appFiles,
-    await withPackages(env, whose, "browser", buildFiles),
+    await withPackages(env, whose, "browser", buildFiles, appFiles),
     whose,
     options
   );
@@ -772,7 +774,7 @@ export const buildAppCode = async (
     env,
     "app",
     appFiles,
-    await withPackages(env, whose, "worker", appCodeFiles),
+    await withPackages(env, whose, "worker", appCodeFiles, appFiles),
     whose,
     options
   );
@@ -804,7 +806,7 @@ export const checkAppCode = async (
     env,
     "app-check",
     appFiles,
-    await withPackages(env, whose, "worker", appCodeAndTestFiles),
+    await withPackages(env, whose, "worker", appCodeAndTestFiles, appFiles),
     whose,
     options
   );
@@ -825,7 +827,7 @@ export const buildAppTests = async (
     env,
     "app-tests",
     appFiles,
-    await withPackages(env, whose, "worker", appTestFiles),
+    await withPackages(env, whose, "worker", appTestFiles, appFiles),
     whose
   );
 

@@ -14,6 +14,7 @@ import type { ChunkRead } from "@grasp-os/shared/chunks";
 import type {
   GraspLock,
   PackageBuildAnswer,
+  PackageImports,
   PackageTarball,
 } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -46,15 +47,16 @@ const taken = function* taken<T>(items: T[]): Generator<T> {
 };
 
 export default class PackageBuilder extends WorkerEntrypoint {
-  /** Builds each entry of `lock` from `tarballs` (build.ts). */
+  /** Builds each entry of `lock` the App imports from `tarballs`, down to what it takes of it (build.ts). */
   // RPC exposes prototype methods only, so these can't be static.
   async build(
     lock: GraspLock,
     tarballs: PackageTarball[],
-    target: PackageTarget
+    target: PackageTarget,
+    imports: PackageImports
   ): Promise<PackageBuildAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The package builder");
-    return await buildLock(lock, taken(tarballs), target, esbuildWasm);
+    return await buildLock(lock, taken(tarballs), target, imports, esbuildWasm);
   }
 
   /**
@@ -68,7 +70,8 @@ export default class PackageBuilder extends WorkerEntrypoint {
     headers: TarballHeader[],
     read: ChunkRead,
     write: WriteChunk,
-    target: PackageTarget
+    target: PackageTarget,
+    imports: PackageImports
   ): Promise<PackageBuildAnswer> {
     // Before a tarball is read: the isolate is checked as it is called.
     assertNoBindings(this.env, this.ctx.props, "The package builder");
@@ -80,7 +83,13 @@ export default class PackageBuilder extends WorkerEntrypoint {
           yield { key, tarball: await readWhole(read, key, size) };
         }
       };
-    const answer = await buildLock(lock, tarballs(), target, esbuildWasm);
+    const answer = await buildLock(
+      lock,
+      tarballs(),
+      target,
+      imports,
+      esbuildWasm
+    );
     if (!answer.ok) {
       return answer;
     }

@@ -5,6 +5,7 @@ import { generateModules } from "@grasp-os/runtime/host";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { cacheKeyOf } from "../src/build-cache.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
@@ -74,6 +75,71 @@ const maths = async (): Promise<string> => {
   return name;
 };
 
+/**
+ * A package of dates as date-fns is made: an ES module of many functions,
+ * each in its own file, its entry re-exporting them all, a subpath for
+ * one, and a polyfill one of them loads, the one file it says has side
+ * effects.
+ */
+const dates = async (): Promise<string> => {
+  const name = named("dates");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js", "./add": "./add.js" },
+      sideEffects: ["./polyfill.js"],
+    },
+    files: {
+      "index.js":
+        'export * from "./format.js";\nexport * from "./add.js";\nexport { sub } from "./sub.js";',
+      "polyfill.js": 'globalThis.datesPolyfill = "polyfill kept";',
+      "format.js":
+        'import "./polyfill.js";\nexport const format = (d) => "formatted " + d;',
+      "add.js": 'export const add = (n) => "added " + n;',
+      "sub.js": 'export const sub = (n) => "subtracted " + n;',
+    },
+  });
+  return name;
+};
+
+/**
+ * A package of icons as lucide-react is made: free of side effects, its
+ * entry a barrel naming every icon's own module, with code of its own.
+ */
+const icons = async (): Promise<string> => {
+  const name = named("icons");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      main: "index.js",
+      license: "MIT",
+      sideEffects: false,
+    },
+    files: {
+      "index.js":
+        'globalThis.iconsBarrel = "barrel ran";\nexport { default as Inbox, default as InboxIcon } from "./icons/inbox.js";\nexport { default as Plus } from "./icons/plus.js";',
+      "icons/inbox.js": 'export default () => "inbox drawn";',
+      "icons/plus.js": 'export default () => "plus drawn";',
+    },
+  });
+  return name;
+};
+
+/** The module a pages build holds for approved `entry` of graph `graphHash`. */
+const packageModuleOf = (
+  built: Awaited<ReturnType<typeof buildPages>>,
+  entry: string,
+  graphHash: string
+): string | undefined =>
+  built.ok && "modules" in built
+    ? built.modules[packageModuleName(entry, graphHash)]
+    : undefined;
+
 /** The App's files: a page importing `page`, server code importing `server`. */
 const appFiles = (page: string, server: string): TestApp =>
   testApp(
@@ -124,6 +190,31 @@ export const doubled = query({
 });
 `,
   });
+
+/** An App whose only page is `page`, and whose server code imports no package. */
+const withPage = (page: string): TestApp =>
+  withFiles(pageOnlyFiles("unused"), { "src/routes/index.tsx": page });
+
+/** A page of a route showing `shown`, which `taken` defines. */
+const showing = (
+  taken: string
+): string => `import { createFileRoute } from "@tanstack/react-router";
+${taken}
+
+export const Route = createFileRoute("/")({ component: () => <p>{String(shown)}</p> });
+`;
+
+/** Which of the texts the dates' and icons' modules hold `code` holds. */
+const textsIn = (code: string | undefined): string[] =>
+  [
+    "formatted",
+    "polyfill kept",
+    "added",
+    "subtracted",
+    "inbox drawn",
+    "plus drawn",
+    "barrel ran",
+  ].filter((text) => code?.includes(text) === true);
 
 /** `packages` asked for App `fixture` by its builder, and approved by them. */
 const approved = async (
@@ -380,7 +471,7 @@ export const doubled = query({
     logged.mockRestore();
   });
 
-  it("are imported by name from a CommonJS package, as Node imports one, its re-exports included", async () => {
+  it("are imported from a CommonJS package by name, as a namespace, by default and by import(), each name read off what it exports as it runs, its re-exports included", async () => {
     const page = await chart();
     const server = named("common");
     await publish({
@@ -389,24 +480,44 @@ export const doubled = query({
       manifest: { main: "index.js", license: "MIT" },
       files: {
         "index.js": 'module.exports = require("./lib/maths.js");',
-        "lib/maths.js":
-          "exports.double = (n) => n * 2;\nexports.reach = async () => 'never';",
+        // Its names are made as it runs, as lodash makes its own: no
+        // lexer reads them off its source.
+        "lib/maths.js": `var maths = function (n) { return n; };
+["double", "triple"].forEach(function (name, at) {
+  maths[name] = function (n) { return n * (at + 2); };
+});
+module.exports = maths;`,
       },
     });
-    const files = appFiles(page, server);
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import maths, { double } from ${JSON.stringify(server)};
+import * as all from ${JSON.stringify(server)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => {
+    const loaded = await import(${JSON.stringify(server)});
+    return double(args.n) + all.triple(args.n) * 100 + maths(args.n) * 10_000 + loaded.double(args.n) * 1_000_000;
+  },
+});
+`,
+    });
     const fixture = await appWith(files, "Charts");
     await approved(fixture, [page, server]);
     await seal(fixture);
     await makeLive(env, fixture.owner, fixture.app, 1);
 
-    const doubled = await calledAs(
+    const called = await calledAs(
       fixture.owner,
       fixture.app,
       { name: "points.doubled", kind: "query" },
-      { n: 21 }
+      { n: 1 }
     );
 
-    expect(doubled).toMatchObject({ ok: true, value: 42 });
+    expect(called).toMatchObject({ ok: true, value: 2_010_302 });
   });
 
   it("add up: a second request adds its package to the App's, and both stay usable", async () => {
@@ -606,6 +717,139 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       pages: saidOf(pages).includes(says) && saidOf(pages).includes(quoted),
       code: saidOf(code).includes(says) && saidOf(code).includes(quoted),
     }).toStrictEqual({ pages: true, code: true });
+  });
+
+  it("are built down to what the App's pages take of them: a name nothing imports, and a module its package says has no side effects, left out, a module it lists kept", async () => {
+    const [date, icon] = [await dates(), await icons()];
+    const narrowed = withPage(
+      showing(`import { format } from ${JSON.stringify(date)};
+import { add } from ${JSON.stringify(`${date}/add`)};
+import { InboxIcon } from ${JSON.stringify(icon)};
+
+const shown = [format(1), add(2), InboxIcon()];`)
+    );
+    const fixture = await appWith(narrowed, "Charts");
+    const request = await approved(
+      fixture,
+      [date, icon],
+      [date, `${date}/add`, icon]
+    );
+    const whole = withPage(
+      showing(`import * as all from ${JSON.stringify(date)};
+
+const shown = all;`)
+    );
+
+    const built = await buildPages(env, narrowed.files, fixture.app);
+    const wholly = await buildPages(env, whole.files, fixture.app);
+
+    expect({
+      dates: textsIn(packageModuleOf(built, date, request.graphHash)),
+      add: textsIn(packageModuleOf(built, `${date}/add`, request.graphHash)),
+      icons: textsIn(packageModuleOf(built, icon, request.graphHash)),
+      whole: textsIn(packageModuleOf(wholly, date, request.graphHash)),
+      // An entry the page doesn't import is nothing to build.
+      unimported: textsIn(packageModuleOf(wholly, icon, request.graphHash)),
+    }).toStrictEqual({
+      dates: ["formatted", "polyfill kept"],
+      add: ["added"],
+      icons: ["inbox drawn"],
+      whole: ["formatted", "polyfill kept", "added", "subtracted"],
+      unimported: [],
+    });
+  });
+
+  it("refuse a page's build that imports a name its package doesn't export, saying where, never leaving it to fail in the page", async () => {
+    const date = await dates();
+    const files =
+      withPage(`import { createFileRoute } from "@tanstack/react-router";
+import { formatt } from ${JSON.stringify(date)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{formatt(1)}</p> });
+`);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [date]);
+
+    const built = await buildPages(env, files.files, fixture.app);
+
+    expect({
+      built: built.ok,
+      diagnostics: "diagnostics" in built ? built.diagnostics : [],
+    }).toMatchObject({
+      built: false,
+      diagnostics: [
+        {
+          rule: "imports",
+          file: "src/routes/index.tsx",
+          line: 2,
+          message: `"${date}" doesn't export "formatt": import only what it exports, and check the name's spelling and case.`,
+        },
+      ],
+    });
+  });
+
+  it("build an App's packages again once its code takes a name of them anew, and never for the same names", async () => {
+    const date = await dates();
+    const page = (taken: string) =>
+      withPage(`import { createFileRoute } from "@tanstack/react-router";
+import { ${taken} } from ${JSON.stringify(date)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{String(${taken.split(",")[0]})}</p> });
+`);
+    // Its draft imports none of them: what its approval builds of its
+    // preview builds nothing these builds take.
+    const fixture = await appWith(
+      withPage(
+        'import { createFileRoute } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/")({ component: () => <p>Dates</p> });\n'
+      ),
+      "Charts"
+    );
+    const request = await approved(fixture, [date]);
+    let builds = 0;
+    const counted = {
+      ...env,
+      LOADER: {
+        get: (name, code) => env.LOADER.get(name, code),
+        load: (code) => {
+          // By its module: the Loader core is handed names the isolate's
+          // entry module after the entrypoint it quiets.
+          if (Object.hasOwn(code.modules, "package-builder.js")) {
+            builds += 1;
+          }
+          return env.LOADER.load(code);
+        },
+      } satisfies WorkerLoader,
+    };
+    const counts: number[] = [];
+
+    await buildPages(counted, page("format").files, fixture.app);
+    counts.push(builds);
+    // Kept in the background: the next build reads it once it landed.
+    const key = await cacheKeyOf("package-modules", [
+      request.graphHash,
+      "browser",
+      { [date]: ["format"] },
+    ]);
+    await vi.waitFor(async () => {
+      await expect(env.FILES.head(key)).resolves.not.toBeNull();
+    });
+    // Another page, taking the same name.
+    await buildPages(
+      counted,
+      withFiles(page("format"), {
+        "src/routes/other.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { format } from ${JSON.stringify(date)};
+
+export const Route = createFileRoute("/other")({ component: () => <p>{format(2)}</p> });
+`,
+      }).files,
+      fixture.app
+    );
+    counts.push(builds);
+    await buildPages(counted, page("format, add").files, fixture.app);
+    counts.push(builds);
+
+    expect(counts).toStrictEqual([1, 1, 2]);
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {

@@ -8,18 +8,32 @@ import { apiOf, peopleIn, release } from "./people.ts";
 // A chart library, end to end: asked for in the chat, approved on its
 // card by the App's builder, imported in a page and drawn in the App's
 // frame, its module served from the build's own directory under the
-// frame's policy. Once revoked, the page's frame is no longer served.
+// frame's policy. Beside it lodash, a CommonJS package whose names exist
+// only once it runs, imported by name and by default, and date-fns, an
+// ES module the page takes one function of. Once revoked, the page's
+// frame is no longer served.
 
 /** How long the App may take to build and draw. */
 const drawn = { timeout: 60_000 };
 
 const chartPage = `import { createFileRoute } from "@tanstack/react-router";
+import { format } from "date-fns";
+import _, { groupBy } from "lodash";
 import { PieChart } from "react-minimal-pie-chart";
 
+const invoices = [
+  { status: "Paid", total: 3 },
+  { status: "Open", total: 2 },
+  { status: "Paid", total: 4 },
+];
+
 const Totals = () => {
+  const statuses = Object.keys(groupBy(invoices, "status")).length;
   return (
     <main className="p-4">
       <h1 className="text-lg font-medium">Totals</h1>
+      <p>{statuses} statuses, {_.sumBy(invoices, "total")} in all</p>
+      <p>As of {format(new Date(2026, 10, 30), "d MMMM yyyy")}</p>
       <PieChart data={[{ title: "Paid", value: 3, color: "currentColor" }]} />
     </main>
   );
@@ -27,7 +41,7 @@ const Totals = () => {
 export const Route = createFileRoute("/")({ component: Totals });
 `;
 
-test("a builder approves a chart library the agent asked for, a page draws with it, and a revoked one is no longer served", async ({
+test("a builder approves the packages the agent asked for, a page draws and counts with them, and a revoked one is no longer served", async ({
   pageOf,
 }) => {
   const { builder } = peopleIn("chartPackages");
@@ -41,8 +55,12 @@ test("a builder approves a chart library the agent asked for, a page draws with 
     // resolved from the npm registry, then named as the chat's.
     const request = await api.dependencies.resolve({
       app,
-      purpose: "Draw the totals as a pie chart.",
-      dependencies: [{ name: "react-minimal-pie-chart", range: "8.4.0" }],
+      purpose: "Draw and count the totals.",
+      dependencies: [
+        { name: "react-minimal-pie-chart", range: "8.4.0" },
+        { name: "lodash", range: "^4.17.21" },
+        { name: "date-fns", range: "^4.1.0" },
+      ],
     });
     await execute(
       `UPDATE dependency_requests SET requested_via = ${quoted(
@@ -74,6 +92,8 @@ test("a builder approves a chart library the agent asked for, a page draws with 
       drawn
     );
     await expect(frame.locator("svg path")).toHaveCount(1);
+    await expect(frame.getByText("2 statuses, 9 in all")).toBeVisible();
+    await expect(frame.getByText("As of 30 November 2026")).toBeVisible();
 
     // Revoked, as the clock's rescan revokes one reported as malware.
     await execute(

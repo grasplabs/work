@@ -1533,9 +1533,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       await writeDraftNow(builder, app, {
         "src/routes/index.tsx": deskCharting(chart),
       });
-      // Its server code's packages built already: the first package build
-      // of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker");
+      // Its server code's packages built already, which take nothing of
+      // either: the first package build of the draft's build is its pages'.
+      await appPackageModules(env, app, "worker", {});
       await withSandbox({ hold: "package build" }, async (sandbox) => {
         // The draft's build, held as it builds the packages its pages
         // import: it read the App's approval as it was.

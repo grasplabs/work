@@ -2,8 +2,8 @@ import type { AgentProposer } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { packageLimits } from "@grasp-os/shared/packages";
-import type { NpmAdvisories } from "@grasp-os/shared/packages";
+import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
+import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -91,6 +91,10 @@ const removing = async (
     remove: names,
   });
 
+/** Every one of `entries` taken whole, as `import * as` takes one: what these tests build. */
+const whole = (entries: readonly string[]): PackageImports =>
+  Object.fromEntries(entries.map((entry) => [entry, [wholeEntry]]));
+
 /** What building App `app`'s graph `graphHash` comes to. */
 const builds = async (by: Acting, app: string, graphHash: string) =>
   await outcome(
@@ -99,7 +103,8 @@ const builds = async (by: Acting, app: string, graphHash: string) =>
       actorOf(by),
       { type: "app", id: app },
       graphHash,
-      "worker"
+      "worker",
+      whole
     )
   );
 
@@ -588,7 +593,8 @@ describe("building approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       )
     ).resolves.toBe("dependency.approval_required");
@@ -605,7 +611,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        "worker"
+        "worker",
+        whole
       ));
     });
 
@@ -635,7 +642,8 @@ describe("building approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       )
     ).resolves.toBe("package.integrity_mismatch");
@@ -691,7 +699,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
     const entry = (base: string) => `${name}/${base}`;
 
@@ -758,7 +767,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
 
     expect({ built: Object.keys(modules), refused }).toStrictEqual({
@@ -800,7 +810,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        target
+        target,
+        whole
       );
       return {
         web: modules[name]?.includes("for the web"),
@@ -840,7 +851,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect({
@@ -881,7 +893,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect({
@@ -925,7 +938,8 @@ describe("building approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       )
     ).resolves.toStrictEqual([expect.stringContaining("unpack to more than")]);
@@ -964,7 +978,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        "worker"
+        "worker",
+        whole
       );
     };
 
@@ -1003,7 +1018,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect(modules[name]?.includes("from foo.js")).toBeTruthy();
@@ -1029,7 +1045,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "browser"
+      "browser",
+      whole
     );
 
     expect(modules[name]?.includes("found itself")).toBeTruthy();
@@ -1063,7 +1080,8 @@ describe("building approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       )
     ).resolves.toStrictEqual([
@@ -1087,7 +1105,8 @@ describe("building approved packages", () => {
       actorOf(builder),
       { type: "app", id: app },
       request.graphHash,
-      "worker"
+      "worker",
+      whole
     );
 
     expect(modules[name]?.includes("process")).toBeFalsy();
@@ -1102,7 +1121,8 @@ describe("building approved packages", () => {
         actorOf(builder),
         { type: "app", id: app },
         request.graphHash,
-        "worker"
+        "worker",
+        whole
       );
 
     expect({
@@ -1212,7 +1232,8 @@ describe("rescanning approved packages", () => {
           actorOf(builder),
           { type: "app", id: app },
           request.graphHash,
-          "worker"
+          "worker",
+          whole
         )
       ),
     }).toStrictEqual({

@@ -68,6 +68,7 @@ export {
   isLintedCode,
   isPageFile,
   limitErrors,
+  sourceCode,
   generatedWorkflowEntry,
   generatedWorkflowErrors,
 } from "./inputs.ts";

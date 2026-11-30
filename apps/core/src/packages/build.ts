@@ -1,4 +1,6 @@
+import { appCodeKind, sourceCode } from "@grasp-os/compiler";
 import type { PackageTarget } from "@grasp-os/compiler";
+import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha512Integrity } from "@grasp-os/shared/encoding";
@@ -8,7 +10,11 @@ import {
   packageErrors,
   packageLimits,
 } from "@grasp-os/shared/packages";
-import type { GraspLock, PackageTarball } from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  PackageImports,
+  PackageTarball,
+} from "@grasp-os/shared/packages";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -77,8 +83,9 @@ const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
 };
 
 /**
- * What the package builder answers for building `lock` from `tarballs`,
- * for `whose` (`app:<id>`, its sub-owner on the sandbox
+ * What the package builder answers for building `lock` from `tarballs`
+ * for `target`, each entry down to what the App's code takes of it
+ * (`imports`), for `whose` (`app:<id>`, its sub-owner on the sandbox
  * host): the modules, or why not; checked by its caller.
  */
 export const runBuilder = async (
@@ -86,11 +93,17 @@ export const runBuilder = async (
   whose: string,
   lock: GraspLock,
   tarballs: PackageTarball[],
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports
 ): Promise<unknown> => {
   const { inCore, run } = platformRunner(env, whose);
   if (inCore) {
-    return await run("package-builder", "build", [lock, tarballs, target]);
+    return await run("package-builder", "build", [
+      lock,
+      tarballs,
+      target,
+      imports,
+    ]);
   }
   // On the sandbox host neither the tarballs nor the modules fit one of a
   // session's messages: they go a chunk at a time, each read once, in order.
@@ -112,6 +125,7 @@ export const runBuilder = async (
     inOrderReader(tarballs.map(({ key, tarball }) => [key, tarball] as const)),
     write,
     target,
+    imports,
   ]);
   const parsed = packageBuildAnswerSchema.safeParse(answer);
   if (!parsed.success || !parsed.data.ok) {
@@ -137,15 +151,17 @@ interface Bundled {
 }
 
 /**
- * Each entry of `lock` built into one ES module for `target`, from
- * tarballs checked against the lock's integrity, in the package builder's
- * isolate for `subject`.
+ * Each entry of `lock` built into one ES module for `target`, down to
+ * what the App's code takes of it (`imports`), from tarballs checked
+ * against the lock's integrity, in the package builder's isolate for
+ * `subject`.
  */
 const bundle = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   lock: GraspLock,
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports
 ): Promise<Bundled> => {
   const locked = Object.values(lock.packages);
   const tarballs: PackageTarball[] = [];
@@ -175,7 +191,8 @@ const bundle = async (
       `${subject.type}:${subject.id}`,
       lock,
       tarballs,
-      target
+      target,
+      imports
     );
   } catch (error) {
     if (!(error instanceof PlatformBoundError)) {
@@ -224,21 +241,24 @@ const bundledSchema = z.object({
 
 /**
  * `bundle`, its bytes kept in the build cache under graph `graphHash`'s
- * hash, which covers every tarball's integrity, and `target`: the same
- * graph makes the same modules, whichever App asked first.
+ * hash, which covers every tarball's integrity, `target` and what is
+ * taken of each entry (`imports`, sorted by entry and name): the same
+ * graph and imports make the same modules, whichever App asked first; a
+ * name taken anew builds again.
  */
 const bundleCached = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   lock: GraspLock,
   graphHash: string,
-  target: PackageTarget
+  target: PackageTarget,
+  imports: PackageImports
 ): Promise<Bundled> => {
   const { text } = await throughCache(
     env,
-    await cacheKeyOf("package-modules", [graphHash, target]),
+    await cacheKeyOf("package-modules", [graphHash, target, imports]),
     async () => ({
-      text: JSON.stringify(await bundle(env, subject, lock, target)),
+      text: JSON.stringify(await bundle(env, subject, lock, target, imports)),
       cache: true,
     })
   );
@@ -247,12 +267,14 @@ const bundleCached = async (
 
 /**
  * Each entry of `subject`'s current approved graph `graphHash`, built into
- * one ES module for `target`, by entry, audited as an install by `actor`
- * (`dependency.built`); and the approval it stands on, which must have
- * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
- * past it). With `cached`, the bytes may come from, and go to, the build
- * cache under the graph's hash and `target`: the approval and its scan's
- * age are checked, and the build audited, all the same.
+ * one ES module for `target`, by entry, down to what `taken` says is
+ * taken of each of the graph's entries (`PackageImports`), audited as an
+ * install by `actor` (`dependency.built`); and the approval it stands on,
+ * which must have been found clean at most `cleanScanMaxAgeMs` ago
+ * (`package.scan_overdue` past it). With `cached`, the bytes may come
+ * from, and go to, the build cache under the graph's hash, `target` and
+ * what is taken: the approval and its scan's age are checked, and the
+ * build audited, all the same.
  */
 export const buildPackages = async (
   env: PackageBuildEnv,
@@ -260,6 +282,7 @@ export const buildPackages = async (
   subject: DependencySubject,
   graphHash: string,
   target: PackageTarget,
+  taken: (entries: readonly string[]) => PackageImports,
   cached = false
 ): Promise<Bundled & { approval: string }> => {
   // Refused at once where nothing bounds the builder, before any tarball
@@ -283,9 +306,10 @@ export const buildPackages = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
+  const imports = taken(lock.entries);
   const { modules, refused } = cached
-    ? await bundleCached(env, subject, lock, graphHash, target)
-    : await bundle(env, subject, lock, target);
+    ? await bundleCached(env, subject, lock, graphHash, target, imports)
+    : await bundle(env, subject, lock, target, imports);
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -305,10 +329,22 @@ export const buildPackages = async (
 };
 
 /**
- * What an App's page (`browser`) or server (`worker`) build is handed of
- * its approved packages (the compiler's `packageModulesFile`): its
- * current approval's graph, each entry bundled for `target`, the bytes
- * cached by graph and target; none while it has no approval. Each build
+ * Which of a build's files it compiles for `target`, where it imports
+ * packages from: a page build, the App's front end (`src/`, the server
+ * code it reads for the references' types aside); a server build, its
+ * server code and tests. Declarations hold types alone.
+ */
+const compiledFor: Record<PackageTarget, (path: string) => boolean> = {
+  browser: (path) => sourceCode.isFile(path) && !path.endsWith(".d.ts"),
+  worker: (path) => appCodeKind(path) !== undefined,
+};
+
+/**
+ * What an App's page (`browser`) or server (`worker`) build of `files` is
+ * handed of its approved packages (the compiler's `packageModulesFile`):
+ * its current approval's graph, each entry bundled for `target` down to
+ * what the files take of it (`packageImportsOf`), the bytes cached by
+ * graph, target and that; none while it has no approval. Each build
  * checks the approval and its last clean scan's age again, and is
  * audited for the App. A graph revoked since is no approval: the next build refuses
  * what imports it, as not approved.
@@ -316,7 +352,8 @@ export const buildPackages = async (
 export const appPackageModules = async (
   env: PackageBuildEnv,
   app: string,
-  target: PackageTarget
+  target: PackageTarget,
+  files: Readonly<Record<string, string>>
 ): Promise<string | undefined> => {
   const subject: DependencySubject = { type: "app", id: app };
   const graphHash = await latestApproval(env, subject);
@@ -329,6 +366,11 @@ export const appPackageModules = async (
     subject,
     graphHash,
     target,
+    (entries) =>
+      packageImportsOf(
+        Object.entries(files).filter(([path]) => compiledFor[target](path)),
+        entries
+      ),
     true
   );
   // Why an entry didn't build for `target` too: the compiler says so

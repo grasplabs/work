@@ -143,4 +143,60 @@ describe("a page's imports", () => {
       "An approved package imports lucide-react, which neither it nor the kit has."
     );
   });
+
+  it("hold an approved package's imports to what its built module exports, a CommonJS package's namespace and import() taken from its whole", () => {
+    const graph = "b".repeat(64);
+    const [common, dates] = [
+      packageModuleName("common", graph),
+      packageModuleName("dates", graph),
+    ];
+    // As the package builder makes them: a CommonJS entry's names read off
+    // its exports, its whole Vite's namespace of it; an ES module's names.
+    const bundled = {
+      graphHash: graph,
+      modules: {
+        common:
+          'const e=1;const w={};export{e as double,w as "*",e as default};',
+        dates: "const f=1;export{f as format};",
+      },
+      refused: {},
+    };
+    const imported = {
+      app: new Set<string>(),
+      kit: new Set<string>(),
+      icons: new Set<string>(),
+    };
+    const rewrite = (code: string): string =>
+      rewriteImports(
+        code,
+        "src/lib/maths.ts",
+        new Set([common, dates]),
+        kit,
+        imported,
+        bundled
+      );
+
+    expect({
+      named: rewrite(
+        'import maths,{double}from"common";import{format}from"dates";'
+      ),
+      whole: rewrite(
+        'import maths,*as all from"common";import*as d from"dates";'
+      ),
+      loaded: rewrite('const m=import("common");const d=import("dates");'),
+    }).toStrictEqual({
+      named: `import maths,{double}from${JSON.stringify(common)};import{format}from${JSON.stringify(dates)};`,
+      whole: `import{"default" as maths,"*" as all}from${JSON.stringify(common)};import*as d from${JSON.stringify(dates)};`,
+      loaded: `const m=import(${JSON.stringify(common)}).then((m)=>m["*"]);const d=import(${JSON.stringify(dates)});`,
+    });
+    expect(() => rewrite('import{formatt}from"dates";')).toThrow(
+      '"dates" doesn\'t export "formatt": import only what it exports, and check the name\'s spelling and case.'
+    );
+    expect(() => rewrite('import d from"dates";')).toThrow(
+      '"dates" has no default export'
+    );
+    expect(() => rewrite('export*from"common";')).toThrow(
+      'export * can\'t re-export "common": it is a CommonJS package'
+    );
+  });
 });

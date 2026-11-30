@@ -389,6 +389,20 @@ export const graspLockHash = async ({
   ...graph
 }: GraspLock): Promise<string> => await sha256Hex(canonicalJson(graph));
 
+/**
+ * What an App's code takes of each approved entry it imports, by entry,
+ * sorted: the names it imports or re-exports by name, `default`, and `*`
+ * where it takes the entry whole (`import * as`, `export *`, `import()`),
+ * as no name says what it reads. An entry imported for its side effects
+ * alone takes none; one nobody imports isn't listed. The builder builds
+ * each entry down to these, as the bundler's tree shaking does for an App
+ * bundled whole.
+ */
+export type PackageImports = Readonly<Record<string, readonly string[]>>;
+
+/** What `PackageImports` names for a whole entry: every name. */
+export const wholeEntry = "*";
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;
