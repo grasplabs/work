@@ -1,9 +1,11 @@
 /**
- * The apps and packages name the product Grasp, never Grasp Work or Grasp
- * OS (GRA-143), in every file: the translation catalogs, pages, manifests,
- * skills and templates clients read, the built-in Apps' files, and the
- * code with its comments and tests, so neither name comes back where we
- * read it either. Code names (`grasp-os`) are never matched. The lint
+ * The apps, the packages, the end-to-end tests and the README name the
+ * product Grasp, never Grasp Work or Grasp OS (GRA-143), in every file:
+ * the translation catalogs' messages, the pages, manifests, skills and
+ * templates clients read, the built-in Apps' files, and the code with its
+ * comments and tests, so neither name comes back where we read it either.
+ * A catalog's translator comments are not read: they come from the source
+ * comments, which are. Code names (`grasp-os`) are never matched. The lint
  * (`grasp/no-old-product-name`) says the same of a string as it is written.
  */
 import { execFileSync } from "node:child_process";
@@ -11,8 +13,11 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { findOldProductNames } from "./lint/old-product-name.ts";
 
-/** The files held to the name: everything in the apps and packages. */
-const readFiles = /^(?:apps|packages)\//u;
+/**
+ * The files held to the name: everything in the apps, the packages and the
+ * end-to-end tests, and the repository's README.
+ */
+const readFiles = /^(?:(?:apps|packages|e2e)\/|README\.md$)/u;
 
 /** The line of `text` its character `index` is on. */
 const lineIn = (text: string, index: number): number =>
@@ -86,14 +91,21 @@ const poMessages = (text: string): { value: string; line: number }[] => {
   return messages;
 };
 
-/** What people read in a file, each piece with the line it starts on. */
+/**
+ * What people read in a file, each piece with the line it starts on, and
+ * whether it is source, whose comments may wrap a name over their lines.
+ */
 const readPieces = (
   path: string,
   text: string
-): { value: string; lineOf: (index: number) => number }[] =>
+): { value: string; source: boolean; lineOf: (index: number) => number }[] =>
   path.endsWith(".po")
-    ? poMessages(text).map(({ value, line }) => ({ value, lineOf: () => line }))
-    : [{ value: text, lineOf: (index) => lineIn(text, index) }];
+    ? poMessages(text).map(({ value, line }) => ({
+        value,
+        source: false,
+        lineOf: () => line,
+      }))
+    : [{ value: text, source: true, lineOf: (index) => lineIn(text, index) }];
 
 /** Which of `paths` are held to the name: those `readFiles` names. */
 export const readPaths = (paths: readonly string[]): string[] =>
@@ -107,8 +119,8 @@ export const oldProductNames = (
   files: readonly { path: string; text: string }[]
 ): string[] =>
   files.flatMap(({ path, text }) =>
-    readPieces(path, text).flatMap(({ value, lineOf }) =>
-      findOldProductNames(value).map(
+    readPieces(path, text).flatMap(({ value, source, lineOf }) =>
+      findOldProductNames(value, { source }).map(
         ({ found, index }) =>
           `${path}:${lineOf(index)}: ${JSON.stringify(found)}`
       )

@@ -21,7 +21,7 @@ import type { DirectoryTeam } from "./onboarding.ts";
 import { present } from "./present.ts";
 
 /**
- * What a person may do in a client's workspace: the prototype's roles, and core's own
+ * What a person may do in a client's workspace: the prototype's roles, and Grasp's own
  * (`roleSchema` in ../roles.ts), whose builders and users the prototype had no word for.
  */
 export type MemberRole = "owner" | "admin" | "builder" | "user" | "viewer";
