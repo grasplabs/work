@@ -816,6 +816,32 @@ describe("the Google Workspace connector's Gmail tools", () => {
     expect(google.writesDone()).toBe(1);
   });
 
+  it("never move a message to the trash, which deletes it, by labelling it", async () => {
+    const connection = await connected();
+    const refusals = await Promise.all(
+      [["TRASH"], ["Label_7", "trash"]].map(
+        async (addLabelIds) =>
+          await toolError(
+            call(
+              connection,
+              "gmail.users.messages.modify.create",
+              { userId: invoices, id: messageId(invoices, 1), addLabelIds },
+              { resource: invoices, idempotencyKey: crypto.randomUUID() }
+            )
+          )
+      )
+    );
+    const trashing = {
+      error: {
+        code: "invalid",
+        message:
+          "Moving a message to the trash deletes it: no label change does that",
+      },
+    };
+    expect(refusals).toStrictEqual([trashing, trashing]);
+    expect(google.sent).toStrictEqual([]);
+  });
+
   it("send mail from the mailbox, as one MIME message nothing in the input can add a header to", async () => {
     const connection = await connected();
     const token = await accessTokenFor(env, connection.id);

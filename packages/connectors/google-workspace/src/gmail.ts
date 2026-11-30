@@ -35,7 +35,8 @@ import type { Part } from "./mime.ts";
 // names. Labels aren't a scope: a permission is for a whole mailbox.
 // Reading, labelling and drafting stay in the person's own mailbox
 // (`own`), unlike Microsoft's shared mailboxes; sending reaches whoever the
-// message goes to (`others`).
+// message goes to (`others`). Labelling never trashes a message: that is
+// a deletion, which Gmail makes final after 30 days.
 
 const users = `${gmailHost}/gmail/v1/users/{userId}`;
 const messages = `${users}/messages`;
@@ -456,6 +457,12 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       api
     ) => {
       checkAddressed("userId", userId);
+      if (addLabelIds.some((label) => label.toUpperCase() === "TRASH")) {
+        throw new ToolError(
+          "Moving a message to the trash deletes it: no label change does that",
+          { code: "invalid" }
+        );
+      }
       if (addLabelIds.length === 0 && removeLabelIds.length === 0) {
         throw new ToolError("Name a label to add or to remove", {
           code: "invalid",
