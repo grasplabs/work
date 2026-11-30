@@ -600,7 +600,19 @@ export const setUpStephenCompany = async (
       teamId: held(teams, team),
     });
   }
-  for (const toolClass of ["read-company", "change-company"] as const) {
+  // On Microsoft 365, Reach others too: the tool rules class Graph's drafts
+  // (users.messages.create, users.messages.createReply.create) as reaching
+  // whom they address, and the cases have Lisa draft mail. Her agent is
+  // granted no send, so it still sends nothing.
+  const classes: readonly (
+    | "read-company"
+    | "change-company"
+    | "reach-others"
+  )[] =
+    suite === "microsoft"
+      ? ["read-company", "change-company", "reach-others"]
+      : ["read-company", "change-company"];
+  for (const toolClass of classes) {
     // oxlint-disable-next-line no-await-in-loop -- one class at a time
     await admin.api.connections.setToolClass(toolClass, {
       who: "teams",

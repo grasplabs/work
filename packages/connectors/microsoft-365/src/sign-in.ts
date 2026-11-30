@@ -33,7 +33,9 @@ const login = "https://login.microsoftonline.com";
  * - Read company: SharePoint, colleagues' calendars and the Planner plans
  *   of the person's groups. Change company: writing SharePoint lists,
  *   workbooks and Planner.
- * - Reach others: sending mail.
+ * - Reach others: sending mail, and drafting it (`Mail.ReadWrite`): the
+ *   tool rules read a Graph draft as reaching whom it is addressed to
+ *   (mail.ts), so its class is this one.
  * - Read others' words: the person's own Teams chats, and the transcripts
  *   of the meetings they were in, found through their calendar.
  *
@@ -113,7 +115,7 @@ export const microsoftAuth = auth.oauth2({
         "Sites.ReadWrite.All",
         "Tasks.ReadWrite",
       ],
-      "reach-others": ["Mail.Send"],
+      "reach-others": ["Mail.Send", "Mail.ReadWrite"],
       "read-others": [
         "Calendars.Read",
         "Chat.Read",

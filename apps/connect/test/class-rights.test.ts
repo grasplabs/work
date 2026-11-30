@@ -135,6 +135,14 @@ describe("a consent", () => {
     );
   });
 
+  it("asks Microsoft to write mail for Reach others, as its drafts are of that class", async () => {
+    // The tool rules class a Graph draft as reaching whom it addresses: on
+    // its own, Reach others writes mail as well as sending it.
+    await expect(askedFor(["reach-others"])).resolves.toStrictEqual(
+      rights(...signIn, "Mail.Send", "Mail.ReadWrite")
+    );
+  });
+
   it("never asks to send, or for a shared mailbox, while nothing turned that on", async () => {
     const asked = await Promise.all(
       (
@@ -340,13 +348,7 @@ describe("Microsoft 365", () => {
         }
       )
     );
-    // Graph's drafts, which the tool rules hold to Reach others until they
-    // read them as drafts (the connector's mail.ts): Reach others alone
-    // asks for no right to write mail.
-    expect(lacking.flat()).toStrictEqual([
-      "users.messages.create (reach-others) Mail.ReadWrite",
-      "users.messages.createReply.create (reach-others) Mail.ReadWrite",
-    ]);
+    expect(lacking.flat()).toStrictEqual([]);
   });
 });
 
