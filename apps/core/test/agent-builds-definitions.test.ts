@@ -375,7 +375,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     expect(returned(result?.text)).toStrictEqual({ changed: files, files });
   });
 
-  it("plans a definition change from the version people use, and asks again for an answer a skipped version had", async () => {
+  it("plans a definition change from the version people use, with the answer a version restored as the draft brought", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
@@ -408,14 +408,15 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     // Released from version 1, the notes still lack the category: the
-    // plan of that move checks them for it, unanswered, as version 2's
-    // answer was version 2's; answered again, it is the draft's own.
+    // plan of that move checks them for it, with version 2's answer, which
+    // came back with its definition when it was restored as the draft;
+    // answered again, it is the draft's own.
     const { answers } = await draftDefinitionOf(app);
     expect({
       ...z.object({}).loose().parse(returned(result?.text)),
       answers: answers.length,
     }).toStrictEqual({
-      indexed: [{ table: "notes", field: "category", answer: null }],
+      indexed: [{ table: "notes", field: "category", answer: "general" }],
       answered: [{ table: "notes", field: "category", answer: "general" }],
       answers: 1,
     });
