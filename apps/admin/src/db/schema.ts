@@ -88,11 +88,6 @@ export const channels = sqliteTable("channels", {
     .notNull()
     .references(() => releases.id),
   updatedAt: timestamp("updated_at").notNull(),
-  /**
-   * Nothing reads or writes it: a channel's halted rollout says why
-   * nothing new deploys on it.
-   */
-  stoppedBy: text("stopped_by"),
 });
 
 /**

@@ -442,6 +442,13 @@
       "when": 1796110343054,
       "tag": "0062_release_blobs_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1796117261294,
+      "tag": "0063_drop_channel_stopped_by",
+      "breakpoints": true
     }
   ]
 }

@@ -254,8 +254,8 @@ const pointChannel = async (
       ? db
           .insert(channels)
           .select(
-            // Every column, in the table's order: `stopped_by` none.
-            sql`SELECT ${channel}, ${releaseId}, ${now.getTime()}, NULL WHERE ${when}`
+            // Every column, in the table's order.
+            sql`SELECT ${channel}, ${releaseId}, ${now.getTime()} WHERE ${when}`
           )
           .onConflictDoNothing()
       : db
