@@ -38,12 +38,6 @@ const idp = mockIdp();
 const person = async () => await signedInApi(idp, "user");
 type Person = Awaited<ReturnType<typeof person>>;
 
-/**
- * Tables that hold a `chat_id` that isn't a person's chat: a guest chat's
- * (`guest_chats`, its own table's ID).
- */
-const notAPersonsChat = new Set(["guest_messages"]);
-
 /** The columns `create`, a table's or an index's SQL, lists, in order. */
 const columnsIn = (create: string): string[] =>
   [...create.matchAll(/[`"](?<name>\w+)[`"]/gu)].map(
@@ -166,10 +160,7 @@ describe("a chat outside its Workspace object", () => {
       "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL"
     ).all<{ type: string; name: string; tableName: string; sql: string }>();
     const naming = results.filter(
-      ({ type, tableName, sql }) =>
-        type === "table" &&
-        !notAPersonsChat.has(tableName) &&
-        columnsIn(sql).includes("chat_id")
+      ({ type, sql }) => type === "table" && columnsIn(sql).includes("chat_id")
     );
     // Each key that holds the chat: its primary key, and its indexes.
     const keys = [

@@ -732,20 +732,6 @@ export const schemas = sqliteTable("sdk_schemas", {
   supersededAt: integer("superseded_at"),
 });
 
-export const schemaActivations = sqliteTable("sdk_schema_activations", {
-  receiptId: text("receipt_id").primaryKey(),
-  resourceId: text("resource_id").notNull(),
-  resourceVersion: integer("resource_version").notNull(),
-  schemaHash: text("schema_hash").notNull(),
-  baseHash: text("base_hash"),
-  contractHash: text("contract_hash").notNull(),
-  planHash: text("plan_hash").notNull(),
-  plan: text().notNull(),
-  answers: text().notNull().default("[]"),
-  createdAt: integer("created_at").notNull(),
-  abandonedAt: integer("abandoned_at"),
-});
-
 export const owedResourceKinds = ["app", "workflow"] as const;
 
 export const rulesOwed = sqliteTable(
@@ -834,27 +820,5 @@ export const backfills = sqliteTable(
     uniqueIndex("sdk_schema_backfills_one_pending")
       .on(sql`(${table.state} <> 'complete')`)
       .where(sql`state <> 'complete'`),
-  ]
-);
-
-export const migrationWork = sqliteTable(
-  "sdk_migration_work",
-  {
-    targetHash: text("target_hash").notNull(),
-    tableId: text("table_id").notNull(),
-    recordId: text("record_id").notNull(),
-    audience: text().notNull(),
-    queuedAt: integer("queued_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.targetHash, table.tableId, table.recordId],
-    }),
-    index("sdk_migration_work_batches").on(
-      table.targetHash,
-      table.tableId,
-      table.audience,
-      table.recordId
-    ),
   ]
 );

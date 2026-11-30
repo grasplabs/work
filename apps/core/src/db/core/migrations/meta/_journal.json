@@ -2143,6 +2143,20 @@
       "when": 1796016633043,
       "tag": "0305_app_draft_erasures",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "6",
+      "when": 1796048359748,
+      "tag": "0306_dead_tables_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "6",
+      "when": 1796048427374,
+      "tag": "0307_brain_records_purged_dropped",
+      "breakpoints": true
     }
   ]
 }

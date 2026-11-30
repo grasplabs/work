@@ -203,14 +203,7 @@ describe("Workspace schema", () => {
           .exec<{ id: string }>("SELECT id FROM chats")
           .toArray()
           .map(({ id }) => id),
-        rows: [
-          "chat_messages",
-          "chat_search_text",
-          "chat_sources",
-          "chat_run_sources",
-          "chat_files",
-          "held_app_calls",
-        ].map(count),
+        rows: ["chat_messages"].map(count),
         deleting: state.storage.sql
           .exec<{ id: string }>("SELECT chat_id AS id FROM chat_deletes")
           .toArray()
@@ -220,7 +213,7 @@ describe("Workspace schema", () => {
 
     expect(left).toStrictEqual({
       chats: [added.id],
-      rows: [0, 0, 0, 0, 0, 0],
+      rows: [0],
       deleting: ["going"],
     });
   });

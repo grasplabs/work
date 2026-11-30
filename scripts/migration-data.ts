@@ -46,9 +46,6 @@ export const skippedTables: Readonly<Record<string, readonly string[]>> = {
     // Triggers refuse rows unless the run, App or workflow they name exists
     // in a given state.
     "accounts",
-    "dependency_admission_refusals",
-    "dependency_build_leases",
-    "dependency_locks",
     "dependency_requests",
     "run_lineage_attempts",
     "run_lineages",
