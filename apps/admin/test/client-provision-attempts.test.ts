@@ -323,8 +323,5 @@ describe("provisioning a placed client", () => {
   //   rollback or a release to an older one, refused before any upload;
   // - a rollback with nothing before to go back to;
   // - a release that stops part way, resumed: nothing made twice, and its
-  //   hostname not moved until it passes its probe;
-  // - a release whose code, live on the stable scripts, fails its probe:
-  //   rolled back on its own, audited, and staff told, also when the
-  //   rollback doesn't finish.
+  //   hostname not moved until it passes its probe.
 });

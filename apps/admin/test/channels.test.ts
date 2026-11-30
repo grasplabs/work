@@ -71,12 +71,10 @@ import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 //   none while its channel has none;
 // - two passes at once deploying one client twice, or more than slow
 //   start allows between them, or more than the fleet's slots across
-//   channels, an older admin's runs among them;
+//   channels, deploys outside a rollout among them;
 // - a pass cut off mid-way losing what it didn't start, or starting a
 //   client twice once run again;
 // - a rollout halted or superseded mid-pass, still claimed for;
-// - an older admin's reconciler and run beside the pass: both acting at
-//   once, or its run taken over;
 // - clients another runner has taking the rollout's slots for good.
 
 const token = "test-deployer-token-channels-3b7f2c";
@@ -1329,14 +1327,14 @@ describe("release channels", () => {
     });
   });
 
-  it(`takes turns across channels, and starts no more than ${rolloutLimits.maxInFlight} out across the fleet, an older admin's runs counted`, async () => {
+  it(`takes turns across channels, and starts no more than ${rolloutLimits.maxInFlight} out across the fleet, deploys outside a rollout counted`, async () => {
     const release = await placedRelease("feat(core): two channels at once");
     const edge = await waitingClients("edge", "e-edge", 10);
     const beta = await waitingClients("beta", "f-beta", 10);
     // Each has 10 on the release, so slow start leaves room for 11.
     await runOn(await waitingClients("edge", "e-on", 10), release);
     await runOn(await waitingClients("beta", "f-on", 10), release);
-    // 4 deploys out already, as an older admin started them: no rollout's.
+    // 4 deploys out already outside any rollout (a pin, new shared secrets).
     const busy = await waitingClients("stable", "g-busy", 4);
     const now = new Date();
     await db.insert(clientDeploys).values(
@@ -1357,7 +1355,7 @@ describe("release channels", () => {
         edge: await startedOf(edge),
         beta: await startedOf(beta),
       }).toStrictEqual({
-        // The slots the older admin's runs leave, one each in turn.
+        // The slots the deploys outside a rollout leave, one each in turn.
         edge: (rolloutLimits.maxInFlight - busy.length) / 2,
         beta: (rolloutLimits.maxInFlight - busy.length) / 2,
       });
@@ -1414,7 +1412,7 @@ describe("release channels", () => {
       const waiting = await waitingClients("edge", "q-unknown", 4);
       // 10 on the release, so slow start leaves room for 11.
       await runOn(await waitingClients("edge", "q-on", 10), release);
-      // 14 deploys out already, as an older admin started them.
+      // 14 deploys out already outside any rollout.
       const busy = await waitingClients("stable", "q-busy", 14);
       const now = new Date();
       await db.insert(clientDeploys).values(

@@ -26,10 +26,7 @@
  * through compare-and-set claims on the client (`claim`), each of which
  * also checks that the rollout it's for still runs. A pass that read the
  * client before a run came and went, or a rollout before it halted or was
- * superseded, starts nothing. An older admin's reconciler, during one
- * deploy of the admin, takes the same lease and claims through the same
- * rows: its claims have no rollout, which then neither fill nor halt one,
- * but count against the fleet's slots.
+ * superseded, starts nothing.
  */
 import "@tanstack/react-start/server-only";
 import { log } from "@grasp-os/shared/log";
@@ -866,8 +863,8 @@ const endedSince = async (db: AdminDatabase, since: Date): Promise<boolean> =>
 
 /**
  * The rollout pass, while it holds the lease: once, and once more when a
- * deploy ended as it ran. Nothing while another pass (or an older admin's
- * reconciler) holds it, or while the admin has no CLIENT_DOMAIN, so no
+ * deploy ended as it ran. Nothing while another pass holds it, or while
+ * the admin has no CLIENT_DOMAIN, so no
  * client can be deployed. `clock` says what time it is: which
  * maintenance windows are open.
  */

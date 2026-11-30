@@ -191,7 +191,7 @@ export interface ApiCall {
    * Checked before each time the call is sent, its retries included:
    * throws to stop it unsent. A runner's check that it still holds its
    * client, so a call it may no longer make is never sent again after a
-   * 429 or a lost answer (src/runners.ts).
+   * lost answer (src/runners.ts).
    */
   beforeSend?: () => Promise<void>;
   /**

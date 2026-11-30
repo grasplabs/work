@@ -50,7 +50,6 @@ import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { rateLimitBlockMs } from "../cloudflare/api.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clientDeploys } from "../db/schema.ts";
@@ -73,6 +72,7 @@ import {
   asOperationStepError,
   asStepError,
   guarded,
+  retryDelay,
   stop,
   stopReason,
 } from "../workflow-steps.ts";
@@ -124,22 +124,8 @@ const ordinalOf = (step: Step | "restore"): number =>
  */
 const retries = 3;
 
-/** The wait before a step's first retry, doubling with each failure. */
-const retryDelayMs = 10_000;
-
-/** Whether a step failed for a 429: its code, as `asStepError` leaves it. */
-const isRateLimitedStep = (error: Error): boolean =>
-  stopReason(error).startsWith("cloudflare_429");
-
-/**
- * The wait before a step's retry: past a 429's block, Cloudflare's five
- * minutes, so the retry isn't refused again; otherwise 10 s, doubling
- * with each failure (its backoff is constant, so this is the wait).
- */
-const retryDelay: WorkflowDelayFunction = ({ ctx, error }) =>
-  isRateLimitedStep(error)
-    ? rateLimitBlockMs
-    : retryDelayMs * 2 ** ctx.failedAttempts;
+/** The wait before a step's retry: 10 s, doubling, or past a 429's block. */
+const stepRetryDelay = retryDelay(10_000);
 
 /**
  * How long each step's attempt may take: its usual time several times
@@ -165,7 +151,7 @@ const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
 /** Step `step`'s config: its timeout, and the retries every step has. */
 const configOf = (step: Step) =>
   ({
-    retries: { limit: retries, delay: retryDelay, backoff: "constant" },
+    retries: { limit: retries, delay: stepRetryDelay, backoff: "constant" },
     timeout: timeouts[step],
   }) as const;
 
@@ -177,7 +163,7 @@ const configOf = (step: Step) =>
  * a try the admin's redeploy cut off spends none.
  */
 const restoreConfig = {
-  retries: { limit: retries, delay: retryDelay, backoff: "constant" },
+  retries: { limit: retries, delay: stepRetryDelay, backoff: "constant" },
   timeout: "14 minutes",
 } as const;
 
