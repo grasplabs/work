@@ -29,13 +29,14 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { interviewerNames } from "@grasp-os/shared/onboarding";
+import { maxDirectionChars, maxSpeechChars } from "@grasp-os/shared/voice";
 
 import { errorResponse } from "../errors.ts";
 import { modelSettings, modelForRole, models } from "../models.ts";
 import type { ModelCall } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, linkAnswerTokens } from "./interview-caller.ts";
 import { interviewerText } from "./interviewer-text.ts";
 import { stephenVersion } from "./lab-marks.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
@@ -67,16 +68,20 @@ import type { Took, TurnContext } from "./store.ts";
 //   (`asStephenSays`), and a fact whose words weren't said is left out
 //   (`checkedTurn`), and counted in the log, never with its words.
 // - Run up the bill: the body is bounded, the store limits calls per link,
-//   the conversation sent is its last lines, and a turn given up halfway
+//   each call's answer is bounded (`linkAnswerTokens`), the conversation
+//   sent is its last lines, and a turn given up halfway
 //   is cut off at once, and still counted for what it took.
 
 /** What the gateway is told every call of an interview is for. */
 const purpose = "onboarding.interview";
 
-/** The most the line's model writes: six short lines. */
-const lineTokens = 400;
-/** The most the notes' model writes: the facts of one answer. */
-const notesTokens = 4000;
+/**
+ * The most of the line's text read for its first parts as it streams
+ * (`earlyPlainLine`, `earlyOpening`, `earlyNext`): its six lines, his
+ * line at its longest among them, fit well within it, so a line written
+ * past it in no shape they can read is never read again at each word.
+ */
+const earlyChars = 4 * (maxSpeechChars + maxDirectionChars);
 
 /**
  * A turn as Stephen is asked for it: the page's request, without the link
@@ -315,7 +320,7 @@ const speak = async (
 ): Promise<string> => {
   const agent = await models(env).agent({
     ...session(model),
-    maxTokens: lineTokens,
+    maxTokens: linkAnswerTokens,
   });
   const stream: AssistantMessageEventStream = agent.stream(
     agent.model,
@@ -362,7 +367,7 @@ export const write = async (
     system,
     input: `${brief}\n\n${onlyNotes}`,
     schema: notesSchema,
-    maxTokens: notesTokens,
+    maxTokens: linkAnswerTokens,
     signal,
   };
   try {
@@ -412,7 +417,8 @@ const holdTurn = async (held: Turn): Promise<void> => {
     notes ??= settled(write(held, careful));
     return await notes;
   };
-  const onText = (written: string) => {
+  const onText = (streamed: string) => {
+    const written = streamed.slice(0, earlyChars);
     if (!(opened || early)) {
       const opening = earlyOpening(written);
       opened = opening !== null;

@@ -198,7 +198,6 @@ const askModel = async (
         })),
       }),
       schema: workedOutSchema,
-      maxTokens: 800,
       timeoutMs: 30_000,
       purpose: "agent.apps",
       trigger: actorOf(identity),

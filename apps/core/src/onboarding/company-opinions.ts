@@ -272,7 +272,6 @@ const askCareful = async <T>(
     system,
     input,
     schema,
-    maxTokens: 8000,
   });
   count({
     purpose: "opinions",

@@ -4,6 +4,7 @@ import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { isRecord } from "@grasp-os/shared/json";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -108,7 +109,13 @@ const opus46 = "anthropic/claude-opus-4-6";
 const sol = "openai/gpt-5.6-sol";
 const mistralSmall = "mistral/mistral-small-latest";
 /** A model whose window is small: GPT-4's 8,191 tokens, on OpenRouter. */
-const smallWindow = "openrouter/openai/gpt-4";
+const smallModel = "openrouter/openai/gpt-4";
+/** A model whose catalog maximum is its window. */
+const wholeWindow = "mistral/magistral-medium-latest";
+/** A model whose catalog maximum is pi's filler, 90% of its window. */
+const unreportedMaximum = "openrouter/deepseek/deepseek-chat-v3.1";
+/** A model with a maximum of its own, on chat completions. */
+const mistralLarge = "mistral/mistral-large-latest";
 
 /** The request body a call to `model` at `effort` sent the provider. */
 const sentAt = async (
@@ -758,58 +765,95 @@ describe("model gateway", { timeout: 30_000 }, () => {
     }
   });
 
-  it("caps the answer's length at the call's limit, or a default, never above what the model can answer", async () => {
-    const { provider, providerEnv } = await withProvider([
-      answer("One"),
-      answer("Two"),
-      answer("Three"),
-    ]);
-    for (const maxTokens of [500, undefined, 10_000_000]) {
-      // One after another, as a person would.
-      // oxlint-disable-next-line no-await-in-loop
+  /** The calls each cap test makes, one after another, as a person would. */
+  const capCalls = async (providerEnv: Env, model: string) => {
+    const working = work();
+    const appId =
+      "context" in working && working.context.type === "app"
+        ? working.context.appId
+        : undefined;
+    const asked = [
+      { maxTokens: 500 },
+      {},
+      { maxTokens: 10_000_000 },
+      // An App's bound, as its admin approved it.
+      {
+        maxTokens: 2000,
+        binding: { app: appIdSchema.parse(appId), alias: "writer" },
+      },
+    ];
+    for (const ask of asked) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
       await models(providerEnv).call({
-        model: openai,
+        model,
         input: "Write something.",
-        maxTokens,
-        purpose: "chat.turn",
+        ...ask,
+        purpose: ask.maxTokens === 2000 ? "app.resource" : "chat.turn",
         trigger: newPerson(),
-        work: work(),
+        work: working,
       });
     }
+  };
 
-    const sentLimits = provider.requests.map(
-      ({ body }) =>
-        z.object({ max_output_tokens: z.number() }).parse(body)
-          .max_output_tokens
-    );
-    // GPT-5.4 may write 128,000 tokens, but an answer takes at most a
-    // quarter of its 272,000-token window.
-    expect(sentLimits).toStrictEqual([500, 16_384, 68_000]);
-  });
+  // Each API names the cap its own way: Anthropic's messages `max_tokens`,
+  // OpenAI's responses `max_output_tokens`, chat completions
+  // `max_completion_tokens`. Claude Opus 4.8 and GPT-5.4 may write
+  // 128,000 tokens, Mistral Large 262,144 of its 1,048,576.
+  it.each([
+    [opus, "max_tokens", 128_000],
+    [openai, "max_output_tokens", 128_000],
+    [mistralLarge, "max_completion_tokens", 262_144],
+  ])(
+    "caps %s's answer at the call's limit or an App's bound, never above the model's maximum, and at that maximum when the call names none",
+    async (model, field, maximum) => {
+      const { provider, providerEnv } = await withProvider(
+        [answer("One"), answer("Two"), answer("Three"), answer("Four")],
+        { models: [model] }
+      );
 
-  it("keeps a small window's default answer to a quarter of it, so the request has room", async () => {
+      await capCalls(providerEnv, model);
+
+      expect(
+        provider.requests.map(({ body }) =>
+          isRecord(body) ? body[field] : undefined
+        )
+      ).toStrictEqual([500, maximum, maximum, 2000]);
+    }
+  );
+
+  // pi's catalog gives Mistral's Magistral Medium its whole window as its
+  // maximum, and an OpenRouter model whose limit OpenRouter doesn't report
+  // 90% of its window. Sent, the window would bound it by pi's estimate of
+  // the input, which the provider counts its own way.
+  it.each([wholeWindow, unreportedMaximum])(
+    "sends %s no cap of its own, only a cap the call names",
+    async (model) => {
+      const { provider, providerEnv } = await withProvider(
+        [answer("One"), answer("Two"), answer("Three"), answer("Four")],
+        { models: [model] }
+      );
+
+      await capCalls(providerEnv, model);
+
+      expect(
+        provider.requests.map(({ body }) =>
+          isRecord(body)
+            ? [body.max_completion_tokens, body.max_tokens]
+            : undefined
+        )
+      ).toStrictEqual([
+        [500, undefined],
+        [undefined, undefined],
+        // Never above the catalog's maximum, as the call asked.
+        [expect.any(Number), undefined],
+        [2000, undefined],
+      ]);
+    }
+  );
+
+  it("refuses a call through a binding that asks for more than the model can promise beside its request, never cutting it short", async () => {
     const { provider, providerEnv } = await withProvider([answer("Hi.")], {
-      models: [smallWindow],
-    });
-
-    await models(providerEnv).call({
-      model: smallWindow,
-      input: "Write something.",
-      purpose: "chat.turn",
-      trigger: newPerson(),
-      work: work(),
-    });
-
-    // GPT-4's window is 8,191 tokens, which the answer's cap counts
-    // against.
-    expect(provider.requests.map(({ body }) => body)).toMatchObject([
-      { max_completion_tokens: 2047 },
-    ]);
-  });
-
-  it("refuses a call through a binding that asks for more than the model can answer, never cutting it short", async () => {
-    const { provider, providerEnv } = await withProvider([answer("Hi.")], {
-      models: [smallWindow],
+      models: [smallModel],
     });
     const working = work();
     const appId =
@@ -818,7 +862,7 @@ describe("model gateway", { timeout: 30_000 }, () => {
         : undefined;
     const call = async (maxTokens: number) =>
       await models(providerEnv).call({
-        model: smallWindow,
+        model: smallModel,
         input: "Write something.",
         maxTokens,
         purpose: "app.resource",
@@ -830,7 +874,8 @@ describe("model gateway", { timeout: 30_000 }, () => {
         },
       });
 
-    // A quarter of GPT-4's 8,191-token window, and one token more.
+    // A quarter of GPT-4's 8,191-token window, and one token more: a
+    // bound leaves the rest for the request, below GPT-4's own 4,096.
     await expect(call(2048)).rejects.toMatchObject({
       code: "model.answer_too_long",
     });
@@ -1246,6 +1291,146 @@ describe("model gateway for agents", () => {
       expect(event?.detail).toMatchObject({
         outcome: "failed",
         errorType: "timeout",
+      });
+    }
+  );
+
+  /** The longest a stream may take, lowered from 15 minutes for the tests. */
+  const ceilingMs = 400;
+
+  it.each([
+    [
+      "still writing its answer",
+      {
+        ...answer("The first words, then the rest."),
+        // Never released: the answer is still on its way at the ceiling.
+        pause: { at: 9, until: Promise.withResolvers<boolean>().promise },
+      },
+      { stopReason: "length", failure: "model.failed", kept: "The first" },
+      "truncated",
+    ],
+    [
+      "still thinking, its thinking unsigned",
+      {
+        ...answer("Words it never got to."),
+        thinking: {
+          text: "Weigh the options first.",
+          tokens: 40,
+          // Never released: the thinking never gets its signature.
+          pause: { until: Promise.withResolvers<boolean>().promise },
+        },
+      },
+      { stopReason: "error", failure: "model.timeout", kept: "" },
+      "failed",
+    ],
+    [
+      "with no words yet",
+      { hang: true } as const,
+      { stopReason: "error", failure: "model.timeout", kept: "" },
+      "failed",
+    ],
+  ])(
+    "ends a stream that reaches the longest a stream may take %s as cut off at a limit where words came, so the next request carries them, else as a timeout",
+    async (_case, reply, ended, audited) => {
+      const trigger = newPerson();
+      const { providerEnv } = await withProvider([reply], {
+        models: [anthropic],
+      });
+      const agent = await models({
+        ...providerEnv,
+        MODEL_STREAM_CEILING_MS: String(ceilingMs),
+      }).agent({
+        model: anthropic,
+        purpose: "chat.turn",
+        trigger,
+        work: work(),
+      });
+
+      const final = await agent
+        .stream(agent.model, withTool("Hello."))
+        .result();
+
+      expect({
+        stopReason: final.stopReason,
+        failure: modelFailureOf(final.errorMessage),
+        kept: textOf(final),
+      }).toStrictEqual(ended);
+      const [event] = await auditedFor(trigger.userId, 1);
+      expect(event?.detail).toMatchObject({ outcome: audited });
+    }
+  );
+
+  // Each API's thinking: Anthropic's signed block, OpenAI's reasoning item
+  // (its signature), and chat completions' reasoning, which has none.
+  it.each([opus, openai, mistralLarge])(
+    "keeps what %s wrote up to its last words when the ceiling cuts it in a tool call, its thinking among it, never the half-written call, and the next request carries it back",
+    async (model) => {
+      const { provider, providerEnv } = await withProvider(
+        [
+          {
+            text: "Here is the plan.",
+            thinking: { text: "Weigh the options first.", tokens: 40 },
+            toolCalls: [
+              {
+                id: "call_half",
+                name: "executeCode",
+                arguments: { code: "countEveryInvoiceOfTheYear()" },
+              },
+            ],
+            // Never released: the call is half written at the ceiling.
+            toolPause: { until: Promise.withResolvers<boolean>().promise },
+            inputTokens: 1000,
+            outputTokens: 100,
+          },
+          answer("Going on from the plan."),
+        ],
+        { models: [model] }
+      );
+      const agent = await models({
+        ...providerEnv,
+        MODEL_STREAM_CEILING_MS: String(ceilingMs),
+      }).agent({
+        model,
+        purpose: "chat.turn",
+        trigger: newPerson(),
+        work: work(),
+      });
+      const asked = withTool("Plan the year's invoices.");
+
+      const cut = await agent.stream(agent.model, asked).result();
+      const next = await agent
+        .stream(agent.model, {
+          ...asked,
+          messages: [
+            ...asked.messages,
+            cut,
+            { role: "user", content: "Go on.", timestamp: Date.now() },
+          ],
+        })
+        .result();
+
+      expect({
+        stopReason: cut.stopReason,
+        kept: cut.content.map((block) =>
+          block.type === "thinking" ? "thinking" : block.type
+        ),
+        text: textOf(cut),
+      }).toStrictEqual({
+        stopReason: "length",
+        kept: ["thinking", "text"],
+        text: "Here is the plan.",
+      });
+      const sent = JSON.stringify(provider.requests[1]?.body);
+      expect({
+        answered: [next.stopReason, textOf(next)],
+        words: sent.includes("Here is the plan."),
+        thought: sent.includes("Weigh the options first."),
+        call: sent.includes("call_half") || sent.includes("countEvery"),
+      }).toStrictEqual({
+        answered: ["stop", "Going on from the plan."],
+        words: true,
+        thought: true,
+        call: false,
       });
     }
   );

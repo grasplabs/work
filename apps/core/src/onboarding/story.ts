@@ -12,7 +12,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { errorResponse } from "../errors.ts";
 import { modelSettings, modelForRole, models } from "../models.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, linkAnswerTokens } from "./interview-caller.ts";
 import { tellingText } from "./interviewer-text.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store.ts";
@@ -30,9 +30,6 @@ import { onboardingStore } from "./store.ts";
 // is made by the system for `onboarding.interview`, never in anyone's
 // name, and counts as carrying sensitive data; and what it took is counted
 // in the onboarding's AI use.
-
-/** The most a story takes to write: a part is a few short sentences. */
-const storyTokens = 1000;
 
 /** What the page does when there is no story: it reads the lines as they stand. */
 const asTheyStand = (status: number): Response =>
@@ -105,7 +102,7 @@ export const interviewStoryResponse = async (
       system,
       input: `The lines of this part:\n${asked.lines.map(({ id, text }) => `- [${id}] ${text}`).join("\n")}\n\nTell them back.`,
       schema: storySchema,
-      maxTokens: storyTokens,
+      maxTokens: linkAnswerTokens,
       signal: request.signal,
     });
     ctx.waitUntil(

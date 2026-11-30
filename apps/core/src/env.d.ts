@@ -60,6 +60,12 @@ interface __BaseEnv_Env {
    */
   MODEL_STREAM_IDLE_MS?: string;
   /**
+   * For tests only: the longest a streamed model request may take in all,
+   * in milliseconds, where that is less than the gateway's own
+   * (src/models.ts, `streamCeilingMs`).
+   */
+  MODEL_STREAM_CEILING_MS?: string;
+  /**
    * `cloudflare` where core runs on Cloudflare's runtime, which enforces
    * Code Mode's CPU limit; anything else, unset included, is taken as a
    * runtime that doesn't (src/code-mode.ts). Tests, local development and

@@ -17638,11 +17638,6 @@ msgstr "The agents of {team}'s members no longer use {name}. Its versions stay a
 msgid "The agents your company sets up for you show here. You can also make one of your own."
 msgstr "The agents your company sets up for you show here. You can also make one of your own."
 
-#: src/chat/chat-markdown.ts
-#: src/chat/thread.tsx
-msgid "The answer was cut off at the model's limit."
-msgstr "The answer was cut off at the model's limit."
-
 #: src/brain/gap-actions.tsx
 msgid "The answer, and who gave it, are taken away for good. The question stays closed."
 msgstr "The answer, and who gave it, are taken away for good. The question stays closed."
@@ -18077,6 +18072,15 @@ msgstr "The model declined to answer this."
 #: src/agents/setup/review-step.tsx
 msgid "The model picked in the chat"
 msgstr "The model picked in the chat"
+
+#: src/chat/thread.tsx
+msgid "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
+msgstr "The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”."
+
+#: src/chat/chat-markdown.ts
+#: src/chat/thread.tsx
+msgid "The model used up its output limit before it finished. Ask it to continue."
+msgstr "The model used up its output limit before it finished. Ask it to continue."
 
 #: src/chat/failure.ts
 msgid "The model's answer came back in the wrong shape. Try again."

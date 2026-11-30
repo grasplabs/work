@@ -359,6 +359,35 @@ const BoxTools = ({
   );
 };
 
+/** What the box shows of the model: an agent's own, or the Model selector. */
+interface ModelShown {
+  agentModel: string | undefined;
+  models: readonly string[] | undefined;
+  model: string | undefined;
+  onModel: ((model: string) => void) | undefined;
+  efforts: readonly ModelEffort[];
+  onEffort: ((effort: ModelEffort) => void) | undefined;
+}
+
+/** Whether the box shows the Model selector: no model an admin set for the agent. */
+const showsModelPicker = ({
+  agentModel,
+  models,
+  model,
+  onModel,
+}: ModelShown): boolean =>
+  agentModel === undefined &&
+  models !== undefined &&
+  models.length > 0 &&
+  model !== undefined &&
+  onModel !== undefined;
+
+/** Whether the box shows how hard the model thinks, in its Model selector. */
+export const showsThinking = (shown: ModelShown): boolean =>
+  showsModelPicker(shown) &&
+  shown.efforts.length > 0 &&
+  shown.onEffort !== undefined;
+
 /** What answers: the agent, and the model it answers with, or the one to pick. */
 const Answerer = ({
   agent,
@@ -382,8 +411,14 @@ const Answerer = ({
   <>
     {agent}
     {agentModel === undefined ? null : <AgentModel model={agentModel} />}
-    {agentModel === undefined &&
-    models.length > 0 &&
+    {showsModelPicker({
+      agentModel,
+      models,
+      model,
+      onModel,
+      efforts,
+      onEffort,
+    }) &&
     model !== undefined &&
     onModel !== undefined ? (
       <ModelPicker

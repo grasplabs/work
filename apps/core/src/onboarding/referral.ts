@@ -100,7 +100,6 @@ export const referralOf = async (
     system: referralSystem,
     input: promptOf(brief),
     schema: referralSchema,
-    maxTokens: 2000,
   });
   count({
     purpose: "drawing",

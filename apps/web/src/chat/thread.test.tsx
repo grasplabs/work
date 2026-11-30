@@ -83,7 +83,9 @@ const thread = async (
   sourceNames?: ReadonlyMap<
     string,
     { name: string; provider: string; logo: string | null }
-  >
+  >,
+  /** Whether the box under it shows how hard the model thinks. */
+  thinkingControl?: boolean
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -139,6 +141,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
+        thinkingControl={thinkingControl}
       />
     ),
   });
@@ -278,6 +281,53 @@ describe(ChatThread, () => {
     forgetAnswer = "done";
     sentNow.length = 0;
   });
+
+  it.each([
+    [
+      true,
+      "Here is the first part. The model used up its output limit before it finished. Ask it to continue, or choose a lower level under “How hard it thinks”.",
+    ],
+    [
+      false,
+      "Here is the first part. The model used up its output limit before it finished. Ask it to continue.",
+    ],
+  ])(
+    "keeps the words of an answer cut off at the model's limit after it thought, and says what to do, a lower level only where the box shows one (%s)",
+    async (thinkingControl, said) => {
+      const cut: ChatMessage = {
+        id: 2,
+        role: "assistant",
+        text: "Here is the first part.",
+        code: [],
+        tools: [],
+        reasoning: { text: "", ms: 188_000 },
+        end: "cut_off",
+        at: asked.at,
+      };
+      await thread(
+        [asked, cut],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        thinkingControl
+      );
+
+      expect(
+        [...(answer()?.querySelectorAll("p") ?? [])]
+          .map(({ textContent }) => textContent.trim())
+          .filter((text) => text !== "")
+          .join(" ")
+      ).toContain(said);
+    }
+  );
 
   it("draws the questions queued behind the answer last, in order, each saying so, Send now on the newest", async () => {
     await thread(

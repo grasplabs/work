@@ -273,7 +273,6 @@ export const shareDocument = async (
         },
       ],
       schema: answerSchema,
-      maxTokens: 2000,
       timeoutMs: readingTimeoutMs,
       purpose: "onboarding.document",
       trigger: actorOf(person),

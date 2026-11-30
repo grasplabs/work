@@ -99,15 +99,15 @@ const nameSchema = newEntitySchema.shape.names.unwrap().element;
 const extractKind = "extract";
 
 /**
- * The part of a model's context window the piece may take: a call's
- * answer may take a quarter of the window (core's gateway), and the
+ * The part of a model's context window the piece may take: a call
+ * leaves a quarter of the window for its answer, and the
  * check's message holds the piece and the first call's answer and gets
  * an answer of its own, so the piece and the instructions take at most
  * half.
  */
 const windowShareOfPiece = 2;
 
-/** A call's answer takes at most this share of the window: core's gateway (`windowPerAnswer`). */
+/** The share of the window a call leaves for its answer. */
 const answerShareOfWindow = 4;
 
 /**
@@ -568,7 +568,7 @@ const drawnKeeping = (
 
 /**
  * The most tokens one checker message may hold: the window less the
- * answer's share (a quarter, core's gateway) and the checker's
+ * answer's share (a quarter) and the checker's
  * instructions; none when the window is unknown.
  */
 const checkTokensOf = (contextTokens: number | null): number | null =>

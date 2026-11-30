@@ -47,7 +47,11 @@ import { connectionIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection } from "./mail-connection.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { fullScan } from "./query-plans.ts";
@@ -1973,6 +1977,66 @@ describe("chats", () => {
       },
       { timeout: 10_000 }
     );
+  });
+
+  // Each API counts the thinking of these models inside the answer's cap:
+  // Anthropic's adaptive thinking (`max_tokens`), OpenAI's responses
+  // (`max_output_tokens`) and chat completions (Mistral's).
+  it.each([
+    "anthropic/claude-opus-4-8",
+    "openai/gpt-5.5",
+    "mistral/mistral-large-latest",
+  ])("leave %s room to answer after it thought long", async (thinker) => {
+    const ann = await person();
+    const thinkingTokens = 20_000;
+    const answer = says("After all that thought: four.");
+    // As the provider does: the answer starts once the thinking is
+    // done, and stops where the request's cap is spent.
+    const gateway = await answeringProvider(
+      (requests) => {
+        const { body } = requests.at(-1) ?? {};
+        // Each of these models has a maximum of its own, which every
+        // request names.
+        const sent = z
+          .union([
+            z.object({ max_tokens: z.number() }),
+            z.object({ max_output_tokens: z.number() }),
+            z.object({ max_completion_tokens: z.number() }),
+          ])
+          .parse(body);
+        const [cap = 0] = Object.values(sent);
+        const thinking = { text: "Think it through.", tokens: thinkingTokens };
+        return cap > thinkingTokens + answer.outputTokens
+          ? {
+              ...answer,
+              outputTokens: thinkingTokens + answer.outputTokens,
+              thinking,
+            }
+          : {
+              text: "",
+              inputTokens: answer.inputTokens,
+              outputTokens: cap,
+              thinking: { ...thinking, tokens: cap },
+              truncated: true,
+            };
+      },
+      { models: [thinker] }
+    );
+    const chat = await startedChat(ann, "Long thought");
+    const follower = await follow(ann.chats, chat.id);
+
+    await ann.chats.send(chat.id, {
+      text: "What is 2 + 2?",
+      model: thinker,
+      effort: "high",
+    });
+    await settled(follower);
+
+    expect(gateway.requests).toHaveLength(1);
+    expect(shown(follower)).toStrictEqual([
+      { role: "user", text: "What is 2 + 2?" },
+      { role: "assistant", text: "After all that thought: four." },
+    ]);
   });
 
   it("show no thinking for an answer the model wrote without it", async () => {
