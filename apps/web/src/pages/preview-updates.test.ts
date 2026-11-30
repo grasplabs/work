@@ -771,6 +771,54 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     }).toStrictEqual({ evaluating: limit, why: ["full"] });
   });
 
+  it("starts the frame afresh, never sitting on a problem, when an undo to code it ran comes under a new token and doesn't evaluate", async () => {
+    const { updates, seen, toFrame } = following(
+      [
+        answered(refreshAt(2)),
+        // Back to the page it opened on, past its first token's life.
+        answered(refreshAt(3, { desk: "desk-1" }), app, "1800003600000.later"),
+      ],
+      ({ visit }) => (visit === 0 ? "applied" : "failed")
+    );
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    updates.revise(3);
+    await vi.waitFor(() => {
+      expect(seen.resets).toBe(1);
+    });
+    expect({
+      handed: seen.handed,
+      why: seen.why,
+      health: seen.health,
+    }).toStrictEqual({
+      handed: [
+        { revision: 2, visit: 0, evaluated: ["desk-2"] },
+        { revision: 3, visit: 1, evaluated: ["desk-1", "part"] },
+      ],
+      why: ["changed"],
+      health: ["behind", "working", "behind"],
+    });
+  });
+
+  it("keeps the frame, the problem being fixed, when code a write changed doesn't evaluate", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(2))],
+      ({ revision }) => (revision === 2 ? "failed" : "applied")
+    );
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
+    });
+    expect({ handed: seen.handed, resets: seen.resets }).toStrictEqual({
+      handed: [{ revision: 2, visit: 0, evaluated: ["desk-2"] }],
+      resets: 0,
+    });
+  });
+
   it("starts the frame afresh when a new token's visit doesn't evaluate, as a module no write changed may not run twice, and the browser keeps its error at the address", async () => {
     const { updates, seen, toFrame } = following(
       [answered(refreshAt(2), app, "1800003600000.later")],

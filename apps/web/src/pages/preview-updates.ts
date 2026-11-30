@@ -421,9 +421,10 @@ export class PreviewUpdates {
       this.#reset(cannot);
       return false;
     }
-    // A new token alone, which puts every module, those no write changed
-    // too, at an address the frame never evaluated.
-    const anew = this.#evaluated.token !== this.#token && !this.#leaves(update);
+    // A new visit (a new token, or code the frame left), which evaluates
+    // every module again, those no write changed too, at addresses the
+    // frame never evaluated.
+    const anew = this.#visitFor(update) !== this.#evaluated;
     this.#trying = shownAt(update);
     this.#troubled = false;
     let answer = await this.#load(update);
@@ -432,7 +433,8 @@ export class PreviewUpdates {
       // A module no write changed may not evaluate twice (one defining a
       // custom element, say), and the browser keeps that error at its
       // address for every later import: only a fresh start loads it
-      // again, as one did before tokens were handed with updates.
+      // again. A failure in the same visit is in code a write changed:
+      // the agent's to fix, the frame kept.
       this.#reset("changed");
       return false;
     }
