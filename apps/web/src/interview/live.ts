@@ -308,13 +308,12 @@ export const joinAgent = async (
   let typed: string | null = null;
   /** Whether his first line came. */
   let begun = false;
-  /** Whether he went on to sum it up (`part("readback")`): only after that is his hang-up the end. */
-  let summing = false;
   /**
-   * Where a summary of his stands without that call: a long line of his, well into the
-   * conversation, ending in a question (whether it is right), as their turns stood then. The agent
-   * sometimes sums up, hears their yes and says goodbye without calling `part` (a simulated
-   * interview, 2026-11-28): answered, his hang-up is the end too.
+   * Their turns as his latest summary began: as he goes to it (`part("readback")`), and again at
+   * every summary he says (a long line of his, well into the conversation, ending in a question
+   * whether it is right), also one said without that call (a simulated interview, 2026-11-28) and
+   * each one said again after they put something right. His hang-up is the end only once they
+   * answered his latest summary: never while it is unanswered, so nothing is agreed for them.
    */
   let summaryAt: number | null = null;
   /** Their turns so far in this conversation, typed or said: the summary is seen against them. */
@@ -429,7 +428,10 @@ export const joinAgent = async (
               ? parameters.part
               : null;
           if (!closed && isPhase(part)) {
-            summing ||= part === "readback";
+            if (part === "readback") {
+              // His summary starts: only their answer to it makes his hang-up the end.
+              summaryAt = turns;
+            }
             on.part(part);
           }
           return tookIt;
@@ -645,7 +647,7 @@ export const joinAgent = async (
             return;
           }
           if (begun && details.reason === "agent") {
-            if (summing || (summaryAt !== null && turns > summaryAt)) {
+            if (summaryAt !== null && turns > summaryAt) {
               // He summed it up, they answered, he said goodbye and ended it: the interview is through.
               on.finished();
             } else {

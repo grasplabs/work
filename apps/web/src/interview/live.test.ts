@@ -159,6 +159,8 @@ const wayOf = ({ options }: { options: object }) =>
     .map(([key, value]) => `${key}=${String(value)}`)
     .toSorted();
 
+/** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
+const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
 describe("the live interview with the ElevenLabs agent", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -309,10 +311,37 @@ describe("the live interview with the ElevenLabs agent", () => {
     }).toStrictEqual({ typing: [], spoken: ["muted", "volume"] });
   });
 
-  it("ends the interview when he hangs up after his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
+  it("agrees nothing for them when he hangs up on a summary they haven't answered: neither his first, nor one he said again after they put something right", async () => {
+    // He went to his summary and hung up before they answered it: nothing agreed, paused.
+    const unanswered = await joined();
+    unanswered.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    unanswered.options.onMessage?.(lineOf("user", "I lead finance."));
+    await unanswered.options.clientTools?.[partFunction]?.({
+      part: "readback",
+    });
+    unanswered.options.onMessage?.(lineOf("agent", summaryLine));
+    unanswered.options.onDisconnect?.({ reason: "agent" });
+    // They put something right, he said the summary again, and hung up before their answer: paused.
+    const corrected = await joined();
+    corrected.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    corrected.options.onMessage?.(lineOf("user", "I lead finance."));
+    await corrected.options.clientTools?.[partFunction]?.({ part: "readback" });
+    corrected.options.onMessage?.(lineOf("agent", summaryLine));
+    corrected.options.onMessage?.(lineOf("user", "It's monthly, not weekly."));
+    corrected.options.onMessage?.(lineOf("agent", summaryLine));
+    corrected.options.onDisconnect?.({ reason: "agent" });
+    expect({
+      unanswered: unanswered.ends,
+      corrected: corrected.ends,
+    }).toStrictEqual({ unanswered: ["stopped"], corrected: ["stopped"] });
+  });
+
+  it("ends the interview when he hangs up after they answered his summary, pauses it when he hangs up before one, and only drops it otherwise", async () => {
     const first = await joined();
     first.options.onMessage?.(lineOf("agent", "Hi Tim."));
     await first.options.clientTools?.[partFunction]?.({ part: "readback" });
+    first.options.onMessage?.(lineOf("agent", summaryLine));
+    first.options.onMessage?.(lineOf("user", "Yes, that's right."));
     first.options.onDisconnect?.({ reason: "agent" });
     expect(first.ends).toStrictEqual(["finished"]);
     // Hung up with no summary (a timeout of the agent's): paused, nothing agreed to.

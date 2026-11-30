@@ -643,6 +643,41 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
+  it("lets a link hold a conversation ElevenLabs doesn't know yet beside one more, as a spoken join that failed goes on typed, and no third while the first's token may still join it", async () => {
+    const { link, person } = await openedFor();
+    const who = `link:${person}:heard`;
+    await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
+    await join(link);
+    const tokensBefore = await tokensAsked();
+    // The first token was never used: ElevenLabs knows nothing of its conversation yet.
+    await plan(platformElevenLabsKey, [notFound, tokenFor(`conv_${unique()}`)]);
+    const second = await ask(link, {
+      action: "open",
+      event: "start",
+      ...standing,
+    });
+    await second.body?.cancel();
+    // Neither joined: the link's room holds no third.
+    await plan(platformElevenLabsKey, [notFound, notFound]);
+    const third = await ask(link, {
+      action: "open",
+      event: "start",
+      ...standing,
+    });
+    const tokens = await tokensAsked();
+    expect({
+      second: second.status,
+      third: third.status,
+      tokens: tokens.length - tokensBefore.length,
+      held: await onboardingStore(env).voiceSaid(who),
+    }).toStrictEqual({
+      second: 200,
+      third: 503,
+      tokens: 1,
+      held: 2 * longest,
+    });
+  });
+
   it("opens the next one at once when the one before never started at ElevenLabs, as a spoken join that failed goes on typed, and gives all it held back once it is old enough never to start", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);

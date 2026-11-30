@@ -388,29 +388,37 @@ const signedUrlAt = (
  * there, only when Grasp's agent held it, and only what it didn't run,
  * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
  * gives back all it held once it is old enough never to start
- * (`releaseUnjoined`). A conversation still going, or one that can't be
+ * (`releaseUnjoined`), and counts as live until then. A conversation still going, or one that can't be
  * read, keeps all it held: it is asked again as the next one opens on the
- * link. Answers the holds ElevenLabs reports no longer live: ended, or
- * never started.
+ * link. Answers the holds ElevenLabs reports over (`over`), and those it
+ * knows nothing of yet whose token may still join them (`unjoined`): those
+ * still count against the deployment's share of the agent, but don't keep
+ * the link from its next conversation, as a spoken join that failed goes
+ * on typed at once. The link's room a day (two whole conversations) bounds
+ * how many it can hold so.
  */
 const settle = async (
   env: Env,
   who: string,
   held: readonly { hold: string; conversation: string }[]
-): Promise<string[]> => {
+): Promise<{ over: string[]; unjoined: string[] }> => {
   const { agent } = platformAi;
-  const over = await Promise.all(
+  const settled = await Promise.all(
     held.map(async ({ hold, conversation }) => {
       const read = await models(env).agentConversation(
         `${agent.provider}/${agent.id}`,
         conversation
       );
       if (read === undefined) {
-        return [];
+        return { over: [], unjoined: [] };
       }
       if (read === "missing") {
-        await onboardingStore(env).releaseUnjoined(who, hold);
-        return [hold];
+        // Never started: over only once it is too old to start, as its
+        // token may still join it until then.
+        const released = await onboardingStore(env).releaseUnjoined(who, hold);
+        return released
+          ? { over: [hold], unjoined: [] }
+          : { over: [], unjoined: [hold] };
       }
       if (overStatuses.has(read.status) && read.agent === agent.id) {
         await onboardingStore(env).settleListening(
@@ -419,10 +427,15 @@ const settle = async (
           Math.max(read.seconds, chargedAtLeast)
         );
       }
-      return liveStatuses.has(read.status) ? [] : [hold];
+      return liveStatuses.has(read.status)
+        ? { over: [], unjoined: [] }
+        : { over: [hold], unjoined: [] };
     })
   );
-  return over.flat();
+  return {
+    over: settled.flatMap(({ over }) => over),
+    unjoined: settled.flatMap(({ unjoined }) => unjoined),
+  };
 };
 
 /**
@@ -450,7 +463,7 @@ const open = async (
   const seconds = agent.maxConversationSeconds;
   // The ones before that are over now give back what they didn't use
   // first; those no longer live don't hold the link.
-  const over = await settle(
+  const { over, unjoined } = await settle(
     env,
     who,
     await onboardingStore(env).heldConversations(who)
@@ -467,6 +480,7 @@ const open = async (
     seconds,
     budget: conversationsRoom,
     over,
+    unjoined,
   });
   if ("refused" in held) {
     log.warn("interview.voice_not_held", { requestId, why: held.refused });

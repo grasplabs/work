@@ -5235,11 +5235,13 @@ export class Onboarding extends DurableObject<Env> {
       seconds,
       budget,
       over = [],
+      unjoined = [],
     }: {
       hold: string;
       seconds: number;
       budget: number;
       over?: readonly string[];
+      unjoined?: readonly string[];
     },
     now: string = new Date().toISOString()
   ): { day: string } | { refused: ListeningRefusal } {
@@ -5266,7 +5268,9 @@ export class Onboarding extends DurableObject<Env> {
       if (
         live.some(
           (row) =>
-            row.who === who && (row.conversation !== null || row.at > opening)
+            row.who === who &&
+            !unjoined.includes(row.hold) &&
+            (row.conversation !== null || row.at > opening)
         )
       ) {
         return { refused: "elsewhere" as const };
@@ -5349,14 +5353,15 @@ export class Onboarding extends DurableObject<Env> {
    * Gives back all of what was held for the conversation `hold`, which
    * ElevenLabs knows nothing of (a join that failed), once it is older
    * than `unjoinedSeconds`: the token it was opened with may still join
-   * it before then.
+   * it before then. Whether it was given back: until then it still counts
+   * as live (`reserveListening`).
    */
   releaseUnjoined(
     who: string,
     hold: string,
     now: string = new Date().toISOString()
-  ): void {
-    this.#settle(
+  ): boolean {
+    return this.#settle(
       who,
       hold,
       0,
@@ -5429,8 +5434,8 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /** Settles `hold` (`settleListening`), only when it also meets `when`. */
-  #settle(who: string, hold: string, used: number, when?: SQL): void {
-    this.ctx.storage.transactionSync(() => {
+  #settle(who: string, hold: string, used: number, when?: SQL): boolean {
+    return this.ctx.storage.transactionSync(() => {
       const [held] = this.#db
         .delete(voiceConversations)
         .where(
@@ -5443,12 +5448,12 @@ export class Onboarding extends DurableObject<Env> {
         .returning()
         .all();
       if (held === undefined) {
-        return;
+        return false;
       }
       const back =
         held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
       if (back <= 0) {
-        return;
+        return true;
       }
       this.#db
         .update(voiceUse)
@@ -5469,6 +5474,7 @@ export class Onboarding extends DurableObject<Env> {
           )
           .run();
       }
+      return true;
     });
   }
 
