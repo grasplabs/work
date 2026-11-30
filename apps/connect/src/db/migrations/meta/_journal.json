@@ -323,6 +323,20 @@
       "when": 1795880526158,
       "tag": "0045_held_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1796047275839,
+      "tag": "0046_decline_run_holds",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796047516534,
+      "tag": "0047_drop_restricted_column",
+      "breakpoints": true
     }
   ]
 }

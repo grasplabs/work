@@ -40,13 +40,6 @@ export const chats = sqliteTable(
       .notNull()
       .default(sql`0`),
     /**
-     * RELEASE WINDOW (contract after #2926: drop column chats.restricted). Restricted
-     * mode is retired (GRA-1940): nothing reads it, and a chat gets its
-     * default. A core a release behind still reads it while a deploy
-     * rolls out.
-     */
-    restricted: integer({ mode: "boolean" }).notNull().default(false),
-    /**
      * It handed its model or its code something only its person may read
      * (private-reads.ts): from then on, for good, what its agent writes
      * where others read waits for the person to confirm it.

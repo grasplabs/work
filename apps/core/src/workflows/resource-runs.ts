@@ -248,10 +248,6 @@ export const runAdmitted = (db: DrizzleD1Database, run: RunAdmission) =>
         nextStartAt: sql<null>`NULL`.as("next_start"),
         failureCode: sql<null>`NULL`.as("failure"),
         sharesFencedThrough: sql<number>`0`.as("fenced"),
-        // False on every row: RELEASE WINDOW (contract after #2926: drop column
-        // workflow_resource_runs.restricted). An insert from a select
-        // names every column.
-        restricted: sql<number>`0`.as("restricted"),
         // NULL on every row until GRA-1589 drops the column: an insert
         // from a select names every column.
         parentRunId: sql<null>`NULL`.as("parent"),

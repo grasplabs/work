@@ -559,44 +559,6 @@ describe("a call of unknown outcome", () => {
       ],
     });
   });
-
-  it("holds a run's step while unresolved and connect can't recover it now, and no longer once resolved or recoverable", async () => {
-    const connection = await connected();
-    graph.loseWriteAnswer();
-    await outcome(send(connection, "run-6:send"));
-    graph.loseWriteAnswer();
-    await outcome(draft(connection, "run-6:draft"));
-    const pending = async (idempotencyKey: string) =>
-      await exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
-        idempotencyKey,
-      });
-    const before = {
-      email: await pending("run-6:send"),
-      // Its call may still be out: not yet recoverable.
-      draft: await pending("run-6:draft"),
-      otherPerson: await exports.default.anyPending({
-        onBehalfOf: someone().userId,
-        idempotencyKey: "run-6:send",
-      }),
-    };
-    await claimedAgo(connection);
-    const recoverable = await pending("run-6:draft");
-    await resolve(
-      connection.person,
-      keyOf(connection, "mail.send", "run-6:send"),
-      "happened"
-    );
-    expect({
-      before,
-      recoverable,
-      resolved: await pending("run-6:send"),
-    }).toStrictEqual({
-      before: { email: true, draft: true, otherPerson: false },
-      recoverable: false,
-      resolved: false,
-    });
-  });
 });
 
 /** The details of the error `promise` failed with. */
@@ -635,41 +597,23 @@ describe("a native connector's call of unknown outcome", () => {
     });
   });
 
-  it("refused recovery for the confirmation it needs now, keeps a run waiting rather than tell it to run again", async () => {
+  it("refused recovery for the confirmation it needs now, stays of unknown outcome rather than run again", async () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(draft(connection, "run-9:draft"));
     await claimedAgo(connection);
-    const pending = async () =>
-      await exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
+    // The same call, its person there now: they must confirm it.
+    const confirming = await outcome(
+      callAs(agentFor(connection.person.userId, "agent-chat", "interactive"), {
+        connectionId: connection.id,
+        resource: invoices,
+        action: "mail.createDraft",
+        input: email,
         idempotencyKey: "run-9:draft",
-      });
-    const recoverable = await pending();
-    // As a core a release behind signs it for a context in the retired
-    // restricted mode: its person must confirm.
-    const restricted = await outcome(
-      callAs(
-        agentFor(connection.person.userId),
-        {
-          connectionId: connection.id,
-          resource: invoices,
-          action: "mail.createDraft",
-          input: email,
-          idempotencyKey: "run-9:draft",
-        },
-        { restricted: true }
-      )
+      })
     );
-    expect({
-      recoverable,
-      restricted,
-      after: await pending(),
-      writes: writes().length,
-    }).toStrictEqual({
-      recoverable: false,
-      restricted: "connect.outcome_unknown",
-      after: true,
+    expect({ confirming, writes: writes().length }).toStrictEqual({
+      confirming: "connect.outcome_unknown",
       writes: 1,
     });
   });
@@ -912,45 +856,6 @@ describe("a native connector's call whose audit couldn't be recorded", () => {
       repeat: "connect.outcome_unknown",
       writes: 1,
     });
-  });
-});
-
-describe("a run's step key with many calls of unknown outcome", () => {
-  it("waits while any of them waits for its person, however many come before it", async () => {
-    const connection = await connected();
-    // A draft connect may recover now, under the step's key...
-    graph.loseWriteAnswer();
-    await outcome(draft(connection, "run-14:step"));
-    await claimedAgo(connection);
-    const columns = await env.DB.prepare("PRAGMA table_info(connections)").all<{
-      name: string;
-    }>();
-    const names = columns.results.map(({ name }) => name);
-    const copies = Array.from(
-      { length: 11 },
-      () => `connection-${crypto.randomUUID()}`
-    );
-    // ...the same on ten more connections, and, last, an email nothing
-    // recovers, all under it.
-    for (const [index, copy] of copies.entries()) {
-      const action =
-        index === copies.length - 1 ? "mail.send" : "mail.createDraft";
-      // oxlint-disable-next-line no-await-in-loop -- in order: the email last
-      await env.DB.batch([
-        env.DB.prepare(
-          `INSERT INTO connections (${names.join(", ")}) SELECT ${names.map((name) => (name === "id" || name === "account_id" ? "?1" : name)).join(", ")} FROM connections WHERE id = ?2`
-        ).bind(copy, connection.id),
-        env.DB.prepare(
-          "INSERT INTO idempotent_calls (subject_type, subject_id, on_behalf_of, connection_id, action, idempotency_key, input_hash, state, output, provenance, created_at, claimed_at, connector_version, resource, input, origin) SELECT subject_type, subject_id, on_behalf_of, ?1, ?2, idempotency_key, input_hash, state, output, provenance, created_at, claimed_at, connector_version, resource, input, origin FROM idempotent_calls WHERE connection_id = ?3"
-        ).bind(copy, action, connection.id),
-      ]);
-    }
-    await expect(
-      exports.default.anyPending({
-        onBehalfOf: connection.person.userId,
-        idempotencyKey: "run-14:step",
-      })
-    ).resolves.toBeTruthy();
   });
 });
 

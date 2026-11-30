@@ -290,13 +290,7 @@ const storedOriginSchema = z.strictObject({
   /** Null for a read that needs no grant, kept once its person confirmed it. */
   permissionId: z.string().min(1).nullable(),
   context: workContextSchema,
-  /**
-   * Recovering it needs its person: a recovery was refused since for
-   * needing their confirmation (`requireConfirmation`), or its capability
-   * said `restricted` (call.ts `mustHold`, the retired restricted mode,
-   * GRA-1940), as a core before the retirement, or a release behind in
-   * the window, signs it.
-   */
+  /** Written false with the call, and read by nothing: a stored key of the retired restricted mode (GRA-1940). */
   restricted: z.boolean(),
   /**
    * The App's approved resource binding the call came through, if it
@@ -314,7 +308,7 @@ export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,
-    restricted: claims.restricted === true,
+    restricted: false,
     ...(claims.origin.binding === undefined
       ? {}
       : { binding: claims.origin.binding }),
@@ -704,20 +698,6 @@ export const idempotencyStore = (
         throw connectErrors.create("connect.call_in_progress");
       }
       mine = at;
-    },
-
-    /**
-     * Records on the row that recovering its call needs its person to
-     * confirm it now (a call connect holds, `mustHold`): `recoverableNow`
-     * then reads it as never recoverable.
-     */
-    requireConfirmation: async (): Promise<void> => {
-      await db
-        .update(idempotentCalls)
-        .set({
-          origin: sql`json_set(${idempotentCalls.origin}, '$.restricted', json('true'))`,
-        })
-        .where(and(key, isNotNull(idempotentCalls.origin)));
     },
 
     /**

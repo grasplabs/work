@@ -1449,9 +1449,6 @@ export const admitWorkflowStart = async (
     bindingsHash,
     createdAt.getTime(),
     null,
-    // `restricted`, false on every row: RELEASE WINDOW (contract after #2926: drop
-    // column workflow_start_receipts.restricted).
-    0,
     stateHashOf(authorization),
     authorization.state !== null && authorization.state.withheld > 0
       ? authorization.state.withheld

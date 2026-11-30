@@ -917,22 +917,6 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * RELEASE WINDOW (contract #2926: delete). For up to 15 minutes after a
-   * deploy, a core a release behind still puts a chat in the retired
-   * restricted mode here, as that release did; this release never calls
-   * it, and reads nothing it set. `false`: no such chat.
-   */
-  restrictChat(chatId: ChatId): boolean {
-    const changed = this.#db
-      .update(chats)
-      .set({ restricted: true })
-      .where(eq(chats.id, chatId))
-      .returning({ id: chats.id })
-      .all();
-    return changed.length > 0;
-  }
-
-  /**
    * Asks `text` in `personId`'s own chat on chat platform `via`, and waits
    * for the answer, telling `onText`, if given, the answer's text so far as
    * the model writes it, at most every `textEveryMs` (chat-turn.ts): the

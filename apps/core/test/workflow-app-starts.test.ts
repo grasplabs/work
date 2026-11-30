@@ -46,7 +46,7 @@ import { appFor } from "../src/apps.ts";
 import { personOf } from "../src/connections.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
-import { appHost, workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
@@ -1498,41 +1498,6 @@ describe("what a start rechecks, and records", () => {
           : `binds ${count} values, past D1's ${d1BoundValuesMax}: bind repeated values once`
       ),
     }).toStrictEqual({ answer: "delivered", bound: ["within"] });
-  });
-
-  it("starts an App's runs as any other, now and from its outbox, though a core a release behind put it in restricted mode", async () => {
-    const fx = await fixture();
-    const before = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
-    const staged = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
-    // As a core a release behind still marks it, for 15 minutes after a
-    // deploy, or did before restricted mode was retired.
-    await appHost(env, fx.app).restrict();
-    await delivered(fx.store);
-    const after = await call(fx, fx.bob, "requests.kickOff", { who: "Bob" });
-    const { results } = await env.DB.prepare(
-      "SELECT receipt.idempotency_key AS key, receipt.restricted AS receipt, run.restricted AS run FROM workflow_start_receipts AS receipt JOIN workflow_resource_runs AS run ON run.id = receipt.id WHERE receipt.invoker_type = 'app' AND receipt.invoker_id = ? ORDER BY receipt.created_at, receipt.id"
-    )
-      .bind(fx.app)
-      .all<{ key: string; receipt: number; run: number }>();
-    expect({
-      calls: [before.ok, staged.ok, after.ok],
-      pinned: results.map(({ key, receipt, run }) => ({
-        kind: key.includes("after-commit") ? "commit" : "action",
-        receipt,
-        run,
-      })),
-      outbox: await settledOf(fx.store),
-    }).toStrictEqual({
-      calls: [true, true, true],
-      // Written false on every row, so a core a release behind reading
-      // them holds nothing of these runs.
-      pinned: [
-        { kind: "action", receipt: 0, run: 0 },
-        { kind: "commit", receipt: 0, run: 0 },
-        { kind: "action", receipt: 0, run: 0 },
-      ],
-      outbox: [{ settled: true, undeliverable: null }],
-    });
   });
 
   it("starts nothing from a revoked release's commits, nor for an agent that lost its permission, and names the agent", async () => {
