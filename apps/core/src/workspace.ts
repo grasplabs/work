@@ -13,6 +13,7 @@ import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatChannelSchema,
+  chatPlanKinds,
   chatPlatformName,
   chatPlatformSchema,
 } from "@grasp-os/shared/chat";
@@ -163,17 +164,21 @@ export type ChatPlace = z.infer<typeof chatPlaceSchema>;
 const sharedTitle = (platform: string, kind: SharedChat["kind"]): string =>
   `${chatPlatformName(platform)} ${kind === "group" ? "group chat" : "channel"}`;
 
-/** What "Make something" started `chat` to make, as kept with it; null for any other chat. */
+/**
+ * What "Make something" started `chat` to make, as kept with it; null for
+ * any other chat, and for one kept to make what is no longer made from a
+ * chat (an agent, `make_kind = 'agent'`, before agents left chats): that
+ * one goes on as any other chat, never told it makes something else.
+ */
 const makeOf = ({
   makeKind,
   makeProject,
-}: Pick<Chat, "makeKind" | "makeProject">): ChatMake | null =>
-  makeKind === null
+}: Pick<Chat, "makeKind" | "makeProject">): ChatMake | null => {
+  const kind = chatPlanKinds.find((each) => each === makeKind);
+  return kind === undefined
     ? null
-    : {
-        kind: makeKind,
-        ...(makeProject === null ? {} : { project: makeProject }),
-      };
+    : { kind, ...(makeProject === null ? {} : { project: makeProject }) };
+};
 
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
 const listedOf = (chat: Chat): TurnListed => ({
