@@ -403,6 +403,22 @@ export type PackageImports = Readonly<Record<string, readonly string[]>>;
 /** What `PackageImports` names for a whole entry: every name. */
 export const wholeEntry = "*";
 
+/**
+ * The text of a name an import or export statement takes or gives, as an
+ * ESTree `ModuleExportName` holds it: an identifier's name, or a string's
+ * value (`export { a as "b" }`); undefined for any other node.
+ */
+export const moduleExportNameOf = (node: unknown): string | undefined => {
+  if (typeof node !== "object" || node === null) {
+    return undefined;
+  }
+  const name: unknown =
+    Reflect.get(node, "type") === "Literal"
+      ? Reflect.get(node, "value")
+      : Reflect.get(node, "name");
+  return typeof name === "string" ? name : undefined;
+};
+
 /** One tarball for the builder, by its `name@version`. */
 export interface PackageTarball {
   key: string;

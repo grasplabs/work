@@ -58,8 +58,8 @@ test("a builder approves the packages the agent asked for, a page draws and coun
       purpose: "Draw and count the totals.",
       dependencies: [
         { name: "react-minimal-pie-chart", range: "8.4.0" },
-        { name: "lodash", range: "^4.17.21" },
-        { name: "date-fns", range: "^4.1.0" },
+        { name: "lodash", range: "4.18.1" },
+        { name: "date-fns", range: "4.4.0" },
       ],
     });
     await execute(

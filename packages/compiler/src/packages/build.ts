@@ -24,6 +24,21 @@
  *   stops past `packageLimits.unpackedBytes` for the whole graph; only
  *   the JavaScript and JSON a build reads are held, at most
  *   `packageLimits.codeBytes`, and the rest is read past.
+ * - Holding the builder's CPU or stack with its own metadata: a
+ *   `sideEffects` pattern is matched as an automaton, in time linear in
+ *   the path for each pattern, never by a backtracking regular
+ *   expression (`globMatches`); following an entry's re-exports reads
+ *   each module once, stops at a cycle, and refuses a chain deeper than
+ *   `maxReexportDepth`, as that entry's refusal.
+ * - Code left out that runs: a module counts as free of side effects
+ *   only where the package.json nearest it says so (`sideEffectsByFolder`);
+ *   one that can't be read, has no such field, or holds a pattern that
+ *   can't be placed in its folder says its files have them. A name is
+ *   re-exported straight from where it is defined only when every module
+ *   it passes through on the way is free of them, exactly what the
+ *   bundler would leave out anyway. What a package says of itself can
+ *   make its own code wrong, as it would in any bundler, never reach
+ *   past it.
  *
  * What the code does once it runs is bounded where it runs: a page's
  * sandbox, or an App's server isolate.
@@ -232,20 +247,29 @@ const browserMapOf = (manifest: Record<string, unknown>): BrowserMap => {
   return map;
 };
 
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+
 /**
- * A `sideEffects` pattern (its path within the package) as the regular
- * expression esbuild makes of it (`globstarToEscapedRegexp` in its
- * resolver): `?` one character, `*` any within one segment, a segment of
- * `**` any number of them.
+ * One step of a `sideEffects` pattern, as esbuild reads the pattern
+ * (`globstarToEscapedRegexp` in its resolver): a character as it is; `?`
+ * any one character; `*` any within one segment; a segment of `**` any
+ * whole segments, or the rest of the path.
  */
-const globOf = (glob: string): RegExp => {
-  let source = "^";
+type GlobStep =
+  | { kind: "char"; char: string }
+  | { kind: "any" }
+  | { kind: "segment" }
+  | { kind: "segments" };
+
+/** `glob`'s steps, as esbuild turns the pattern into a regular expression. */
+const globSteps = (pattern: string): GlobStep[] => {
+  // oxlint-disable-next-line typescript/no-misused-spread -- whole code points, as Go's regexp reads a pattern
+  const glob = [...pattern];
+  const steps: GlobStep[] = [];
   for (let at = 0; at < glob.length; at += 1) {
     const char = glob[at] ?? "";
-    if ("\\^$.+|()[]{}".includes(char)) {
-      source += `\\${char}`;
-    } else if (char === "?") {
-      source += ".";
+    if (char === "?") {
+      steps.push({ kind: "any" });
     } else if (char === "*") {
       const from = at;
       while (glob[at + 1] === "*") {
@@ -258,31 +282,99 @@ const globOf = (glob: string): RegExp => {
         (before === undefined || before === "/") &&
         (after === undefined || after === "/")
       ) {
-        source += "(?:[^/]*(?:/|$))*";
+        steps.push({ kind: "segments" });
         // Past the segment's slash too.
         at += 1;
       } else {
-        source += "[^/]*";
+        steps.push({ kind: "segment" });
       }
     } else {
-      source += char;
+      steps.push({ kind: "char", char });
     }
   }
-  return new RegExp(`${source}$`, "u");
+  return steps;
 };
 
 /**
- * Which files of a package its package.json's `sideEffects` says have no
- * side effects, as esbuild reads the field when it resolves files itself:
- * `false`, all of them; a list, those no pattern matches, a pattern
- * without a slash matching the name in any folder. A plugin that resolves
- * must say so for each module (`OnResolveResult.sideEffects`): otherwise
- * every module counts as having them, and a build keeps every module it
+ * Whether `path` matches the pattern of `steps` whole: the language of
+ * esbuild's regular expression for it, matched as its Go regexp (RE2)
+ * does, in time linear in the path. JavaScript's regular expressions
+ * backtrack, and a pattern of many stars took them close to a minute on
+ * one name of 60 characters,
+ * so this runs the pattern as an automaton over the set of steps it may
+ * be at, one character at a time: at most twice as many as it has steps.
+ * State `2i` is at step `i`; `2i + 1` is within a segment a `**` step
+ * matches, which ends at a slash or at the end of the path.
+ */
+const globMatches = (steps: readonly GlobStep[], file: string): boolean => {
+  const end = steps.length * 2;
+  // oxlint-disable-next-line typescript/no-misused-spread -- whole code points, as Go's regexp reads a path
+  const path = [...file];
+  /** `states` with every state each reaches matching nothing, `atEnd` of the path. */
+  const closed = (states: Iterable<number>, atEnd: boolean): Set<number> => {
+    const reached = new Set<number>();
+    const pending = [...states];
+    for (
+      let state = pending.pop();
+      state !== undefined;
+      state = pending.pop()
+    ) {
+      if (!reached.has(state)) {
+        reached.add(state);
+        const step = steps[Math.floor(state / 2)];
+        const inSegment = state % 2 === 1;
+        if (
+          (!inSegment &&
+            (step?.kind === "segment" || step?.kind === "segments")) ||
+          (inSegment && atEnd)
+        ) {
+          pending.push(Math.floor(state / 2) * 2 + 2);
+        }
+      }
+    }
+    return reached;
+  };
+  let states = closed([0], path.length === 0);
+  for (let at = 0; at < path.length && states.size > 0; at += 1) {
+    const char = path[at] ?? "";
+    const next: number[] = [];
+    for (const state of states) {
+      const step = steps[Math.floor(state / 2)];
+      const here = Math.floor(state / 2) * 2;
+      if (state % 2 === 1 || step?.kind === "segments") {
+        next.push(char === "/" ? here : here + 1);
+      } else if (step?.kind === "segment") {
+        if (char !== "/") {
+          next.push(here);
+        }
+      } else if (
+        // Go's `.`, which `?` is, matches anything but a line break.
+        (step?.kind === "any" && char !== "\n") ||
+        (step?.kind === "char" && step.char === char)
+      ) {
+        next.push(here + 2);
+      }
+    }
+    states = closed(next, at === path.length - 1);
+  }
+  return states.has(end);
+};
+
+/**
+ * Which files under a package.json (by their paths below its folder) its
+ * `sideEffects` says have no side effects, as esbuild reads the field
+ * when it resolves files itself: `false`, all of them; a list, those no
+ * pattern matches, a pattern without a slash matching the name in any
+ * folder, one with a leading slash from the folder, as esbuild joins it
+ * to the folder's path. Anything else, or a pattern this can't place in
+ * the folder, says every file has them. A plugin that resolves must say
+ * so for each module (`OnResolveResult.sideEffects`): otherwise every
+ * module counts as having them, and a build keeps every module it
  * reaches, used or not.
  */
 const sideEffectFreeOf = (
   manifest: Record<string, unknown>
-): ((file: string) => boolean) => {
+): ((path: string) => boolean) => {
   const field = manifest.sideEffects;
   if (field === false) {
     return () => true;
@@ -290,17 +382,70 @@ const sideEffectFreeOf = (
   if (!Array.isArray(field)) {
     return () => false;
   }
-  const patterns = field.flatMap((pattern) => {
-    const path =
-      typeof pattern === "string"
-        ? withinPackage(pattern.includes("/") ? pattern : `**/${pattern}`)
-        : undefined;
-    return path === undefined ? [] : [globOf(path)];
-  });
-  return (file) => !patterns.some((pattern) => pattern.test(file));
+  const patterns: GlobStep[][] = [];
+  for (const pattern of field) {
+    // What isn't a string, esbuild passes over.
+    if (typeof pattern === "string") {
+      const joined = (pattern.includes("/") ? pattern : `**/${pattern}`)
+        .replaceAll("\\", "/")
+        .replace(/^\/+/u, "");
+      const path = withinPackage(joined);
+      if (path === undefined) {
+        return () => false;
+      }
+      patterns.push(globSteps(path));
+    }
+  }
+  return (path) => !patterns.some((steps) => globMatches(steps, path));
 };
 
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+/**
+ * Which files of a package have no side effects, by the `sideEffects` of
+ * the package.json nearest each file, as esbuild reads it (the enclosing
+ * package.json of the file's folder), and webpack: a folder's own
+ * package.json (`dist/esm/package.json` saying only `"type": "module"`)
+ * stands for its files whatever the package's says, and one without the
+ * field, or that can't be read, says they have them. Each is read as the
+ * package is unpacked, before a build loads any file.
+ */
+const sideEffectsByFolder = (
+  files: ReadonlyMap<string, Uint8Array>,
+  manifest: Record<string, unknown>
+): ((file: string) => boolean) => {
+  const folders = new Map<string, (path: string) => boolean>([
+    ["", sideEffectFreeOf(manifest)],
+  ]);
+  for (const [path, bytes] of files) {
+    if (path.endsWith("/package.json")) {
+      let nested: unknown;
+      try {
+        nested = JSON.parse(utf8.decode(bytes));
+      } catch {
+        nested = undefined;
+      }
+      folders.set(
+        path.slice(0, -"/package.json".length),
+        typeof nested === "object" && nested !== null && !Array.isArray(nested)
+          ? sideEffectFreeOf({ ...nested })
+          : () => false
+      );
+    }
+  }
+  return (file) => {
+    for (
+      let slash = file.lastIndexOf("/");
+      slash > 0;
+      slash = file.lastIndexOf("/", slash - 1)
+    ) {
+      const folder = file.slice(0, slash);
+      const free = folders.get(folder);
+      if (free !== undefined) {
+        return free(file.slice(slash + 1));
+      }
+    }
+    return folders.get("")?.(file) === true;
+  };
+};
 
 /** Why a build stops, in words the person who asked for it reads. */
 class RefusedError extends Error {
@@ -418,7 +563,7 @@ const unpack = async (
     others,
     manifest: read,
     browser: browserMapOf(read),
-    sideEffectFree: sideEffectFreeOf(read),
+    sideEffectFree: sideEffectsByFolder(files, read),
   };
 };
 
@@ -896,19 +1041,25 @@ const isModule = (source: string): boolean => {
 
 /**
  * Where a name an ES module exports is defined: the module and the name
- * there, and the modules it is re-exported through on the way, the first
- * module's own included.
+ * there; whether it is re-exported through any module on the way, the
+ * first module's own included; and whether every one of those is free of
+ * side effects by its package.
  */
 interface Origin {
   at: Located;
   name: string;
-  through: Located[];
+  passes: boolean;
+  passedFree: boolean;
 }
 
-/** `origin`, re-exported through `at` on the way to it. */
-const via = (at: Located, origin: Origin): Origin => ({
+/**
+ * `origin`, re-exported through a module on the way to it, which is free
+ * of side effects or not (`free`).
+ */
+const via = (origin: Origin, free: boolean): Origin => ({
   ...origin,
-  through: [at, ...origin.through],
+  passes: true,
+  passedFree: origin.passedFree && free,
 });
 
 const sameOrigin = (one: Origin, other: Origin): boolean =>
@@ -917,26 +1068,34 @@ const sameOrigin = (one: Origin, other: Origin): boolean =>
   one.at.file === other.at.file;
 
 /**
- * The names an `export *` of module `at` gives (`inner`, the names of the
- * module it names), added to the names its other stars give (`starred`):
- * one two of them give from different modules is undefined, no export.
+ * The names an `export *` of a module gives (`inner`, the names of the
+ * module it names), added to the names its other stars give (`starred`),
+ * through a module free of side effects or not (`free`): one two of them
+ * give from different modules is undefined, no export.
  */
 const addStarred = (
   starred: Map<string, Origin | undefined>,
-  at: Located,
+  free: boolean,
   inner: ReadonlyMap<string, Origin>
 ): void => {
   for (const [name, origin] of inner) {
     if (name !== "default") {
       const seen = starred.get(name);
       if (!starred.has(name)) {
-        starred.set(name, via(at, origin));
+        starred.set(name, via(origin, free));
       } else if (seen !== undefined && !sameOrigin(seen, origin)) {
         starred.set(name, undefined);
       }
     }
   }
 };
+
+/**
+ * The most modules a name is followed through, one re-exporting the
+ * next: far past any package's barrel, and what keeps the walk's stack
+ * bounded wherever it runs.
+ */
+const maxReexportDepth = 64;
 
 /**
  * Where each name the ES module `start` exports is defined, following its
@@ -946,9 +1105,11 @@ const addStarred = (
  * `export *` leads to a module this can't read (CommonJS, JSON, outside
  * the build). Next.js reads a package's barrel the same way
  * (`optimizePackageImports`). A name two `export *` give from different
- * modules is no export, as the module system has it.
+ * modules is no export, as the module system has it. A chain of
+ * re-exports deeper than `maxReexportDepth` is refused.
  */
 const originsOf = (
+  entry: string,
   start: Located,
   resolve: Resolve,
   packages: ReadonlyMap<string, Unpacked>
@@ -956,7 +1117,10 @@ const originsOf = (
   let complete = true;
   const done = new Map<string, Map<string, Origin> | undefined>();
   const walking = new Set<string>();
-  const walk = (at: Located): Map<string, Origin> | undefined => {
+  const walk = (
+    at: Located,
+    depth: number
+  ): Map<string, Origin> | undefined => {
     const id = `${at.key}/${at.file}`;
     if (done.has(id)) {
       return done.get(id);
@@ -964,6 +1128,11 @@ const originsOf = (
     // A cycle of `export *`: nothing more from where it started.
     if (walking.has(id)) {
       return new Map();
+    }
+    if (depth > maxReexportDepth) {
+      throw new RefusedError(
+        `${entry} re-exports its names through more than ${maxReexportDepth} modules, one after another: more than a build follows.`
+      );
     }
     const read = sourceOf(
       { namespace: "pkg", pluginData: at satisfies Located },
@@ -974,11 +1143,12 @@ const originsOf = (
       return undefined;
     }
     walking.add(id);
+    const free = packages.get(at.key)?.sideEffectFree(at.file) === true;
     // The names of the module `from` names here, if it is one this reads.
     const follow = (from: string): Map<string, Origin> | undefined => {
       const resolved = resolve(from, at, "import-statement");
       return resolved.namespace === "pkg" && isLocated(resolved.pluginData)
-        ? walk(resolved.pluginData)
+        ? walk(resolved.pluginData, depth + 1)
         : undefined;
     };
     const own = new Map<string, Origin>();
@@ -993,7 +1163,7 @@ const originsOf = (
         if (inner === undefined) {
           complete = false;
         } else {
-          addStarred(starred, at, inner);
+          addStarred(starred, free, inner);
         }
         continue;
       }
@@ -1007,8 +1177,8 @@ const originsOf = (
       own.set(
         each.name,
         inner === undefined
-          ? { at, name: each.name, through: [] }
-          : via(at, inner)
+          ? { at, name: each.name, passes: false, passedFree: true }
+          : via(inner, free)
       );
     }
     for (const [name, origin] of starred) {
@@ -1020,7 +1190,7 @@ const originsOf = (
     done.set(id, own);
     return own;
   };
-  const origins = walk(start);
+  const origins = walk(start, 0);
   return {
     origins: origins ?? new Map<string, Origin>(),
     complete: complete && origins !== undefined,
@@ -1034,9 +1204,12 @@ const quoted = (text: string): string => JSON.stringify(text);
  * takes of it (`names`), each read off its `module.exports` as the App's
  * module runs, which is how Vite's dev server gives an ES module that
  * imports a CommonJS one its names (`interopNamedImports`): a name exists
- * once the code runs, whether or not a lexer finds it there. Its default
- * is the default a module compiled from an ES module (`__esModule`) has,
- * whatever its value, `null` included, else `module.exports`. Its whole
+ * once the code runs, whether or not a lexer finds it there. A name it
+ * doesn't have is `undefined`, as in Vite: nothing refuses it before it
+ * runs. Its default is the default a module compiled from an ES module
+ * (`__esModule`) has, whatever its value, `null` included, else
+ * `module.exports`, a compiled module without one included, as Node
+ * gives it (Vite gives that one `undefined`). Its whole
  * (`*`) is the namespace Vite's interop helper makes: `module.exports`
  * for a compiled module, else its own properties and itself as
  * `default`; the compiler points an `import * as` and an `import()` of
@@ -1085,7 +1258,7 @@ const moduleFacade = (
   specifierOf: (at: Located) => string,
   packages: ReadonlyMap<string, Unpacked>
 ): string => {
-  const { origins, complete } = originsOf(start, resolve, packages);
+  const { origins, complete } = originsOf(entry, start, resolve, packages);
   const lines = names.flatMap((name) => {
     const origin = origins.get(name);
     if (origin === undefined) {
@@ -1093,13 +1266,8 @@ const moduleFacade = (
         ? []
         : [`export { ${quoted(name)} } from ${quoted(entry)};`];
     }
-    const skipped =
-      origin.through.length > 0 &&
-      origin.through.every(
-        (at) => packages.get(at.key)?.sideEffectFree(at.file) === true
-      );
     return [
-      skipped
+      origin.passes && origin.passedFree
         ? `export { ${quoted(origin.name)} as ${quoted(name)} } from ${quoted(specifierOf(origin.at))};`
         : `export { ${quoted(name)} } from ${quoted(entry)};`,
     ];
@@ -1241,10 +1409,6 @@ export const buildLock = async (
       target,
       release
     );
-    const start = startOf(entry, names, resolve, specifierOf, packages);
-    // A module standing in for an ES module entry may be built again
-    // whole (below): only a build that can't be lets the files go.
-    release.files = entry === lastBuilt && !start.narrowed;
     const bundled = async (from: Start) =>
       await build({
         ...from.options,
@@ -1263,6 +1427,10 @@ export const buildLock = async (
         plugins: [plugin],
       });
     try {
+      const start = startOf(entry, names, resolve, specifierOf, packages);
+      // A module standing in for an ES module entry may be built again
+      // whole (below): only a build that can't be lets the files go.
+      release.files = entry === lastBuilt && !start.narrowed;
       let result: Awaited<ReturnType<typeof bundled>>;
       try {
         // One entry at a time: esbuild's memory is the isolate's.
@@ -1289,7 +1457,12 @@ export const buildLock = async (
       }
       modules[entry] = result.outputFiles[0]?.text ?? "";
     } catch (error) {
-      // esbuild fails a build with its messages; anything else is thrown on.
+      // esbuild fails a build with its messages, and following the
+      // entry's re-exports with a refusal; anything else is thrown on.
+      if (error instanceof RefusedError) {
+        unbuilt[entry] = [error.message];
+        continue;
+      }
       const messages = messagesOf(error);
       if (messages === undefined) {
         throw error;

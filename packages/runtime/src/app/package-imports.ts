@@ -1,7 +1,8 @@
-import { wholeEntry } from "@grasp-os/shared/packages";
+import { moduleExportNameOf, wholeEntry } from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
 
 import { parseProgram } from "../common/oxc-parse.ts";
+import type { Comment } from "../common/oxc-parse.ts";
 
 // What an App's code takes of its approved npm packages, read from its
 // syntax in the host's own isolate (oxc-parse.ts) before the package
@@ -19,15 +20,6 @@ const isNode = (value: unknown): value is Node =>
   typeof value === "object" &&
   value !== null &&
   typeof Reflect.get(value, "type") === "string";
-
-/** The text of a module export name: an identifier's, or a string's. */
-const nameOf = (node: unknown): string | undefined => {
-  if (!isNode(node)) {
-    return undefined;
-  }
-  const name = node.type === "Literal" ? node.value : node.name;
-  return typeof name === "string" ? name : undefined;
-};
 
 const nodesOf = (value: unknown): Node[] =>
   Array.isArray(value) ? value.filter(isNode) : [];
@@ -82,19 +74,23 @@ const statementTakes = (
         }
         return each.type === "ImportNamespaceSpecifier"
           ? wholeEntry
-          : (nameOf(each.imported) ?? wholeEntry);
+          : (moduleExportNameOf(each.imported) ?? wholeEntry);
       }),
     };
   }
   if (statement.type === "ExportNamedDeclaration") {
-    const values = nodesOf(statement.specifiers).filter(
-      (each) => !isType(each, "exportKind")
-    );
-    return isType(statement, "exportKind") || values.length === 0
+    const specifiers = nodesOf(statement.specifiers);
+    const values = specifiers.filter((each) => !isType(each, "exportKind"));
+    // `export type`, or `export { type A }` alone: erased whole. An
+    // `export {} from` loads the module, as an `import {} from` does.
+    return isType(statement, "exportKind") ||
+      (specifiers.length > 0 && values.length === 0)
       ? undefined
       : {
           specifier,
-          names: values.map((each) => nameOf(each.local) ?? wholeEntry),
+          names: values.map(
+            (each) => moduleExportNameOf(each.local) ?? wholeEntry
+          ),
         };
   }
   // `export * from`, `export * as ns from`: every name.
@@ -128,11 +124,38 @@ const dynamicImports = (node: Node, found: string[]): void => {
 };
 
 /**
+ * Each import source a `@jsxImportSource` pragma in `comments` names:
+ * the JSX of the file is compiled to calls of its `jsx-runtime`, which
+ * no statement of the source imports. Read in every comment, though the
+ * transform reads only those before the first statement: more than it
+ * takes, never less.
+ */
+const jsxImportSources = (comments: readonly Comment[]): string[] =>
+  comments.flatMap(({ value }) =>
+    [...value.matchAll(/@jsxImportSource\s+(?<source>\S+)/gu)].flatMap(
+      (match) => match.groups?.source ?? []
+    )
+  );
+
+/** The module the automatic JSX runtime of `source` imports its calls from. */
+const jsxRuntimeOf = (source: string): string => `${source}/jsx-runtime`;
+
+/**
+ * Whether `source` may import one of `entries`: it holds an entry's
+ * text, an escape that may spell one in a specifier (`"\x64ate-fns"`), or
+ * a `@jsxImportSource` pragma. Any other file isn't parsed.
+ */
+const mayImport = (source: string, entries: readonly string[]): boolean =>
+  source.includes("\\") ||
+  source.includes("@jsxImportSource") ||
+  entries.some((entry) => source.includes(entry));
+
+/**
  * What the TypeScript files `sources` (path and source) take of each of
  * `entries`, the approved entries (`PackageImports`). A file that names
- * no entry isn't parsed; one that doesn't parse takes every entry it
- * names whole, as nothing says what it takes of them (its build says why
- * it doesn't compile).
+ * no entry isn't parsed; one the parser doesn't read, for whatever reason,
+ * takes every entry it names whole, as nothing says what it takes of them
+ * (its build says why, if it doesn't compile).
  */
 export const packageImportsOf = (
   sources: Iterable<readonly [path: string, source: string]>,
@@ -150,42 +173,39 @@ export const packageImportsOf = (
     }
   };
   for (const [path, source] of sources) {
-    const named = entries.filter((entry) => source.includes(entry));
-    if (named.length === 0) {
+    if (!mayImport(source, entries)) {
       continue;
     }
-    let program: unknown;
+    let parsed: ReturnType<typeof parseProgram>;
     try {
-      ({ program } = parseProgram(
-        source,
-        path.endsWith(".tsx") ? "tsx" : "ts"
-      ));
-    } catch (error) {
-      // What doesn't parse, or runs the parser out of its memory.
-      if (
-        !(
-          error instanceof SyntaxError ||
-          error instanceof WebAssembly.RuntimeError
-        )
-      ) {
-        throw error;
-      }
-      for (const entry of named) {
-        take(entry, [wholeEntry]);
+      parsed = parseProgram(source, path.endsWith(".tsx") ? "tsx" : "ts");
+    } catch {
+      // What doesn't parse, or runs the parser out of its memory or the
+      // stack (a `RangeError` on input nested too deep), as
+      // server-syntax.ts reads such a file: nothing says what it takes.
+      for (const entry of entries) {
+        if (source.includes(entry)) {
+          take(entry, [wholeEntry]);
+        }
       }
       continue;
     }
-    if (!isNode(program)) {
+    const { program, comments } = parsed;
+    for (const each of jsxImportSources(comments)) {
+      take(jsxRuntimeOf(each), [wholeEntry]);
+    }
+    const tree: unknown = program;
+    if (!isNode(tree)) {
       continue;
     }
-    for (const statement of nodesOf(program.body)) {
+    for (const statement of nodesOf(tree.body)) {
       const takes = statementTakes(statement);
       if (takes !== undefined) {
         take(takes.specifier, takes.names);
       }
     }
     const dynamic: string[] = [];
-    dynamicImports(program, dynamic);
+    dynamicImports(tree, dynamic);
     for (const specifier of dynamic) {
       take(specifier, [wholeEntry]);
     }

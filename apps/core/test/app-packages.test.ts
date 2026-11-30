@@ -106,6 +106,29 @@ const dates = async (): Promise<string> => {
 };
 
 /**
+ * A CommonJS package whose names are made as it runs, as lodash makes its
+ * own: no lexer reads them off its source. It is a function, `double` and
+ * `triple` among its properties.
+ */
+const common = async (): Promise<string> => {
+  const name = named("common");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: { main: "index.js", license: "MIT" },
+    files: {
+      "index.js": 'module.exports = require("./lib/maths.js");',
+      "lib/maths.js": `var maths = function (n) { return n; };
+["double", "triple"].forEach(function (name, at) {
+  maths[name] = function (n) { return n * (at + 2); };
+});
+module.exports = maths;`,
+    },
+  });
+  return name;
+};
+
+/**
  * A package of icons as lucide-react is made: free of side effects, its
  * entry a barrel naming every icon's own module, with code of its own.
  */
@@ -472,23 +495,7 @@ export const doubled = query({
   });
 
   it("are imported from a CommonJS package by name, as a namespace, by default and by import(), each name read off what it exports as it runs, its re-exports included", async () => {
-    const page = await chart();
-    const server = named("common");
-    await publish({
-      name: server,
-      version: "1.0.0",
-      manifest: { main: "index.js", license: "MIT" },
-      files: {
-        "index.js": 'module.exports = require("./lib/maths.js");',
-        // Its names are made as it runs, as lodash makes its own: no
-        // lexer reads them off its source.
-        "lib/maths.js": `var maths = function (n) { return n; };
-["double", "triple"].forEach(function (name, at) {
-  maths[name] = function (n) { return n * (at + 2); };
-});
-module.exports = maths;`,
-      },
-    });
+    const [page, server] = [await chart(), await common()];
     const files = withFiles(appFiles(page, page), {
       "server/points.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -759,6 +766,117 @@ const shown = all;`)
     });
   });
 
+  it("read a package's sideEffects as esbuild does: by the package.json nearest each file, a leading slash from its folder, and a pattern of many stars in time linear in the name", async () => {
+    const name = named("effects");
+    const long = "a".repeat(60);
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+        // The second, run as a backtracking regular expression against
+        // the long name, held the builder for close to a minute.
+        sideEffects: ["/polyfill.js", `${"*a".repeat(8)}*b`],
+      },
+      files: {
+        "index.js": `import "./polyfill.js";\nimport "./dist/esm/effect.js";\nimport "./${long}.js";\nexport const used = () => "used";`,
+        "polyfill.js": 'globalThis.effects = "polyfill kept";',
+        // A folder's own package.json, saying nothing of side effects:
+        // its files have them, whatever the package's says.
+        "dist/esm/package.json": '{ "type": "module" }',
+        "dist/esm/effect.js": 'globalThis.effects = "nested kept";',
+        [`${long}.js`]: 'globalThis.effects = "long left out";',
+      },
+    });
+    const files = withPage(
+      showing(`import { used } from ${JSON.stringify(name)};
+
+const shown = used();`)
+    );
+    const fixture = await appWith(files, "Charts");
+    const request = await approved(fixture, [name]);
+
+    const built = await buildPages(env, files.files, fixture.app);
+    const code = packageModuleOf(built, name, request.graphHash) ?? "";
+
+    expect(
+      ["polyfill kept", "nested kept", "long left out"].filter((text) =>
+        code.includes(text)
+      )
+    ).toStrictEqual(["polyfill kept", "nested kept"]);
+  });
+
+  it("follow a barrel's re-exports round a cycle, and refuse an entry whose chain of them is deeper than a build follows, saying so", async () => {
+    const [cycle, chain] = [named("cycle"), named("chain")];
+    await publish({
+      name: cycle,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+        sideEffects: false,
+      },
+      files: {
+        "index.js":
+          'export * from "./loop.js";\nexport const own = () => "own drawn";',
+        "loop.js":
+          'export * from "./index.js";\nexport const looped = () => "looped drawn";',
+      },
+    });
+    const depth = 70;
+    await publish({
+      name: chain,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./m0.js" },
+        sideEffects: false,
+      },
+      files: Object.fromEntries(
+        Array.from({ length: depth + 1 }, (_, at) => [
+          `m${at}.js`,
+          at === depth
+            ? 'export const deep = () => "deep drawn";'
+            : `export * from "./m${at + 1}.js";`,
+        ])
+      ),
+    });
+    const looped = withPage(
+      showing(`import { looped, own } from ${JSON.stringify(cycle)};
+
+const shown = [looped(), own()];`)
+    );
+    const deep = withPage(
+      showing(`import { deep } from ${JSON.stringify(chain)};
+
+const shown = deep();`)
+    );
+    const fixture = await appWith(looped, "Charts");
+    const request = await approved(fixture, [cycle, chain]);
+
+    const built = await buildPages(env, looped.files, fixture.app);
+    const refused = await buildPages(env, deep.files, fixture.app);
+    const code = packageModuleOf(built, cycle, request.graphHash) ?? "";
+
+    expect({
+      looped: ["looped drawn", "own drawn"].filter((text) =>
+        code.includes(text)
+      ),
+      refused: refused.ok,
+      said: saidOf(refused).includes(
+        `${chain} re-exports its names through more than 64 modules, one after another: more than a build follows.`
+      ),
+    }).toStrictEqual({
+      looped: ["looped drawn", "own drawn"],
+      refused: false,
+      said: true,
+    });
+  });
+
   it("refuse a page's build that imports a name its package doesn't export, saying where, never leaving it to fail in the page", async () => {
     const date = await dates();
     const files =
@@ -900,23 +1018,40 @@ export const Route = createFileRoute("/other")({ component: () => <p>{format(2)}
     });
   });
 
-  it("are imported by the App's own tests, which pass as it is published", async () => {
-    const [page, server] = [await chart(), await maths()];
-    const files = withFiles(appFiles(page, server), {
+  it("are imported by the App's own tests, which pass as it is published, taking what its server code doesn't: a name, a whole entry and a CommonJS namespace", async () => {
+    const [page, date, counts] = [await chart(), await dates(), await common()];
+    const files = withFiles(appFiles(page, page), {
+      "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { format } from ${JSON.stringify(date)};
+import { double } from ${JSON.stringify(counts)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => double(args.n) + format(1).length * 0,
+});
+`,
       "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
 import { expect } from "vitest";
-import { double } from ${JSON.stringify(server)};
+import { add } from ${JSON.stringify(date)};
+import * as adding from ${JSON.stringify(`${date}/add`)};
+import * as all from ${JSON.stringify(counts)};
 import schema from "../server/schema.ts";
 
 export default appTest(schema, {
-  "doubles": async () => {
-    expect(double(2)).toBe(4);
+  "takes what the server code doesn't": async () => {
+    expect([add(1), adding.add(2), all.triple(3), all.default(4)]).toStrictEqual(["added 1", "added 2", 9, 4]);
   },
 });
 `,
     });
     const fixture = await appWith(files, "Charts");
-    await approved(fixture, [page, server]);
+    await approved(
+      fixture,
+      [page, date, counts],
+      [page, date, `${date}/add`, counts]
+    );
 
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 

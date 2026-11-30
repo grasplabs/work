@@ -184,11 +184,16 @@ describe("a page's imports", () => {
         'import maths,*as all from"common";import*as d from"dates";'
       ),
       loaded: rewrite('const m=import("common");const d=import("dates");'),
+      reexported: rewrite('export{"*" as all}from"common";'),
     }).toStrictEqual({
       named: `import maths,{double}from${JSON.stringify(common)};import{format}from${JSON.stringify(dates)};`,
       whole: `import{"default" as maths,"*" as all}from${JSON.stringify(common)};import*as d from${JSON.stringify(dates)};`,
       loaded: `const m=import(${JSON.stringify(common)}).then((m)=>m["*"]);const d=import(${JSON.stringify(dates)});`,
+      reexported: `export{"*" as all}from${JSON.stringify(common)};`,
     });
+    expect(() => rewrite('import{"*" as all}from"dates";')).toThrow(
+      '"dates" doesn\'t export "*"'
+    );
     expect(() => rewrite('import{formatt}from"dates";')).toThrow(
       '"dates" doesn\'t export "formatt": import only what it exports, and check the name\'s spelling and case.'
     );

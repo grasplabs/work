@@ -7,7 +7,13 @@ import { packageImportsOf } from "../src/app/package-imports.ts";
 // each package is then built down to it, and that the compiler refuses
 // what its built module doesn't export, is core's (app-packages.test.ts).
 
-const entries = ["date-fns", "date-fns/format", "lodash", "zod"];
+const entries = [
+  "date-fns",
+  "date-fns/format",
+  "lodash",
+  "preact/jsx-runtime",
+  "zod",
+];
 
 describe("what an App's code takes of its packages", () => {
   test("is each name it imports or re-exports by name, its default, and the whole entry for what names none", () => {
@@ -62,7 +68,29 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
     expect(taken).toStrictEqual({ "date-fns": ["format"], lodash: [] });
   });
 
-  test("leaves out a file that names no entry, and takes every entry a file names whole when it doesn't parse", () => {
+  test("reads a specifier spelt with escapes, the JSX runtime a @jsxImportSource pragma names, and an export {} from as loading its module", () => {
+    const taken = packageImportsOf(
+      [
+        [
+          "src/lib/escaped.ts",
+          'import { addDays } from "\\x64ate-fns";\nexport { } from "\\u{6c}odash";\n',
+        ],
+        [
+          "src/routes/index.tsx",
+          "/** @jsxImportSource preact */\nexport const Page = () => <p>hi</p>;\n",
+        ],
+      ],
+      entries
+    );
+
+    expect(taken).toStrictEqual({
+      "date-fns": ["addDays"],
+      lodash: [],
+      "preact/jsx-runtime": ["*"],
+    });
+  });
+
+  test("leaves out a file that names no entry, and takes every entry a file names whole when it doesn't parse, or nests too deep for the parser's stack", () => {
     const taken = packageImportsOf(
       [
         ["src/lib/plain.ts", 'import { x } from "./x";\nexport const y = x;\n'],
@@ -70,10 +98,14 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
           "src/lib/broken.ts",
           'import { format } from "date-fns";\nexport const = ;\n',
         ],
+        [
+          "src/lib/deep.ts",
+          `import { groupBy } from "lodash";\nexport const deep = ${"[".repeat(1000)}${"]".repeat(1000)};\n`,
+        ],
       ],
       entries
     );
 
-    expect(taken).toStrictEqual({ "date-fns": ["*"] });
+    expect(taken).toStrictEqual({ "date-fns": ["*"], lodash: ["*"] });
   });
 });
