@@ -292,24 +292,11 @@ export const kitFiles = async (assets: Fetcher): Promise<KitFiles> =>
 export const kitPreviewFiles = async (assets: Fetcher): Promise<KitFiles> =>
   await readFiles(assets, compilerAssets.kitPreviewFiles);
 
-/**
- * The bytes at `path` among this release's compiler files, when the type
- * they are served with is `typed`; undefined otherwise.
- */
-const releaseFileBytes = async (
-  assets: Fetcher,
-  path: string,
-  typed: (contentType: string) => boolean
-): Promise<ArrayBuffer | undefined> => {
-  const response = await assets.fetch(
+/** This release's compiler file at `path`, as its static assets answer. */
+const releaseFile = async (assets: Fetcher, path: string): Promise<Response> =>
+  await assets.fetch(
     `https://assets${compilerAssets.directory(version)}/${path}`
   );
-  if (!(response.ok && typed(response.headers.get("content-type") ?? ""))) {
-    await response.body?.cancel();
-    return undefined;
-  }
-  return await response.arrayBuffer();
-};
 
 /**
  * The code of the kit's file `file` (`KitFiles`), either kit's, as this
@@ -319,28 +306,37 @@ const releaseFileBytes = async (
 export const kitFileCode = async (
   assets: Fetcher,
   file: string
-): Promise<ArrayBuffer | undefined> =>
-  await releaseFileBytes(assets, kitFilePath(file), (type) =>
-    type.includes("javascript")
-  );
+): Promise<ArrayBuffer | undefined> => {
+  const response = await releaseFile(assets, kitFilePath(file));
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!(response.ok && contentType.includes("javascript"))) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  return await response.arrayBuffer();
+};
 
 /**
  * The kit's file `file` as the release compressed it with Brotli
- * (brotli.ts), beside its code; undefined when it has none, which the
- * static assets answer with the frontend's page, as HTML. Its extension
- * names no type, so it is served with none (Wrangler's) or as
- * `application/octet-stream` (the admin's upload, on-prem's assets
- * Worker): core checks its bytes before it serves them.
+ * (brotli.ts), beside its code: null when the release has none, which the
+ * static assets answer with the frontend's page, as HTML, or a 404;
+ * undefined when they failed to answer. Its extension names no type, so
+ * it is served with none (Wrangler's) or as `application/octet-stream`
+ * (the admin's upload, on-prem's assets Worker): core checks its bytes
+ * before it serves them.
  */
 export const kitFileBrotli = async (
   assets: Fetcher,
   file: string
-): Promise<ArrayBuffer | undefined> =>
-  await releaseFileBytes(
-    assets,
-    brotliTwinPath(kitFilePath(file)),
-    (type) => !type.startsWith("text/html")
-  );
+): Promise<ArrayBuffer | null | undefined> => {
+  const response = await releaseFile(assets, brotliTwinPath(kitFilePath(file)));
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.ok && !contentType.startsWith("text/html")) {
+    return await response.arrayBuffer();
+  }
+  await response.body?.cancel();
+  return response.ok || response.status === 404 ? null : undefined;
+};
 
 /**
  * The SDK's modules the isolates core runs outside the pages load (a

@@ -1,4 +1,4 @@
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, constants } from "node:zlib";
 
 import { kitFileBrotli, kitFiles, unbrotli } from "@grasp-os/compiler";
 import {
@@ -318,27 +318,42 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     });
   });
 
-  it("serves this release's file as it is, logged once and its twin never asked for again, when the twin isn't its bytes compressed, and asks for no twin of a file not this release's", async () => {
-    const code = [
-      "export const notBrotli = 1;\n",
-      "export const otherBytes = 1;\n",
-      "export const unlisted = 1;\n",
+  it("serves this release's file as it is when its twin isn't its bytes compressed, is missing or decompresses past the cap, logged once and the twin never asked for again; asks again after the assets failed to answer, and for no twin of a file not this release's", async () => {
+    const names = [
+      "notBrotli",
+      "otherBytes",
+      "missing",
+      "bomb",
+      "failing",
+      "unlisted",
     ];
-    const [notBrotli = "", otherBytes = "", unlisted = ""] = await Promise.all(
+    const code = names.map((name) => `export const ${name} = 1;\n`);
+    const hashes = await Promise.all(
       code.map(async (text) => await sha256Hex(text))
     );
-    const codeOf = new Map([
-      [notBrotli, code[0]],
-      [otherBytes, code[1]],
-      [unlisted, code[2]],
-    ]);
-    const twinOf = new Map([
+    const [
+      notBrotli = "",
+      otherBytes = "",
+      missing = "",
+      bomb = "",
+      failing = "",
+    ] = hashes;
+    const codeOf = new Map(hashes.map((file, at) => [file, code[at]]));
+    const twinOf = new Map<string, BodyInit>([
       [notBrotli, new TextEncoder().encode(code[0])],
       [otherBytes, brotliCompressSync("export const otherBytes = 2;\n")],
+      // A few KB that would decompress past what core reads.
+      [
+        bomb,
+        brotliCompressSync(new Uint8Array(frameObjectMaxBytes + 1), {
+          params: { [constants.BROTLI_PARAM_QUALITY]: 1 },
+        }),
+      ],
     ]);
+    const listed = hashes.slice(0, -1);
     const listing = JSON.stringify({
       version: "twins",
-      files: { "kit~notBrotli": notBrotli, "kit~otherBytes": otherBytes },
+      files: Object.fromEntries(listed.map((file, at) => [`kit~${at}`, file])),
       lazy: [],
     });
     // The release's static assets.
@@ -358,7 +373,9 @@ describe("the kit's files", { timeout: 60_000 }, () => {
           const file = name.slice(0, -".js.br".length);
           twinsAsked.push(file);
           return await Promise.resolve(
-            assetAnswer(twinOf.get(file), "application/octet-stream")
+            file === failing
+              ? new Response("Unavailable", { status: 503 })
+              : assetAnswer(twinOf.get(file), "application/octet-stream")
           );
         }
         return await Promise.resolve(
@@ -370,10 +387,9 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       },
       connect: (address, options) => env.ASSETS.connect(address, options),
     };
-    const asked = [notBrotli, otherBytes, unlisted];
     const served = async () =>
       await Promise.all(
-        asked.map(async (file) => {
+        hashes.map(async (file) => {
           const response = await kitFileResponse(
             { ...env, ASSETS: assets },
             new Request(`https://core${pageKitPath}/${file}.js`, {
@@ -388,12 +404,18 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         })
       );
     const logged = vi.spyOn(console, "error").mockReturnValue();
-    const first = await served();
-    const again = await served();
-    const logs = logged.mock.calls.map(([fields]: unknown[]) =>
-      JSON.stringify(fields)
-    );
-    logged.mockRestore();
+    let first: Awaited<ReturnType<typeof served>> = [];
+    let again: Awaited<ReturnType<typeof served>> = [];
+    let logs: string[] = [];
+    try {
+      first = await served();
+      again = await served();
+      logs = logged.mock.calls.map(([fields]: unknown[]) =>
+        JSON.stringify(fields)
+      );
+    } finally {
+      logged.mockRestore();
+    }
 
     const plain = code.map((text) => ({
       status: 200,
@@ -408,8 +430,8 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       first: plain,
       again: plain,
-      twinsAsked: [notBrotli, otherBytes].toSorted(),
-      logs: [notBrotli, otherBytes]
+      twinsAsked: [...listed, failing].toSorted(),
+      logs: [notBrotli, otherBytes, missing, bomb]
         .map((file) =>
           JSON.stringify({
             event: "page_frame.kit_file_corrupt",

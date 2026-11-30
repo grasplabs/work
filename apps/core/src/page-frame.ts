@@ -911,7 +911,7 @@ const releaseKitFile = async (
  * This release's kit files whose compressed twin (`kitFileBrotli`) this
  * isolate checked, by name: true when it decompresses to the bytes the
  * name is the hash of, and is served from then on; false when it doesn't
- * or is missing, logged once, and never asked for again.
+ * or the release has none, logged once, and never asked for again.
  */
 const kitTwinChecked = new Map<string, boolean>();
 
@@ -934,37 +934,49 @@ const isTwinOf = async (
 /**
  * This release's kit file `file` as the release compressed it with
  * Brotli (`kitFileBrotli`): undefined for one not this release's, which
- * has no twin, and for a twin that isn't its bytes compressed
- * (`kitTwinChecked`). Checked as `releaseKitFile` checks the file: the
- * static assets serve it as their platform decides, and a twin decoded or
- * altered on the way would be cached for a year as code no browser can
- * read.
+ * has no twin, for a twin that isn't its bytes compressed or is missing
+ * (`kitTwinChecked`), and when the static assets failed to answer, which
+ * the next request asks again. Checked as `releaseKitFile` checks the
+ * file: the static assets serve it as their platform decides, and a twin
+ * decoded or altered on the way would be cached for a year as code no
+ * browser can read.
  */
 const releaseKitFileBrotli = async (
   assets: Fetcher,
   file: string
 ): Promise<ArrayBuffer | undefined> => {
   const checked = kitTwinChecked.get(file);
+  if (checked === false) {
+    return undefined;
+  }
+  // Only this release's files have a twin. Asked first, it also keeps
+  // `kitTwinChecked` to this release's few files: any name of 64 hex
+  // digits would otherwise add an entry for the isolate's life.
   const release = await releaseKitFiles(assets);
-  if (checked === false || !release.has(file)) {
+  if (!release.has(file)) {
     return undefined;
   }
   const compressed = await kitFileBrotli(assets, file);
-  if (checked === true) {
-    return compressed;
-  }
-  const twin = compressed !== undefined && (await isTwinOf(compressed, file));
-  kitTwinChecked.set(file, twin);
-  if (!twin) {
-    log.error("page_frame.kit_file_corrupt", { file, kept: "assets-brotli" });
+  if (compressed === undefined) {
     return undefined;
   }
-  return compressed;
+  if (checked === undefined) {
+    const twin = compressed !== null && (await isTwinOf(compressed, file));
+    kitTwinChecked.set(file, twin);
+    if (!twin) {
+      log.error("page_frame.kit_file_corrupt", { file, kept: "assets-brotli" });
+      return undefined;
+    }
+  }
+  return compressed ?? undefined;
 };
 
-/** One coding of an `Accept-Encoding` header, lowercased, and its weight (RFC 9110 12.5.3). */
+/**
+ * One coding of an `Accept-Encoding` header, lowercased, and its weight
+ * (RFC 9110 12.5.3): a token, then `;q=` and a qvalue, if weighed.
+ */
 const acceptedCoding =
-  /^(?<coding>[^\s;]+)\s*(?:;\s*q=(?<weight>0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/u;
+  /^(?<coding>[!#$%&'*+.^_`|~0-9a-z-]+)[\t ]*(?:;[\t ]*q=(?<weight>0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/u;
 
 /**
  * Whether `request`'s client takes Brotli: `br`, or else `*`, at a weight
