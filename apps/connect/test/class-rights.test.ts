@@ -1,3 +1,5 @@
+import googleWorkspace from "@grasp-os/connector-google-workspace";
+import { toolClassOf } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
   ConnectionPerson,
@@ -525,6 +527,44 @@ describe("Google Workspace", () => {
       modifying: await stored(modifying.connectionId),
       reading: await stored(reading.connectionId),
     }).toStrictEqual({ modifying: active, reading: askedAgain });
+  });
+
+  it("asks, with only a tool's own class on, every right the tool needs: no tool needs another class's", async () => {
+    const { declaration, manifest } = googleWorkspace;
+    const googleSignInDeclared = declaration.auth?.signIn;
+    const implied: Readonly<Record<string, readonly string[]>> =
+      googleSignInDeclared?.kind === "oauth2"
+        ? (googleSignInDeclared.rights?.implied ?? {})
+        : {};
+    const lacking = await Promise.all(
+      Object.entries(declaration.tools ?? {}).map(
+        async ([name, { scopes }]) => {
+          const action = manifest.actions[name];
+          const toolClass =
+            action === undefined ? "never" : toolClassOf(action);
+          const asked = await googleAskedFor(
+            toolClass === "never" ? [] : [toolClass]
+          );
+          const held = new Set(
+            (asked ?? []).flatMap((right) => [right, ...(implied[right] ?? [])])
+          );
+          return scopes
+            .filter((scope) => !held.has(scope))
+            .map((scope) => `${name} (${toolClass}) ${scope}`);
+        }
+      )
+    );
+    expect(lacking.flat()).toStrictEqual([]);
+    // So with Reach others on and Change own off, no label change goes to
+    // Google with a grant that lacks gmail.modify: its class is off.
+    expect(
+      toolClassOf(
+        manifest.actions["gmail.users.messages.modify.create"] ?? {
+          readOnly: true,
+          reach: "others",
+        }
+      )
+    ).toBe("change-own");
   });
 
   it("asks the connections whose grant lacks a class's rights to connect again, in place, and only those", async () => {

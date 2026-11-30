@@ -20,7 +20,7 @@ export const nativeToolClasses: Readonly<
     "gmail.users.messages.attachments.get": "read-own",
     "gmail.users.messages.get": "read-own",
     "gmail.users.messages.list": "read-own",
-    "gmail.users.messages.modify.create": "reach-others",
+    "gmail.users.messages.modify.create": "change-own",
     "gmail.users.messages.send.create": "reach-others",
     "spreadsheets.get": "read-company",
     "upload.drive.files.create": "change-own",

@@ -33,10 +33,9 @@ import type { Part } from "./mime.ts";
 // request to its mailbox. Google lets a person's token reach their own
 // mailbox only; the binding still holds each call to the one a permission
 // names. Labels aren't a scope: a permission is for a whole mailbox.
-// Reading, labelling and drafting stay in the person's own mailbox,
-// unlike Microsoft's shared mailboxes; sending reaches whoever the message
-// goes to (`others`). Reading and drafting are `own`; labelling is
-// declared `others` only because the class rules read its name so.
+// Reading, labelling and drafting stay in the person's own mailbox
+// (`own`), unlike Microsoft's shared mailboxes; sending reaches whoever the
+// message goes to (`others`).
 
 const users = `${gmailHost}/gmail/v1/users/{userId}`;
 const messages = `${users}/messages`;
@@ -435,10 +434,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     returns: writtenMessage,
     readOnly: false,
     mail: true,
-    // The class rules read its name, a write of messages, as writing where
-    // people talk, so it is declared to reach others though it only sorts
-    // the person's own mail.
-    reach: "others",
+    reach: "own",
     // Adding labels a message has and removing ones it lacks changes
     // nothing: sent again, it leaves the same labels (within the recovery
     // horizon, before people relabel it).

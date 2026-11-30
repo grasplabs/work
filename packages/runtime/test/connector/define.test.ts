@@ -7,6 +7,7 @@ import {
   attachedFiles,
   attachments,
   auth,
+  classByRules,
   contentAs,
   defineConnector,
   event,
@@ -352,6 +353,40 @@ const tracker = (name: string, url = "https://mcp.tracker.test/mcp") =>
     mcp: { url, registration: { header: "X-Api-Key" } },
   });
 
+/** A label change as a mail connector names it from its route. */
+const relabelName = "gmail.users.messages.modify.create";
+const relabelModify = "POST /gmail/v1/users/{userId}/messages/{id}/modify";
+const relabelSend = "POST /gmail/v1/users/{userId}/messages/{id}/send";
+
+/** A write of a message's labels in the mailbox `userId`, sent to `route`. */
+const labelChange = (
+  route: typeof relabelModify | typeof relabelSend = relabelModify
+) =>
+  ({
+    description: "Changes a message's labels",
+    readOnly: false,
+    reach: "own",
+    routes: [route],
+    args: {
+      userId: v.string().segment(),
+      id: v.string().segment(),
+      addLabelIds: v.array(v.string()).optional(),
+    },
+    resource: "userId",
+    returns: Stock,
+    handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
+  }) as const;
+
+/** The message `define` throws, if it throws. */
+const refusalOf = (define: () => unknown): string | undefined => {
+  try {
+    define();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 describe("a connector's definition", () => {
   const withTool =
     (each: ReturnType<typeof tool>, hosts = [host]) =>
@@ -511,6 +546,64 @@ describe("a connector's definition", () => {
         tool({ ...relabel({ assignee: v.string() }), mail: true })
       )
     ).toThrow("labels.update: its input names people or places it reaches");
+  });
+
+  it("reads a mail tool with a mailbox that mails no one and sends to no path that delivers as sorting its own mail, whatever its name's words", () => {
+    const sorting = named(relabelName, tool({ ...labelChange(), mail: true }));
+    expect(sorting).not.toThrow();
+    expect(sorting().manifest.actions[relabelName]).toMatchObject({
+      readOnly: false,
+      reach: "own",
+    });
+  });
+
+  it("reads the same write as writing where people talk once it isn't mail, mails someone, delivers or has no mailbox", () => {
+    const others =
+      "its input names people or places it reaches, or it writes where people talk";
+    const refused = (define: () => unknown): boolean =>
+      refusalOf(define)?.includes(others) === true;
+    const { resource: _resource, ...unbound } = labelChange();
+    expect({
+      notMail: refused(named(relabelName, tool(labelChange()))),
+      // However its recipients are named.
+      mailsSomeone: refused(
+        named(
+          relabelName,
+          tool({ ...labelChange(), mail: { recipients: ["addLabelIds"] } })
+        )
+      ),
+      noMailbox: refused(named(relabelName, tool({ ...unbound, mail: true }))),
+    }).toStrictEqual({
+      notMail: true,
+      mailsSomeone: true,
+      noMailbox: true,
+    });
+    expect(
+      named(relabelName, tool({ ...labelChange(relabelSend), mail: true }))
+    ).toThrow("a route's path delivers to people, so it reaches others");
+  });
+
+  it("classes a server's tool by its name and input alone: one shaped as a native mail tool reaches others", () => {
+    // A server's tool, an MCP server's or a Composio one, declares neither
+    // `mail` nor a resource the rules could read: only a native connector's
+    // manifest does.
+    expect(
+      classByRules(
+        {
+          name: "gmail.users.messages.modify.create",
+          inputSchema: {
+            type: "object",
+            properties: {
+              userId: { type: "string" },
+              id: { type: "string" },
+              addLabelIds: { type: "array", items: { type: "string" } },
+            },
+          },
+          annotations: {},
+        },
+        "personal"
+      )
+    ).toBe("reach-others");
   });
 
   it("refuses a benign name for a route whose path names what Grasp never does, but not for a parameter's name", () => {
