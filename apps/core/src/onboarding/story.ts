@@ -12,7 +12,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { errorResponse } from "../errors.ts";
 import { modelSettings, modelForRole, models } from "../models.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, linkAnswerTokens } from "./interview-caller.ts";
 import { tellingText } from "./interviewer-text.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store.ts";
@@ -102,6 +102,7 @@ export const interviewStoryResponse = async (
       system,
       input: `The lines of this part:\n${asked.lines.map(({ id, text }) => `- [${id}] ${text}`).join("\n")}\n\nTell them back.`,
       schema: storySchema,
+      maxTokens: linkAnswerTokens,
       signal: request.signal,
     });
     ctx.waitUntil(

@@ -1985,7 +1985,7 @@ describe("chats", () => {
   it.each([
     "anthropic/claude-opus-4-8",
     "openai/gpt-5.5",
-    "mistral/mistral-medium-latest",
+    "mistral/mistral-large-latest",
   ])("leave %s room to answer after it thought long", async (thinker) => {
     const ann = await person();
     const thinkingTokens = 20_000;
@@ -1995,18 +1995,16 @@ describe("chats", () => {
     const gateway = await answeringProvider(
       (requests) => {
         const { body } = requests.at(-1) ?? {};
+        // Each of these models has a maximum of its own, which every
+        // request names.
         const sent = z
-          .object({
-            max_tokens: z.number().optional(),
-            max_output_tokens: z.number().optional(),
-            max_completion_tokens: z.number().optional(),
-          })
+          .union([
+            z.object({ max_tokens: z.number() }),
+            z.object({ max_output_tokens: z.number() }),
+            z.object({ max_completion_tokens: z.number() }),
+          ])
           .parse(body);
-        const cap =
-          sent.max_tokens ??
-          sent.max_output_tokens ??
-          sent.max_completion_tokens ??
-          Number.POSITIVE_INFINITY;
+        const [cap = 0] = Object.values(sent);
         const thinking = { text: "Think it through.", tokens: thinkingTokens };
         return cap > thinkingTokens + answer.outputTokens
           ? {

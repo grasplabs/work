@@ -162,6 +162,44 @@ const answerTokens = (
     : Math.min(call.maxTokens, model.maxTokens);
 
 /**
+ * A catalog maximum at this share of the window or more is no limit of
+ * the model's own: pi's catalog fills an OpenRouter model whose limit
+ * OpenRouter doesn't report with 90% of its window, and gives Mistral's
+ * models their window.
+ */
+const ownMaximumShare = 0.9;
+
+/** Whether `model`'s catalog maximum is a limit of its own (`ownMaximumShare`). */
+const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
+  contextWindow <= 0 || maxTokens < Math.floor(contextWindow * ownMaximumShare);
+
+/**
+ * `route` sending its requests with no cap on the answer: for a model with
+ * no limit of its own, which writes until it is done or the window is
+ * full. pi would send the catalog's filler, which the window then bounds
+ * with its estimate of the input: OpenRouter and Mistral refuse a request
+ * whose input and cap pass the window, by their own count of the input,
+ * and OpenRouter prices a request at its cap before it routes it, which a
+ * key's limit or a small balance can refuse (402). Only chat completions
+ * reach such models (model-catalog.ts).
+ */
+const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
+  ...route,
+  onPayload: (payload) => {
+    const sent = route.onPayload?.(payload) ?? payload;
+    if (!isRecord(sent)) {
+      return sent;
+    }
+    const {
+      max_tokens: _maxTokens,
+      max_completion_tokens: _maxCompletionTokens,
+      ...uncapped
+    } = sent;
+    return uncapped;
+  },
+});
+
+/**
  * How long a call read whole (`call`) may take, retries included, when it
  * doesn't say; and the most it may ask for, which is also the longest a
  * streamed request (`agent`) may take in all: its grant to connect ends
@@ -183,8 +221,9 @@ const streamIdleMs = 5 * 60_000;
 
 /**
  * The longest a streamed request may take in all, however much it sends:
- * its grant to connect ends then (`notAfter`). Only an answer near a
- * large model's whole maximum streams that long.
+ * its grant to connect ends then (`notAfter`). An answer still being
+ * written then ends as one cut off at a limit, its words kept
+ * (`cutAnswer`).
  */
 const streamCeilingMs = maxTimeoutMs;
 
@@ -527,7 +566,9 @@ export interface ModelAnswer<Output> {
  * maximum, as pi's catalog gives it; undefined for a model the gateway
  * doesn't offer. A model binding is approved only when its declaration's
  * longest request fits (resource-model.ts), and a call through a binding
- * that asks for more is refused, never cut short to the model's maximum.
+ * that asks for more is refused. pi still fits the cap it sends into the
+ * window its prompt leaves, so a prompt that nearly fills the window gets
+ * a shorter answer, which says it was cut off (`truncated`).
  */
 export const usableAnswerTokens = (model: string): number | undefined =>
   parseModelRef(model)?.catalog.maxTokens;
@@ -1084,18 +1125,25 @@ const open = async (
     return answered;
   };
   const { model } = route;
-  const events = await streamRoute(endpoint, context, {
-    fetch: measured,
-    maxTokens: answerTokens(call, model),
-    // Without a level pi turns reasoning off.
-    reasoning: thinkingOf(model, call.effort),
-    signal,
-    cache,
-    onResponse: ({ status, headers }) => {
-      response.status = status;
-      response.logId = endpoint.logIdOf(headers);
-    },
-  });
+  const maxTokens = answerTokens(call, model);
+  const events = await streamRoute(
+    maxTokens === undefined && !statesOwnMaximum(model)
+      ? withoutAnswerCap(endpoint)
+      : endpoint,
+    context,
+    {
+      fetch: measured,
+      maxTokens,
+      // Without a level pi turns reasoning off.
+      reasoning: thinkingOf(model, call.effort),
+      signal,
+      cache,
+      onResponse: ({ status, headers }) => {
+        response.status = status;
+        response.logId = endpoint.logIdOf(headers);
+      },
+    }
+  );
   return { events, response };
 };
 
@@ -1933,8 +1981,8 @@ const admit = async (
     // field is bounded. Refused, so no request goes unrecorded.
     throw modelErrors.create("model.invalid_call");
   }
-  // A binding's bound is the App's to rely on: a request it can't fit is
-  // refused, as its approval would be now, never cut short.
+  // A binding's bound is the App's to rely on: a request for more than
+  // the model can write is refused, as its approval would be now.
   if (
     call.binding !== undefined &&
     call.maxTokens !== undefined &&
@@ -2399,9 +2447,9 @@ export const contextWindowOf = (model: string): number | undefined =>
   catalogWindowOf(model);
 
 /**
- * What a stream ends with once its provider went silent for too long, or
- * it ran past the longest a stream may take (`streamIdleMs`,
- * `streamCeilingMs`).
+ * What a stream ends with once its provider went silent for too long
+ * (`streamIdleMs`), or it ran past the longest a stream may take
+ * (`streamCeilingMs`) before any words came.
  */
 const streamTimeoutMessage =
   "Your AI provider sent nothing for too long (model.timeout).";
@@ -2443,6 +2491,27 @@ const streamFailureMessage = (
 };
 
 /**
+ * `answer`, cut off at the stream's ceiling, as an answer the model's
+ * limit ended: its words and its signed thinking, which a next request
+ * carries back as they are, and not what was left half made (thinking
+ * without its signature, a tool call), which pi drops from an answer
+ * that failed. None when no words came.
+ */
+const cutAnswer = (answer: AssistantMessage): AssistantMessage | undefined => {
+  const content = answer.content.filter(
+    (block) =>
+      (block.type === "text" && block.text !== "") ||
+      (block.type === "thinking" &&
+        (block.redacted === true || Boolean(block.thinkingSignature)))
+  );
+  if (!content.some((block) => block.type === "text")) {
+    return undefined;
+  }
+  const { errorMessage: _failed, ...kept } = answer;
+  return { ...kept, content, stopReason: "length" };
+};
+
+/**
  * Streams one admitted request to `out`, event by event, and records it
  * before its last event: the loop sees an answer only once its audit event
  * is stored (`record`; its usage follows in the background). A failure
@@ -2461,6 +2530,17 @@ const relayEvents = async (
     if (event.type === "error") {
       const sent: Sent = { answer: event.error, ...response };
       const stopped = limit.stopped();
+      // Still streaming when the ceiling came: cut off at a limit, as a
+      // provider's own cap ends an answer, with its words kept.
+      const cut =
+        stopped === "timeout" && Date.now() >= limit.endsAt
+          ? cutAnswer(chargedAnswer(route, sent))
+          : undefined;
+      if (cut !== undefined) {
+        await record(env, route, sent, 1, "truncated");
+        out.push({ type: "done", reason: "length", message: cut });
+        return undefined;
+      }
       const failure = failureOf(sent, stopped);
       log.warn("model.failed", failureFields(route.call.model, sent, failure));
       await record(
@@ -2539,6 +2619,16 @@ const relayEvents = async (
   return undefined;
 };
 
+/** {@link streamCeilingMs}, or less where the env says (tests). */
+const streamCeilingMsOf = (
+  env: Pick<Env, "MODEL_STREAM_CEILING_MS">
+): number => {
+  const set = Number(env.MODEL_STREAM_CEILING_MS);
+  return Number.isInteger(set) && set > 0 && set < streamCeilingMs
+    ? set
+    : streamCeilingMs;
+};
+
 /** {@link streamIdleMs}, or less where the env says (tests). */
 const streamIdleMsOf = (env: Pick<Env, "MODEL_STREAM_IDLE_MS">): number => {
   const set = Number(env.MODEL_STREAM_IDLE_MS);
@@ -2591,7 +2681,11 @@ const relay = async (
     });
     return;
   }
-  const limit = idleDeadline(streamIdleMsOf(env), streamCeilingMs, caller);
+  const limit = idleDeadline(
+    streamIdleMsOf(env),
+    streamCeilingMsOf(env),
+    caller
+  );
   const waitsUntil = waitsUntilOf(limit.endsAt);
   try {
     let current: Route | undefined = route;
