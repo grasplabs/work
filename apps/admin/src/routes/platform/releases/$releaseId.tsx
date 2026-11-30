@@ -93,7 +93,7 @@ const ReleasePage = () => {
       </PagePart>
       <PagePart id="runs" title="Who runs it">
         {release.running.length === 0 ? (
-          <EmptyPart>No company runs it now.</EmptyPart>
+          <EmptyPart>No organization runs it now.</EmptyPart>
         ) : (
           <ItemGroup aria-labelledby="runs" separated>
             {release.running.map((client) => (

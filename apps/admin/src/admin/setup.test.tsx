@@ -65,6 +65,9 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   newestReleaseId: null,
   moreReleases: false,
   target: null,
+  standing: null,
+  movingFrom: null,
+  readAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
   maintenance: {
     window: null,
     open: true,
@@ -251,6 +254,7 @@ describe("a change to an organization on Stable", () => {
         complete: true,
       },
       cautions: [{ kind: "goes_back" }, { kind: "not_on_beta" }],
+      estimate: null,
     });
     await press(() => page.container, "Pin");
     await until(() =>
@@ -309,6 +313,7 @@ describe("a change to an organization on Stable", () => {
         complete: true,
       },
       cautions: [],
+      estimate: null,
     });
     const select = page.container.querySelector('select[name="channel"]');
     await act(() => {
@@ -580,5 +585,138 @@ describe("an organization's maintenance window", () => {
     expect(page.part().textContent ?? "").toContain(
       "Its window is open now, until 04:00."
     );
+  });
+});
+
+describe("where an organization's release stands", () => {
+  it("while a deploy is checked, says it still runs the release before, and where the deploy is", async () => {
+    const page = await openReleases(
+      {
+        window: null,
+        open: true,
+        opensAt: null,
+        closesAt: null,
+        outsideWindowReleaseId: null,
+        secretsBehind: false,
+      },
+      {
+        target: "26.11.40",
+        // Cloudflare already serves the new version while it is checked.
+        workers: [
+          {
+            worker: "core",
+            scriptName: "acme-core",
+            releaseId: "26.11.40",
+            versionId: "v2",
+            deployedAt: at,
+          },
+        ],
+        deploy: {
+          releaseId: "26.11.40",
+          status: "deploying",
+          error: null,
+          startedAt: at,
+        },
+        movingFrom: "26.11.39",
+        standing: {
+          id: "acme",
+          name: "Acme",
+          state: "deploying",
+          windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: "probe",
+          since: new Date(Date.UTC(2026, 10, 29, 10, 31)),
+          reason: null,
+          running: "26.11.39",
+          pinnedReleaseId: null,
+          error: null,
+          retrying: false,
+        },
+      }
+    );
+    const words = page.main();
+
+    expect({
+      runs: words.includes("Runs now26.11.39"),
+      should: words.includes("Should run26.11.40"),
+      where: words.includes(
+        "Where it isDeploying: checking it works, since 10:31 UTC"
+      ),
+    }).toStrictEqual({ runs: true, should: true, where: true });
+  });
+
+  it("says why its deploy was set aside, as needing a look, and adds nothing to a failure the last deploy already names", async () => {
+    const page = await openReleases(
+      {
+        window: null,
+        open: true,
+        opensAt: null,
+        closesAt: null,
+        outsideWindowReleaseId: null,
+        secretsBehind: false,
+      },
+      {
+        target: "26.11.40",
+        standing: {
+          id: "acme",
+          name: "Acme",
+          state: "set_aside",
+          windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: "Cloudflare refused too many requests.",
+          running: "26.11.39",
+          pinnedReleaseId: null,
+          error: null,
+          retrying: false,
+        },
+      }
+    );
+
+    const setAside = page.main();
+    const failed = await openReleases(
+      {
+        window: null,
+        open: true,
+        opensAt: null,
+        closesAt: null,
+        outsideWindowReleaseId: null,
+        secretsBehind: false,
+      },
+      {
+        target: "26.11.40",
+        deploy: {
+          releaseId: "26.11.40",
+          status: "failed",
+          error: "probe_unanswered",
+          startedAt: at,
+        },
+        standing: {
+          id: "acme",
+          name: "Acme",
+          state: "failed",
+          windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: "It didn't answer.",
+          running: "26.11.39",
+          pinnedReleaseId: null,
+          error: "probe_unanswered",
+          retrying: false,
+        },
+      }
+    );
+
+    expect({
+      setAside: setAside.includes(
+        "Where it isSet aside after platform faults: Cloudflare refused too many requests."
+      ),
+      failed: failed.main().includes("Where it is"),
+    }).toStrictEqual({ setAside: true, failed: false });
   });
 });

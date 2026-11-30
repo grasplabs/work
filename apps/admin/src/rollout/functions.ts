@@ -34,6 +34,7 @@ import { driftOf } from "./drift.ts";
 import type { ClientDrift } from "./drift.ts";
 import { RolloutError } from "./errors.ts";
 import type { RolloutErrorCode } from "./errors.ts";
+import { moveEstimate } from "./progress.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import {
   checkRevocation,
@@ -137,7 +138,13 @@ export const previewChangeFn = createServerFn({ method: "GET" })
   .validator(changeSchema)
   .handler(async ({ data }): Promise<ChangePreview | null> => {
     try {
-      return await previewChange(adminDatabase(env.DB), data);
+      const preview = await previewChange(adminDatabase(env.DB), data);
+      return data.action === "channel.promote"
+        ? {
+            ...preview,
+            estimate: await moveEstimate(env, data.channel, data.releaseId),
+          }
+        : preview;
     } catch (error) {
       if (error instanceof RolloutError) {
         return null;

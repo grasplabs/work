@@ -1410,4 +1410,34 @@ CREATE TABLE t (id TEXT);`,
       left: [],
     });
   });
+
+  it("tells a redeploy outside its window, for new shared secrets, as that, not as taking a release it runs already", async () => {
+    const mail = mailbox();
+    const at = new Date(Date.UTC(2026, 10, 30, 9, 0));
+    await db.insert(alerts).values({
+      key: "stable:redeploy",
+      failing: true,
+      event: JSON.stringify({
+        kind: "stable_change",
+        changeId: "redeploy",
+        change: {
+          action: "client.outside_window",
+          clientId: "acme-redeploy",
+          releaseId: "26.11.40",
+          redeploy: true,
+        },
+        by: "ann@grasp.test",
+      }),
+      changedAt: at,
+      pending: JSON.stringify(["mail"]),
+      attempts: 0,
+      told: "[]",
+    });
+
+    await deliverAlerts(mail.env, at);
+
+    expect((mail.sent[0]?.text ?? "").split("\n")[0]).toBe(
+      "ann@grasp.test let acme-redeploy, on Stable, deploy 26.11.40 again outside its maintenance window at 09:00 UTC, for its new shared secrets: it deploys now, while its people may be at work."
+    );
+  });
 });

@@ -19,6 +19,7 @@ import type { Change } from "./change.ts";
 import type { Channel } from "./channel-ids.ts";
 import { channelsOfReleases } from "./channels.ts";
 import { RolloutError } from "./errors.ts";
+import type { MoveEstimate } from "./progress.ts";
 import { channelReleases, runningSql } from "./targets.ts";
 
 /** How recently a release reached Beta for staff to be told before it goes to Stable. */
@@ -56,6 +57,11 @@ export interface ChangePreview {
   /** What it changes for them (`changesOfMove`); null when it gives them no release. */
   changes: ReleaseChanges | null;
   cautions: Caution[];
+  /**
+   * For a move of a channel: how long it likely takes and how many wait
+   * for their window (src/rollout/progress.ts, `moveEstimate`); null otherwise.
+   */
+  estimate: MoveEstimate | null;
 }
 
 /**
@@ -262,6 +268,7 @@ export const previewChange = async (
     change,
     ...reached,
     changes,
+    estimate: null,
     cautions: [
       // By the release ids, never by the commit lists they describe.
       ...(releaseId !== null &&

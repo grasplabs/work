@@ -38,6 +38,13 @@ export const stableChangeSchema = z.object({
       channel: z.enum(channelIds),
       toChannel: z.enum(channelIds),
     }),
+    z.object({
+      action: z.literal("client.outside_window"),
+      clientId: z.string(),
+      releaseId: z.string(),
+      /** It runs that release already: the deploy delivers new shared secrets. */
+      redeploy: z.boolean(),
+    }),
   ]),
   by: z.string(),
 });

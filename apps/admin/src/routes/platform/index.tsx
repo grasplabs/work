@@ -44,11 +44,12 @@ const OverviewPage = () => {
   }, []);
   return (
     <PlatformPage
-      description="Every company runs its own Grasp and follows a channel: Edge, then Beta, then Stable."
+      description="Every organization runs its own Grasp and follows a channel: Edge, then Beta, then Stable."
       title="Platform"
     >
       <PlatformOverview
         channels={channels}
+        importFailures={platform.importFailures}
         history={platform.history}
         live={live}
         readiness={readiness}

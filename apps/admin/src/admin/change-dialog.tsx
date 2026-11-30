@@ -29,12 +29,14 @@ import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import type { Arrival } from "../rollout/arrival.ts";
 import type { Caution, ChangePreview } from "../rollout/change-preview.ts";
 import { changeSchema } from "../rollout/change.ts";
 import type { Change } from "../rollout/change.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import { previewChangeFn } from "../rollout/functions.ts";
 import { ReleaseChangesList } from "./release-changes.tsx";
+import { arrivalWords } from "./rollout-words.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -92,15 +94,48 @@ export const changeWords = (
   };
 };
 
+/** How long a move of a channel likely takes if made now, in a sentence; empty when nobody waits in line. */
+const howLongWords = (
+  all: Arrival | null,
+  windows: number,
+  now: Date
+): string => {
+  if (all === null) {
+    return "";
+  }
+  if (all.kind === "late" || (all.kind === "unknown" && all.why === "late")) {
+    return "How long that takes is unknown while a deploy runs late.";
+  }
+  if (all.kind === "unknown") {
+    return "How long that takes is unknown until a few deploys have been timed.";
+  }
+  const who = windows === 0 ? "all of them" : "those not waiting for a window";
+  return `Made now, ${who} likely have it ${arrivalWords(all, now)}.`;
+};
+
 /** What `preview` does to whom, in a sentence or two. */
 export const doesWords = (preview: ChangePreview): string => {
   const { change, reach, releaseId } = preview;
   const name = nameOf(preview);
   if (change.action === "channel.promote") {
     const channel = channelWords[change.channel];
-    return reach === 0
-      ? `No organization follows ${channel} now: nothing is deployed until one does.`
-      : `${reach} ${plural(reach, "organization", "organizations")} on ${channel} ${reach === 1 ? "gets" : "get"} ${change.releaseId}, a few at a time: one first, then more as each one succeeds. Organizations pinned to a release stay where they are.`;
+    if (reach === 0) {
+      return `No organization follows ${channel} now: nothing is deployed until one does.`;
+    }
+    const { estimate } = preview;
+    const windows = estimate?.windows ?? 0;
+    return [
+      `${reach} ${plural(reach, "organization", "organizations")} on ${channel} ${reach === 1 ? "gets" : "get"} ${change.releaseId}, a few at a time: one first, then more as each one succeeds.`,
+      estimate === null
+        ? ""
+        : howLongWords(estimate.all, windows, estimate.readAt),
+      windows === 0
+        ? ""
+        : `${windows} ${plural(windows, "waits for its", "wait for their")} maintenance window and ${plural(windows, "gets", "get")} it once it opens.`,
+      "Organizations pinned to a release stay where they are.",
+    ]
+      .filter((sentence) => sentence !== "")
+      .join(" ");
   }
   if (change.action === "client.pin") {
     return change.releaseId === null

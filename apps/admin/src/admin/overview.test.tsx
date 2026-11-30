@@ -60,7 +60,7 @@ const frameOf = (
   fetchClientGrid: rows,
   fetchClientAdmins: admins,
   fetchClientSummaries: admins.map((admin) => summaryOf(admin)),
-  fetchReadiness: { checks: [], blocking: 0 },
+  fetchReadiness: { checks: [], blocking: 0, importFailures: 0 },
   fetchPlatformSpend: null,
   ...more,
 });
@@ -104,7 +104,14 @@ describe("the admin's frame", () => {
           unread(down, "timeout"),
           unread(waiting, "not_deployed"),
         ],
-        { fetchReleases: { releases: [], older: null, channelsOn: {} } }
+        {
+          fetchReleases: {
+            releases: [],
+            older: null,
+            channelsOn: {},
+            failures: [],
+          },
+        }
       )
     );
     const sidebar =
@@ -171,7 +178,12 @@ describe("the admin's frame", () => {
           { kind: "read", count: 1 },
         ]),
       ],
-      fetchReleases: { releases: [], older: null, channelsOn: {} },
+      fetchReleases: {
+        releases: [],
+        older: null,
+        channelsOn: {},
+        failures: [],
+      },
     });
     const inbox = [
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
@@ -230,7 +242,12 @@ describe("the admin's frame", () => {
           }),
         },
       ],
-      fetchReleases: { releases: [], older: null, channelsOn: {} },
+      fetchReleases: {
+        releases: [],
+        older: null,
+        channelsOn: {},
+        failures: [],
+      },
     });
     const counted =
       sidebarEntry(container, ready.name)?.textContent?.includes(
@@ -294,7 +311,12 @@ describe("the admin's frame", () => {
             }
           : notShared,
       ],
-      fetchReleases: { releases: [], older: null, channelsOn: {} },
+      fetchReleases: {
+        releases: [],
+        older: null,
+        channelsOn: {},
+        failures: [],
+      },
     });
     const sidebar =
       container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
@@ -815,7 +837,12 @@ describe("Home", () => {
       fetchClientSummaries: [
         summaryWith(live, { stage: "open", open: true, openedAt: daysAgo(2) }),
       ],
-      fetchReleases: { releases: [], older: null, channelsOn: {} },
+      fetchReleases: {
+        releases: [],
+        older: null,
+        channelsOn: {},
+        failures: [],
+      },
       fetchPlatformSpend: spendOf([], { thisMonth: 12_000_000 }),
     });
     await act(async () => {

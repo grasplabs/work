@@ -94,6 +94,14 @@ const steps = ["start", ...operationPhases] as const;
 type Step = (typeof steps)[number];
 
 /**
+ * Every step a run takes the client for, by its ordinal less one
+ * (`ordinalOf`): its steps, then the restore after them. What the status
+ * screens name a deploy's step by (src/rollout/progress.ts).
+ */
+export const runSteps = [...steps, "restore"] as const;
+export type RunStep = (typeof runSteps)[number];
+
+/**
  * Each step's place in the run, from 1, as it takes the client
  * (`takeAttempt`): a later one takes it from any attempt of an earlier
  * one. The restore comes after every step, as it runs once they stopped.

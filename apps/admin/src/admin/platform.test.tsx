@@ -34,14 +34,15 @@ const blocked: Readiness = {
     },
   ],
   blocking: 1,
+  importFailures: 0,
 };
 
-const ready: Readiness = { checks: [], blocking: 0 };
+const ready: Readiness = { checks: [], blocking: 0, importFailures: 0 };
 
 /** What Platform reads, around `readiness`. */
 const platformAnswers = (readiness: Readiness): Answers => ({
   fetchReadiness: readiness,
-  fetchPlatform: { channels: [], history: [], events: [] },
+  fetchPlatform: { channels: [], history: [], events: [], importFailures: [] },
   fetchPlatformSpend: null,
 });
 
@@ -127,6 +128,37 @@ describe("Home's banner and Platform's Readiness", () => {
       banner,
       panel: platform.main().includes("No release is imported yet."),
     }).toStrictEqual({ banner: true, panel: true });
+  });
+
+  it("counts a release that didn't import on Home's banner, and on Platform says which and why, first under what needs a look", async () => {
+    const home = await openAdmin("/", {
+      fetchReadiness: { ...ready, importFailures: 1 },
+    });
+    const banner = home.main().includes("1 release didn't import.");
+    const platform = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [],
+        history: [],
+        events: [],
+        importFailures: [
+          {
+            releaseId: "26.11.952",
+            failedAt: new Date(Date.UTC(2026, 10, 29, 7, 33)),
+            nextAttemptAt: new Date(Date.UTC(2026, 10, 29, 7, 34)),
+            why: "Its manifest is larger than the 1.9 MB a manifest may be.",
+          },
+        ],
+      },
+    });
+
+    expect({
+      banner,
+      look: rowsOf(platform.container, "needs-a-look")[0],
+    }).toStrictEqual({
+      banner: true,
+      look: "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
+    });
   });
 
   it("says at a glance on Platform that onboarding is ready, with no Readiness lines once every one is", async () => {
@@ -254,7 +286,7 @@ describe("Platform's overview at a glance", () => {
     }));
     const { container } = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [], history, events: [] },
+      fetchPlatform: { channels: [], history, events: [], importFailures: [] },
     });
     const listed = rowsOf(container, "changes");
 
@@ -446,8 +478,14 @@ const beta: ChannelProgress = {
       state: "failed",
       running: null,
       windowOpensAt: null,
+      place: null,
+      arrival: null,
+      step: null,
+      since: null,
+      reason: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
+      retrying: false,
     },
     {
       id: "b",
@@ -455,8 +493,14 @@ const beta: ChannelProgress = {
       state: "failed",
       running: null,
       windowOpensAt: null,
+      place: null,
+      arrival: null,
+      step: null,
+      since: null,
+      reason: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
+      retrying: false,
     },
     {
       id: "c",
@@ -464,18 +508,31 @@ const beta: ChannelProgress = {
       state: "up_to_date",
       running: "39.01.09",
       windowOpensAt: null,
+      place: null,
+      arrival: null,
+      step: null,
+      since: null,
+      reason: null,
       pinnedReleaseId: null,
       error: null,
+      retrying: false,
     },
   ],
   promotable: [{ releaseId: "39.01.10", back: false }],
+  rollout: null,
+  readAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
 };
 
 /** Platform with Beta, every move applied; what it sent, by function. */
 const openPlatform = async () => {
   const page = await openAdmin("/platform", {
     ...platformAnswers(ready),
-    fetchPlatform: { channels: [beta], history: [], events: [] },
+    fetchPlatform: {
+      channels: [beta],
+      history: [],
+      events: [],
+      importFailures: [],
+    },
     fetchChannels: [beta],
     promoteReleaseFn: { done: true, refused: null },
     resumeRolloutFn: { done: true, refused: null },
@@ -608,24 +665,41 @@ describe("a company waiting for its maintenance window", () => {
           name: "Cork",
           state: "up_to_date",
           windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: null,
           running: "39.01.10",
           pinnedReleaseId: null,
           error: null,
+          retrying: false,
         },
         {
           id: "d",
           name: "Dune",
           state: "window",
           windowOpensAt: new Date(Date.UTC(2039, 0, 10, 21, 0)),
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: null,
           running: "39.01.09",
           pinnedReleaseId: null,
           error: null,
+          retrying: false,
         },
       ],
     };
     const page = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchPlatform: {
+        channels: [stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
       fetchChannels: [stable],
     });
     const panel =
@@ -659,8 +733,14 @@ describe("Platform's figure of who is up to date", () => {
           state: "up_to_date",
           running: "39.01.09",
           windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: null,
           pinnedReleaseId: null,
           error: null,
+          retrying: false,
         },
         {
           id: "d",
@@ -668,14 +748,25 @@ describe("Platform's figure of who is up to date", () => {
           state: "pinned",
           running: "39.01.08",
           windowOpensAt: null,
+          place: null,
+          arrival: null,
+          step: null,
+          since: null,
+          reason: null,
           pinnedReleaseId: "39.01.08",
           error: null,
+          retrying: false,
         },
       ],
     };
     const { container } = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchPlatform: {
+        channels: [stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
     });
 
     expect(figureOf(container, "Up to date")).toBe(
@@ -688,7 +779,7 @@ describe("Platform's figure of who is up to date", () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 
 /** Stable: on 39.01.09, 39.01.10 to promote, as Platform reads it. */
-const stable: ChannelProgress = {
+const stableOn: ChannelProgress = {
   ...beta,
   channel: "stable",
   halted: false,
@@ -724,14 +815,20 @@ const stableMove: ChangePreview = {
   cautions: [
     { kind: "fresh_on_beta", since: new Date(Date.now() - 2 * 3_600_000) },
   ],
+  estimate: null,
 };
 
 describe("a change to Stable", () => {
   it("says first what a move of Stable does, what is in it compared with what runs now, and why to stop; then moves it from the release it showed", async () => {
     const page = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [stable], history: [], events: [] },
-      fetchChannels: [stable],
+      fetchPlatform: {
+        channels: [stableOn],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [stableOn],
       previewChangeFn: stableMove,
       promoteReleaseFn: { done: true, refused: null },
     });
@@ -785,17 +882,311 @@ describe("a change to Stable", () => {
   });
 });
 
+/** The clock the status screens' tests read their times at: 30 November 2026, 12:00 UTC (`readAt`). */
+const fixedNow = new Date(Date.UTC(2026, 10, 30, 12, 0));
+
+describe("how long a move of Stable takes", () => {
+  it("says how long a move of Stable likely takes if made now, and who waits for a window; unknown until deploys were timed", async () => {
+    /** The dialog's words for a move of Stable with `estimate`. */
+    const wordsWith = async (estimate: ChangePreview["estimate"]) => {
+      const page = await openAdmin("/platform", {
+        ...platformAnswers(ready),
+        fetchPlatform: {
+          channels: [stableOn],
+          history: [],
+          events: [],
+          importFailures: [],
+        },
+        fetchChannels: [stableOn],
+        previewChangeFn: { ...stableMove, estimate },
+      });
+      const panel = () =>
+        page.container.querySelector(
+          'section[aria-labelledby="channel-stable"]'
+        ) ?? page.container;
+      await press(panel, "Promote");
+      await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+      return dialog()?.textContent ?? "";
+    };
+    const now = fixedNow.getTime();
+    const timed = await wordsWith({
+      all: {
+        kind: "range",
+        from: new Date(now + 9 * 60_000 + 20_000),
+        to: new Date(now + 15 * 60_000 + 20_000),
+      },
+      windows: 2,
+      readAt: fixedNow,
+    });
+    const untimed = await wordsWith({
+      all: { kind: "unknown", why: "unmeasured" },
+      windows: 0,
+      readAt: fixedNow,
+    });
+
+    expect({
+      timed: timed.includes(
+        "one first, then more as each one succeeds. Made now, those not waiting for a window likely have it in about 9 to 15 minutes. 2 wait for their maintenance window and get it once it opens. Organizations pinned to a release stay where they are."
+      ),
+      untimed: untimed.includes(
+        "as each one succeeds. How long that takes is unknown until a few deploys have been timed. Organizations pinned"
+      ),
+    }).toStrictEqual({ timed: true, untimed: true });
+  });
+});
+
+/** One organization of a channel, waiting unless told otherwise. */
+const progressRow = (
+  id: string,
+  overrides: Partial<ChannelProgress["clients"][number]>
+): ChannelProgress["clients"][number] => ({
+  id,
+  name: id,
+  state: "waiting",
+  windowOpensAt: null,
+  place: null,
+  arrival: null,
+  step: null,
+  since: null,
+  reason: null,
+  running: "39.01.09",
+  pinnedReleaseId: null,
+  error: null,
+  retrying: false,
+  ...overrides,
+});
+
+/** Stable rolling out with `clients` and `rollout`'s own fields. */
+const rollingOut = (
+  clients: ChannelProgress["clients"],
+  rollout: Partial<NonNullable<ChannelProgress["rollout"]>>
+): ChannelProgress => ({
+  ...beta,
+  channel: "stable",
+  halted: false,
+  total: clients.length,
+  upToDate: 0,
+  following: clients.length,
+  clients,
+  readAt: fixedNow,
+  rollout: {
+    status: "running",
+    releaseId: "39.01.10",
+    startedAt: new Date(Date.UTC(2039, 0, 9, 10, 12)),
+    startedBy: "ann@grasp.test",
+    done: 0,
+    following: clients.length,
+    deploying: 0,
+    waiting: 0,
+    failed: 0,
+    windows: 0,
+    nextWindowAt: null,
+    setAside: 0,
+    inLine: 0,
+    allDone: null,
+    late: null,
+    ...rollout,
+  },
+});
+
+/** Stable's part of Platform, showing `stable`, its words. */
+const stableWords = async (stable: ChannelProgress): Promise<string> => {
+  const page = await openAdmin("/platform", {
+    ...platformAnswers(ready),
+    fetchPlatform: {
+      channels: [stable],
+      history: [],
+      events: [],
+      importFailures: [],
+    },
+    fetchChannels: [stable],
+  });
+  const panel =
+    page.container.querySelector('section[aria-labelledby="channel-stable"]') ??
+    page.container;
+  return panel.textContent ?? "";
+};
+
+/** A range `fromMinutes` to `toMinutes` after `fixedNow`, give or take the seconds a render takes. */
+const range = (fromMinutes: number, toMinutes: number) => ({
+  kind: "range" as const,
+  from: new Date(fixedNow.getTime() + fromMinutes * 60_000 + 20_000),
+  to: new Date(fixedNow.getTime() + toMinutes * 60_000 + 20_000),
+});
+
+describe("a channel's rollout as it goes", () => {
+  it("says when those in line have it and who is left out, then each organization in its order: deploying with its step, waiting with its place and range, failed or set aside with why", async () => {
+    const words = await stableWords(
+      rollingOut(
+        [
+          progressRow("Acme", {
+            state: "deploying",
+            step: "probe",
+            since: new Date(Date.UTC(2039, 0, 9, 10, 31)),
+            arrival: range(2, 4),
+          }),
+          progressRow("Cork", { place: 1, arrival: range(3, 5) }),
+          progressRow("Bolt", {
+            state: "failed",
+            error: "probe_failed",
+            reason: "The new release didn't answer its health check.",
+          }),
+          progressRow("Eel", {
+            state: "set_aside",
+            reason: "Cloudflare refused too many requests.",
+          }),
+        ],
+        {
+          deploying: 1,
+          waiting: 1,
+          failed: 1,
+          setAside: 1,
+          inLine: 2,
+          allDone: range(3, 5),
+        }
+      )
+    );
+
+    expect({
+      badge: words.includes("Rolling out"),
+      // Whom the time covers first; then how many have it; then who started it.
+      rollout: words.includes(
+        // Who it leaves out on a line of its own.
+        "The 2 in line have it in about 3 to 5 minutes.1 failed and needs a retry, 1 was set aside after platform faults.0 of 4 have it · 1 deploying · 1 waiting · 1 failed · 1 set asideStarted 10:12 UTC by ann@grasp.test."
+      ),
+      deploying: words.includes(
+        "AcmeDeploying: checking it works, since 10:31 UTC · in about 2 to 4 minutes"
+      ),
+      waiting: words.includes(
+        "CorkWaiting · 1st in line · in about 3 to 5 minutes"
+      ),
+      failed: words.includes(
+        "BoltFailed: The new release didn't answer its health check."
+      ),
+      setAside: words.includes(
+        "EelSet aside after platform faults: Cloudflare refused too many requests."
+      ),
+    }).toStrictEqual({
+      badge: true,
+      rollout: true,
+      deploying: true,
+      waiting: true,
+      failed: true,
+      setAside: true,
+    });
+  });
+
+  it("says a deploy running past its usual length is late, with no time for the rest and no claim the others wait while another is out; one putting the release before back promises none, and one the pass retries waits in line", async () => {
+    const usual = { low: 3 * 60_000, high: 5 * 60_000 };
+    const since = new Date(fixedNow.getTime() - 25 * 60_000);
+    const words = await stableWords(
+      rollingOut(
+        [
+          progressRow("Acme", {
+            state: "deploying",
+            step: "install",
+            since,
+            arrival: { kind: "late", since, usual },
+          }),
+          progressRow("Bolt", {
+            state: "deploying",
+            step: "restore",
+            since,
+          }),
+          progressRow("Cork", {
+            place: 1,
+            retrying: true,
+            arrival: { kind: "unknown", why: "late" },
+          }),
+        ],
+        {
+          done: 1,
+          deploying: 2,
+          waiting: 1,
+          inLine: 3,
+          allDone: { kind: "late", since, usual },
+          late: { name: "Acme", since },
+        }
+      )
+    );
+    const at = since.toISOString().slice(11, 16);
+
+    expect({
+      // Bolt is out too: nobody waits on Acme alone.
+      headline: words.includes(
+        `A deploy is running late: Acme's, since ${at} UTC, taking longer than usual.1 of 3 have it`
+      ),
+      late: words.includes(
+        `AcmeDeploying: installing it, since ${at} UTC · taking longer than usual (usually 3 to 5 minutes)`
+      ),
+      restore: words.includes(
+        `BoltDeploying: putting the release before back, since ${at} UTC`
+      ),
+      retrying: words.includes(
+        "CorkWaiting · 1st in line · after the deploy running late · trying again after a platform fault"
+      ),
+      anyMinute: words.includes("any minute now"),
+    }).toStrictEqual({
+      headline: true,
+      late: true,
+      restore: true,
+      retrying: true,
+      anyMinute: false,
+    });
+  });
+});
+
+describe("a late deploy with the rest behind it", () => {
+  it("says the others wait for it when nothing else is out and some are in line, who is left out on a line of its own", async () => {
+    const usual = { low: 3 * 60_000, high: 5 * 60_000 };
+    const since = new Date(fixedNow.getTime() - 25 * 60_000);
+    const words = await stableWords(
+      rollingOut(
+        [
+          progressRow("Acme", {
+            state: "deploying",
+            step: "install",
+            since,
+            arrival: { kind: "late", since, usual },
+          }),
+          progressRow("Cork", {
+            place: 1,
+            arrival: { kind: "unknown", why: "late" },
+          }),
+          progressRow("Bolt", {
+            state: "failed",
+            reason: "The new release didn't answer its health check.",
+          }),
+        ],
+        {
+          deploying: 1,
+          waiting: 1,
+          failed: 1,
+          inLine: 2,
+          allDone: { kind: "late", since, usual },
+          late: { name: "Acme", since },
+        }
+      )
+    );
+    const at = since.toISOString().slice(11, 16);
+
+    expect(words).toContain(
+      `A deploy is running late: Acme's, since ${at} UTC, taking longer than usual. The others wait for it.1 failed and needs a retry.0 of 3 have it`
+    );
+  });
+});
+
 describe("a long list of changes in the confirmation", () => {
   it("lists the first five changes and how many more, then the link to the release's page", async () => {
     const page = await openAdmin("/platform", {
       ...platformAnswers(ready),
       fetchPlatform: {
-        channels: [stable],
+        channels: [stableOn],
         history: [],
         events: [],
         importFailures: [],
       },
-      fetchChannels: [stable],
+      fetchChannels: [stableOn],
       previewChangeFn: {
         ...stableMove,
         changes: {
@@ -831,8 +1222,13 @@ describe("reading what a change to Stable does", () => {
     // The first read fails; the next ones answer, each a release later.
     const page = await openAdmin("/platform", {
       ...platformAnswers(ready),
-      fetchPlatform: { channels: [stable], history: [], events: [] },
-      fetchChannels: [stable],
+      fetchPlatform: {
+        channels: [stableOn],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [stableOn],
       previewChangeFn: () => {
         reads += 1;
         if (reads === 1) {

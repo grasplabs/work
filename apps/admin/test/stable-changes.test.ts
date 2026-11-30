@@ -17,9 +17,11 @@ import {
 } from "../src/db/schema.ts";
 import { previewChange } from "../src/rollout/change-preview.ts";
 import {
+  deployOutsideWindow,
   pinClient,
   promoteRelease,
   setClientChannel,
+  setMaintenanceWindow,
 } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
@@ -580,6 +582,39 @@ describe("changes to Stable, by one staff member", () => {
     });
   });
 
+  it("alerts letting an organization on Stable take a release outside its maintenance window, as a change to Stable", async () => {
+    const release = await onBeta("fix(core): urgent");
+    await moveStable(release);
+    const windowed = await organizationOn("stable");
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed,
+      window: {
+        days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        from: "18:00",
+        to: "19:00",
+        timeZone: "UTC",
+      },
+    });
+
+    await deployOutsideWindow(
+      env,
+      staff,
+      { clientId: windowed, releaseId: release },
+      new Date(Date.UTC(2026, 10, 30, 12, 0))
+    );
+    const alerted = await stableAlerts();
+
+    expect(
+      alerted.map(({ change, by }) => ({ ...change, by })).at(-1)
+    ).toStrictEqual({
+      action: "client.outside_window",
+      clientId: windowed,
+      releaseId: release,
+      redeploy: false,
+      by: staff.email,
+    });
+  });
+
   it("makes a confirmed pin only while the organization still runs the release its dialog compared the change with", async () => {
     const first = await onBeta("feat(chat): first");
     const second = await onBeta("feat(chat): second", first);
@@ -629,5 +664,32 @@ describe("changes to Stable, by one staff member", () => {
       refused: "client_changed",
       pinned: { channel: "stable", pinned: null },
     });
+  });
+
+  it("raises no alert when an organization on Beta takes a release outside its window", async () => {
+    const release = await onBeta("fix(core): urgent on Beta");
+    const windowed = await organizationOn("beta");
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed,
+      window: {
+        days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        from: "18:00",
+        to: "19:00",
+        timeZone: "UTC",
+      },
+    });
+
+    await deployOutsideWindow(
+      env,
+      staff,
+      { clientId: windowed, releaseId: release },
+      new Date(Date.UTC(2026, 10, 30, 12, 0))
+    );
+    const audited = await eventsOf("client.outside_window");
+
+    expect({
+      audited: audited.length,
+      alerted: await stableAlerts(),
+    }).toStrictEqual({ audited: 1, alerted: [] });
   });
 });

@@ -327,6 +327,17 @@ const stableChangeParts = (
         : say`${by} pinned ${name}, on ${stable}, to ${change.releaseId} at ${when}: new releases skip it until someone unpins it.`;
     return { what, about: name, line, next: [undo], fields };
   }
+  if (change.action === "client.outside_window") {
+    return {
+      what,
+      about: name,
+      line: change.redeploy
+        ? say`${by} let ${name}, on ${stable}, deploy ${change.releaseId} again outside its maintenance window at ${when}, for its new shared secrets: it deploys now, while its people may be at work.`
+        : say`${by} let ${name}, on ${stable}, take ${change.releaseId} outside its maintenance window at ${when}: it deploys now, while its people may be at work.`,
+      next: [undo],
+      fields,
+    };
+  }
   return {
     what,
     about: name,

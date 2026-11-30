@@ -331,7 +331,7 @@ const isWaiting = (
  * its channel that run another release, none of their runs out, and that
  * didn't fail on it themselves.
  */
-const queueOf = (
+export const queueOf = (
   rollout: Rollout,
   organizations: readonly Organization[],
   skip: ReadonlySet<string>,

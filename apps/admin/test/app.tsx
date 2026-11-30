@@ -357,7 +357,7 @@ export const openAdmin = async (
     fetchClientAdmins: [] satisfies ClientAdmin[],
     fetchClientSummaries: [] satisfies ClientSummary[],
     fetchStaff: { name: "Sam Staff" },
-    fetchReadiness: { checks: [], blocking: 0 },
+    fetchReadiness: { checks: [], blocking: 0, importFailures: 0 },
     reportPageErrorFn: { logged: true },
     ...answers,
   };

@@ -81,7 +81,7 @@ const stableUpToDate = async (
     await visit(page, "/platform");
     await expect(
       channel(page, "Stable").getByRole("meter", {
-        name: "Companies up to date",
+        name: "Organizations up to date",
       })
     ).toHaveAttribute("aria-valuetext", "1 of 1 up to date", {
       timeout: 1000,

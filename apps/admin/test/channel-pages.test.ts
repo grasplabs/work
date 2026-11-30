@@ -121,8 +121,8 @@ describe("the release channels on the Platform page", () => {
       // Each channel's meter, its reading said in words.
       stable: html.includes('aria-valuetext="1 of 2 up to date"'),
       edge: html.includes('aria-valuetext="0 of 1 up to date"'),
-      // No company follows Beta: no count, a line that says so.
-      beta: text.includes("No company follows it."),
+      // No organization follows Beta: no count, a line that says so.
+      beta: text.includes("No organization follows it."),
       // Each company of a channel, where it stands.
       states: [
         text.includes(`Acme ${current} Up to date`),
@@ -210,12 +210,18 @@ describe("the release channels on the Platform page", () => {
     const after = await platformPage();
 
     expect({
-      badge: failed.includes("Halted: nothing new starts until Resume"),
-      why: textOf(failed).includes("Failed cloudflare_400_10000"),
+      badge: textOf(failed).includes(
+        "Halted: nothing new starts until someone resumes it."
+      ),
+      why: textOf(failed).includes(
+        "Failed: Cloudflare refused a request the deploy needed"
+      ),
       resume: count(failed, ">Resume<"),
       resumed,
       again,
-      afterBadge: after.includes("Halted: nothing new starts until Resume"),
+      afterBadge: textOf(after).includes(
+        "Halted: nothing new starts until someone resumes it."
+      ),
       afterResume: count(after, ">Resume<"),
     }).toStrictEqual({
       badge: true,
