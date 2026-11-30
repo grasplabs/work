@@ -1,3 +1,4 @@
+import { pageModuleTokenParameter } from "@grasp-os/shared/page-limits";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
@@ -67,11 +68,15 @@ const nextTask = async (): Promise<void> => {
  * Where `load`'s module is, beside `first`, the address the frame first
  * loaded the route tree's module at: in the same directory, the
  * preview's own (core's page-frame.ts), under its visit from 1 on, with
- * the same query, which carries the directory's token.
+ * the token `load` names in its query.
  */
-const addressOf = (first: string, { entry, visit }: PreviewLoad): string => {
+const addressOf = (
+  first: string,
+  { entry, visit, token }: PreviewLoad
+): string => {
   const file = visit === 0 ? `${entry}.js` : `${visit}/${entry}.js`;
-  return new URL(`${file}${new URL(first).search}`, first).href;
+  const query = new URLSearchParams({ [pageModuleTokenParameter]: token });
+  return new URL(`${file}?${query.toString()}`, first).href;
 };
 
 /**

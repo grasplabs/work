@@ -242,7 +242,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("answers the App's draft to every builder of it, and to nobody else", async () => {
+  it("answers the App's draft, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
     const { builder, app, revision } = await setUp();
     // Another builder of the organization, who doesn't build this App yet.
     const colleague = await signedInApi(idp, "builder");
@@ -254,10 +254,33 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       id: colleague.userId,
       role: "builder",
     });
+    // Each opens the preview, and is handed a token for its modules.
+    await colleague.api.apps.preview.open(app);
     const shared = await colleague.api.apps.preview.update(app, revision, {});
-    expect({ outside, shared: refreshed(shared).revision }).toStrictEqual({
+    await builder.api.apps.members.remove(app, {
+      type: "person",
+      id: colleague.userId,
+    });
+    const removed = await codeOf(
+      colleague.api.apps.preview.update(app, revision, {})
+    );
+    await builder.api.apps.preview.open(app);
+    await builder.api.apps.archive(app);
+    const archived = await codeOf(
+      builder.api.apps.preview.update(app, revision, {})
+    );
+    expect({
+      outside,
+      shared: refreshed(shared).revision,
+      token: "moduleToken" in shared && shared.moduleToken !== "",
+      removed,
+      archived,
+    }).toStrictEqual({
       outside: "app.not_found",
       shared: revision,
+      token: true,
+      removed: "app.not_found",
+      archived: "app.archived",
     });
   });
 

@@ -30,11 +30,17 @@ import { reconnectDelay, wait } from "../core.ts";
 //   swapped back after one failed to render), a new visit, under which
 //   the frame evaluates every module afresh: a browser evaluates one
 //   address once, and Refresh takes only code evaluated anew;
+// - each version under the token for the preview's modules core handed
+//   with its last update (`PreviewUpdate`), fresh as its window turns, so
+//   a frame open past its first token's life still takes updates in
+//   place; a new token, as it changes every module's address, is a new
+//   visit;
 // - nothing the frame couldn't load as it is: an update on another
 //   release's kit (the frame's import map names every file of the kit it
-//   opened on, and is fixed), or past the revisions and bytes one frame
+//   opened on, and is fixed), or past the versions and bytes one frame
 //   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
-//   starts the frame afresh instead.
+//   starts the frame afresh instead; so does a new token's visit whose
+//   modules don't evaluate (`#hand`).
 //
 // When an update doesn't build, doesn't evaluate or fails to render, or
 // the page reports a problem, the frame keeps showing the last version
@@ -57,6 +63,13 @@ import { reconnectDelay, wait } from "../core.ts";
  */
 export type PreviewHealth = "working" | "behind" | "fixing";
 
+/**
+ * Why the frame starts afresh: an update it can't take in place
+ * (`changed`), or one past what one frame takes (`full`, spec 18.1),
+ * which the page says.
+ */
+export type PreviewReset = "changed" | "full";
+
 /** What the page does for a preview's updates. */
 export interface PreviewUpdatesHost {
   /**
@@ -70,7 +83,7 @@ export interface PreviewUpdatesHost {
   /** Says whether a problem of the preview is being fixed. */
   health: (health: PreviewHealth) => void;
   /** Starts the frame afresh: an update can't come in through Refresh. */
-  reset: () => void;
+  reset: (why: PreviewReset) => void;
   /** The frame shows the build `at` names now: what its calls name. */
   moved: (at: PreviewAt) => void;
 }
@@ -104,11 +117,13 @@ const slowBuildRetries = 3;
 type FrameReceiver = (load: PreviewLoad) => Promise<PreviewApplied>;
 
 /**
- * What the frame holds of its modules: the visit it imports in, the
- * modules it evaluated in it, and those of the version it runs.
+ * What the frame holds of its modules: the visit it imports in, under
+ * which token, the modules it evaluated in it, and those of the version
+ * it runs.
  */
 interface Evaluated {
   visit: number;
+  token: string;
   seen: Set<string>;
   running: ReadonlySet<string>;
 }
@@ -165,10 +180,13 @@ export class PreviewUpdates {
   /** The update the frame shows: the last that rendered. */
   #applied: PreviewRefresh;
   #evaluated: Evaluated;
+  /** The token core handed last for the preview's modules: what the frame imports under. */
+  #token: string;
   /**
-   * What the frame took since it started, which bounds it (spec 18.1,
-   * `previewResetRevisions`, `previewResetBytes`): every version handed
-   * over, and the bytes of every module it evaluated and every CSS.
+   * What the frame took since it started, which bounds it (spec 18.1):
+   * the versions it evaluated code of (`previewResetRevisions`), and the
+   * bytes of every module it evaluated and every CSS
+   * (`previewResetBytes`). A browser never frees a module it evaluated.
    */
   readonly #taken = { revisions: 0, bytes: 0 };
 
@@ -176,7 +194,11 @@ export class PreviewUpdates {
     app: string,
     opened: PreviewRefresh,
     host: PreviewUpdatesHost,
-    { fallback = false, behind = false } = {}
+    {
+      token,
+      fallback = false,
+      behind = false,
+    }: { token: string; fallback?: boolean; behind?: boolean }
   ) {
     this.#app = app;
     this.#health = "working";
@@ -195,8 +217,10 @@ export class PreviewUpdates {
     this.#wanted = opened.revision;
     this.#asked = opened.revision;
     const modules = Object.keys(opened.modules);
+    this.#token = token;
     this.#evaluated = {
       visit: 0,
+      token,
       seen: new Set(modules),
       running: new Set(modules),
     };
@@ -359,17 +383,20 @@ export class PreviewUpdates {
     if (answered.app !== this.#app || "unchanged" in answered) {
       return undefined;
     }
+    if ("moduleToken" in answered) {
+      this.#token = answered.moduleToken;
+    }
     // Another version of the App is the one to show: the frame starts
     // afresh on it, as a published App's page does on a new version.
     if ("restart" in answered) {
-      this.#reset();
+      this.#reset("changed");
       return undefined;
     }
     // Only a revision past the one it shows, or another build of that one
     // while it is on its way (`behind`).
     const { refresh } = answered;
     // Another build of it: other code, or the same on another kit (a
-    // release of it), which the frame then starts afresh on (`#fits`).
+    // release of it), which the frame then starts afresh on (`#cannotTake`).
     const rebuilt =
       this.#rebuilt &&
       refresh.revision === this.#shown &&
@@ -389,24 +416,38 @@ export class PreviewUpdates {
    * should it fail to render: false once the frame is started afresh.
    */
   async #hand(update: PreviewRefresh): Promise<boolean> {
-    if (!this.#fits(update)) {
-      this.#reset();
+    const cannot = this.#cannotTake(update);
+    if (cannot !== undefined) {
+      this.#reset(cannot);
       return false;
     }
+    // A new token alone, which puts every module, those no write changed
+    // too, at an address the frame never evaluated.
+    const anew = this.#evaluated.token !== this.#token && !this.#leaves(update);
     this.#trying = shownAt(update);
     this.#troubled = false;
     let answer = await this.#load(update);
     this.#trying = undefined;
+    if (answer === "failed" && anew) {
+      // A module no write changed may not evaluate twice (one defining a
+      // custom element, say), and the browser keeps that error at its
+      // address for every later import: only a fresh start loads it
+      // again, as one did before tokens were handed with updates.
+      this.#reset("changed");
+      return false;
+    }
     if (answer === "broken") {
       // What rendered last, back, keeping what the page holds.
+      const back = this.#cannotTake(this.#applied);
+      if (back !== undefined) {
+        this.#reset(back);
+        return false;
+      }
       answer =
-        this.#fits(this.#applied) &&
-        (await this.#load(this.#applied)) === "applied"
-          ? "failed"
-          : "reset";
+        (await this.#load(this.#applied)) === "applied" ? "failed" : "reset";
     }
     if (answer === "reset") {
-      this.#reset();
+      this.#reset("changed");
       return false;
     }
     if (answer !== "applied") {
@@ -428,28 +469,47 @@ export class PreviewUpdates {
   }
 
   /**
-   * Whether the frame can take `version` as it is: every kit file it
-   * names in the frame's import map, and within what one frame takes.
+   * Why the frame can't take `version` as it is, if it can't
+   * (`PreviewReset`): a kit file its import map doesn't name, or past
+   * what one frame takes.
    */
-  #fits(version: PreviewRefresh): boolean {
+  #cannotTake(version: PreviewRefresh): PreviewReset | undefined {
+    if (!version.kit.every((module) => this.#kit.has(module))) {
+      return "changed";
+    }
+    const { seen } = this.#visitFor(version);
+    const evaluates = Object.keys(version.modules).some(
+      (address) => !seen.has(address)
+    );
     const { revisions, bytes } = this.#taken;
-    return (
-      !this.#closed &&
-      version.kit.every((module) => this.#kit.has(module)) &&
-      revisions + 1 <= platformLimits.previewResetRevisions &&
-      bytes + newBytes(version, this.#visitFor(version).seen) <=
-        platformLimits.previewResetBytes
+    return revisions + (evaluates ? 1 : 0) <=
+      platformLimits.previewResetRevisions &&
+      bytes + newBytes(version, seen) <= platformLimits.previewResetBytes
+      ? undefined
+      : "full";
+  }
+
+  /** Whether `version` would run code the frame evaluated and left. */
+  #leaves(version: PreviewRefresh): boolean {
+    const { seen, running } = this.#evaluated;
+    return Object.keys(version.modules).some(
+      (address) => seen.has(address) && !running.has(address)
     );
   }
 
-  /** The evaluation the frame imports `version` in: a new one when it would run code it left. */
+  /**
+   * The evaluation the frame imports `version` in: a new one when it
+   * would run code it left, or under another token.
+   */
   #visitFor(version: PreviewRefresh): Evaluated {
-    const { seen, running, visit } = this.#evaluated;
-    const left = Object.keys(version.modules).some(
-      (address) => seen.has(address) && !running.has(address)
-    );
-    return left
-      ? { visit: visit + 1, seen: new Set(), running: new Set() }
+    const { visit, token } = this.#evaluated;
+    return this.#leaves(version) || token !== this.#token
+      ? {
+          visit: visit + 1,
+          token: this.#token,
+          seen: new Set(),
+          running: new Set(),
+        }
       : this.#evaluated;
   }
 
@@ -461,7 +521,13 @@ export class PreviewUpdates {
     }
     const into = this.#visitFor(version);
     const modules = Object.keys(version.modules);
-    this.#taken.revisions += 1;
+    // Only a version that evaluates code counts toward its versions: what
+    // the frame holds grows with that alone. The version swapped back for
+    // one that failed to render counts too, as it evaluates its modules
+    // anew, at a visit of their own.
+    if (modules.some((address) => !into.seen.has(address))) {
+      this.#taken.revisions += 1;
+    }
     this.#taken.bytes += newBytes(version, into.seen);
     // Whatever it answers, its modules are in the frame's module map now:
     // those that evaluated, and those that failed to.
@@ -471,6 +537,7 @@ export class PreviewUpdates {
       answer = await toFrame({
         entry: version.entry,
         visit: into.visit,
+        token: into.token,
         css: version.css,
       });
     } catch {
@@ -483,16 +550,17 @@ export class PreviewUpdates {
     const registered = answer === "applied" || answer === "broken";
     this.#evaluated = {
       visit: into.visit,
+      token: into.token,
       seen,
       running: registered ? new Set(modules) : into.running,
     };
     return answer;
   }
 
-  #reset(): void {
+  #reset(why: PreviewReset): void {
     if (!this.#closed) {
       this.#closed = true;
-      this.#host.reset();
+      this.#host.reset(why);
     }
   }
 }

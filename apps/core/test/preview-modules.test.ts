@@ -584,13 +584,14 @@ describe(
       });
     });
 
-    it("refuses a frame opened over an hour ago its next update's modules, which a frame opened again reads", async () => {
+    it("hands a frame opened over an hour ago its next update with a fresh token for its modules, which reads them where its own expired one is refused", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app, revision, write } = await deskDraft(builder);
-      const frame = await before(
-        61 * minute,
-        async () => await framed(await builder.api.apps.preview.open(app))
-      );
+      // Opened, and its document read, at one moment an hour ago.
+      const { opened, frame } = await before(61 * minute, async () => {
+        const bundle = await builder.api.apps.preview.open(app);
+        return { opened: bundle, frame: await framed(bundle) };
+      });
       const next = await write(
         {
           "src/routes/index.tsx":
@@ -599,16 +600,27 @@ describe(
         revision
       );
       const updated = await builder.api.apps.preview.update(app, next, {});
-      const hash = refreshed(updated).entry;
-      // What the page does on the frame's `reset`: opens it again.
-      const reopened = await framed(await builder.api.apps.preview.open(app));
+      const { entry } = refreshed(updated);
+      const expired = modulePartsOf(frame.page.entry);
+      const fresh = "moduleToken" in updated ? updated.moduleToken : "";
       expect({
-        expired: await asked({ ...modulePartsOf(frame.page.entry), hash }),
-        reopened: await asked({
-          ...modulePartsOf(reopened.page.entry),
-          hash,
+        // The token the frame opened with, as its document named it.
+        opened: opened.moduleToken === expired.token,
+        expired: await asked({ ...expired, hash: entry }),
+        fresh: await asked({ ...expired, token: fresh, hash: entry }),
+        // Made for the preview's modules alone: no other scope reads with it.
+        elsewhere: await asked({
+          ...expired,
+          scope: "f".repeat(64),
+          token: fresh,
+          hash: entry,
         }),
-      }).toStrictEqual({ expired: 403, reopened: 200 });
+      }).toStrictEqual({
+        opened: true,
+        expired: 403,
+        fresh: 200,
+        elsewhere: 403,
+      });
     });
 
     it("stages again what it kept under a key since rotated, rather than refuse it as corrupt", async () => {
