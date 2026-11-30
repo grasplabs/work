@@ -254,12 +254,8 @@ msgid "{company} · Week {number} of {weeks} · {from} to {to}"
 msgstr "{company} · Semaine {number} sur {weeks} · du {from} au {to}"
 
 #: src/interview/start.tsx
-msgid "{company} asked everyone to have a short conversation with {who}, our AI interviewer. It takes {minutes} minutes at most, and you decide <0>what happens to your answers</0>."
-msgstr "{company} a demandé à chacun un court échange avec {who}, notre intervieweur IA. Cela prend {minutes} minutes maximum, et vous décidez <0>ce que deviennent vos réponses</0>."
-
-#: src/interview/start.tsx
-msgid "{company} sees how your team works, never who said what. What you think is only counted anonymously."
-msgstr "{company} voit comment votre équipe travaille, jamais qui a dit quoi. Ce que vous en pensez n’est compté que de façon anonyme."
+msgid "{company} asks everyone for a conversation with {who}, our AI interviewer ({minutes} min at most)."
+msgstr "{company} propose à chacun un entretien avec {who}, notre intervieweur IA ({minutes} min maximum)."
 
 #: src/chat/held-writes.tsx
 #: src/inbox/outcome-details.tsx
@@ -4334,6 +4330,10 @@ msgstr "Le modifier"
 #: src/workflows/workflow-page.tsx
 msgid "Change it in chat"
 msgstr "Le modifier dans le chat"
+
+#: src/interview/start.tsx
+msgid "Change it later:"
+msgstr "Modifier ensuite :"
 
 #: src/frame/ui-words.tsx
 msgid "Change picture"
@@ -8943,6 +8943,10 @@ msgstr "Comment l’entreprise verra-t-elle qu’il est atteint ?"
 msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
 msgstr "La façon dont vous faites le travail est partagée dans votre entreprise comme la façon dont votre équipe travaille, jamais comme ce que vous avez dit. Ce que vous en pensez compte seulement de façon anonyme : cela n’apparaît que lorsque cinq personnes ou plus dans toute l’entreprise disent la même chose, jamais avec votre nom ni votre équipe."
 
+#: src/interview/start.tsx
+msgid "How you work:"
+msgstr "Processus de travail :"
+
 #: src/brain/sources-page.tsx
 msgid "How your connections feed the Brain"
 msgstr "Comment vos connexions alimentent le cerveau"
@@ -8963,10 +8967,6 @@ msgstr "Connexions HTTP"
 #: src/connections/http-connections.tsx
 msgid "https:// and a public host name, with nothing after it."
 msgstr "https:// et un nom d'hôte public, sans rien après."
-
-#: src/interview/start.tsx
-msgid "I agree, let’s start"
-msgstr "J’accepte, commençons"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -10266,6 +10266,10 @@ msgstr "Les laisser utiliser {label} ?"
 #: src/activity/audit-words.ts
 msgid "Let webhook events no run waited for expire"
 msgstr "A laissé expirer des événements de webhook qu’aucune exécution n’attendait"
+
+#: src/interview/start.tsx
+msgid "Let’s start"
+msgstr "Commençons"
 
 #: src/onboarding/platform-entry.tsx
 msgid "Let’s start exploring Grasp."
@@ -11603,6 +11607,10 @@ msgstr "Pas encore d’Apps, comme un suivi des débiteurs."
 msgid "No archived chats."
 msgstr "Aucun chat archivé."
 
+#: src/interview/start.tsx
+msgid "No audio kept:"
+msgstr "Aucun enregistrement audio :"
+
 #: src/settings/billing-card.tsx
 msgid "No billing details yet"
 msgstr "Pas encore d’informations de facturation"
@@ -12504,7 +12512,7 @@ msgid "Nothing is sent or changed on {connection} until you approve it, with exa
 msgstr "Rien n’est envoyé ni modifié sur {connection} tant que vous ne l’approuvez pas, avec exactement ce qui est affiché."
 
 #: src/interview/start.tsx
-msgid "Nothing is shared until you review and approve it."
+msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Rien n’est partagé avant que vous l’ayez relu et approuvé."
 
 #: src/projects/project-people.tsx
@@ -13282,6 +13290,10 @@ msgstr "Opérations"
 msgctxt "a table filter"
 msgid "Operator"
 msgstr "Opérateur"
+
+#: src/interview/start.tsx
+msgid "Opinions and feedback:"
+msgstr "Avis et retours :"
 
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
@@ -17115,6 +17127,10 @@ msgstr "Statut"
 msgid "Stay"
 msgstr "Rester"
 
+#: src/interview/start.tsx
+msgid "Stay fully anonymous and only show once 5 or more colleagues say the same, never with your name or team."
+msgstr "Restent entièrement anonymes et n’apparaissent que lorsque 5 collègues ou plus disent la même chose, jamais avec votre nom ou votre équipe."
+
 #: src/interview/words.ts
 msgid "Step"
 msgstr "Étape"
@@ -20843,6 +20859,10 @@ msgstr "Ce que vous recevez à chaque fois"
 msgid "What you said could not be written down yet. It is kept. Try again in a moment."
 msgstr "Ce que vous avez dit n’a pas encore pu être noté. C’est conservé. Réessayez dans un instant."
 
+#: src/interview/start.tsx
+msgid "What you say about your work is only shared at team level, never traceable to you."
+msgstr "Ce que vous dites de votre travail n’est partagé qu’au niveau de l’équipe, sans jamais remonter jusqu’à vous."
+
 #: src/brain/memories-page.tsx
 msgid "What you shared"
 msgstr "Ce que vous avez partagé"
@@ -21590,8 +21610,8 @@ msgid "You can change everything later."
 msgstr "Vous pourrez tout modifier plus tard."
 
 #: src/interview/start.tsx
-msgid "You can change or delete everything up to 7 days afterwards."
-msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après."
+msgid "You can change or delete everything up to 7 days after the conversation."
+msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après l’entretien."
 
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
@@ -21703,6 +21723,10 @@ msgstr "Vous travaillez avec {name}"
 msgid "You’re about to visit an external website."
 msgstr "Vous êtes sur le point de visiter un site externe."
 
+#: src/interview/start.tsx
+msgid "You’re in control:"
+msgstr "Vous gardez la main :"
+
 #: src/drafts/share-with-team.tsx
 msgid "You’re seeing your version."
 msgstr "Vous voyez votre version."
@@ -21768,6 +21792,10 @@ msgstr "Votre réponse"
 msgctxt "the person interviewed"
 msgid "Your answer"
 msgstr "Votre réponse"
+
+#: src/interview/start.tsx
+msgid "Your answers are only shared anonymously at team level. You decide <0>what happens to them</0>."
+msgstr "Vos réponses ne sont partagées que de façon anonyme, au niveau de l’équipe. Vous décidez <0>de ce qu’il en advient</0>."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is connected."
@@ -21999,8 +22027,8 @@ msgid "Your version of the App"
 msgstr "Votre version de l’App"
 
 #: src/interview/start.tsx
-msgid "Your voice isn’t saved, only your words."
-msgstr "Votre voix n’est pas enregistrée, seulement vos mots."
+msgid "Your voice isn’t saved, only the text."
+msgstr "Votre voix n’est pas enregistrée, seulement le texte."
 
 #: src/inbox/report-row.tsx
 msgid "Your weekly report"
