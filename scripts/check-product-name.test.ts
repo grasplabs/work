@@ -7,7 +7,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { oldProductNames, readPaths } from "./check-product-name.ts";
-import { findOldProductName } from "./lint/old-product-name.ts";
+import {
+  findOldProductName,
+  findOldProductNames,
+} from "./lint/old-product-name.ts";
 
 // The product is Grasp in everything clients and buyers read (GRA-143),
 // never Grasp Work or Grasp OS; its code names stay `grasp-os`. These plant
@@ -152,6 +155,32 @@ describe("the product's old name", () => {
     expect(findOldProductName(text)).toBeUndefined();
   });
 
+  it.each([
+    ["/**\n * Once called Grasp\n * OS.\n */", "Grasp\n * OS"],
+    ["// Once called Grasp\n// Work.", "Grasp\n// Work"],
+    ["# Once called Grasp\n#   OS.", "Grasp\n#   OS"],
+  ])("is found in source wrapped over a comment's lines: %j", (text, found) => {
+    expect(
+      findOldProductNames(text, { source: true }).map((name) => name.found)
+    ).toStrictEqual([found]);
+  });
+
+  it.each([
+    // A comment's line after the name's first word, saying something else.
+    "// Grasp\n// opens it.",
+    "/**\n * Grasp\n * operates.\n */",
+    // A marker with nothing after it, then the next line.
+    "// Grasp\n//\n// OS is the tool.",
+    "// Grasp\n//\nOS.run();",
+    "# let Grasp\n# work on it",
+  ])("is not found across unrelated lines of source: %j", (text) => {
+    expect(findOldProductNames(text, { source: true })).toStrictEqual([]);
+  });
+
+  it("is not wrapped over a marker outside source, where it would be read", () => {
+    expect(findOldProductName("Grasp\n* OS")).toBeUndefined();
+  });
+
   it(
     "fails the lint in a string or JSX text people read, never in a comment, a code name or a test",
     {
@@ -189,7 +218,7 @@ describe("the product's old name", () => {
     }
   );
 
-  it("fails the check in a catalog or page people read, naming where", () => {
+  it("fails the check in any file of the apps and packages, comments and tests too, naming where", () => {
     const files = [
       {
         path: "apps/web/src/locales/nl/messages.po",
@@ -231,7 +260,22 @@ describe("the product's old name", () => {
         text: "# Brief\n\nWrite to the person as\nGrasp\n  OS does.\n",
       },
       { path: "apps/core/test/fixtures/page.html", text: "<p>Grasp OS</p>\n" },
-      { path: "apps/web/src/routes/index.tsx", text: '"Grasp OS"\n' },
+      {
+        path: "packages/shared/src/names.ts",
+        text: [
+          "/** Where Grasp Work runs. */",
+          'export const worker = "grasp-os-core";',
+          "/**",
+          " * Its runtime, once called Grasp",
+          " * OS.",
+          " */",
+          "",
+        ].join("\n"),
+      },
+      { path: "e2e/chat.e2e.ts", text: "// Grasp OS answers.\n" },
+      { path: "README.md", text: "# Grasp\n\nOnce Grasp OS.\n" },
+      // Outside them: the check's own files name both.
+      { path: "scripts/check-product-name.ts", text: "// Grasp OS\n" },
     ];
     const read = new Set(readPaths(files.map(({ path }) => path)));
 
@@ -255,6 +299,15 @@ describe("the product's old name", () => {
       'apps/core/blueprints/desk/blueprint.json:3: "Grasp OS"',
       // Wrapped across lines, named where it starts.
       'apps/core/src/skills/brief/SKILL.md:4: "Grasp\\n  OS"',
+      // A test's fixture is held to it as well.
+      'apps/core/test/fixtures/page.html:1: "Grasp OS"',
+      // A comment, where the code name beside it passes.
+      'packages/shared/src/names.ts:1: "Grasp Work"',
+      // Wrapped over a comment's lines, named where it starts.
+      'packages/shared/src/names.ts:4: "Grasp\\n * OS"',
+      // The end-to-end tests and the README are held to it too.
+      'e2e/chat.e2e.ts:1: "Grasp OS"',
+      'README.md:3: "Grasp OS"',
     ]);
   });
 });

@@ -9,14 +9,25 @@
  */
 const oldName = /\bgrasp\s+(?:os|work)\b/giu;
 
-/** Whether a match of `oldName` is an old name: "Work" lowercased is a verb. */
+/**
+ * The same in a source file, where a comment wrapped between the two words
+ * starts its next line with its marker (`*`, `//` or `#`).
+ */
+const oldNameInSource =
+  /\bgrasp(?:[^\S\n]*\n[^\S\n]*(?:\*|\/\/|#)[^\S\n]+|\s+)(?:os|work)\b/giu;
+
+/** Whether a match is an old name: "Work" lowercased is a verb. */
 const isOldName = (found: string): boolean => !/\swork$/u.test(found);
 
-/** Each time `text` names an old product, with where: across lines too. */
+/**
+ * Each time `text` names an old product, with where: across lines too, and
+ * in `source` across a comment's lines.
+ */
 export const findOldProductNames = (
-  text: string
+  text: string,
+  { source = false }: { source?: boolean } = {}
 ): { found: string; index: number }[] =>
-  [...text.matchAll(oldName)]
+  [...text.matchAll(source ? oldNameInSource : oldName)]
     .filter((match) => isOldName(match[0]))
     .map((match) => ({ found: match[0], index: match.index }));
 

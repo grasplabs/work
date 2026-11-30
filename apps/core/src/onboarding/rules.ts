@@ -22,8 +22,8 @@ import type { FlowAgreement } from "@grasp-os/shared/onboarding-flow";
 // The onboarding's rules, as pure functions of what the store holds: whose
 // links are due, and what the company's admin may see of where the
 // interviews stand. Ported from the prototype (grasplabs/prototype,
-// packages/grasp: src/lib/org-record.ts) and adapted to Grasp OS's own
-// roster and plan; the days it counts in are the admin model's own
+// packages/grasp: src/lib/org-record.ts) and adapted to core's own roster
+// and plan; the days it counts in are the admin model's own
 // (@grasp-os/shared/admin/org-record).
 
 /** Where one interview stands, without what was said in it. */

@@ -21,7 +21,7 @@ import type { DirectoryTeam } from "./onboarding.ts";
 import { present } from "./present.ts";
 
 /**
- * What a person may do in a client's workspace: the prototype's roles, and Grasp OS's own
+ * What a person may do in a client's workspace: the prototype's roles, and Grasp's own
  * (`roleSchema` in ../roles.ts), whose builders and users the prototype had no word for.
  */
 export type MemberRole = "owner" | "admin" | "builder" | "user" | "viewer";
@@ -524,14 +524,14 @@ export interface RealHappened {
     };
   }[];
   /**
-   * How much Grasp knows, in percent, as the organization counts it itself: Grasp OS's core counts
+   * How much Grasp knows, in percent, as the organization counts it itself: its core counts
    * it for its gate, from parts of its own, and that is the number the company sees. None where
    * the admin counts it from its own sources.
    */
   known?: number;
   /**
    * Grasp's staff paused the interviews: until they resume them nobody can open their link or
-   * save what they said, as Grasp OS's core holds them. None where nothing pauses them.
+   * save what they said, as its core holds them. None where nothing pauses them.
    */
   paused?: boolean;
   /** What isn't known of the organization yet (`StaffSnapshot.unknown`): read as unknown, not as a draft or as nothing. */

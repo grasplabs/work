@@ -87,7 +87,7 @@ import { useCore } from "../use-core.ts";
 
 // One note, as the prototype has it (`routes/brain/$noteId.tsx`). Where the
 // prototype links out of the brain, to a workflow on its Workflows page, a
-// policy or a domain, Grasp OS has no such page yet: those names stay
+// policy or a domain, Grasp has no such page yet: those names stay
 // plain words, and a note's domains are left out, as core gives the brain
 // none (brain-rpc.ts).
 

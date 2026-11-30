@@ -1,6 +1,6 @@
 # Grasp
 
-The product is Grasp. `grasp-os` and `@grasp-os/*` are code names; text clients read says Grasp, never its old names Grasp Work or Grasp OS (`vp run check:product-name`, lint rule `grasp/no-old-product-name`).
+The product is Grasp. `grasp-os` and `@grasp-os/*` are code names; text clients read says Grasp, never its old names Grasp Work or Grasp OS. `vp run check:product-name` holds every file in `apps/`, `packages/` and `e2e/`, and the root `README.md`, to that, comments (wrapped ones too) and tests included; of a translation catalog it reads the messages, not the translator comments, which come from the source comments it reads already. Lint rule `grasp/no-old-product-name` says the same of strings in the editor.
 
 A client is a company that runs Grasp; the admin's pages call it an organization. Each client is its own deployment in Grasp's Cloudflare account: the admin places it in its stage's Workers for Platforms namespace and provisions its own core and connect Workers, D1 databases and R2 buckets (`apps/admin/src/hosting/`). Staff choose its jurisdiction when they create it, Cloudflare's EU jurisdiction or none, and it is fixed once provisioned. An on-prem client's install sets itself up.
 
