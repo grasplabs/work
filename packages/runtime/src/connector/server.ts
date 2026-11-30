@@ -159,9 +159,9 @@ export interface CallResult {
 export interface Tool {
   name: string;
   /** What connect decides the tool's calls by, before running any. */
-  action: ActionManifest;
+  readonly action: ActionManifest;
   /** As `tools/list` describes it. */
-  description: JsonObject;
+  readonly description: JsonObject;
   /** Calls it with `args`, and the call's `_meta` as connect sent it. */
   call: (args: unknown, meta?: unknown) => Promise<CallResult>;
 }

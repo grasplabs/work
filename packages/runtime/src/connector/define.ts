@@ -1012,8 +1012,8 @@ const builtTool = <
 /**
  * A declared tool as the runtime's server serves it. Outside a connector's
  * isolate it is built here, so `defineConnector` throws for a tool that
- * breaks the contract before it checks anything of the connector's own
- * (manifest-check.ts). In the isolate it is built when first read: an
+ * breaks the contract before it checks where the connector's credential
+ * goes (manifest-check.ts). In the isolate it is built when first read: an
  * isolate serves one call, and builds only the tool it calls (or every
  * description, for `tools/list`).
  */
