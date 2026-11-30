@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -9,7 +8,7 @@ import { channelConversation } from "../src/durable-objects.ts";
 import { codeStep, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
   member,
   memberAnsweredBy,
@@ -254,7 +253,7 @@ describe("a person's conversation in Teams", slow, () => {
     await admin.api.members.remove(person.userId);
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    await expect(
+    const taken = await outcome(
       object.receive({
         personId: person.userId,
         messageId: `1729${unique()}`,
@@ -262,11 +261,16 @@ describe("a person's conversation in Teams", slow, () => {
         locale: "en",
         request: false,
       })
-    ).rejects.toThrow(agentErrors.create("agent.chat_not_found").message);
+    );
     expect({
+      taken,
       kept: before?.chatId === row?.chatId,
       rows: await threadsOf(person.userId),
-    }).toStrictEqual({ kept: true, rows: [] });
+    }).toStrictEqual({
+      taken: "agent.chat_not_found",
+      kept: true,
+      rows: [],
+    });
   });
 
   it("starts anew once its person forgets their chat apps in Settings, with nothing of before", async () => {

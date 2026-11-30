@@ -67,6 +67,7 @@ import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { turnRecordsOf } from "./model-usage.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -1837,7 +1838,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const ask = async (text: string) =>
         await conversationTurn(person.userId, text, place, conversation);
       ({ chatId } = await ask(`What about depot ${depot}?`));
-      const turn = await outcome(ask("?"));
+      // How the second turn ended, as its record names what stopped it.
+      const { outcome: ended } = await ask("?");
+      const [, record] = await turnRecordsOf(chatId, 2);
+      const turn = ended === "answered" ? "ok" : `agent.${record?.code}`;
       const [first = "", second = "", last] = provider.requests.map(
         ({ body }) => JSON.stringify(body)
       );

@@ -695,10 +695,12 @@ describe("writing and sharing skills", setUpTime, () => {
      */
     const askedIn = async (platform: string, place: ChannelPlace) => {
       const provider = await fakeProvider(selectsForATender, says("Done."));
+      // Each platform's direct message is a conversation of its own.
       const asked = await conversationTurn(
         author.userId,
         "Quote a tender.",
-        place
+        place,
+        place.kind === "direct" ? `a:${platform}-${author.userId}` : undefined
       );
       return {
         selected: await returnedIn(group, asked.chatId),

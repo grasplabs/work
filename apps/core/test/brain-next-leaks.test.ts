@@ -1584,7 +1584,9 @@ describe(
         { text: `${sharedWord} ${askedMarker}?`, model: testModel }
       );
       // And a turn of their direct message on Teams (GRA-1821), handed
-      // over as its conversation's own producer's.
+      // over as its conversation's own producer's: its answer marks
+      // nothing.
+      await answeringProvider(() => says("Noted."));
       await conversationTurn(holder, `${sharedWord} ${directAskedMarker}?`);
       await answeringProvider(() => {});
       /** The turn of `producer` the holder recalls by `marker`'s words. */
@@ -2095,8 +2097,20 @@ describe(
       // theirs, and the shared one for their team. Each connection's ID
       // here carries the marker of what was read through it.
       const chat = promptedAtPlanting["a question in the holder's chat"] ?? [];
+      // And their direct message on Teams, their own chat too (GRA-1821),
+      // whose turn is told the same of theirs, and is sorted as one of
+      // Stephen's requests: every prompt of either is theirs alone.
+      const ownPrompts = new Set(
+        [
+          ...chat,
+          ...(promptedAtPlanting[
+            "a question in the holder's direct message on Teams"
+          ] ?? []),
+        ].map((body) => textOf([body]))
+      );
       const ownChat = new Set([
         "a question in the holder's chat",
+        "a question in the holder's direct message on Teams",
         "the holder's instruction file",
         "the holder's own skill",
         "a team's skill the outsider isn't in",
@@ -2122,7 +2136,7 @@ describe(
             }
             return [
               name,
-              textOf(bodies) === textOf(chat)
+              bodies.every((body) => ownPrompts.has(textOf([body])))
                 ? "in the holder's own chat"
                 : bodies.length,
             ];
