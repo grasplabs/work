@@ -30,7 +30,6 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
-import type { QueuedQuestion } from "./chat-harness.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
@@ -44,19 +43,8 @@ import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
-import {
-  mayTakeTurn,
-  proposedTitle,
-  questionSchema,
-  stopReason,
-} from "./chat-turn.ts";
-import type {
-  LiveTurn,
-  Question,
-  QueuedAs,
-  TurnChat,
-  TurnListed,
-} from "./chat-turn.ts";
+import { proposedTitle, stopReason } from "./chat-turn.ts";
+import type { Question, TurnChat, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
 import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
@@ -171,15 +159,6 @@ export class ChatSession extends DurableObject<Env> {
     },
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
-    settled: () => {
-      // The page reads the transcript.
-    },
-    parked: () => {
-      // The page reads the step (`ChatHost.heldChanged`).
-    },
-    said: () => {
-      // The page shows a memory saved from its message.
-    },
     factsOf: async (ref) =>
       await workspace(this.env, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
@@ -937,8 +916,22 @@ export class ChatSession extends DurableObject<Env> {
     await this.#conversation.ownChat(personId);
     const chat = await this.#conversation.turnChat(personId);
     const started = Promise.withResolvers<boolean>();
-    void this.#takeQuestion(chat, listed, question, started, key);
-    await started.promise;
+    // Its own ID in its turn: the same however often it is sent there, as
+    // the page's key is.
+    const as = { id: key ?? crypto.randomUUID(), key };
+    const queued = await this.#conversation.takeQuestion(
+      chat,
+      as,
+      question,
+      () => {
+        this.ctx.waitUntil(
+          this.#sentTurn(chat, listed, question, started, key)
+        );
+      }
+    );
+    if (!queued) {
+      await started.promise;
+    }
   }
 
   /**
@@ -1036,140 +1029,6 @@ export class ChatSession extends DurableObject<Env> {
         }
       })()
     );
-  }
-
-  /**
-   * Takes the question `send` was asked, and tells `started` once it is
-   * taken, or why it wasn't: queued into the chat's turn while one runs
-   * here (`#queueInto`), or into the one a restart left running in pi
-   * (`#queueIntoLeft`), else asked in a turn of its own (`#sentTurn`), as
-   * it is once the turn it was meant for takes no more. Whether a turn
-   * runs is decided with nothing awaited before the new one claims the
-   * chat, so of two questions at once one starts it and the other queues.
-   */
-  async #takeQuestion(
-    chat: TurnChat,
-    listed: TurnListed,
-    question: Question,
-    started: PromiseWithResolvers<boolean>,
-    /** The page's key for it (`send`): its ID in the turn too, where given. */
-    key: string | undefined
-  ): Promise<void> {
-    // The question's own ID in its turn: the same however often it is sent
-    // there, as the page's key is.
-    const id = key ?? crypto.randomUUID();
-    // Whether pi was asked for a turn a restart left running there: once.
-    let askedLeft = false;
-    try {
-      for (;;) {
-        const { live } = this.#conversation;
-        if (live === undefined && !askedLeft) {
-          askedLeft = true;
-          // oxlint-disable-next-line no-await-in-loop -- once, see above
-          const left = await this.#queueIntoLeft(chat, { id, key }, question);
-          if (left !== undefined) {
-            started.resolve(true);
-            return;
-          }
-          // A turn may have started here meanwhile: looked for again.
-          continue;
-        }
-        if (live === undefined) {
-          this.ctx.waitUntil(
-            this.#sentTurn(chat, listed, question, started, key)
-          );
-          return;
-        }
-        if (
-          // oxlint-disable-next-line no-await-in-loop -- once more only when that turn ended meanwhile
-          await this.#queueInto(
-            chat,
-            { id: live.id, underWay: live.underWay.promise },
-            { id, key },
-            question
-          )
-        ) {
-          started.resolve(true);
-          return;
-        }
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await live.ended.promise;
-      }
-    } catch (error) {
-      started.reject(error);
-    }
-  }
-
-  /**
-   * Queues `question`, a person's question to their chat's agent sent
-   * while its turn `live` runs, into that turn (`ChatHarness.queueQuestion`),
-   * as Claude Code, Codex and T3 Code take a message sent while their
-   * agent works: shown queued until the agent takes it as its current step
-   * ends, then answered in order, in the same turn, by the same model.
-   * Checked as a question of a turn of its own is, for what still holds of
-   * it (its person, the chat's room, its files). pi refuses one sent while
-   * a turn nobody asked for runs, which only reads, so never answers in
-   * the person's own scope. False when the turn takes no more.
-   */
-  async #queueInto(
-    chat: TurnChat,
-    live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
-    /** Its own ID in the turn, and the page's key, which goes with it. */
-    { id, key }: QueuedAs,
-    question: Question
-  ): Promise<boolean> {
-    const parsed = questionSchema.safeParse(question);
-    if (!parsed.success) {
-      throw agentErrors.create("agent.invalid_question");
-    }
-    const { text, files = [], subject, mentions, built } = parsed.data;
-    if (!(await live.underWay)) {
-      return false;
-    }
-    // Being deleted: its erasure is under way, and it takes no more.
-    if (this.#conversation.erasing || this.#conversation.erased()) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    // Its person still a member, checked as a turn's is; the chat with
-    // room as it admits the question (`#admitQuestion`).
-    await mayTakeTurn(this.#env, chat.personId);
-    const carried = await this.#admitQuestion(chat.personId, files);
-    const queued: QueuedQuestion = {
-      id,
-      ...(key === undefined ? {} : { key }),
-      text,
-      files: carried,
-      ...(subject === undefined ? {} : { subject }),
-      ...(mentions === undefined ? {} : { mentions }),
-      ...(built === undefined ? {} : { built }),
-    };
-    return await this.queueQuestion(live.id, queued);
-  }
-
-  /**
-   * Queues `question` into the chat's turn that runs in pi though this
-   * object holds none (`#live`): one a restart left there, which goes on
-   * answering. As `#queueInto` does, the turn under way. That turn's ID;
-   * `undefined` when there is none, or it takes no more: the question is
-   * then asked in a turn of its own, refused while that one settles
-   * (`agent.busy`), as before.
-   */
-  async #queueIntoLeft(
-    chat: TurnChat,
-    as: QueuedAs,
-    question: Question
-  ): Promise<string | undefined> {
-    const turnId = await this.activeTurn();
-    if (turnId === undefined || this.#conversation.live !== undefined) {
-      return undefined;
-    }
-    const queued = await this.#queueInto(
-      chat,
-      { id: turnId, underWay: Promise.resolve(true) },
-      as,
-      question
-    );
-    return queued ? turnId : undefined;
   }
 
   /**

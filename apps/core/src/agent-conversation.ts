@@ -97,7 +97,13 @@ import {
   turnScopeOf,
   turnStopError,
 } from "./chat-turn.ts";
-import type { LiveTurn, Question, TurnChat, TurnListed } from "./chat-turn.ts";
+import type {
+  LiveTurn,
+  Question,
+  QueuedAs,
+  TurnChat,
+  TurnListed,
+} from "./chat-turn.ts";
 import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeLimits, codeRuntime } from "./code-mode.ts";
@@ -276,19 +282,20 @@ export interface TurnOver {
  * What a conversation's object adds around its agent (chat-session.ts):
  * how it is shown and reached. The conversation calls each where the
  * object's own code ran before it was taken out of the object, and in the
- * same order; none may throw unless said.
+ * same order; none may throw unless said. An object leaves out what it has
+ * nothing to do for.
  */
 export interface ConversationSurface {
   /** What its followers are shown changed: they are sent it. */
   changed: () => void;
   /** Its person's list is told where it stands now, after what was told before. */
-  tellList: () => Promise<void>;
+  tellList?: () => Promise<void>;
   /** The transcript kept more, committed (`ChatHost.kept`). */
-  kept: () => void;
+  kept?: () => void;
   /** pi's turn shown as `now`, settled or not, after the conversation kept it (`ChatHost.show`). */
-  settled: () => void;
+  settled?: () => void;
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
-  parked: (step: string) => void;
+  parked?: (step: string) => void;
   /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
@@ -311,25 +318,25 @@ export interface ConversationSurface {
    */
   turnLost: () => Promise<void>;
   /** The turn's messages the transcript just kept (`ChatHost.said`). */
-  said: (messages: readonly Message[]) => void;
+  said?: (messages: readonly Message[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
-  carried: (messageId: number, fileIds: readonly string[]) => void;
+  carried?: (messageId: number, fileIds: readonly string[]) => void;
   /** One of the conversation's pictures whole (`ChatHost.picture`). */
-  picture: ChatHost["picture"];
+  picture?: ChatHost["picture"];
   /**
    * Admits a question of `personId`'s before anything of it is kept: the
    * files it carries, or why not (throws).
    */
-  admitQuestion: (
+  admitQuestion?: (
     personId: string,
     fileIds: readonly string[]
   ) => Promise<{ id: string; type: string }[]>;
   /** A call of the conversation's code its followers are sent next. */
-  toolShown: (event: ChatToolEvent) => void;
+  toolShown?: (event: ChatToolEvent) => void;
   /** Messages `ids` read otherwise now: followers sent them again. */
-  resend: (ids: readonly number[]) => void;
+  resend?: (ids: readonly number[]) => void;
   /** The turn is under way, its asker told, as it starts. */
-  turnStarted: (
+  turnStarted?: (
     text: string,
     listed: TurnListed,
     scope: Omit<AgentScope, "runId">
@@ -467,34 +474,34 @@ export class AgentConversation {
         }
         // The list first: its call is under way before the page is sent
         // what it marks read (`Workspace.markChatRead`).
-        this.#surface.kept();
+        this.#surface.kept?.();
       },
       carried: (messageId, fileIds) => {
-        this.#surface.carried(messageId, fileIds);
+        this.#surface.carried?.(messageId, fileIds);
       },
       picture: async (fileId, maxBytes) =>
-        await this.#surface.picture(fileId, maxBytes),
+        await this.#surface.picture?.(fileId, maxBytes),
       show: (now) => {
         Object.assign(this.shown, now);
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
           this.#ctx.storage.kv.put(runningKey, now.running);
-          void this.#surface.tellList();
+          void this.#surface.tellList?.();
         }
         // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
-          this.#surface.settled();
+          this.#surface.settled?.();
         }
       },
       parked: (step) => {
-        this.#surface.parked(step);
+        this.#surface.parked?.(step);
       },
       heldChanged: () => {
         this.#bump("held");
       },
       said: (said) => {
-        this.#surface.said(said);
+        this.#surface.said?.(said);
       },
       captured: async (capture) => {
         await this.#surface.captured(capture);
@@ -541,6 +548,25 @@ export class AgentConversation {
       workspaceId: workspaceIdSchema.parse(workspaceId),
       chatId: chatIdSchema.parse(chatId),
     };
+  }
+
+  /**
+   * The files question of `personId`'s carries, as its surface admits them
+   * (`admitQuestion`): none in a conversation whose surface takes none,
+   * which refuses any. Either way refused once the chat holds its most.
+   */
+  async #admitted(
+    personId: string,
+    fileIds: readonly string[]
+  ): Promise<{ id: string; type: string }[]> {
+    if (this.#surface.admitQuestion !== undefined) {
+      return await this.#surface.admitQuestion(personId, fileIds);
+    }
+    this.requireRoom();
+    if (fileIds.length > 0) {
+      throw agentErrors.create("agent.file_not_found");
+    }
+    return [];
   }
 
   /**
@@ -1096,7 +1122,7 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const event = this.runs.recordToolCall(runId, call);
     if (event !== undefined) {
-      this.#surface.toolShown(event);
+      this.#surface.toolShown?.(event);
     }
   }
 
@@ -1500,7 +1526,7 @@ export class AgentConversation {
     // Results its followers were shown withheld, readable again: sent again.
     const freed = [...sent].filter((run) => !this.maskedRuns().has(run));
     if (freed.length > 0) {
-      this.#surface.resend(this.transcript.resultsOf(freed));
+      this.#surface.resend?.(this.transcript.resultsOf(freed));
       this.#surface.changed();
     }
     return unchecked;
@@ -1554,7 +1580,7 @@ export class AgentConversation {
       // are sent each result replaced, which a page keeps in place of the
       // one it had (follow-chat.ts `applyUpdate`).
       if (replaced.length > 0) {
-        this.#surface.resend(replaced);
+        this.#surface.resend?.(replaced);
         this.#bump("provenanceVersion");
       }
     }
@@ -2250,6 +2276,121 @@ export class AgentConversation {
   }
 
   /**
+   * Takes `question`, as `as` (its own ID in its turn, and the page's key),
+   * into the conversation's turn: queued into the one that runs here
+   * (`#queueInto`), or into one a restart or a decision left running in
+   * pi with nobody here waiting (`#queueIntoLeft`); else `start`s a turn
+   * of its own, as it does once the turn it was meant for takes no more.
+   * Nothing is awaited between finding no turn and `start`, which must
+   * claim the conversation at once (`turn`), so of two questions at once
+   * one starts it and the other queues. Whether it was queued.
+   */
+  async takeQuestion(
+    chat: TurnChat,
+    as: QueuedAs,
+    question: Question,
+    start: () => void
+  ): Promise<boolean> {
+    // Whether pi was asked for a turn left running there: once.
+    let askedLeft = false;
+    for (;;) {
+      const { live } = this;
+      if (live === undefined && !askedLeft) {
+        askedLeft = true;
+        // oxlint-disable-next-line no-await-in-loop -- once, see above
+        if ((await this.#queueIntoLeft(chat, as, question)) !== undefined) {
+          return true;
+        }
+        // A turn may have started here meanwhile: looked for again.
+        continue;
+      }
+      if (live === undefined) {
+        start();
+        return false;
+      }
+      if (
+        // oxlint-disable-next-line no-await-in-loop -- once more only when that turn ended meanwhile
+        await this.#queueInto(
+          chat,
+          { id: live.id, underWay: live.underWay.promise },
+          as,
+          question
+        )
+      ) {
+        return true;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await live.ended.promise;
+    }
+  }
+
+  /**
+   * Queues `question`, its person's sent while turn `live` runs, into that
+   * turn (`ChatHarness.queueQuestion`), as Claude Code, Codex and T3 Code
+   * take a message sent while their agent works: shown queued until the
+   * agent takes it as its current step ends, then answered in order, in
+   * the same turn, by the same model; one sent while its step waits on its
+   * person declines what waits. Checked as a question of a turn of its own
+   * is, for what still holds of it (its person, the chat's room, its
+   * files). pi refuses one sent while a turn nobody asked for runs, which
+   * only reads, so never answers in the person's own scope. False when the
+   * turn takes no more.
+   */
+  async #queueInto(
+    chat: TurnChat,
+    live: Pick<LiveTurn, "id"> & { underWay: Promise<boolean> },
+    { id, key }: QueuedAs,
+    question: Question
+  ): Promise<boolean> {
+    const parsed = questionSchema.safeParse(question);
+    if (!parsed.success) {
+      throw agentErrors.create("agent.invalid_question");
+    }
+    const { text, files = [], subject, mentions, built } = parsed.data;
+    if (!(await live.underWay)) {
+      return false;
+    }
+    // Being deleted: its erasure is under way, and it takes no more.
+    if (this.erasing || this.erased()) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    await mayTakeTurn(this.#env, chat.personId);
+    const carried = await this.#admitted(chat.personId, files);
+    return await this.queueQuestion(live.id, {
+      id,
+      ...(key === undefined ? {} : { key }),
+      text,
+      files: carried,
+      ...(subject === undefined ? {} : { subject }),
+      ...(mentions === undefined ? {} : { mentions }),
+      ...(built === undefined ? {} : { built }),
+    });
+  }
+
+  /**
+   * Queues `question` into the turn that runs in pi though this object
+   * holds none (`live`), as `#queueInto` does. That turn's ID; `undefined`
+   * when there is none, or it takes no more.
+   */
+  async #queueIntoLeft(
+    chat: TurnChat,
+    as: QueuedAs,
+    question: Question
+  ): Promise<string | undefined> {
+    const turnId = await this.activeTurn();
+    if (turnId === undefined || this.live !== undefined) {
+      return undefined;
+    }
+    const queued = await this.#queueInto(
+      chat,
+      { id: turnId, underWay: Promise.resolve(true) },
+      as,
+      question
+    );
+    return queued ? turnId : undefined;
+  }
+
+  /**
    * Queues `question` into the chat's turn `turnId`, which runs
    * (`ChatHarness.queueQuestion`): false when that turn takes no more.
    */
@@ -2412,10 +2553,7 @@ export class AgentConversation {
       // Before anything is kept: a chat that holds all it may, or a file
       // the question names that the chat hasn't or another question
       // carried, refuses it.
-      const files = await this.#surface.admitQuestion(
-        personId,
-        parsed.data.files ?? []
-      );
+      const files = await this.#admitted(personId, parsed.data.files ?? []);
       // Its person's own skills steer only a turn in their own chat
       // (`AgentScope.ownChat`): never a thread others share.
       const scope = turnScopeOf(chat);
@@ -2461,9 +2599,9 @@ export class AgentConversation {
       // started.
       live.started = true;
       live.underWay.resolve(true);
-      await this.#surface.tellList();
+      await this.#surface.tellList?.();
       started?.();
-      this.#surface.turnStarted(parsed.data.text, listed, scope);
+      this.#surface.turnStarted?.(parsed.data.text, listed, scope);
       const end = await this.run({
         turnId: live.id,
         sentAt,
@@ -2533,7 +2671,7 @@ export class AgentConversation {
     live.ended.resolve();
     this.live = undefined;
     if (live.started) {
-      await this.#surface.tellList();
+      await this.#surface.tellList?.();
     }
   }
 
@@ -2563,7 +2701,7 @@ export class AgentConversation {
     );
     const underWay = this.live !== undefined || works;
     if (!underWay) {
-      void this.#surface.tellList();
+      void this.#surface.tellList?.();
     }
     return underWay;
   }
