@@ -1,24 +1,12 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  actorOf,
-  auditEventSchema,
-  createAuditEvent,
-} from "@grasp-os/shared/audit";
+import { auditEventSchema, createAuditEvent } from "@grasp-os/shared/audit";
 import type {
   AuditActor,
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
-import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import {
-  chatChannelSchema,
-  chatPlanKinds,
-  chatPlatformName,
-  chatPlatformSchema,
-} from "@grasp-os/shared/chat";
+import { chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
-  ChatChannel,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -35,10 +23,8 @@ import {
 } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelErrors } from "@grasp-os/shared/models";
 import {
   bindingNameSchema,
-  permissionErrors,
 } from "@grasp-os/shared/permissions";
 import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
@@ -61,17 +47,14 @@ import { z } from "zod";
 import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { chatTurnSource, eraseChat } from "./brain-next-origins.ts";
-import { audienceMaxMembers, keepAudience } from "./chat-audiences.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import type { ChatList } from "./chat-list-watch.ts";
-import type { ChannelReply } from "./chat-replies.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import {
   chatListedSchema,
   turnToldSchema,
@@ -79,7 +62,7 @@ import {
 } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
 import { answersAlone } from "./chat-turn.ts";
-import type { Answer, Question, TurnAsker, TurnListed } from "./chat-turn.ts";
+import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
@@ -93,7 +76,6 @@ import {
 import { callObject, chatSession } from "./durable-objects.ts";
 import { dropHeldStarts } from "./held-starts.ts";
 import { brainMemorySchema } from "./history-access.ts";
-import { modelSettings } from "./models.ts";
 import {
   acceptPersonSocket,
   endListFollows,
@@ -106,7 +88,6 @@ import {
   personOfWorkspace,
 } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
-import { retireUnseen } from "./unseen-memories.ts";
 
 export type Chat = typeof chats.$inferSelect;
 
@@ -127,40 +108,6 @@ const newChatIdSchema = z
     /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u
   )
   .pipe(chatIdSchema);
-
-/**
- * A chat others share on a chat platform, as its door names it: the Chat
- * SDK's thread, whether it is a group chat or a channel, and who is in it
- * now (`Audience` in chat-audiences.ts).
- */
-const sharedChatSchema = z.strictObject({
-  thread: z.string().min(1).max(2048),
-  kind: z.enum(["group", "channel"]),
-  audience: z.strictObject({
-    members: z
-      .array(z.string().min(1).max(256))
-      .max(audienceMaxMembers + 1)
-      .readonly(),
-    outsiders: z.boolean(),
-  }),
-});
-export type SharedChat = z.infer<typeof sharedChatSchema>;
-
-/**
- * Where a question came in on a chat platform, as its door names it: a
- * direct message, which the platform's own data proves is the person and
- * the bot alone, or a chat others share. Always said, never assumed: a
- * question without one is refused.
- */
-const chatPlaceSchema = z.union([
-  z.strictObject({ kind: z.literal("direct") }),
-  sharedChatSchema,
-]);
-export type ChatPlace = z.infer<typeof chatPlaceSchema>;
-
-/** The title of a chat others share on `platform`. */
-const sharedTitle = (platform: string, kind: SharedChat["kind"]): string =>
-  `${chatPlatformName(platform)} ${kind === "group" ? "group chat" : "channel"}`;
 
 /**
  * What "Make something" started `chat` to make, as kept with it; null for
@@ -293,6 +240,8 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
  * read a person's surface makes has it in its own statement, so a hidden
  * chat takes no slot and leaves no trace.
  */
+// RELEASE WINDOW (contract: drop the `via` condition, with `chats.via`):
+// the hidden chats the release before kept for chat app conversations.
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), eq(chats.via, "web"), notDeleting);
 
@@ -312,12 +261,6 @@ export class Workspace extends DurableObject<Env> {
    * Only in memory: a restart ends the calls.
    */
   readonly #taking = new Map<ChatId, number>();
-  /**
-   * The memories each chat app's ask here (`askThrough`) was handed while
-   * it waits on its turn, by the turn's ID (`memorySaved`). In memory: a
-   * restart ends the asks.
-   */
-  readonly #remembering = new Map<string, ChatSavedMemory[]>();
   /** The questions sent with a key whose turn is still starting, by key (`send`). */
   readonly #starting = new Map<
     string,
@@ -503,10 +446,10 @@ export class Workspace extends DurableObject<Env> {
    * from the start, audited so, when the run's App is. All in the same
    * transaction: no turn can read the report before the chat carries it.
    *
-   * Made through a chat platform (`via`, its adapter's name), it is that
-   * platform's chat for good, and its agent's audit events name it; Grasp's
-   * own app (`web`) otherwise. Started by "Make something" (`make`), it
-   * keeps what it came to make, and the project Build it makes it in.
+   * Started by "Make something" (`make`), it keeps what it came to make,
+   * and the project Build it makes it in. A conversation in a chat app is
+   * no chat (channel-conversation.ts), so every chat here came through
+   * Grasp's own app.
    *
    * Its ID is taken once in this object: a random one, or the one the
    * person's page named (`named`, with the start's key, `startChat`),
@@ -517,16 +460,12 @@ export class Workspace extends DurableObject<Env> {
    * chat with the same ID is another chat.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
-   * runs in between: two messages of a chat app's conversation at once
-   * make one chat (`askThrough`), and two starts of one chat at once make
-   * it once.
+   * runs in between: two starts of one chat at once make it once.
    */
   createChat(
     title: string,
     personId: string,
     by?: AuditActor,
-    via: ChatChannel = "web",
-    thread?: string,
     make?: ChatMake,
     named?: { id: ChatId; key: string }
   ): Chat {
@@ -536,7 +475,6 @@ export class Workspace extends DurableObject<Env> {
     if (this.ctx.id.name !== personalWorkspaceId(personId)) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    const channel = chatChannelSchema.parse(via);
     const id = named?.id ?? chatIdSchema.parse(crypto.randomUUID());
     const repeated =
       named === undefined
@@ -562,9 +500,7 @@ export class Workspace extends DurableObject<Env> {
       if (taken !== undefined) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      if (channel === "web") {
-        this.requireRoomForChat(personId);
-      }
+      this.requireRoomForChat(personId);
       if (by !== undefined) {
         this.#outboxed(by, "chat.created", id, {});
       }
@@ -577,8 +513,10 @@ export class Workspace extends DurableObject<Env> {
           createdAt: now,
           lastAt: now,
           personId,
-          via: channel,
-          thread: thread ?? null,
+          // RELEASE WINDOW (contract: drop `chats.via` and `chats.thread`):
+          // the release before reads them.
+          via: "web",
+          thread: null,
           makeKind: make?.kind ?? null,
           makeProject: make?.project ?? null,
           // Nothing seen yet: every answer is news until its person looks.
@@ -620,15 +558,10 @@ export class Workspace extends DurableObject<Env> {
     if (!named.success) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    this.createChat(
-      start.title,
-      personId,
-      start.by,
-      "web",
-      undefined,
-      start.make,
-      { id: named.data, key: start.key }
-    );
+    this.createChat(start.title, personId, start.by, start.make, {
+      id: named.data,
+      key: start.key,
+    });
   }
 
   /**
@@ -913,182 +846,6 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Asks `text` in `personId`'s own chat on chat platform `via`, and waits
-   * for the answer, telling `onText`, if given, the answer's text so far as
-   * the model writes it, at most every `textEveryMs` (chat-turn.ts): the
-   * chat is the person's one chat there, found by its channel, or made on
-   * their first message, audited as theirs. Asked with the deployment's
-   * default model, the first it allows, as Grasp's own app starts with.
-   * Like `ask`, it takes its caller's word for who asks: only the door of a
-   * chat platform calls it, once the platform's verified sender id named
-   * the person (channels/door.ts).
-   *
-   * The door says where it was asked (`place`). In a direct message it is
-   * that one chat, theirs alone (`answersAlone`). Asked where others read
-   * the answer (a group chat, a channel), it is the person's one chat for
-   * that thread instead, and who is in it is kept first: its agent reads
-   * only what all of them may.
-   */
-  async askThrough(
-    personId: string,
-    via: string,
-    text: string,
-    onText: ((text: string) => unknown) | undefined,
-    place: ChatPlace,
-    /**
-     * Where to post what the turn ends in, should its code step wait on
-     * the person's decision (`ChatSession.ask`): their conversation there.
-     */
-    replyTo?: ChannelReply
-  ): Promise<{
-    chatId: ChatId;
-    answer: Answer;
-    calls: ToolCall[];
-    remembered: ChatSavedMemory[];
-  }> {
-    const platform = chatPlatformSchema.parse(via);
-    const parsedPlace = permissionErrors.parse(
-      "permission.context_invalid",
-      chatPlaceSchema,
-      place
-    );
-    const where = parsedPlace.kind === "direct" ? undefined : parsedPlace;
-    const [found] = this.#db
-      .select()
-      .from(chats)
-      .where(
-        and(
-          eq(chats.personId, personId),
-          eq(chats.via, platform),
-          // A conversation being deleted is gone: the next message there
-          // starts one anew.
-          notDeleting,
-          where === undefined
-            ? isNull(chats.thread)
-            : eq(chats.thread, where.thread)
-        )
-      )
-      .orderBy(desc(chats.createdAt))
-      .limit(1)
-      .all();
-    const chat =
-      found ??
-      this.createChat(
-        where === undefined
-          ? chatPlatformName(platform)
-          : sharedTitle(platform, where.kind),
-        personId,
-        actorOf({ userId: personId, staff: false }, platform),
-        platform,
-        where?.thread
-      );
-    const {
-      models: [model],
-    } = await modelSettings(this.env);
-    if (model === undefined) {
-      throw modelErrors.create("model.no_provider");
-    }
-    if (where !== undefined) {
-      await keepAudience(
-        this.env,
-        this.#refOf(chat.id),
-        personId,
-        where.audience
-      );
-    }
-    // The turn is the chat's own object's, which hands this asker each
-    // memory its agent saved as it is kept (`memorySaved`), while it waits
-    // here on the turn: one that comes once it no longer does (this object
-    // restarted, its call broken) that object retires, as nobody here
-    // will post it.
-    const turnId = crypto.randomUUID();
-    const remembered: ChatSavedMemory[] = [];
-    this.#remembering.set(turnId, remembered);
-    try {
-      const { answer, calls } = await this.#handedOver(
-        chat,
-        { text, model },
-        {
-          remembers: true,
-          ...(onText === undefined ? {} : { onText }),
-          ...(replyTo === undefined ? {} : { replyTo }),
-        },
-        turnId
-      );
-      return { chatId: chat.id, answer, calls, remembered };
-    } catch (error) {
-      this.#remembering.delete(turnId);
-      // What the turn saved before it threw reaches no notice: retired.
-      await retireUnseen(
-        this.env,
-        personId,
-        "turn_threw",
-        remembered.map(({ memory }) => memory)
-      );
-      throw error;
-    } finally {
-      this.#remembering.delete(turnId);
-    }
-  }
-
-  /**
-   * Takes `saved`, a memory the agent of turn `turnId` saved, for the ask
-   * here that waits on that turn (`askThrough`), which posts its notice:
-   * whether one does. A turn's own object tells it (chat-session.ts
-   * `#saved`), and retires the memory when none does.
-   */
-  memorySaved(turnId: string, saved: unknown): boolean {
-    const remembered = this.#remembering.get(turnId);
-    if (remembered === undefined) {
-      return false;
-    }
-    remembered.push(chatSavedMemorySchema.parse(saved));
-    return true;
-  }
-
-  /**
-   * Asks the chat's agent a question and waits for its answer, in the
-   * chat's own object (`ChatSession.ask`): the agent loop runs there, its
-   * code runs in isolates of its own, and every model request goes
-   * through the model gateway, and its rules, as the chat's agent acting
-   * for the chat's person. One turn at a time per chat. It takes its
-   * caller's word for who asks: a person's questions come through `send`,
-   * which checks the chat is theirs.
-   */
-  async ask(chatId: unknown, question: Question): Promise<Answer> {
-    const { answer } = await this.#handedOver(this.#chat(chatId), question, {});
-    return answer;
-  }
-
-  /**
-   * Hands `chat`'s turn to its own object (`ChatSession.ask`) and waits
-   * for its answer and the calls its code made, refused for a chat being
-   * deleted. Asked again by its turn's ID when the call broke on its way,
-   * a restart of that object included: the turn goes on there, and is
-   * waited for, never asked twice. Taken meanwhile (`#taking`).
-   */
-  async #handedOver(
-    chat: Chat,
-    question: Question,
-    asker: TurnAsker & { replyTo?: ChannelReply },
-    turnId: string = crypto.randomUUID()
-  ): Promise<{ answer: Answer; calls: ToolCall[] }> {
-    this.#requireUndeleted(chat.id);
-    return await this.#whileTaken(
-      chat.id,
-      async () =>
-        await this.#toSession(
-          chat.id,
-          async (session) =>
-            await session.ask(chat.personId, listedOf(chat), question, {
-              ...asker,
-              turnId,
-            })
-        )
-    );
-  }
-
-  /**
    * Runs `handing`, a question of chat `chatId` handed to its own object,
    * with the chat taken (`#taking`) until it settles.
    */
@@ -1103,13 +860,6 @@ export class Workspace extends DurableObject<Env> {
       } else {
         this.#taking.set(chatId, left);
       }
-    }
-  }
-
-  /** Being deleted: its writes are being rejected, and it takes no more. */
-  #requireUndeleted(chatId: ChatId): void {
-    if (this.#isDeleting(chatId)) {
-      throw agentErrors.create("agent.chat_not_found");
     }
   }
 
@@ -1743,8 +1493,11 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /**
-   * Deletes every conversation `personId` had with an agent in a chat app
-   * (Teams, Slack), which Grasp never shows them as a chat
+   * RELEASE WINDOW (contract: delete, with `chats.via`). Deletes the hidden
+   * chats the release before kept for `personId`'s conversations in a chat
+   * app (Teams, Slack); this release keeps none here
+   * (channel-threads.ts `forgetChatApps`, which asks this first). Nothing,
+   * and no event, when there are none. Grasp never shows them as a chat
    * (`shownInGrasp`), each as `deleteChat` deletes a chat: what their
    * Brain kept of it, the writes held in it, the connections granted in
    * it, the transcript its agent replays, its rows. Their next message
@@ -1777,6 +1530,9 @@ export class Workspace extends DurableObject<Env> {
       await this.#healRunning(marked);
     }
     const conversations = ofChatApps();
+    if (conversations.length === 0) {
+      return 0;
+    }
     if (conversations.some(({ id }) => this.#isDeleting(id))) {
       throw agentErrors.create("agent.delete_under_way");
     }

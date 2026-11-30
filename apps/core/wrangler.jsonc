@@ -140,6 +140,10 @@
       // One object per chat: its agent's turns on pi-durable, and its
       // transcript as the model reads it (src/chat-session.ts).
       { "name": "CHAT_SESSIONS", "class_name": "ChatSession" },
+      // One object per person and chat app thread: the platform's
+      // assistant answering them there, never a chat in Grasp
+      // (src/channel-conversation.ts).
+      { "name": "CHANNEL_CONVERSATIONS", "class_name": "ChannelConversation" },
       // The Brain's one store (@grasp-os/brain-next), reached only through
       // its contract (src/brain-next.ts).
       { "name": "BRAIN_STORE", "class_name": "BrainStore" },
@@ -166,6 +170,7 @@
     { "tag": "v13", "new_sqlite_classes": ["Embedder"] },
     { "tag": "v14", "new_sqlite_classes": ["AppPreview"] },
     { "tag": "v15", "new_sqlite_classes": ["DraftWatch"] },
+    { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

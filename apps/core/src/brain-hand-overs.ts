@@ -63,6 +63,13 @@ export const handOverProducers = {
     actions: ["chat.turn_noted"],
     target: "chat_turn",
   },
+  // A turn of a person's direct message with the platform's assistant in
+  // a chat app, answered (channel-conversation.ts `#captured`), as `chat`
+  // is for their chats in Grasp.
+  channel: {
+    actions: ["chat.channel_turn_noted"],
+    target: "channel_turn",
+  },
   // A team's claim, as the onboarding decides it stands (onboarding/store.ts
   // `#noteClaimSource`, drained from its own outbox). A person's interview
   // is never noted here: its audit events would reach the company.

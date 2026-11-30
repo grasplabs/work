@@ -95,7 +95,6 @@ import { chatRefOf } from "./chat-ref.ts";
 import type { ChatSession } from "./chat-session.ts";
 import type { ChatTranscript } from "./chat-transcript.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
-import { callObject, workspace } from "./durable-objects.ts";
 import {
   carryOutDecided,
   declinedBy,
@@ -193,6 +192,17 @@ export interface ChatHost {
    * before it waits is kept.
    */
   parked: (step: string) => void;
+  /**
+   * A settled turn's capture for the Brain, with when the transcript kept
+   * its answer: delivered at least once, so a retried call or a retire
+   * that failed delivers it again. Throws to be delivered again.
+   */
+  captured: (
+    capture: TurnCapture & {
+      /** When the chat's own object kept the answer, in ms. */
+      answeredAt: number;
+    }
+  ) => Promise<void>;
   /**
    * How the turn's waiting step stands changed (`ChatHarness.heldStep`):
    * the chat's followers read it again (`ChatUpdate.held`).
@@ -2708,11 +2718,6 @@ export class ChatHarness {
     return page.items[0];
   }
 
-  /** The chat's Workspace. */
-  #workspace(scope: TurnRequest["scope"]) {
-    return workspace(this.#env, scope.workspaceId);
-  }
-
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */
   async #guard(scope: TurnRequest["scope"]) {
     return await this.#host.own.turnGuard(scope.personId);
@@ -3137,7 +3142,7 @@ export class ChatHarness {
     if (before === undefined || request === undefined) {
       return;
     }
-    const { scope, turnId } = request;
+    const { turnId } = request;
     // What holds of the turn is decided before the copy: a turn settled
     // already, or one nothing waits on whose runs are over, has every
     // entry committed, so the copy below holds its answer before the
@@ -3187,7 +3192,7 @@ export class ChatHarness {
     }
     for (const key of owed) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
-      await this.#deliver(scope, key);
+      await this.#deliver(key);
     }
     // After the copy, so what it said before it waits is kept first.
     this.#showParked();
@@ -3280,7 +3285,7 @@ export class ChatHarness {
    * it again. The Workspace notes it once whatever: one event, by an ID
    * the turn's source gives it (`Workspace.captureTurn`).
    */
-  async #deliver(scope: TurnRequest["scope"], key: string): Promise<void> {
+  async #deliver(key: string): Promise<void> {
     const owed = await this.#harness.snapshot(CaptureDoc, key, context);
     if (owed === undefined) {
       return;
@@ -3290,11 +3295,9 @@ export class ChatHarness {
         ? undefined
         : this.#host.transcript.answeredAt(owed.answerId);
     if (answeredAt !== undefined) {
-      await callObject(async () => {
-        await this.#workspace(scope).captureTurn(scope.chatId, {
-          ...owed,
-          answeredAt: answeredAt.getTime(),
-        });
+      await this.#host.captured({
+        ...owed,
+        answeredAt: answeredAt.getTime(),
       });
     }
     await this.#conversation.commit(async (tx) => {

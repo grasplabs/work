@@ -408,6 +408,7 @@ const kindsWithoutColon = <const K extends string>(
 const producerKinds = kindsWithoutColon([
   "upload",
   "chat",
+  "channel",
   "run",
   "capture",
   "interview",
@@ -427,7 +428,7 @@ const producerKinds = kindsWithoutColon([
  * own. Recall still finds them, each naming its chat or its connection.
  */
 const listedKinds = producerKinds.filter(
-  (kind) => kind !== "chat" && kind !== "connected"
+  (kind) => kind !== "chat" && kind !== "channel" && kind !== "connected"
 );
 
 /** Who adds a source: one of `producerKinds`. */

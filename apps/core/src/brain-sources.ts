@@ -1,4 +1,5 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
 import { and, eq, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
 } from "./brain-hand-overs.ts";
 import type { HandOverProducer, TakenHandOver } from "./brain-hand-overs.ts";
 import {
+  channelSource,
   chatSource,
   chatsOf,
   chatTurnOf,
@@ -37,7 +39,7 @@ import {
   runSourceInUse,
 } from "./brain-run-sources.ts";
 import { brainHandOvers, workflowStartReceipts } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
+import { channelConversation, workspace } from "./durable-objects.ts";
 import { opinionSource } from "./onboarding/company-opinions.ts";
 import {
   claimOf,
@@ -50,7 +52,10 @@ import {
   rosterSource,
 } from "./onboarding/new-brain.ts";
 import { claimSource } from "./onboarding/team-claims.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import {
+  channelWorkspaceId,
+  personalWorkspaceId,
+} from "./personal-workspace.ts";
 import { proposeAfterRun } from "./skill-proposals.ts";
 import { resultOf, runOf } from "./workflows/resource-runs.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
@@ -242,6 +247,40 @@ const chatTurnOfId = async (env: Env, id: string): Promise<Handed> => {
 };
 
 /**
+ * Turn `id` of a person's direct message with the platform's assistant
+ * in a chat app, as its conversation holds it now (channel-conversation.ts).
+ */
+const channelTurnOfId = async (env: Env, id: string): Promise<Handed> => {
+  const turn = chatTurnOf(id);
+  if (turn === undefined) {
+    return { kind: "gone", skipped: "deleted" };
+  }
+  const { personId, chatId, answerId } = turn;
+  const readers = { kind: "owner", personId } as const;
+  if (await erasureBegun(env, personId)) {
+    return { kind: "erased", readers };
+  }
+  if ((await memberRole(env.DB, personId)) === undefined) {
+    return { kind: "gone", skipped: "not_a_member" };
+  }
+  const said = await channelConversation(env, {
+    workspaceId: channelWorkspaceId(personId),
+    chatId: chatIdSchema.parse(chatId),
+  }).turnForBrain(personId, answerId);
+  if (said.kind === "skipped") {
+    return { kind: "gone", skipped: said.reason };
+  }
+  return {
+    kind: "source",
+    change: "answer",
+    text: said.question,
+    whenTooLarge: "A question asked in a chat app, too large to keep.",
+    readers,
+    group: channelSource(personId, chatId),
+  };
+};
+
+/**
  * Every producer (brain-hand-overs.ts `handOverProducers`): its source
  * for an id it noted (brain-next-origins.ts), how that source is read as
  * its records hold it now, and what the ids of its sources that name a
@@ -262,6 +301,11 @@ const producers: Record<
     // The id as noted: its parts are read back when it is handed over.
     source: (id) => ({ producer: "chat", id }),
     read: chatTurnOfId,
+    ofPerson: chatsOf,
+  },
+  channel: {
+    source: (id) => ({ producer: "channel", id }),
+    read: channelTurnOfId,
     ofPerson: chatsOf,
   },
   // A team claim's id is minted by the onboarding and names nobody. A

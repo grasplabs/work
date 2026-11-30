@@ -268,6 +268,7 @@ const keyOf = ({ producer, id }: BrainSourceRef): string => `${producer}:${id}`;
 const producerKind: Record<BrainSourceProducer, SourceKind> = {
   upload: "file",
   chat: "message",
+  channel: "message",
   run: "workflow",
   capture: "record",
   interview: "meeting",
@@ -380,6 +381,7 @@ const useProducerLabel = () => {
     ({
       upload: t({ message: "Upload", context: "a source of the Brain" }),
       chat: t({ message: "Chat", context: "a source of the Brain" }),
+      channel: t({ message: "Chat app", context: "a source of the Brain" }),
       run: t({ message: "Workflow run", context: "a source of the Brain" }),
       capture: t({
         message: "Fetched from a connection",

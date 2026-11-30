@@ -1,8 +1,11 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
 import type { AppId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Subject } from "@grasp-os/shared/subject";
+
+import { isChannelWorkspace } from "./personal-workspace.ts";
 
 /**
  * Durable Objects keep their data in the EU. workerd doesn't implement
@@ -151,14 +154,27 @@ const ownChatOf = (env: object, name: string): ChatSessionStub | undefined => {
 };
 
 /**
+ * Refuses a chat app conversation's workspace (`channel:<person>`) where
+ * a person's Workspace or a chat in Grasp is meant: never an object made
+ * for it, as no such chat.
+ */
+const requireNoChannel = (workspaceId: string): void => {
+  if (isChannelWorkspace(workspaceId)) {
+    throw agentErrors.create("agent.chat_not_found");
+  }
+};
+
+/**
  * A chat's own object (chat-session.ts): its agent's turns, named by the
  * chat's ref (`chatKeyOf`), never its ID alone. Within that object's own
- * work (`withOwnChat`), the object itself.
+ * work (`withOwnChat`), the object itself. A chat app conversation's ref
+ * is refused (`conversation`).
  */
 export const chatSession = (
   env: Pick<Env, "CHAT_SESSIONS" | "DURABLE_OBJECT_JURISDICTION">,
   chat: ChatRef
 ): ChatSessionStub => {
+  requireNoChannel(chat.workspaceId);
   const name = chatKeyOf(chat);
   return (
     ownChatOf(env, name) ??
@@ -166,11 +182,43 @@ export const chatSession = (
   );
 };
 
-/** A workspace's object (workspace.ts): its chats and their agent. */
+/**
+ * A person's conversation in a chat app thread (channel-conversation.ts),
+ * named by its ref under `channel:<person>` (channel-threads.ts).
+ */
+export const channelConversation = (
+  env: Pick<Env, "CHANNEL_CONVERSATIONS" | "DURABLE_OBJECT_JURISDICTION">,
+  ref: ChatRef
+) => inJurisdiction(env, env.CHANNEL_CONVERSATIONS).getByName(chatKeyOf(ref));
+
+/**
+ * The object of conversation `ref`, whichever kind it is: a chat in Grasp
+ * (`chatSession`), or a chat app conversation, which its ref's workspace
+ * marks (`channel:`), with no lookup. What reaches a conversation's agent
+ * by its ref goes through here: its tool stubs, decisions made outside it.
+ */
+export const conversation = (
+  env: Pick<
+    Env,
+    "CHAT_SESSIONS" | "CHANNEL_CONVERSATIONS" | "DURABLE_OBJECT_JURISDICTION"
+  >,
+  ref: ChatRef
+) =>
+  isChannelWorkspace(ref.workspaceId)
+    ? channelConversation(env, ref)
+    : chatSession(env, ref);
+
+/**
+ * A workspace's object (workspace.ts): its chats and their agent. Never a
+ * chat app conversation's workspace, which no Workspace object is.
+ */
 export const workspace = (
   env: Pick<Env, "WORKSPACES" | "DURABLE_OBJECT_JURISDICTION">,
   id: WorkspaceId
-) => inJurisdiction(env, env.WORKSPACES).getByName(id);
+) => {
+  requireNoChannel(id);
+  return inJurisdiction(env, env.WORKSPACES).getByName(id);
+};
 
 /** How many times a call to an object is made, should a restart break it. */
 const callAttempts = 3;

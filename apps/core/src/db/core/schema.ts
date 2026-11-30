@@ -414,6 +414,36 @@ export const channelLinks = sqliteTable(
 );
 
 /**
+ * Each person's conversation with the platform's assistant in a chat app
+ * thread (channel-conversation.ts): the object that holds it, by its chat
+ * ID under `channel:<person>`, found by who wrote and where. A direct
+ * message is one thread, and so is each group chat or channel thread; two
+ * people in one thread each have their own, as nothing is keyed by the
+ * thread alone. Kept until the person forgets their chat app
+ * conversations or is erased; the next message after that starts anew.
+ */
+export const channelThreads = sqliteTable(
+  "channel_threads",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    platform: text().notNull(),
+    /** The Chat SDK's thread ID: where the platform takes the answers. */
+    threadId: text("thread_id").notNull(),
+    /** Its object's chat ID, under `channel:<user_id>`. */
+    chatId: text("chat_id").$type<ChatId>().notNull(),
+    /** Whether the platform named it the person's direct message with the bot. */
+    direct: integer({ mode: "boolean" }).notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.platform, table.threadId] }),
+    uniqueIndex("channel_threads_chat_idx").on(table.userId, table.chatId),
+  ]
+);
+
+/**
  * The chat conversations people write to the agent in, each the person's
  * own private chat with the client's bot on its platform (`channels/door.ts`),
  * so a later message, or the agent's answer, finds it again. `threadId` is

@@ -17,7 +17,12 @@ import { z } from "zod";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import { personOf } from "./connections.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
-import { callObject, workspace } from "./durable-objects.ts";
+import {
+  callObject,
+  channelConversation,
+  workspace,
+} from "./durable-objects.ts";
+import { isChannelWorkspace } from "./personal-workspace.ts";
 import { mustConfirmForOthers } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -61,6 +66,16 @@ const tellChat = async (
     // Again should the object reset under the call (`callObject`): told
     // twice, the step reads the same decision once (`Workspace.heldDecided`).
     await callObject(async () => {
+      // A chat app's conversation, straight to its object, which checks
+      // it is the person's (channel-conversation.ts).
+      if (isChannelWorkspace(workspaceId)) {
+        await channelConversation(env, { workspaceId, chatId }).heldDecided(
+          userId,
+          held.id,
+          outcome === "expired"
+        );
+        return;
+      }
       await workspace(env, workspaceId).heldDecided(
         chatId,
         userId,

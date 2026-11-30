@@ -140,6 +140,47 @@ export const eraseChat = async (
 };
 
 /**
+ * The group of `personId`'s chat app conversation `chatId`
+ * (channel-conversation.ts): what each turn of their direct message is
+ * added in, and what forgetting the conversation erases. Throws for an id
+ * holding "/", as `chatSource` does.
+ */
+export const channelSource = (personId: string, chatId: string): SourceRef => {
+  if (!(isKeyPart(personId) && isKeyPart(chatId))) {
+    throw new Error("A conversation's key is made of ids without /");
+  }
+  return { producer: "channel", id: `${personId}/${chatId}` };
+};
+
+/** The source of a turn of `personId`'s chat app conversation `chatId`, ended by answer `answerId`. */
+export const channelTurnSource = (
+  personId: string,
+  chatId: string,
+  answerId: number
+): SourceRef => ({
+  producer: "channel",
+  id: `${channelSource(personId, chatId).id}/${answerId}`,
+});
+
+/**
+ * Erases every turn of `personId`'s chat app conversation `chatId` from
+ * their own store, and closes it there, as `eraseChat` does a chat's.
+ * Safe to repeat.
+ */
+export const eraseChannel = async (
+  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
+  personId: string,
+  chatId: string
+): Promise<void> => {
+  await eraseSource(env, {
+    source: channelSource(personId, chatId),
+    readers: { kind: "owner", personId },
+    reason: "deleted",
+    asGroup: true,
+  });
+};
+
+/**
  * The group every capture through the connection `connectionId` is added
  * in, in its person's own store (connection-capture.ts), and what
  * disconnecting the connection erases (`eraseCaptures`). Throws for an id

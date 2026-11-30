@@ -86,9 +86,13 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.channel_accounts": { erased: "channels" },
   "core.channel_links": { erased: "channels" },
   "core.channel_conversations": { erased: "channels" },
+  // Which object holds each of their chat app conversations
+  // (channel-threads.ts): each object is erased first, then the rows.
+  "core.channel_threads": { erased: "channels" },
   "core.chat_workflow_offers": { erased: "channels" },
   // A shared chat's audience is the company's, but the rows of the chats
-  // in their own workspace go with it.
+  // in their own workspace go with it, and those of their chat app
+  // conversations with the channels area.
   "core.chat_audiences": { erased: "workspace" },
   "core.invitations": { erased: "channels" },
   "core.teams": { none: "member_count is a count" },
@@ -437,7 +441,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // pi-durable keeps it in tables of its own (`pi_`, no schema of ours),
   // and the chat's own tables (`chat.`, db/chat/schema.ts), whose files'
   // bytes are under the chat's prefix in `FILES`. The workspace area
-  // erases every one of its chats' (`erasePerson`).
+  // erases every one of its chats' (`erasePerson`). Each chat app
+  // conversation's `ChannelConversation` object (channel-conversation.ts)
+  // keeps the same tables, and the channels area erases every one of
+  // theirs (`eraseFor`).
   "chat.files": { erased: "workspace" },
   "chat.messages": { erased: "workspace" },
   "chat.held_app_calls": { erased: "workspace" },
@@ -787,6 +794,7 @@ export const reviewedPersonColumns: Readonly<
   "core.business_stores": ["closing_owner", "owner_id"],
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.channel_conversations": ["user_id"],
+  "core.channel_threads": ["user_id"],
   "core.channel_links": ["platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
   "core.chat_workflow_offers": ["user_id"],

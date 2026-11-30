@@ -1,9 +1,7 @@
-import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { isChatPictureType, seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatChannel,
   ChatFile,
   ChatMessage,
   ChatPictureType,
@@ -19,12 +17,10 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { AgentConversation } from "./agent-conversation.ts";
-import type { ConversationSurface, TurnOver } from "./agent-conversation.ts";
+import type { ConversationSurface } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
-import { channelText, turnCheckOf } from "./channels/stephen-rules.ts";
-import type { TurnCheck } from "./channels/stephen-rules.ts";
 import { outputOf } from "./chat-code-runs.ts";
 import { ChatFileRecords } from "./chat-file-records.ts";
 import type { FileCard } from "./chat-file-records.ts";
@@ -35,9 +31,7 @@ import {
   storedAs,
 } from "./chat-file-store.ts";
 import type { QueuedQuestion } from "./chat-harness.ts";
-import { savedOf, withFiles } from "./chat-messages.ts";
-import { ChatReplies } from "./chat-replies.ts";
-import type { ChannelReply } from "./chat-replies.ts";
+import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
 import {
   acceptChatWatcher,
@@ -48,33 +42,25 @@ import {
 } from "./chat-sockets.ts";
 import { ChatTakenCalls, takenSchemas } from "./chat-taken-calls.ts";
 import type { Taken, TakenTool } from "./chat-taken-calls.ts";
-import type { ToolCall } from "./chat-tool-events.ts";
 import { turnToldSchema } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
 import {
-  answerOf,
-  askerOf,
-  liveTurnOf,
   mayTakeTurn,
   proposedTitle,
   questionSchema,
   stopReason,
-  turnStopError,
 } from "./chat-turn.ts";
 import type {
-  Answer,
   LiveTurn,
   Question,
   QueuedAs,
-  TurnAsker,
   TurnChat,
   TurnListed,
 } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
-import { withOwnChat, workspace } from "./durable-objects.ts";
+import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
-import { retireUnseen } from "./unseen-memories.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in
@@ -119,7 +105,7 @@ const listTriesKey = "listTries";
 const listRetryMs = 500;
 const listRetryMostMs = 5 * 60 * 1000;
 
-/** The pause before try `tries` of what failed in a row (the list, a reply). */
+/** The pause before try `tries` of telling the list that failed in a row. */
 const retryPauseOf = (tries: number): number =>
   Math.min(listRetryMs * 2 ** (tries - 1), listRetryMostMs);
 
@@ -157,19 +143,6 @@ const toolsShown = (events: readonly ChatToolEvent[]): ChatToolEvent[] => {
   return kept.toReversed();
 };
 
-/**
- * What the asker of a turn that ended as `end` is handed (`ask`): its
- * answer, labelled, with the calls its code made, as its chat's object
- * kept them for it.
- */
-const handedOf = (
-  { end, channel }: TurnOver,
-  via: ChatChannel
-): { answer: Answer; calls: ToolCall[] } => ({
-  answer: answerOf(end, via, channel),
-  calls: end.calls,
-});
-
 export class ChatSession extends DurableObject<Env> {
   readonly #db = drizzle(this.ctx.storage);
 
@@ -196,16 +169,28 @@ export class ChatSession extends DurableObject<Env> {
       this.#tellList();
       this.#watchChanged();
     },
+    // A settled turn, a step that waits and what a turn said are shown
+    // from the transcript and the step, as the page reads them.
     settled: () => {
-      this.#postReply();
+      // The page reads the transcript.
     },
-    parked: (step) => {
-      this.#parked(step);
+    parked: () => {
+      // The page reads the step (`ChatHost.heldChanged`).
     },
-    said: (said) => {
-      for (const message of said) {
-        this.#saved(message);
-      }
+    said: () => {
+      // The page shows a memory saved from its message.
+    },
+    factsOf: async (ref) =>
+      await workspace(this.env, ref.workspaceId).chatFacts(ref),
+    captured: async (capture) => {
+      const { workspaceId, chatId } = this.#conversation.ref();
+      await callObject(async () => {
+        await workspace(this.env, workspaceId).captureTurn(chatId, capture);
+      });
+    },
+    turnLost: async () => {
+      const { workspaceId, chatId } = this.#conversation.ref();
+      await workspace(this.env, workspaceId).turnLost(chatId);
     },
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);
@@ -219,50 +204,17 @@ export class ChatSession extends DurableObject<Env> {
     resend: (ids) => {
       this.#resendReplaced(ids);
     },
-    read: (check) => {
-      this.#replies.read(check);
+    turnStarted: (text, listed, scope) => {
+      this.#nameChat(text, listed.title, scope);
     },
-    // A chat app's turn before it ended, though its end was never told
-    // (`ChatHost.show`): what it ended in is what the chat holds now.
-    turnClaimed: () => {
-      this.#postReply();
-    },
-    turnStarted: (text, listed, scope, via) => {
-      if (via === "web") {
-        this.#nameChat(text, listed.title, scope);
-      }
-    },
-    keepReply: (turnId, reply, waited) => {
-      this.#keepReply(turnId, reply, waited);
-    },
-    choresAt: () => {
-      const times = [this.#listRetryAt(), this.#replies.nextRetry()].filter(
-        (at) => at !== undefined
-      );
-      return times.length === 0 ? undefined : Math.min(...times);
-    },
+    choresAt: () => this.#listRetryAt(),
     chores: async () => {
       const listRetry = this.#listRetryAt();
       if (listRetry !== undefined && listRetry <= Date.now()) {
         await this.#tellListNow();
       }
-      for (const { turnId, step } of this.#replies.due(Date.now())) {
-        // oxlint-disable-next-line no-await-in-loop -- one post after another
-        await this.#post({ turnId, step });
-      }
     },
     erasing: async () => {
-      // The memories a chat app's turn saved after its step waited, kept for
-      // notices nobody will post now (`#saved`): retired, as unseen.
-      const { facts } = this.#conversation.transcript;
-      if (facts !== undefined) {
-        await retireUnseen(
-          this.#env,
-          facts.personId,
-          "no_asker",
-          this.#replies.remembered().map(({ memory }) => memory)
-        );
-      }
       await eraseChatFiles(this.#env, this.#conversation.ref());
     },
     ended: () => {
@@ -276,12 +228,6 @@ export class ChatSession extends DurableObject<Env> {
     this.#env,
     this.#surface
   );
-
-  /** Each `ask` this object answers now, by its turn's ID (`ask`). */
-  readonly #asking = new Map<
-    string,
-    Promise<{ answer: Answer; calls: ToolCall[] }>
-  >();
 
   /**
    * Each follower's next update, by its socket, as far as this object
@@ -300,12 +246,6 @@ export class ChatSession extends DurableObject<Env> {
 
   /** The calls a press took: Build it, Make it, Change it (chat-taken-calls.ts). */
   readonly #taken = new ChatTakenCalls(
-    this.ctx.storage.kv,
-    this.#conversation.transcript
-  );
-
-  /** Where a chat app's turn that waited posts what it says (chat-replies.ts). */
-  readonly #replies = new ChatReplies(
     this.ctx.storage.kv,
     this.#conversation.transcript
   );
@@ -697,58 +637,6 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * A memory the chat's agent saved (`message`, a call of `remember`), for
-   * the asker of the live turn who shows its notice; or, in a chat app's
-   * turn that went on after its step waited, for its notice after what
-   * the turn ends in (`#postReply`). In a chat app's conversation with
-   * nobody to post it (the turn was cut short, or its result came after
-   * the turn ended), nobody ever will: retired (unseen-memories.ts).
-   * Grasp's own chat shows it from the message.
-   */
-  #saved(message: Message): void {
-    const saved = message.role === "toolResult" ? savedOf(message) : undefined;
-    const { facts } = this.#conversation.transcript;
-    if (saved === undefined || facts === undefined) {
-      return;
-    }
-    const { live } = this.#conversation;
-    if (live?.remembers === true) {
-      // To its asker through its person's object as it is now, never back
-      // through the asker's own call, which a restart of that object
-      // leaves running a moment with nobody to return to: retired as
-      // nobody's once no ask there waits on this turn.
-      const { workspaceId } = this.#conversation.ref();
-      const told = (async () => {
-        let taken = false;
-        try {
-          taken = await workspace(this.#env, workspaceId).memorySaved(
-            live.id,
-            saved
-          );
-        } catch (error) {
-          log.warn("chat.memory_untold", {
-            chatSession: this.ctx.id.name,
-            ...errorFields(error),
-          });
-        }
-        if (!taken) {
-          await retireUnseen(this.#env, facts.personId, "no_asker", [
-            saved.memory,
-          ]);
-        }
-      })();
-      live.saving.push(told);
-      this.ctx.waitUntil(told);
-    } else if (this.#replies.remember(saved)) {
-      // Its notice follows what the turn that waited ends in (`#postReply`).
-    } else if (facts.via !== "web") {
-      this.ctx.waitUntil(
-        retireUnseen(this.#env, facts.personId, "no_asker", [saved.memory])
-      );
-    }
-  }
-
-  /**
    * Tells the chat's person's object where the chat stands now
    * (`Workspace.chatChanged`), after anything kept: one call after the
    * other, each of the latest, in the background.
@@ -1034,296 +922,8 @@ export class ChatSession extends DurableObject<Env> {
   }
 
   /**
-   * Asks the chat's agent `question` for `personId`, the chat's person,
-   * and waits for its answer and the calls its code made: what its
-   * Workspace hands over (workspace.ts `ask`, `askThrough`), with what its
-   * list keeps of the chat (`listed`), as turn `turnId`. Its `asker`
-   * hears the answer's text so far,
-   * at most every `textEveryMs`, and each memory saved for the person.
-   * Asked again with the same `turnId`, as its Workspace asks when the
-   * way here broke (a restart of this object included), it waits for that
-   * turn's end rather than ask again (`ChatHarness.rejoin`). Answers
-   * `waiting` once the turn's code step waits on its person: with
-   * `replyTo`, a chat app's conversation, what the turn says from then on
-   * is posted there (`#keepReply`), and a question asked there while it
-   * waits is queued into it (`#queuedIntoWaiting`).
-   */
-  async ask(
-    personId: string,
-    listed: TurnListed,
-    question: Question,
-    {
-      turnId,
-      replyTo,
-      ...asker
-    }: TurnAsker & {
-      turnId: string;
-      replyTo?: ChannelReply;
-    }
-  ): Promise<{ answer: Answer; calls: ToolCall[] }> {
-    const chat = await this.#conversation.turnChat(personId);
-    // Asked again while this object still has it, being prepared or under
-    // way: this asker waits for that turn's end, and hears it from now on.
-    const asking = this.#asking.get(turnId);
-    if (asking !== undefined) {
-      if (this.#conversation.live?.id === turnId) {
-        Object.assign(this.#conversation.live, askerOf(asker));
-      }
-      return await asking;
-    }
-    const turn = (async () => {
-      const rejoined = await this.#rejoined(chat, turnId, asker, replyTo);
-      if (rejoined !== undefined) {
-        return handedOf(rejoined, chat.via);
-      }
-      const queued =
-        replyTo === undefined
-          ? undefined
-          : await this.#queuedIntoWaiting(chat, turnId, question, replyTo);
-      return (
-        queued ??
-        handedOf(
-          await this.#conversation.turn(chat, listed, question, {
-            turnId,
-            ...asker,
-            ...(replyTo === undefined ? {} : { replyTo }),
-          }),
-          chat.via
-        )
-      );
-    })();
-    this.#asking.set(turnId, turn);
-    try {
-      return await turn;
-    } finally {
-      if (this.#asking.get(turnId) === turn) {
-        this.#asking.delete(turnId);
-      }
-    }
-  }
-
-  /**
-   * Turn `turnId` to its end, when the chat holds it already: its asker
-   * asked again as the way here broke. Told what the turn does as it goes
-   * on, as the first ask was. None when the chat holds no such turn, or
-   * takes another one here now (which `#turn` refuses).
-   */
-  async #rejoined(
-    chat: TurnChat,
-    turnId: string,
-    asker: TurnAsker,
-    replyTo: ChannelReply | undefined
-  ): Promise<TurnOver | undefined> {
-    if (
-      !(await this.#conversation.work(
-        async (harness) => await harness.holds(turnId)
-      ))
-    ) {
-      return undefined;
-    }
-    const taking = this.#conversation.live;
-    if (taking !== undefined && taking.id !== turnId) {
-      return undefined;
-    }
-    // The first ask's record went with a restart: this asker hears it now.
-    const live = taking ?? liveTurnOf(turnId, askerOf(asker));
-    this.#conversation.live = live;
-    this.#conversation.lastTurn = turnId;
-    try {
-      const end = await this.#conversation.work(
-        async (harness) => await harness.rejoin(turnId)
-      );
-      if (end === undefined) {
-        return undefined;
-      }
-      // Where what it says is posted from now on.
-      if (end.outcome === "waiting" && replyTo !== undefined) {
-        this.#keepReply(turnId, replyTo, {
-          step: end.step,
-          check: turnCheckOf(this.#conversation.runs.gathered(turnId).reads),
-        });
-      }
-      if (end.outcome !== "waiting" && end.stopped !== undefined) {
-        throw turnStopError(end.stopped);
-      }
-      return {
-        end: {
-          ...end,
-          ...this.#conversation.runs.gathered(turnId),
-          provenance: this.#conversation.provenance(),
-        },
-        channel: chat.via === "web" ? undefined : await channelText(),
-      };
-    } finally {
-      if (taking === undefined) {
-        await this.#conversation.endLive(live);
-      }
-    }
-  }
-
-  /**
-   * `question`, asked in a chat app's conversation `replyTo` while the
-   * chat's turn there goes on with nobody waiting on it (its code step
-   * waited on its person): queued into that turn as its own ID `turnId`,
-   * which declines what still waits with it and answers it, posting what
-   * it says there (`#keepReply`). None when no such turn takes it.
-   */
-  async #queuedIntoWaiting(
-    chat: TurnChat,
-    turnId: string,
-    question: Question,
-    replyTo: ChannelReply
-  ): Promise<{ answer: Answer; calls: ToolCall[] } | undefined> {
-    if (this.#conversation.live !== undefined) {
-      return undefined;
-    }
-    const waiting = await this.#queueIntoLeft(
-      chat,
-      { id: turnId, key: undefined },
-      question
-    );
-    if (waiting === undefined) {
-      return undefined;
-    }
-    // The reply of the turn it was queued into, which answers it.
-    this.#keepReply(waiting, replyTo, {});
-    return {
-      answer: {
-        outcome: "waiting",
-        answer: "",
-        provenance: this.#conversation.provenance(),
-        check: null,
-        channelText: null,
-      },
-      calls: [],
-    };
-  }
-
-  /**
-   * Keeps where the chat app's turn `turnId`, whose code step waits on
-   * its person, posts what it says from then on (`ChatReplies.keep`),
-   * with `step`, the step whose card was posted, and `check`, what the
-   * turn read so far: posted now should the turn have ended meanwhile.
-   */
-  #keepReply(
-    turnId: string,
-    reply: ChannelReply,
-    waited: { step?: string; check?: TurnCheck | null }
-  ): void {
-    if (this.#conversation.erased()) {
-      return;
-    }
-    this.#replies.keep(turnId, reply, waited);
-    if (!this.#conversation.shown.running) {
-      this.#postReply();
-    }
-  }
-
-  /**
-   * The turn's code step `step` waits on its person (`ChatHost.parked`):
-   * in a chat app's chat whose turn nobody here waits on (it went on after
-   * an earlier step waited), what it said since and the card of the
-   * writes it held go to their conversation, once a step. A step its
-   * asker waits on is theirs to post (channels/answer.ts `answerOne`).
-   */
-  #parked(step: string): void {
-    const turnId =
-      this.#conversation.live !== undefined ||
-      this.#conversation.erasing ||
-      this.#conversation.erased()
-        ? undefined
-        : this.#replies.owes(step);
-    if (turnId !== undefined) {
-      this.ctx.waitUntil(this.#post({ turnId, step }));
-    }
-  }
-
-  /**
-   * Posts what the chat app's turn that waited ended in where its reply
-   * is kept (`ChatReplies.take`), at most once.
-   */
-  #postReply(): void {
-    const turnId = this.#replies.ended();
-    if (turnId !== undefined) {
-      this.ctx.waitUntil(this.#post({ turnId }));
-    }
-  }
-
-  /**
-   * Posts in the conversation where turn `turnId`'s reply is kept: what
-   * the turn ended in once it ended (`postReply`), with what the agent
-   * said since it last posted there up to that end, else with `step`,
-   * that step's card and what the agent said before it (`postParked`),
-   * which the alarm posts again should Teams not take it
-   * (`ChatReplies.later`), later each time. A turn's reply is its own: a
-   * post for one that is gone, posted already, posts nothing; nor does
-   * any for a chat being erased. Never rejects.
-   */
-  async #post(sent: { turnId: string; step?: string }): Promise<void> {
-    const { turnId, step } = sent;
-    const { facts } = this.#conversation.transcript;
-    if (facts === undefined || this.#conversation.erased()) {
-      return;
-    }
-    const posting = {
-      platform: facts.via,
-      userId: facts.personId,
-      chat: this.#conversation.ref(),
-    };
-    try {
-      const { postParked, postReply } = await import("./channels/answer.ts");
-      if (this.#conversation.erased()) {
-        return;
-      }
-      const ended = this.#replies.take(turnId);
-      if (ended !== undefined) {
-        await postReply(this.#env, {
-          ...ended,
-          ...posting,
-          text: this.#conversation.transcript.saidSince(
-            ended.after,
-            ended.upTo
-          ),
-        });
-        return;
-      }
-      if (step === undefined) {
-        return;
-      }
-      const parked = this.#replies.parked(turnId, step);
-      if (parked === undefined) {
-        return;
-      }
-      const through = this.#conversation.transcript.lastId;
-      const posted = await postParked(this.#env, {
-        ...parked,
-        ...posting,
-        text: this.#conversation.transcript.saidSince(parked.after),
-      });
-      if (this.#conversation.erased()) {
-        return;
-      }
-      // Marked posted only once its card went up: the alarm posts one
-      // Teams didn't take again, so its person can still decide there.
-      if (posted) {
-        this.#replies.cardPosted(turnId, step, through);
-        return;
-      }
-      this.#replies.saidThrough(turnId, through);
-      this.#replies.later(turnId, step, Date.now(), retryPauseOf);
-      await this.#conversation.armChores();
-    } catch (error) {
-      log.warn("chat.reply_unposted", {
-        chatSession: this.ctx.id.name,
-        ...errorFields(error),
-      });
-    }
-  }
-
-  /**
-   * Asks `personId`'s own chat's agent `question` (`ask`), and resolves
-   * once the turn is under way; refused as `ask` refuses one that can't
-   * start. The turn goes on with nobody waiting: its messages go to the
+   * Asks `personId`'s own chat's agent `question`, and resolves once the
+   * turn is under way; refused when it can't start. The turn goes on with nobody waiting: its messages go to the
    * chat's followers as they come, and why it stopped, if it stopped
    * short of an answer (`ChatUpdate.stopped`). With the page's `key`,
    * the question's ID in its turn (workspace.ts `send` keeps the key).
@@ -1865,10 +1465,6 @@ export class ChatSession extends DurableObject<Env> {
     return await this.#conversation.recordRunReads(...args);
   }
 
-  async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
-    return await this.#conversation.keepRead(...args);
-  }
-
   async noteOutsideText(
     ...args: Parameters<AgentConversation["noteOutsideText"]>
   ) {
@@ -1901,12 +1497,6 @@ export class ChatSession extends DurableObject<Env> {
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {
     return await this.#conversation.turnGuard(...args);
-  }
-
-  async heldWriteRefusal(
-    ...args: Parameters<AgentConversation["heldWriteRefusal"]>
-  ) {
-    return await this.#conversation.heldWriteRefusal(...args);
   }
 
   async typedAddresses(

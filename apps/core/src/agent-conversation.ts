@@ -7,6 +7,7 @@ import type {
   AuditActor,
   AuditDetailValue,
   AuditEntry,
+  AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
 import { chatHeldDecisionSchema } from "@grasp-os/shared/chat";
@@ -45,7 +46,7 @@ import type {
 import type { CodeRunEnd, TurnContext } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
-import { heldWriteRefusal, turnCheckOf } from "./channels/stephen-rules.ts";
+import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
@@ -80,13 +81,11 @@ import type {
   HeldAppCallRow,
   HeldOutcome,
 } from "./chat-held-calls.ts";
-import type { ChannelReply } from "./chat-replies.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript } from "./chat-transcript.ts";
 import type { ChatFacts } from "./chat-transcript.ts";
 import {
   answersAlone,
-  askerOf,
   liveTurnOf,
   mayTakeTurn,
   questionSchema,
@@ -95,13 +94,7 @@ import {
   turnScopeOf,
   turnStopError,
 } from "./chat-turn.ts";
-import type {
-  LiveTurn,
-  Question,
-  TurnAsker,
-  TurnChat,
-  TurnListed,
-} from "./chat-turn.ts";
+import type { LiveTurn, Question, TurnChat, TurnListed } from "./chat-turn.ts";
 import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeLimits, codeRuntime } from "./code-mode.ts";
@@ -121,6 +114,7 @@ import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // A chat's agent as its object runs it (chat-session.ts composes it): its
 // turns on pi-durable (chat-harness.ts), what its code runs read, the App
@@ -291,6 +285,27 @@ export interface ConversationSurface {
   settled: () => void;
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
   parked: (step: string) => void;
+  /**
+   * What the conversation is, as the record that holds it says now
+   * (`factsOrNone`): its person, where it came through and its thread;
+   * `undefined` once it holds it no more. May throw: the caller is
+   * refused with why.
+   */
+  factsOf: (
+    ref: ChatRef
+  ) => Promise<Omit<ChatFacts, "privateRead"> | undefined>;
+  /**
+   * A settled turn's capture for the Brain (chat-harness.ts), at least
+   * once: noted once by its source, whoever delivers it again. Throws to
+   * be delivered again.
+   */
+  captured: ChatHost["captured"];
+  /**
+   * The object gave the turn up, as pi couldn't open for a while
+   * (`#giveUp`): whoever showed it running is told it doesn't. Throws to
+   * be told again.
+   */
+  turnLost: () => Promise<void>;
   /** The turn's messages the transcript just kept (`ChatHost.said`). */
   said: (messages: readonly Message[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
@@ -309,25 +324,11 @@ export interface ConversationSurface {
   toolShown: (event: ChatToolEvent) => void;
   /** Messages `ids` read otherwise now: followers sent them again. */
   resend: (ids: readonly number[]) => void;
-  /** What a connection read of a code run read, for its turn's check line. */
-  read: (check: TurnCheck) => void;
-  /** The turn claimed the conversation, before its list hears it runs. */
-  turnClaimed: () => void;
   /** The turn is under way, its asker told, as it starts. */
   turnStarted: (
     text: string,
     listed: TurnListed,
-    scope: Omit<AgentScope, "runId">,
-    via: ChatChannel
-  ) => void;
-  /**
-   * Where a chat app's turn whose code step waits posts what it says from
-   * then on (chat-session.ts `#keepReply`).
-   */
-  keepReply: (
-    turnId: string,
-    reply: ChannelReply,
-    waited: { step?: string; check?: TurnCheck | null }
+    scope: Omit<AgentScope, "runId">
   ) => void;
   /** When the object must wake for the surface's own chores, if ever. */
   choresAt: () => number | undefined;
@@ -472,16 +473,12 @@ export class AgentConversation {
       show: (now) => {
         Object.assign(this.shown, now);
         this.#surface.changed();
-        if (now.partial !== undefined && now.partial !== null) {
-          this.live?.onText?.(now.partial.text);
-        }
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
           this.#ctx.storage.kv.put(runningKey, now.running);
           void this.#surface.tellList();
         }
-        // Settled: what a chat app's turn ended in is posted where its reply
-        // is kept.
+        // Settled: what it ended in is the surface's to show.
         if (now.running === false) {
           this.#surface.settled();
         }
@@ -494,6 +491,9 @@ export class AgentConversation {
       },
       said: (said) => {
         this.#surface.said(said);
+      },
+      captured: async (capture) => {
+        await this.#surface.captured(capture);
       },
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
@@ -1172,8 +1172,15 @@ export class AgentConversation {
     if (used.length === 0) {
       return;
     }
+    const personId = this.transcript.facts?.personId;
+    if (personId === undefined) {
+      return;
+    }
     try {
-      await workspace(this.#env, this.ref().workspaceId).noteMemoryUses(used);
+      // Their own Workspace, wherever the conversation is.
+      await workspace(this.#env, personalWorkspaceId(personId)).noteMemoryUses(
+        used
+      );
     } catch (error) {
       log.warn("chat.memory_uses_untold", {
         chatSession: this.#ctx.id.name,
@@ -1206,7 +1213,6 @@ export class AgentConversation {
       return "revoked";
     }
     this.runs.keepRead(runId, values, check);
-    this.#surface.read(check);
     return call;
   }
 
@@ -1728,10 +1734,7 @@ export class AgentConversation {
    * from then on.
    */
   async #stillHeld(): Promise<void> {
-    const ref = this.ref();
-    if (
-      (await workspace(this.#env, ref.workspaceId).chatFacts(ref)) === undefined
-    ) {
+    if ((await this.#surface.factsOf(this.ref())) === undefined) {
       this.markDeleting();
       throw agentErrors.create("agent.chat_not_found");
     }
@@ -1751,8 +1754,7 @@ export class AgentConversation {
     }
     const { transcript } = this;
     if (transcript.facts === undefined) {
-      const ref = this.ref();
-      const held = await workspace(this.#env, ref.workspaceId).chatFacts(ref);
+      const held = await this.#surface.factsOf(this.ref());
       if (held === undefined || this.erased()) {
         return undefined;
       }
@@ -1777,6 +1779,24 @@ export class AgentConversation {
       target: { type: "chat", id: chatId },
       detail: { workspace: workspaceId, ...detail },
     });
+  }
+
+  /**
+   * Stores `event` in the conversation's outbox once by its ID, however
+   * often it is kept (an event whose ID its source gives it), and delivers
+   * it.
+   */
+  keepEvent(event: AuditEvent): void {
+    this.#db
+      .insert(auditOutbox)
+      .values({
+        id: event.id,
+        event: JSON.stringify(event),
+        createdAt: new Date(),
+      })
+      .onConflictDoNothing({ target: auditOutbox.id })
+      .run();
+    this.deliverAudit();
   }
 
   /** Stores `entry`'s event in the chat's outbox, in the caller's transaction. */
@@ -2345,19 +2365,12 @@ export class AgentConversation {
       turnId = crypto.randomUUID(),
       started,
       key,
-      replyTo,
-      ...asker
-    }: TurnAsker & {
+    }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
       started?: () => void;
       /** The page's key for the question, kept with it in its turn. */
       key?: string;
-      /**
-       * Where a chat app's turn posts what it says, should its step wait
-       * on its person (`#keepReply`).
-       */
-      replyTo?: ChannelReply;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -2376,7 +2389,7 @@ export class AgentConversation {
       throw agentErrors.create("agent.busy");
     }
     // Taken before the first await, so a second question waits its turn.
-    const live = liveTurnOf(turnId, askerOf(asker));
+    const live = liveTurnOf(turnId);
     this.live = live;
     this.lastTurn = turnId;
     try {
@@ -2444,12 +2457,9 @@ export class AgentConversation {
       // started.
       live.started = true;
       live.underWay.resolve(true);
-      // A chat app's turn before it ended, though its end was never told
-      // (`ChatHost.show`): what it ended in is what the chat holds now.
-      this.#surface.turnClaimed();
       await this.#surface.tellList();
       started?.();
-      this.#surface.turnStarted(parsed.data.text, listed, scope, via);
+      this.#surface.turnStarted(parsed.data.text, listed, scope);
       const end = await this.run({
         turnId: live.id,
         sentAt,
@@ -2465,14 +2475,7 @@ export class AgentConversation {
         personal,
         context,
       });
-      if (end.outcome === "waiting") {
-        if (replyTo !== undefined) {
-          this.#surface.keepReply(live.id, replyTo, {
-            step: end.step,
-            check: turnCheckOf(end.reads),
-          });
-        }
-      } else if (end.stopped !== undefined) {
+      if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
       return { end, channel: context.channel };
@@ -2525,8 +2528,6 @@ export class AgentConversation {
     live.underWay.resolve(false);
     live.ended.resolve();
     this.live = undefined;
-    // Its asker has each memory saved for it, or it was retired, first.
-    await Promise.allSettled(live.saving);
     if (live.started) {
       await this.#surface.tellList();
     }
@@ -2736,12 +2737,8 @@ export class AgentConversation {
       // an alarm that tells it again. One attempt, inside the block, with
       // no retry that could land after a later open said the turn runs.
       await this.#ctx.storage.setAlarm(Date.now() + backoffMs(opensMost));
-      const [workspaceId, chatId] = name.split("/");
       try {
-        await workspace(
-          this.#env,
-          workspaceIdSchema.parse(workspaceId)
-        ).turnLost(chatIdSchema.parse(chatId));
+        await this.#surface.turnLost();
       } catch (error) {
         log.error("chat.gave_up_untold", {
           chatSession: name,
