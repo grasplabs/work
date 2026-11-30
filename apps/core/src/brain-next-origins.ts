@@ -58,15 +58,27 @@ export const removeRunSources = async (
 const isKeyPart = (id: string): boolean => id !== "" && !id.includes("/");
 
 /**
- * The group of `personId`'s chat `chatId`: what each of its turns is added
- * in, and what erasing the chat erases. Throws for an id holding "/",
- * which could make one chat's group another's turn: core's ids never do.
+ * Who adds the turns of a person's own conversations with the platform's
+ * assistant: `chat` for their chats in Grasp, `channel` for their direct
+ * message in a chat app (channel-conversation.ts). Both are keyed alike.
  */
-export const chatSource = (personId: string, chatId: string): SourceRef => {
+type OwnProducer = "chat" | "channel";
+
+/**
+ * The group of `personId`'s chat `chatId` (or chat app conversation, by
+ * `producer`): what each of its turns is added in, and what erasing it
+ * erases. Throws for an id holding "/", which could make one chat's group
+ * another's turn: core's ids never do.
+ */
+export const chatSource = (
+  personId: string,
+  chatId: string,
+  producer: OwnProducer = "chat"
+): SourceRef => {
   if (!(isKeyPart(personId) && isKeyPart(chatId))) {
     throw new Error("A chat's key is made of ids without /");
   }
-  return { producer: "chat", id: `${personId}/${chatId}` };
+  return { producer, id: `${personId}/${chatId}` };
 };
 
 /**
@@ -88,9 +100,10 @@ export const chatsOf = (personId: string): string => {
 export const chatTurnSource = (
   personId: string,
   chatId: string,
-  answerId: number
+  answerId: number,
+  producer: OwnProducer = "chat"
 ): SourceRef => ({
-  producer: "chat",
+  producer,
   id: `${chatSource(personId, chatId).id}/${answerId}`,
 });
 
@@ -127,55 +140,15 @@ export const chatTurnOf = (
 export const eraseChat = async (
   env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
   personId: string,
-  chatId: string
+  chatId: string,
+  producer: OwnProducer = "chat"
 ): Promise<void> => {
   await eraseSource(env, {
-    source: chatSource(personId, chatId),
+    source: chatSource(personId, chatId, producer),
     readers: { kind: "owner", personId },
     reason: "deleted",
     // Erased as a group though no turn of it was kept yet, so none can be
     // added under it after, whatever names it.
-    asGroup: true,
-  });
-};
-
-/**
- * The group of `personId`'s chat app conversation `chatId`
- * (channel-conversation.ts): what each turn of their direct message is
- * added in, and what forgetting the conversation erases. Throws for an id
- * holding "/", as `chatSource` does.
- */
-export const channelSource = (personId: string, chatId: string): SourceRef => {
-  if (!(isKeyPart(personId) && isKeyPart(chatId))) {
-    throw new Error("A conversation's key is made of ids without /");
-  }
-  return { producer: "channel", id: `${personId}/${chatId}` };
-};
-
-/** The source of a turn of `personId`'s chat app conversation `chatId`, ended by answer `answerId`. */
-export const channelTurnSource = (
-  personId: string,
-  chatId: string,
-  answerId: number
-): SourceRef => ({
-  producer: "channel",
-  id: `${channelSource(personId, chatId).id}/${answerId}`,
-});
-
-/**
- * Erases every turn of `personId`'s chat app conversation `chatId` from
- * their own store, and closes it there, as `eraseChat` does a chat's.
- * Safe to repeat.
- */
-export const eraseChannel = async (
-  env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,
-  personId: string,
-  chatId: string
-): Promise<void> => {
-  await eraseSource(env, {
-    source: channelSource(personId, chatId),
-    readers: { kind: "owner", personId },
-    reason: "deleted",
     asGroup: true,
   });
 };

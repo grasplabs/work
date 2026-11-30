@@ -11,10 +11,10 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
-import { AgentConversation } from "./agent-conversation.ts";
+import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type { ConversationSurface } from "./agent-conversation.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
-import { channelTurnSource, eraseChannel } from "./brain-next-origins.ts";
+import { chatTurnSource } from "./brain-next-origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import type { ChannelThread } from "./channel-threads.ts";
 import {
@@ -39,10 +39,8 @@ import {
 } from "./channels/stephen-requests.ts";
 import { turnCheckOf } from "./channels/stephen-rules.ts";
 import { channelLocales, say } from "./channels/words.ts";
-import { revokeChatPermissions } from "./chat-connections.ts";
 import { savedOf } from "./chat-messages.ts";
 import { answersAlone, mayTakeTurn } from "./chat-turn.ts";
-import { dropHeldStarts } from "./held-starts.ts";
 import { modelSettings } from "./models.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -1072,10 +1070,11 @@ export class ChannelConversation extends DurableObject<Env> {
       return;
     }
     const { chatId } = this.#conversation.ref();
-    const source = channelTurnSource(
+    const source = chatTurnSource(
       facts.personId,
       chatId,
-      capture.answerId
+      capture.answerId,
+      "channel"
     ).id;
     const id = uuidFromHash(
       await sha256Hex(`chat.channel_turn_noted:${source}`)
@@ -1136,15 +1135,7 @@ export class ChannelConversation extends DurableObject<Env> {
     const { person, by } = kept.data;
     const ref = this.#conversation.ref();
     try {
-      await eraseChannel(this.env, person.userId, ref.chatId);
-      await this.env.CONNECT.declineChatActions({ person, ...ref });
-      await revokeChatPermissions(
-        this.env,
-        { chat: ref },
-        { userId: person.userId, actor: by },
-        "chat_deleted"
-      );
-      await dropHeldStarts(this.env, { chat: ref });
+      await deleteOutside(this.env, { ref, person, by, producer: "channel" });
       await this.#conversation.erase();
     } catch (error) {
       log.warn("channel.forget_failed", {

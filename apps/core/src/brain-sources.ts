@@ -19,7 +19,6 @@ import {
 } from "./brain-hand-overs.ts";
 import type { HandOverProducer, TakenHandOver } from "./brain-hand-overs.ts";
 import {
-  channelSource,
   chatSource,
   chatsOf,
   chatTurnOf,
@@ -208,77 +207,60 @@ const runOfId = async (env: Env, id: string): Promise<Handed> => {
   };
 };
 
-/** Turn `id` of a person's own chat, as their Workspace holds it now. */
-const chatTurnOfId = async (env: Env, id: string): Promise<Handed> => {
-  const turn = chatTurnOf(id);
-  if (turn === undefined) {
-    return { kind: "gone", skipped: "deleted" };
-  }
-  const { personId, chatId, answerId } = turn;
-  const readers = { kind: "owner", personId } as const;
-  if (await erasureBegun(env, personId)) {
-    return { kind: "erased", readers };
-  }
-  if ((await memberRole(env.DB, personId)) === undefined) {
-    return { kind: "gone", skipped: "not_a_member" };
-  }
-  const said = await workspace(env, personalWorkspaceId(personId)).turnForBrain(
-    chatId,
-    personId,
-    answerId
-  );
-  if (said.kind === "deleting") {
-    // Neither kept nor gone yet: a throw, so the queue tries it again by
-    // its own rules (later, and parked after too many), and it ends as
-    // the deletion did: skipped as `deleted`, or handed over.
-    throw new Error("The chat is being deleted: handed over later");
-  }
-  if (said.kind === "skipped") {
-    return { kind: "gone", skipped: said.reason };
-  }
-  return {
-    kind: "source",
-    change: "answer",
-    text: said.question,
-    whenTooLarge: "A question asked in a chat, too large to keep.",
-    readers,
-    group: chatSource(personId, chatId),
-  };
-};
-
 /**
- * Turn `id` of a person's direct message with the platform's assistant
- * in a chat app, as its conversation holds it now (channel-conversation.ts).
+ * Turn `id` of one of a person's own conversations with the platform's
+ * assistant, as `said` reads it from where it is kept now: a chat, by
+ * their Workspace, or a direct message in a chat app, by its own object
+ * (channel-conversation.ts). Added in the conversation's group, `group`.
  */
-const channelTurnOfId = async (env: Env, id: string): Promise<Handed> => {
-  const turn = chatTurnOf(id);
-  if (turn === undefined) {
-    return { kind: "gone", skipped: "deleted" };
-  }
-  const { personId, chatId, answerId } = turn;
-  const readers = { kind: "owner", personId } as const;
-  if (await erasureBegun(env, personId)) {
-    return { kind: "erased", readers };
-  }
-  if ((await memberRole(env.DB, personId)) === undefined) {
-    return { kind: "gone", skipped: "not_a_member" };
-  }
-  const said = await channelConversation(env, {
-    workspaceId: channelWorkspaceId(personId),
-    chatId: chatIdSchema.parse(chatId),
-  }).turnForBrain(personId, answerId);
-  if (said.kind === "skipped") {
-    return { kind: "gone", skipped: said.reason };
-  }
-  return {
-    kind: "source",
-    change: "answer",
-    text: said.question,
-    whenTooLarge: "A question asked in a chat app, too large to keep.",
-    readers,
-    group: channelSource(personId, chatId),
+const ownTurnOfId =
+  ({
+    said,
+    group,
+    whenTooLarge,
+  }: {
+    said: (
+      env: Env,
+      turn: { personId: string; chatId: string; answerId: number }
+    ) => Promise<
+      | { kind: "question"; question: string }
+      | { kind: "skipped"; reason: "deleted" | "no_text" }
+      | { kind: "deleting" }
+    >;
+    group: (personId: string, chatId: string) => SourceRef;
+    whenTooLarge: string;
+  }) =>
+  async (env: Env, id: string): Promise<Handed> => {
+    const turn = chatTurnOf(id);
+    if (turn === undefined) {
+      return { kind: "gone", skipped: "deleted" };
+    }
+    const readers = { kind: "owner", personId: turn.personId } as const;
+    if (await erasureBegun(env, turn.personId)) {
+      return { kind: "erased", readers };
+    }
+    if ((await memberRole(env.DB, turn.personId)) === undefined) {
+      return { kind: "gone", skipped: "not_a_member" };
+    }
+    const read = await said(env, turn);
+    if (read.kind === "deleting") {
+      // Neither kept nor gone yet: a throw, so the queue tries it again by
+      // its own rules (later, and parked after too many), and it ends as
+      // the deletion did: skipped as `deleted`, or handed over.
+      throw new Error("The chat is being deleted: handed over later");
+    }
+    if (read.kind === "skipped") {
+      return { kind: "gone", skipped: read.reason };
+    }
+    return {
+      kind: "source",
+      change: "answer",
+      text: read.question,
+      whenTooLarge,
+      readers,
+      group: group(turn.personId, turn.chatId),
+    };
   };
-};
 
 /**
  * Every producer (brain-hand-overs.ts `handOverProducers`): its source
@@ -300,12 +282,29 @@ const producers: Record<
   chat: {
     // The id as noted: its parts are read back when it is handed over.
     source: (id) => ({ producer: "chat", id }),
-    read: chatTurnOfId,
+    read: ownTurnOfId({
+      said: async (env, { personId, chatId, answerId }) =>
+        await workspace(env, personalWorkspaceId(personId)).turnForBrain(
+          chatId,
+          personId,
+          answerId
+        ),
+      group: chatSource,
+      whenTooLarge: "A question asked in a chat, too large to keep.",
+    }),
     ofPerson: chatsOf,
   },
   channel: {
     source: (id) => ({ producer: "channel", id }),
-    read: channelTurnOfId,
+    read: ownTurnOfId({
+      said: async (env, { personId, chatId, answerId }) =>
+        await channelConversation(env, {
+          workspaceId: channelWorkspaceId(personId),
+          chatId: chatIdSchema.parse(chatId),
+        }).turnForBrain(personId, answerId),
+      group: (personId, chatId) => chatSource(personId, chatId, "channel"),
+      whenTooLarge: "A question asked in a chat app, too large to keep.",
+    }),
     ofPerson: chatsOf,
   },
   // A team claim's id is minted by the onboarding and names nobody. A

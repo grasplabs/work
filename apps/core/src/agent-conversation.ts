@@ -20,6 +20,7 @@ import type {
   ChatToolEvent,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
@@ -46,6 +47,7 @@ import type {
 import type { CodeRunEnd, TurnContext } from "./agent.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
+import { eraseChat } from "./brain-next-origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
@@ -63,6 +65,7 @@ import type {
   MemoryUsed,
   RunOutput,
 } from "./chat-code-runs.ts";
+import { revokeChatPermissions } from "./chat-connections.ts";
 import type {
   ChatHarness,
   ChatHost,
@@ -103,6 +106,7 @@ import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox, maxToolCallIdChars } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { workspace } from "./durable-objects.ts";
+import { dropHeldStarts } from "./held-starts.ts";
 import {
   erasedSources,
   readableSources,
@@ -2750,3 +2754,42 @@ export class AgentConversation {
     });
   }
 }
+
+/**
+ * What lives outside a conversation of `person`'s being deleted, as `by`
+ * asked, each step safe to repeat: its turns erased from their own Brain
+ * (`eraseChat`, under `producer`), which also closes it there, so no turn
+ * is handed over after; every write its agent holds declined at connect,
+ * each recorded there, `declined` hearing how many as it goes, so a
+ * repeat counts only what is left; every connection granted or asked for
+ * in it revoked, so none outlives it; and every workflow start its agent
+ * asked them to confirm dropped. What it kept itself is its object's to
+ * erase after.
+ */
+export const deleteOutside = async (
+  env: Env,
+  {
+    ref,
+    person,
+    by,
+    producer,
+  }: {
+    ref: ChatRef;
+    person: ConnectionPerson;
+    by: AuditActor;
+    producer: "chat" | "channel";
+  },
+  declined: (count: number) => void = () => {
+    // Nobody counts them.
+  }
+): Promise<void> => {
+  await eraseChat(env, person.userId, ref.chatId, producer);
+  declined(await env.CONNECT.declineChatActions({ person, ...ref }));
+  await revokeChatPermissions(
+    env,
+    { chat: ref },
+    { userId: person.userId, actor: by },
+    "chat_deleted"
+  );
+  await dropHeldStarts(env, { chat: ref });
+};

@@ -44,9 +44,10 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { deleteOutside } from "./agent-conversation.ts";
 import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { chatTurnSource, eraseChat } from "./brain-next-origins.ts";
+import { chatTurnSource } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -74,7 +75,6 @@ import {
   memoryUses,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession } from "./durable-objects.ts";
-import { dropHeldStarts } from "./held-starts.ts";
 import { brainMemorySchema } from "./history-access.ts";
 import {
   acceptPersonSocket,
@@ -1790,13 +1790,10 @@ export class Workspace extends DurableObject<Env> {
    * repeat: tells its own object first, which refuses everything from
    * then on, as it does once erased (chat-session.ts `markDeleting`), so
    * nothing else runs, and the deletion is tried again, until it has;
-   * erases its turns from its person's own Brain (`eraseChat`,
-   * which also closes the chat there, so no turn is handed over after),
-   * rejects every write its agent holds (connect's `declineChatActions`,
-   * each recorded there), revokes every connection granted or asked for
-   * in it and every workflow start its agent asked to have confirmed,
-   * keeps its ID taken, erases what its agent kept, and then deletes its
-   * rows with its mark, in one transaction. One at a time for a chat.
+   * deletes what lives outside it (agent-conversation.ts `deleteOutside`:
+   * its Brain turns, held writes, grants and held starts), keeps its ID
+   * taken, erases what its agent kept, and then deletes its rows with its
+   * mark, in one transaction. One at a time for a chat.
    */
   async #finishDelete(id: ChatId): Promise<void> {
     const under = this.#finishing.get(id);
@@ -1826,27 +1823,18 @@ export class Workspace extends DurableObject<Env> {
     await this.#toSession(id, async (session) => {
       await session.markDeleting();
     });
-    await eraseChat(this.env, person.userId, id);
-    const ref = this.#refOf(id);
-    const declined = await this.env.CONNECT.declineChatActions({
-      person,
-      ...ref,
-    });
-    // Counted as it goes: a repeat rejects only what is left.
-    this.#db
-      .update(chatDeletes)
-      .set({ declined: sql`${chatDeletes.declined} + ${declined}` })
-      .where(eq(chatDeletes.chatId, id))
-      .run();
-    // No connection granted in the chat outlives it (chat-connections.ts).
-    await revokeChatPermissions(
+    await deleteOutside(
       this.env,
-      { chat: ref },
-      { userId: person.userId, actor: by },
-      "chat_deleted"
+      { ref: this.#refOf(id), person, by, producer: "chat" },
+      (declined) => {
+        // Counted as it goes: a repeat declines only what is left.
+        this.#db
+          .update(chatDeletes)
+          .set({ declined: sql`${chatDeletes.declined} + ${declined}` })
+          .where(eq(chatDeletes.chatId, id))
+          .run();
+      }
     );
-    // Nor any workflow start its agent asked its person to confirm.
-    await dropHeldStarts(this.env, { chat: ref });
     // And what its agent kept, the transcript the model reads with it:
     // erased for good, so nothing told it meanwhile is kept.
     await this.#toSession(id, async (session) => {
