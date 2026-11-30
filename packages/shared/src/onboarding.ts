@@ -54,8 +54,10 @@ export const interviewerTextMarkSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // The onboarding's store (core's onboarding/store.ts): one per deployment.
 // Its admin gives it the people and the plan, and reads back numbers per
-// team, never anyone's words and never who did or did not talk. Grasp's
-// staff pause the interviews and mark the agreements in place.
+// team, never anyone's interview. Grasp's staff pause the interviews, mark
+// the agreements in place, and receive the opportunity map's text
+// (@grasp-os/shared/opportunity-map), whose quotes from the kickoff may
+// name people (Nick's decision, 30 November).
 
 /** The most people and teams one onboarding takes. */
 export const onboardingPeopleMax = 2000;

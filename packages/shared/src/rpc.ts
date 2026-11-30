@@ -255,8 +255,9 @@ export interface SessionApi {
   readonly signals: SignalsApi;
   /**
    * The onboarding: who works where, the plan, and numbers per team, never
-   * anyone's words. Admins only, Grasp staff included; its programme (the
-   * dates and the stage) for everyone signed in.
+   * anyone's interview; for Grasp's staff alone, the opportunity map's
+   * text. Admins only, Grasp staff included; its programme (the dates and
+   * the stage) for everyone signed in.
    */
   readonly onboarding: OnboardingApi;
   /** Whether the company may come in yet: Grasp's go. */
