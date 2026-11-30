@@ -6,17 +6,13 @@ import {
   sha256Hex,
   sha256HexOfBytes,
   toBase64,
-  toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { canonicalJson } from "@grasp-os/shared/json";
-import type { Json } from "@grasp-os/shared/json";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealedPage } from "../src/app-releases.ts";
-import { derivedHmacKey } from "../src/derived-keys.ts";
 import {
   frameAccess,
   frameObjectMaxBytes,
@@ -62,8 +58,6 @@ import { signedInApi } from "./sign-in.ts";
 // - An older release's file gone with its release, under a frame of a
 //   build of it (a version sealed on it, a draft's last build): kept
 //   where its build was staged, and served from there.
-// - A frame of the release before, staged during the deploy: served with
-//   its kit's modules as that release kept them, for one release.
 
 const idp = mockIdp();
 
@@ -80,28 +74,6 @@ export const Route = createFileRoute("/")({ component: Desk });
 `,
   }
 );
-
-/** Core's MAC under `purpose` over `subject`, as staging makes one. */
-const macOf = async (purpose: string, subject: Json): Promise<string> => {
-  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
-  return toBase64Url(
-    new Uint8Array(
-      await crypto.subtle.sign(
-        "HMAC",
-        key,
-        new TextEncoder().encode(canonicalJson(subject))
-      )
-    )
-  );
-};
-
-/** A module's Subresource Integrity, as the release before named one. */
-const sri = async (text: string): Promise<string> =>
-  `sha384-${toBase64(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-384", new TextEncoder().encode(text))
-    )
-  )}`;
 
 /** A synthetic build whose one kit file `code` is none of this release's. */
 const staged = async (code: string): Promise<string> => {
@@ -494,71 +466,5 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     );
 
     expect(asked).toStrictEqual(asked.map(() => [404, "no-store"]));
-  });
-
-  it("serves a frame the release before staged, its kit's modules behind their token, during a deploy", async () => {
-    // Staged as the release before stages a build: its kit's modules in a
-    // directory of their set, under core's MAC, and a manifest of format 4.
-    const kitCode = `export const before = "${crypto.randomUUID()}";\n`;
-    const appCode = 'import "kit~before";\nexport default 1;\n';
-    const kitHash = await sha256Hex(canonicalJson(["kit~before", kitCode]));
-    const appHash = await sha256Hex(appCode);
-    const artifact = await sha256Hex(`release-before:${kitCode}`);
-    const kitScope = `kit-${await sha256Hex(
-      canonicalJson(["kit", { "kit~before": kitHash }])
-    )}`;
-    for (const [scope, hash, text] of [
-      [kitScope, kitHash, kitCode],
-      [artifact, appHash, appCode],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- two, one after the other
-      await env.FILES.put(`page-modules/${scope}/${hash}.js`, text, {
-        customMetadata: {
-          // oxlint-disable-next-line no-await-in-loop -- see above
-          mac: await macOf("grasp-os page module", [
-            scope,
-            hash,
-            // oxlint-disable-next-line no-await-in-loop -- see above
-            await sha256Hex(text),
-          ]),
-        },
-      });
-    }
-    const manifest = JSON.stringify({
-      entry: "app~desk",
-      runtime: "kit~before",
-      css: "",
-      scope: artifact,
-      kit: { "kit~before": kitHash },
-      app: { "app~desk": appHash },
-      integrity: {
-        [kitHash]: await sri(kitCode),
-        [appHash]: await sri(appCode),
-      },
-      preview: false,
-    });
-    await env.FILES.put(`page-frames/${artifact}.v4.json`, manifest, {
-      customMetadata: {
-        mac: await macOf("grasp-os page frame manifest", [artifact, manifest]),
-      },
-    });
-    const frame = await loadFrame({
-      artifact,
-      frameToken: await frameAccess(env, artifact),
-    });
-    const address = frame?.addresses["kit~before"] ?? "";
-    const page = await routed(pathOf(frame?.page.entry ?? "https://core/"));
-
-    expect({
-      kit: frame?.modules["kit~before"],
-      app: await page.text(),
-      tokened: new URL(address).searchParams.has("token"),
-      allowed: frame !== null && allowsScript(frame, address),
-    }).toStrictEqual({
-      kit: kitCode,
-      app: appCode,
-      tokened: true,
-      allowed: true,
-    });
   });
 });

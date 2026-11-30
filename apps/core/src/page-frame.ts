@@ -305,25 +305,6 @@ export const windowedAccess = async (
 ): Promise<string> =>
   await accessToken(env, subject, windowedAccessEnd(now, windowMs));
 
-// MIXED VERSIONS, FOR ONE RELEASE ONLY: `kitScopePrefix`, `kitScopeOf`,
-// `legacyFrameKey`, `legacyManifestSchema`, `allStaged`, `legacyKit` and
-// the kit scope's branches in `modulePath`, `pageModuleResponse` and
-// `pageFrameResponse` serve what the release before staged: its kit as
-// modules under `page-modules/kit-<set>/`, behind a token, its manifests
-// in format 4. For the 15 minutes a deploy takes to reach every object,
-// an `AppPreview` of the release before still builds and stages so, and
-// a frame opened before the deploy still asks for those modules. Delete
-// them in the release after this one; the sweep (`sweepPageFrames`)
-// takes what that release left within `frameKeepMs`, as it reads all of
-// `page-modules/` and `page-frames/`.
-
-/** What a kit scope starts with: never an App's, which is a bare hash. */
-const kitScopePrefix = "kit-";
-
-/** The release before's scope of the kit's modules of a build: the hash of exactly that set. */
-const kitScopeOf = async (kit: Record<string, string>): Promise<string> =>
-  `${kitScopePrefix}${await sha256Hex(canonicalJson(["kit", kit]))}`;
-
 /**
  * Where App `app`'s preview of its draft is staged, for a frame of
  * `artifact`, a build of the draft: the scope its modules are kept in,
@@ -485,29 +466,6 @@ const frameManifestSchema = z
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
 
-/**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY (see `kitScopePrefix`): a manifest
- * of the release before, its kit's modules by address in `kitScopeOf`.
- */
-const legacyManifestSchema = z
-  .strictObject({
-    entry: z.string(),
-    runtime: z.string(),
-    css: z.string(),
-    scope: z.string().regex(hashPattern),
-    kit: z.record(z.string(), z.string().regex(hashPattern)),
-    app: z.record(z.string(), z.string().regex(hashPattern)),
-    integrity: z.record(z.string(), z.string().startsWith("sha384-")),
-    preview: z.boolean(),
-  })
-  .refine(
-    ({ entry, kit, app, integrity }) =>
-      Object.hasOwn(app, entry) &&
-      [...Object.values(kit), ...Object.values(app)].every((hash) =>
-        Object.hasOwn(integrity, hash)
-      )
-  );
-
 /** What a manifest's "staged in full" mark is for (`stageFrame`), as `manifestPurpose`. */
 const stagedPurpose = "grasp-os page frame staged";
 
@@ -620,7 +578,7 @@ const modulesPrefix = "page-modules/";
  * finds it, and the build is staged again in this one, rather than read
  * as a manifest it isn't. Raised with each change of the format, or of
  * where its modules are kept: `3` keeps modules by scope, `4` the kit's
- * by the set a build loads (`kitScopeOf`), `5` names the kit's files
+ * by the set a build loads, `5` names the kit's files
  * (`kitFileResponse`). What is left under an older key goes with the
  * sweep (`sweepPageFrames`), which reads the whole prefix.
  */
@@ -628,10 +586,6 @@ const frameManifestFormat = 5;
 
 export const frameKey = (artifact: string): string =>
   `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
-
-/** MIXED VERSIONS, FOR ONE RELEASE ONLY (see `kitScopePrefix`): where the release before keeps a manifest. */
-const legacyFrameKey = (artifact: string): string =>
-  `${framesPrefix}${artifact}.v4.json`;
 
 const moduleKey = (scope: string, hash: string): string =>
   `${modulesPrefix}${scope}/${hash}.js`;
@@ -643,11 +597,10 @@ const moduleKey = (scope: string, hash: string): string =>
  * frame hasn't evaluated yet, so it evaluates it afresh (@grasp-os/runtime's
  * preview-updates.ts); the modules it imports, relative to it, are then
  * evaluated afresh too. One asked without a token is a module all the
- * same, refused as one. A kit scope's (`kit-<set>`) only for the release
- * before's (MIXED VERSIONS, see `kitScopePrefix`).
+ * same, refused as one.
  */
 const modulePath = new RegExp(
-  `^${pageModulePath}/(?<scope>${kitScopePrefix}[0-9a-f]{64}|[0-9a-f]{64})/(?:\\d{1,9}/)?(?<hash>[0-9a-f]{64})\\.js$`,
+  `^${pageModulePath}/(?<scope>[0-9a-f]{64})/(?:\\d{1,9}/)?(?<hash>[0-9a-f]{64})\\.js$`,
   "u"
 );
 
@@ -781,32 +734,6 @@ export const appModules = (
     hash: addresses[name] ?? "",
     bytes: encoder.encode(code),
   }));
-
-/**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY (see `kitScopePrefix`): whether
- * every kit module of a manifest of the release before is stored, by one
- * listing of its kit's directory.
- */
-const allStaged = async (
-  env: Env,
-  { kit }: Pick<FrameManifest, "kit">
-): Promise<boolean> => {
-  const scope = await kitScopeOf(kit);
-  const stored = new Set<string>();
-  let cursor: string | undefined = undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- one page after the other
-    const listed: R2Objects = await env.FILES.list({
-      prefix: `${modulesPrefix}${scope}/`,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    for (const { key } of listed.objects) {
-      stored.add(key);
-    }
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor !== undefined);
-  return Object.values(kit).every((hash) => stored.has(moduleKey(scope, hash)));
-};
 
 /**
  * The Subresource Integrity of each App module of `manifest`, by its
@@ -1336,9 +1263,8 @@ const refused = (
  * manifest of the build whose scope is its artifact (a published one's),
  * so the next open of that build stages it in full again rather than
  * take its manifest for its modules (`stageFrame`). A build staged in a
- * scope of another's (a preview's, the kit's) is staged again once its
- * frame's document finds the module missing (`servedIntegrity`,
- * `allStaged`).
+ * scope of another's (a preview's) is staged again once its frame's
+ * document finds the module missing (`servedIntegrity`).
  */
 const dropCorrupt = async (
   env: Env,
@@ -1398,12 +1324,7 @@ export const pageModuleResponse = async (
     await dropCorrupt(env, scope, key);
     return refused(404, [], "no-store");
   }
-  // MIXED VERSIONS (see `kitScopePrefix`): a kit module of the release
-  // before imports the others by name, so is served as it is.
-  const served = scope.startsWith(kitScopePrefix)
-    ? bytes
-    : withQuery(bytes, accessQuery(token ?? ""));
-  return new Response(served, {
+  return new Response(withQuery(bytes, accessQuery(token ?? "")), {
     headers: {
       "content-type": "text/javascript; charset=utf-8",
       // The frame's origin is opaque, so its module requests are
@@ -1888,17 +1809,15 @@ const hashSource = async (text: string): Promise<string> => {
 };
 
 /**
- * The manifest kept at `key` for the build of `artifact`, as `schema`
- * reads it: undefined when none is there, null when one is that core
- * didn't stage so (logged, and gone, so the page's next open stages the
- * build again).
+ * The manifest kept at `key` for the build of `artifact`: undefined when
+ * none is there, null when one is that core didn't stage so (logged, and
+ * gone, so the page's next open stages the build again).
  */
-const storedManifest = async <T>(
+const storedManifest = async (
   env: Env,
   key: string,
-  artifact: string,
-  schema: z.ZodType<T>
-): Promise<T | null | undefined> => {
+  artifact: string
+): Promise<FrameManifest | null | undefined> => {
   const stored = await env.FILES.get(key);
   if (stored === null) {
     return undefined;
@@ -1909,7 +1828,7 @@ const storedManifest = async <T>(
     await stored.body.cancel();
   }
   const text = tooLarge ? "" : await stored.text();
-  const parsed = schema.safeParse(
+  const parsed = frameManifestSchema.safeParse(
     !tooLarge &&
       (await isStagedMac(
         env,
@@ -1963,43 +1882,6 @@ const kitOf = (
 };
 
 /**
- * MIXED VERSIONS, FOR ONE RELEASE ONLY (see `kitScopePrefix`): the kit's
- * modules of a manifest of the release before, in their directory and
- * behind its token; null when one is gone.
- */
-const legacyKit = async (
-  env: Env,
-  origin: string,
-  manifest: z.infer<typeof legacyManifestSchema> | null | undefined,
-  access: { now: number; preview: boolean }
-): Promise<FrameKit | null> => {
-  if (
-    manifest === undefined ||
-    manifest === null ||
-    !(await allStaged(env, manifest))
-  ) {
-    return null;
-  }
-  const scope = await kitScopeOf(manifest.kit);
-  const query = accessQuery(await moduleAccess(env, scope, access));
-  const directory = `${origin}${pageModulePath}/${scope}/`;
-  return {
-    imports: Object.fromEntries(
-      Object.entries(manifest.kit).map(([name, hash]) => [
-        name,
-        `${directory}${hash}.js${query}`,
-      ])
-    ),
-    files: Object.values(manifest.kit).map((hash) => ({
-      address: `${directory}${hash}.js${query}`,
-      integrity: manifest.integrity[hash] ?? "",
-      preload: true,
-    })),
-    scripts: [directory],
-  };
-};
-
-/**
  * The frame's document for the build its address names, under a policy
  * that runs that build's modules and nothing else; core sets its other
  * headers with everyone else's. Only with a token core made for that
@@ -2032,23 +1914,7 @@ export const pageFrameResponse = async (
     return refused(403);
   }
   const key = frameKey(artifact.data);
-  const current = await storedManifest(
-    env,
-    key,
-    artifact.data,
-    frameManifestSchema
-  );
-  // MIXED VERSIONS (see `kitScopePrefix`): one the release before staged.
-  const legacy =
-    current === undefined
-      ? await storedManifest(
-          env,
-          legacyFrameKey(artifact.data),
-          artifact.data,
-          legacyManifestSchema
-        )
-      : undefined;
-  const manifest = current === undefined ? legacy : current;
+  const manifest = await storedManifest(env, key, artifact.data);
   if (manifest === undefined) {
     return refused(404);
   }
@@ -2071,19 +1937,14 @@ export const pageFrameResponse = async (
   const access = { now: Date.now(), preview: manifest.preview };
   const appQuery = accessQuery(await moduleAccess(env, manifest.scope, access));
   const appIntegrity = await servedIntegrity(env, manifest, appQuery);
-  const kit =
-    current === undefined || current === null
-      ? await legacyKit(env, origin, legacy, access)
-      : kitOf(origin, current);
-  if (appIntegrity === null || kit === null) {
+  if (appIntegrity === null) {
     // A module the sweep took from under it, or one not as core staged
     // it: the manifest goes too, so the page's next open stages the whole
     // build again.
-    await env.FILES.delete(
-      current === undefined ? legacyFrameKey(artifact.data) : key
-    );
+    await env.FILES.delete(key);
     return refused(404, [], "no-store");
   }
+  const kit = kitOf(origin, manifest);
   const appDirectory = `${origin}${pageModulePath}/${manifest.scope}/`;
   // Each address with its token in the query, as the browser asks for it.
   const app = Object.values(manifest.app).map((hash) => ({
