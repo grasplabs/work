@@ -14,10 +14,14 @@ CREATE TABLE \`people\` (\`id\` text PRIMARY KEY NOT NULL);`;
 
 describe(checkDatabase, () => {
   const checked = (next: string) =>
-    checkDatabase("db", [
-      { idx: 0, tag: "0000_base", sql: base },
-      { idx: 1, tag: "0001_next", sql: next },
-    ]);
+    checkDatabase(
+      "db",
+      [
+        { tag: "0000_base", sql: base },
+        { tag: "0001_next", sql: next },
+      ],
+      1
+    ).errors;
 
   it("passes migrations that apply in order, drops among them", () => {
     expect(

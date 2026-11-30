@@ -13,10 +13,12 @@
  * migrations are rebased behind the ones main shipped since; the merge
  * queue tests every pull request on the latest main besides.
  *
- * Last, each migration applies after the ones before it, and each folder
- * holds exactly its journal's migrations (every `.sql` in it ships, and a
- * Durable Object applies what its `migrations.js` lists)
- * (scripts/migration-safety.ts).
+ * Last, each migration applies after the ones before it, each the branch
+ * adds applies to rows as main's migrations leave them and loses no data
+ * it does not ask to lose, and each folder holds exactly its journal's
+ * migrations (every `.sql` in it ships, and a Durable Object applies what
+ * its `migrations.js` lists) (scripts/migration-safety.ts,
+ * scripts/migration-data.ts).
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -182,6 +184,12 @@ const movedJournals = new Map(
     })
 );
 
+/** How many migrations a database had where the branch left main. */
+const countAtBase = (dir: string): number => {
+  const atBase = fileAt(base, `${dir}/meta/_journal.json`);
+  return atBase === undefined ? 0 : readJournal(dir, atBase).entries.length;
+};
+
 const journals = git("ls-files", "*/migrations/meta/_journal.json")
   .split("\n")
   .filter(Boolean);
@@ -230,12 +238,24 @@ for (const file of journals) {
   );
   errors.push(...folderErrors);
   if (folderErrors.length === 0) {
-    const migrations = entries.map(({ idx, tag }) => ({
-      idx,
+    const migrations = entries.map(({ tag }) => ({
       tag,
       sql: readFileSync(`${dir}/${tag}.sql`, "utf-8"),
     }));
-    errors.push(...checkDatabase(dir, migrations));
+    const { errors: found, skipped } = checkDatabase(
+      dir,
+      migrations,
+      countAtBase(dir)
+    );
+    errors.push(...found);
+    if (skipped.length > 0) {
+      console.info(
+        [
+          `${dir}: ${skipped.length} tables take no generated row`,
+          ...skipped.map(({ table, reason }) => `  ${table}: ${reason}`),
+        ].join("\n")
+      );
+    }
   }
 }
 

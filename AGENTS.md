@@ -61,7 +61,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - **No dev docs in the repo**: plans, ADRs and design notes live outside it. Markdown is allowed only for `README.md`, this file, `.github/` templates, skills and the SDK docs in `apps/docs/content/` (`check:docs`). SDK docs change in the pull request that changes what they describe; their code examples are type-checked. Put the why in code comments and PR descriptions.
 - **Secrets**: never commit secrets, client names or client configuration; secretlint runs on every commit and in CI. Local secrets go in each app's `.dev.vars` (see its `.dev.vars.example`). Deploy secrets live in 1Password Environments; authenticate Wrangler through the 1Password shell plugin.
 - **Hard cuts in code**: no backwards compatibility, legacy fallbacks, backfills, shims, feature flags, kill switches or dead code. Refuse an old stored format clearly (bump the format, "publish again"). Anything kept for a while names the release that removes it.
-- **Stored data**: pre-launch, a change and its migration ship together as a hard cut. A deploy may briefly fail requests in flight. A migration on `main` never changes (`vp run check:migrations`).
+- **Stored data**: pre-launch, a change and its migration ship together as a hard cut. A deploy may briefly fail requests in flight. A release with a schema change cannot be rolled back: the code before it may not run on the new schema, so the way back is forward, or the D1 Time Travel bookmark. A migration on `main` never changes, and one a branch adds must apply to rows already written and lose none it does not delete, update or drop itself (`vp run check:migrations`).
 
 ## Architecture
 
@@ -76,7 +76,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 
 ### State
 
-- **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, an App its draft in its own object (`AppPreview`), a workflow its draft in its draft object (`DraftWatch`), and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern. The old central draft tables (`drafts`, `draft_files`, `draft_checkpoints`, `draft_checkpoint_files`, `draft_blobs`) are read by nothing and are dropped one release later.
+- **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, an App its draft in its own object (`AppPreview`), a workflow its draft in its draft object (`DraftWatch`), and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern. The old central draft tables (`drafts`, `draft_files`, `draft_checkpoints`, `draft_checkpoint_files`, `draft_blobs`) are read by nothing; they go with their last code.
 - Content only one person may read (their chats, their personal documents) is stored only where that person alone can reach it, such as their own Workspace object.
 - Store a fact once and change it only by an explicit act. Never derive state from build status, timing or another store's rows. Content never changes under a person because something in the background changed.
 - A check that guards a write is part of that write: compare-and-set in the same statement or transaction. Never read a set and write to its members in a later statement.

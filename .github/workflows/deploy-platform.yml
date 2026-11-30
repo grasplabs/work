@@ -206,9 +206,9 @@ jobs:
             echo "::error::D1 database $db is not in the EU jurisdiction ($jurisdiction)"
             exit 1
           fi
-      # D1 migrations are additive, so the running admin keeps working on
-      # the new schema until the deploy after them replaces it. Recorded in
-      # d1_migrations, as Wrangler records them.
+      # Applied before the deploy that ships their code: until it replaces
+      # the running admin, a request it serves may fail on the new schema.
+      # Recorded in d1_migrations, as Wrangler records them.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
         run: |
