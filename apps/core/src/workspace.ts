@@ -61,7 +61,6 @@ import {
   chatSaidSchema,
 } from "./chat-transcript.ts";
 import type { TurnTold } from "./chat-transcript.ts";
-import { answersAlone } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
@@ -215,13 +214,6 @@ const answerUnseen = ({
   readUpTo !== null && lastAnswerId !== null && lastAnswerId > readUpTo;
 
 /**
- * Whether `chat`'s turns may go to its person's own Brain (GRA-1805): a
- * chat whose turns answer them alone (`answersAlone`).
- */
-const handsTurnsOver = ({ thread }: Pick<Chat, "thread">): boolean =>
-  answersAlone({ thread });
-
-/**
  * A chat not being deleted (`chatDeletes`): one that is is gone for every
  * read of a person's surface and every chat app's thread, at once.
  */
@@ -229,20 +221,17 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 
 /**
  * The one rule for which of `personId`'s chats Grasp's own surfaces show
- * (GRA-1919): only one that came through Grasp's own app. A conversation
- * with the agent in a chat app (Teams, Slack, any other) is never a chat
- * in Grasp: no list, search or address shows or opens it, and asked for
- * by its ID it answers exactly as one that doesn't exist. It is kept here
- * all the same, for its agent and the Brain (`askThrough`,
- * `turnForBrain`), and its person deletes it from Settings
- * (`forgetChatApps`). Nor is one being deleted (`notDeleting`). Every
- * read a person's surface makes has it in its own statement, so a hidden
- * chat takes no slot and leaves no trace.
+ * (GRA-1919), never one being deleted (`notDeleting`). A conversation in
+ * a chat app has its own object (channel-conversation.ts) and no row here.
  */
 // RELEASE WINDOW (contract: drop the `via` condition, with `chats.via`):
-// the hidden chats the release before kept for chat app conversations.
+// the hidden chats the release before kept here for chat app
+// conversations, which no list, search, address, fact or Brain hand-over
+// reads, until their person forgets them (`forgetChatApps`).
+const cameThroughGrasp = eq(chats.via, "web");
+
 const shownInGrasp = (personId: string) =>
-  and(eq(chats.personId, personId), eq(chats.via, "web"), notDeleting);
+  and(eq(chats.personId, personId), cameThroughGrasp, notDeleting);
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends DurableObject<Env> {
@@ -512,10 +501,6 @@ export class Workspace extends DurableObject<Env> {
           createdAt: now,
           lastAt: now,
           personId,
-          // RELEASE WINDOW (contract: drop `chats.via` and `chats.thread`):
-          // the release before reads them.
-          via: "web",
-          thread: null,
           makeKind: make?.kind ?? null,
           makeProject: make?.project ?? null,
           // Nothing seen yet: every answer is news until its person looks.
@@ -756,21 +741,14 @@ export class Workspace extends DurableObject<Env> {
       answeredAt: capture.answeredAt,
       workspace: this.ctx.id.name ?? null,
     });
-    // Read again after the hash: the chat may have gone or changed since.
+    // Read again after the hash: the chat may have gone since. A chat in
+    // Grasp answers its person alone, so its turns go to their Brain.
     const chat = this.#db
-      .select({
-        personId: chats.personId,
-        via: chats.via,
-        thread: chats.thread,
-      })
+      .select({ id: chats.id })
       .from(chats)
-      .where(eq(chats.id, chatId))
+      .where(and(eq(chats.id, chatId), shownInGrasp(personId)))
       .get();
-    if (
-      chat?.personId !== personId ||
-      this.#isDeleting(chatId) ||
-      !handsTurnsOver(chat)
-    ) {
+    if (chat === undefined) {
       return;
     }
     this.#db
@@ -1665,24 +1643,27 @@ export class Workspace extends DurableObject<Env> {
     ) {
       return undefined;
     }
-    return this.#db.select().from(chats).where(eq(chats.id, chatId)).get();
+    return this.#db
+      .select()
+      .from(chats)
+      .where(and(eq(chats.id, chatId), cameThroughGrasp))
+      .get();
   }
 
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
-   * (chat-session.ts `#factsOrNone`): whose it is, where it came through,
-   * and its thread. `undefined` for a chat this object isn't, doesn't hold or is deleting,
+   * (chat-session.ts `#factsOrNone`): whose it is, a chat in Grasp that
+   * answers them alone. `undefined` for a chat this object isn't, doesn't
+   * hold or is deleting,
    * and while its person is being erased.
    */
   chatFacts(
     ref: ChatRef
   ): Pick<Chat, "personId" | "via" | "thread"> | undefined {
     const chat = this.#heldChat(ref);
-    if (chat === undefined) {
-      return undefined;
-    }
-    const { personId, via, thread } = chat;
-    return { personId, via, thread };
+    return chat === undefined
+      ? undefined
+      : { personId: chat.personId, via: "web", thread: null };
   }
 
   /** Whether chat `chatId` is being deleted (`chatDeletes`). */
