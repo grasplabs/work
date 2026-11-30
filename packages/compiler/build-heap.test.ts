@@ -52,10 +52,23 @@ const heapMb = 128;
  * call once heap and WebAssembly reach 192 MiB (measured on Cloudflare,
  * November 2026). Measured with tsrs.wasm's 8 MiB stack (tsrs-wasm/):
  * `hello`'s pages 65 MB, its server code 53 MB, an App at its limits
- * 87 MB, most of it tsrs's WebAssembly memory for the kit's types. With
+ * 87 MB, most of it tsrs's WebAssembly memory for the kit's types; with
+ * its arena's chunks capped too (tsrs-wasm/patches/) and the kit's types
+ * and the App's files as bytes (src/checker.ts), 61, 49 and 82 MB. With
  * tsrs's own module's 80 MiB stack they were 141, 129 and 163 MB.
  */
 const checkMb = 128;
+
+/**
+ * What a check of 2,000 files (about 3 M characters) may take of the
+ * checker's heap over its files, in MB, as core hands them (build-heap.ts
+ * `largeApp`). No file's text is a string there: the kit's types are a
+ * blob of UTF-8 and the App's files UTF-8 (src/checker.ts). Measured in
+ * November 2026: 4.5 MB; the checker before, which held the kit's types
+ * and the App's files as strings, 16 MB; the App's files as strings alone
+ * take 6 MB.
+ */
+const heldMb = 6;
 
 let release = "";
 let files = "";
@@ -110,13 +123,49 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
       compilerAssets.directory(versionIn(versionModule))
     );
     files = path.join(dir, "blueprints.json");
-    answers = path.join(dir, "answers.json");
+    answers = path.join(dir, "answers.bin");
     execFileSync(process.execPath, [harness, "files", files, ...folders], {
       stdio: "pipe",
     });
   }, 300_000);
 
   afterAll(removeScratch);
+
+  it(`checks 2,000 files in at most ${heldMb} MB of heap over them, no file's text held as a string`, () => {
+    const loaded = z.object({ files: z.number(), loadedMb: z.number() }).parse(
+      JSON.parse(
+        execFileSync(process.execPath, ["--expose-gc", harness, "loaded"], {
+          encoding: "utf-8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trim()
+      )
+    );
+    // In a process whose heap is capped at what the files take and what
+    // the check may: V8 ends it should the check take more.
+    const held = z
+      .object({ files: z.number(), read: z.number(), diagnostics: z.number() })
+      .parse(
+        JSON.parse(
+          execFileSync(
+            process.execPath,
+            [
+              "--expose-gc",
+              `--max-heap-size=${Math.ceil(loaded.loadedMb) + heldMb}`,
+              harness,
+              "held",
+              release,
+            ],
+            { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
+          ).trim()
+        )
+      );
+    expect({
+      files: held.files,
+      diagnostics: held.diagnostics,
+      // Beside the App's files and its tsconfig, the kit's React types.
+      readKit: held.read > held.files + 1,
+    }).toStrictEqual({ files: loaded.files, diagnostics: 0, readKit: true });
+  });
 
   it(`builds every blueprint's pages, preview and server code in ${heapMb} MB, then checks each in ${checkMb} MB of heap and WebAssembly`, () => {
     const built = linesOf(

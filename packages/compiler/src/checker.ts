@@ -8,20 +8,32 @@
  * starts again under the same name. Kept apart from the compiler's: tsrs
  * takes about as much memory as the compiler's transform, and together
  * they would leave little before the isolate's limit.
+ *
+ * No file's text is a JavaScript string here, where it would take one or
+ * two bytes a character beside the UTF-8 tsrs reads: the kit's types are
+ * one blob of UTF-8 (a data module, never parsed) that tsrs reads each
+ * kit file from, and the App's files come over RPC as UTF-8 too. Held as
+ * the strings of a JSON module, the kit's types took 3 MB of the heap and
+ * left 8 MB of the parse's garbage at start-up, and each check encoded
+ * the files it read again (November 2026).
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
-import types from "#types";
+import index from "#types";
 
 import { assertNoBindings } from "./authority.ts";
 import tsrsWasm from "./tsrs.wasm";
 import { typeCheck } from "./type-check.ts";
-import type { TypeCheckRun } from "./type-check.ts";
+import type { KitTypes, TypeCheckRun } from "./type-check.ts";
+import blob from "./types.bin";
+
+/** The kit's types: the blob as it is, and where each file is in it. */
+const kit: KitTypes = { ...index, blob: new Uint8Array(blob) };
 
 /** A check as it comes over RPC: anything else is refused. */
 const requestSchema = z.strictObject({
-  files: z.record(z.string(), z.string()),
+  files: z.record(z.string(), z.instanceof(Uint8Array)),
   options: z.record(z.string(), z.unknown()),
   allowed: z.array(z.string()).optional(),
   unreported: z.array(z.string()).optional(),
@@ -44,7 +56,7 @@ export default class TypeChecker extends WorkerEntrypoint {
     const cold = checks === 0;
     checks += 1;
     return {
-      ...typeCheck(tsrsWasm, types, requestSchema.parse(request)),
+      ...typeCheck(tsrsWasm, kit, requestSchema.parse(request)),
       cold,
     };
   }

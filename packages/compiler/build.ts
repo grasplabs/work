@@ -77,8 +77,8 @@ import {
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
-import { compilerOptions, serverLibs } from "./src/type-check.ts";
-import type { KitTypes } from "./src/type-check.ts";
+import { compilerOptions, kitTypesOf, serverLibs } from "./src/type-check.ts";
+import type { KitTypesIndex } from "./src/type-check.ts";
 import { tsrsWasm, tsrsWasmNotice } from "./tsrs-wasm/wasm.ts";
 import { ultraciteConfig } from "./ultracite-config.ts";
 
@@ -1778,6 +1778,12 @@ const resolveKitType = (
     : path.posix.join(`/node_modules/${own.name}`, target);
 };
 
+/** The kit's types as `typeChunks` makes them: each file's text, by path. */
+interface TypeChunks {
+  readonly files: Readonly<Record<string, string>>;
+  readonly resolved: Readonly<Record<string, string>>;
+}
+
 /**
  * The kit's types with the type chunks in place of the platform's own
  * sources (`sources`, as `collectTypes` collected them for `specifiers`),
@@ -1790,7 +1796,7 @@ const typeChunks = async (
   sources: Readonly<Record<string, string>>,
   specifiers: readonly string[],
   replaced: Readonly<Record<string, string>>
-): Promise<KitTypes> => {
+): Promise<TypeChunks> => {
   const libraries = Object.fromEntries(
     Object.entries(sources).filter(
       ([file]) =>
@@ -2090,7 +2096,12 @@ const buildChecker = async (): Promise<string> => {
       minify: true,
       target: "es2022",
       rolldownOptions: {
-        external: ["cloudflare:workers", "#types", "./tsrs.wasm"],
+        external: [
+          "cloudflare:workers",
+          "#types",
+          "./tsrs.wasm",
+          `./${compilerAssets.types}`,
+        ],
         output: {
           format: "es",
           codeSplitting: false,
@@ -2337,9 +2348,18 @@ const buildAppCompiler = async (
     colors: await themeColors(stylesheets),
   };
   const kitJson = JSON.stringify(kit);
-  const typesJson = JSON.stringify(
-    await typeChunks(typeSources, typed, replaced)
+  const chunks = await typeChunks(typeSources, typed, replaced);
+  const encoder = new TextEncoder();
+  const { blob: typesBlob, ...types } = kitTypesOf(
+    Object.fromEntries(
+      Object.entries(chunks.files).map(([file, text]) => [
+        file,
+        encoder.encode(text),
+      ])
+    ),
+    chunks.resolved
   );
+  const typesIndex = JSON.stringify(types satisfies KitTypesIndex);
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
@@ -2374,7 +2394,8 @@ const buildAppCompiler = async (
     .update(packageBuilder)
     .update(esbuild)
     .update(checker)
-    .update(typesJson)
+    .update(typesBlob)
+    .update(typesIndex)
     .update(tsrsBytes)
     .update(tsrsNotice)
     .digest("hex")
@@ -2392,7 +2413,8 @@ const buildAppCompiler = async (
     [compilerAssets.packageBuilder]: packageBuilder,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
-    [compilerAssets.types]: typesJson,
+    [compilerAssets.types]: typesBlob,
+    [compilerAssets.typesIndex]: typesIndex,
     [compilerAssets.tsrsWasm]: tsrsBytes,
     [compilerAssets.tsrsNotice]: tsrsNotice,
   });

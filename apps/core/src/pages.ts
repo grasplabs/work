@@ -36,7 +36,7 @@ import type {
   Unchecked,
 } from "@grasp-os/compiler";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
@@ -271,22 +271,37 @@ const checkAnswerSchema = z.object({
 });
 
 /**
+ * `request` as a part of its check's key: each file by its path and its
+ * bytes' SHA-256, in the request's order, one file's digest at a time, so
+ * no copy of the App's text is made for the key.
+ */
+const requestKeyPart = async ({ files, ...rest }: TypeCheckRequest) => {
+  const digests: [string, string][] = [];
+  for (const [path, bytes] of Object.entries(files)) {
+    // oxlint-disable-next-line no-await-in-loop -- one file's digest at a time
+    digests.push([path, await sha256HexOfBytes(bytes)]);
+  }
+  return { ...rest, files: digests };
+};
+
+/**
  * What the type checker finds in `request`, through the cache: a check of
  * the same request with the same release finds the same, so each is run
  * once, whichever check asks (a write's turn, `env.build.check`, the
  * publish button's, publishing's production build). Its key is all the
  * result depends on: the request whole (every file it reads, by path and
- * text, the compiler options, the modules App files may resolve, and the
- * files whose diagnostics another check reports), as JSON in its own
- * order, under the toolchain's version (`compilerVersion`, which hashes
- * the type checker's code, the TypeScript port's WebAssembly and the
- * kit's and SDKs' types it reads). The checker reads nothing else: it has
- * no bindings, no network and no clock (the compiler's checker.ts), so a
- * kept pass is the pass a check now would give, and like every entry it
- * is core's own under its MAC (build-cache.ts). A check that couldn't
- * finish (`rule: "check"`: tsrs stopped, or its answer unread) is no
- * verdict on the request: answered, never kept; one stopped at a bound
- * throws (`PlatformBoundError`), kept neither.
+ * its bytes' SHA-256, the compiler options, the modules App files may
+ * resolve, and the files whose diagnostics another check reports), as
+ * JSON in its own order (`requestKeyPart`), under the toolchain's version
+ * (`compilerVersion`, which hashes the type checker's code, the TypeScript
+ * port's WebAssembly and the kit's and SDKs' types it reads). The checker
+ * reads nothing else: it has no bindings, no network and no clock (the
+ * compiler's checker.ts), so a kept pass is the pass a check now would
+ * give, and like every entry it is core's own under its MAC
+ * (build-cache.ts). A check that couldn't finish (`rule: "check"`: tsrs
+ * stopped, or its answer unread) is no verdict on the request: answered,
+ * never kept; one stopped at a bound throws (`PlatformBoundError`), kept
+ * neither.
  */
 const typeChecked = async (
   env: CacheEnv,
@@ -301,7 +316,7 @@ const typeChecked = async (
   const { text, outcome } = await sharedThroughCache(
     env,
     whose,
-    await cacheKeyOf("type-check", [request]),
+    await cacheKeyOf("type-check", [await requestKeyPart(request)]),
     runner.callMs("type-checker"),
     async () => {
       const answer = checkAnswerSchema.safeParse(

@@ -198,6 +198,7 @@ export const releaseFiles = [
   compilerAssets.esbuildWasm,
   compilerAssets.checker,
   compilerAssets.types,
+  compilerAssets.typesIndex,
   compilerAssets.tsrsWasm,
   compilerAssets.tsrsNotice,
 ].toSorted();

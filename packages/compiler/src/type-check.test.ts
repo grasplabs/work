@@ -3,11 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { tsrsWasmModule } from "../tsrs-wasm/wasm.ts";
 import {
   diagnosticsOfRun,
+  kitTypesOf,
   pageTarget,
   typeCheck,
   typeCheckRequest,
 } from "./type-check.ts";
-import type { KitTypes, TypeTarget } from "./type-check.ts";
+import type { TypeTarget } from "./type-check.ts";
 
 // The type check on its own: tsrs's WebAssembly, run in memory over a kit
 // of two packages, one the App is given and one it isn't. Whatever syntax
@@ -19,23 +20,27 @@ import type { KitTypes, TypeTarget } from "./type-check.ts";
 // compiles it.
 const tsrs = await tsrsWasmModule();
 
-const kit: KitTypes = {
-  files: {
-    "/node_modules/given/package.json":
-      '{ "name": "given", "types": "index.d.ts" }',
-    "/node_modules/given/index.d.ts":
-      'import type { Hidden } from "hidden";\nexport type Given = 1;\nexport type Through = Hidden;\n',
-    "/node_modules/hidden/package.json":
-      '{ "name": "hidden", "types": "index.d.ts" }',
-    // An error of the kit's own, which never counts.
-    "/node_modules/hidden/index.d.ts":
-      "export type Hidden = 2;\nexport const broken: Missing;\n",
-  },
-  resolved: {
+const encoder = new TextEncoder();
+
+const kit = kitTypesOf(
+  Object.fromEntries(
+    Object.entries({
+      "/node_modules/given/package.json":
+        '{ "name": "given", "types": "index.d.ts" }',
+      "/node_modules/given/index.d.ts":
+        'import type { Hidden } from "hidden";\nexport type Given = 1;\nexport type Through = Hidden;\n',
+      "/node_modules/hidden/package.json":
+        '{ "name": "hidden", "types": "index.d.ts" }',
+      // An error of the kit's own, which never counts.
+      "/node_modules/hidden/index.d.ts":
+        "export type Hidden = 2;\nexport const broken: Missing;\n",
+    }).map(([file, text]) => [file, encoder.encode(text)])
+  ),
+  {
     given: "/node_modules/given/index.d.ts",
     hidden: "/node_modules/hidden/index.d.ts",
-  },
-};
+  }
+);
 
 const given = pageTarget(new Set(["given"]));
 
@@ -168,10 +173,14 @@ describe("what a check counts", () => {
 
   it("fails on the program's own errors, its options' among them", () => {
     expect(
-      typeCheck(tsrs, kit, {
-        files: { "fine.ts": "export const fine = 1;\n" },
-        options: { ...given.options, strict: "yes" },
-      }).diagnostics.map(({ file, rule, severity }) => ({
+      typeCheck(
+        tsrs,
+        kit,
+        typeCheckRequest(
+          { "fine.ts": "export const fine = 1;\n" },
+          { options: { ...given.options, strict: "yes" }, mapped: new Set() }
+        )
+      ).diagnostics.map(({ file, rule, severity }) => ({
         file,
         rule,
         severity,
@@ -211,7 +220,7 @@ const read = (exitCode: number, diagnostics?: unknown[]): string[] =>
           : new TextEncoder().encode(JSON.stringify(diagnostics)),
       stderr: "",
     },
-    { files: { "a.ts": "" }, root: "/.kit/node_modules/" }
+    { files: { "a.ts": new Uint8Array() }, root: "/.kit/node_modules/" }
   ).map(({ rule, severity }) => `${rule} ${severity}`);
 
 describe("a run of tsc", () => {
@@ -246,6 +255,94 @@ describe("a run of tsc", () => {
       invalidProject: ["check error"],
       unreadable: ["check error"],
     });
+  });
+});
+
+describe("where a diagnostic is in a file", () => {
+  // The App's files reach tsrs as UTF-8 (`typeCheckRequest`), and the web
+  // shows a diagnostic at its line and its column in UTF-16 units, as
+  // tsrs counts them. Each expectation is what the checker of the release
+  // before files went as bytes, which handed tsrs the text, said of the
+  // same files (November 2026).
+  it("is where it was in the text, whatever its characters and line breaks", () => {
+    expect(
+      checked(
+        {
+          "src/bom.ts": '\uFEFFexport const bom: number = "x";\n',
+          "src/crlf.ts":
+            '// one\r\n// two\r\nexport const crlf: number = "x";\r\nexport const crlfToo: boolean = 1;\r\n',
+          "src/wide.ts":
+            '// é ü 中文 😀\nexport const wide: "a" = "é中😀"; export const after: boolean = 1;\n',
+          // Half a surrogate pair, which UTF-8 can't hold, is U+FFFD there.
+          "src/lone.ts":
+            'export const lone: "a" = "\uD800"; export const loneAfter: number = "x";\nexport const pair: number = "\uD83D\uDE00\uDC00";\n',
+          "src/separators.ts":
+            '// a\u2028b\u2029c\nexport const separated: number = "x";\n',
+          "src/mixed.ts":
+            '\uFEFF// é\r\n/* 😀\u2028 */ export const mixed: number = "中";\r\n',
+        },
+        given
+      )
+    ).toStrictEqual([
+      "src/bom.ts:1:14 TS2322",
+      "src/crlf.ts:3:14 TS2322",
+      "src/crlf.ts:4:14 TS2322",
+      "src/lone.ts:1:14 TS2322",
+      "src/lone.ts:1:44 TS2322",
+      "src/lone.ts:2:14 TS2322",
+      "src/mixed.ts:3:18 TS2322",
+      "src/separators.ts:2:1 TS2304",
+      "src/separators.ts:3:1 TS2304",
+      "src/separators.ts:4:14 TS2322",
+      "src/wide.ts:2:14 TS2322",
+      "src/wide.ts:2:47 TS2322",
+    ]);
+  });
+
+  it("is said with the characters it names", () => {
+    expect(
+      typeCheck(
+        tsrs,
+        kit,
+        typeCheckRequest(
+          {
+            "src/wide.ts": 'export const wide: "a" = "é中😀";\n',
+            "src/lone.ts": 'export const lone: "a" = "\uD800";\n',
+          },
+          given
+        )
+      ).diagnostics.map(({ message }) => message)
+    ).toStrictEqual([
+      `Type '"\uFFFD"' is not assignable to type '"a"'.`,
+      `Type '"é中😀"' is not assignable to type '"a"'.`,
+    ]);
+  });
+
+  it("is found in the file's text where tsrs gives only its offset", () => {
+    const text = "\uFEFFé😀\r\n\uD800ab";
+    const [found] = diagnosticsOfRun(
+      {
+        exitCode: 1,
+        reply: new TextEncoder().encode(
+          JSON.stringify([
+            {
+              fileName: "/a.ts",
+              pos: text.indexOf("b"),
+              end: text.indexOf("b") + 1,
+              code: 2304,
+              category: 1,
+              text: "Cannot find name 'b'.",
+            },
+          ])
+        ),
+        stderr: "",
+      },
+      {
+        files: { "a.ts": new TextEncoder().encode(text) },
+        root: "/.kit/node_modules/",
+      }
+    );
+    expect(found).toMatchObject({ file: "a.ts", line: 2, column: 3 });
   });
 });
 
