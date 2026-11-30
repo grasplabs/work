@@ -203,8 +203,11 @@ const inLanguage = (code: string | null, message: string): string => {
   );
 };
 
-/** Why a live conversation's request went wrong, as core says it without a code (core's onboarding/voice.ts). */
-const voiceFailureSchema = z.object({ error: z.string().min(1) });
+/** Why a live conversation's request went wrong, as core says it, with a code where the page acts on it (core's onboarding/voice.ts). */
+const voiceFailureSchema = z.object({
+  error: z.string().min(1),
+  code: z.string().min(1).optional(),
+});
 
 /** A refusal as core sent it, with its reference. */
 const refusalOf = async (response: Response): Promise<Refused> => {
@@ -225,7 +228,9 @@ const refusalOf = async (response: Response): Promise<Refused> => {
   return {
     refused: true,
     status: response.status,
-    code: parsed.success ? parsed.data.code : null,
+    code: parsed.success
+      ? parsed.data.code
+      : ((voice.success ? voice.data.code : undefined) ?? null),
     message: withReference(
       said,
       requestIdOf(payload) ?? response.headers.get(requestIdHeader) ?? undefined

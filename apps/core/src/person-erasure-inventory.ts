@@ -593,6 +593,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.brain_interviews": { erased: "interview" },
   // The roster's and the onboarding's own: who did what, by ID (D5).
   "onboarding.teams": { company: "the company's roster: a team's lead (D5)" },
+  "onboarding.team_co_leads": {
+    company: "the company's roster: who else leads a team (D5)",
+  },
   "onboarding.works": { company: "the company's roster: who does what (D5)" },
   "onboarding.mail_outbox": { erased: "interview" },
   "onboarding.events": { kept: "the onboarding's log, IDs only" },
@@ -1057,6 +1060,7 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.people": ["email"],
   "onboarding.readbacks": ["person"],
   "onboarding.referrals": ["person"],
+  "onboarding.team_co_leads": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
   "workspace.custom_widgets": ["person_id"],

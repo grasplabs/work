@@ -236,22 +236,26 @@ export const approveAgreed = async (
 };
 
 /**
- * A fresh onboarding running since yesterday, with one person in Ops (no
- * lead) whose link is out, opened signed in as them, and who agreed to take
- * part unless `participating` is false: their link as the page holds it,
- * and who they are.
+ * A fresh onboarding running since yesterday, with one person (`name`) in
+ * one team (`team`, no lead) whose link is out, opened signed in as them,
+ * and who agreed to take part unless `participating` is false: their link
+ * as the page holds it, and who they are.
  */
-export const openedFor = async ({ participating = true } = {}) => {
+export const openedFor = async ({
+  participating = true,
+  name = "Oli Olsen",
+  team = "Ops",
+} = {}) => {
   const store = onboardingStore(env);
   const person = `oli-${unique()}`;
   // An address of their own, holding nothing of their id on the list.
   const email = `person-${unique()}@acme.test`;
   const roster: Roster = {
-    teams: [{ id: "ops", name: "Ops", lead: null, does: "", off: false }],
+    teams: [{ id: "ops", name: team, lead: null, does: "", off: false }],
     people: [
       {
         id: person,
-        name: "Oli Olsen",
+        name,
         team: "ops",
         email,
         title: "",

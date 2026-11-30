@@ -1039,9 +1039,12 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
   });
 };
 
-/** Whether asking core again can help: nothing came back, our side failed, or too much came at once. Not a budget spent, a link that doesn't work or an interview withdrawn. */
+/** Whether asking core again can help: nothing came back, our side failed (or is busy, or still closing the conversation before), too much came at once, or the interview is open in another window, which they can close. Not a budget spent, a link that doesn't work or an interview withdrawn. */
 const worthAgain = ({ status, code }: Refused): boolean =>
-  status === 0 || status >= 500 || code === "interview.limited";
+  status === 0 ||
+  status >= 500 ||
+  code === "interview.limited" ||
+  code === "interview.voice_elsewhere";
 
 /** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
 /** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */

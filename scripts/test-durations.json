@@ -365,8 +365,6 @@
   "@grasp-os/core test/interview-referral.test.ts": 6.2,
   "@grasp-os/core test/interview-sign-in.test.ts": 5.6,
   "@grasp-os/core test/interview-agreement.test.ts": 5.4,
-  "@grasp-os/core test/interview-turn.test.ts": 4.1,
-  "@grasp-os/core test/interviewer-text.test.ts": 2.1,
   "@grasp-os/core test/invitations.test.ts": 5.5,
   "@grasp-os/core test/invocation-sources.test.ts": 2.3,
   "@grasp-os/core test/json-profile.test.ts": 19.4,
