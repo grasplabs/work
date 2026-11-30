@@ -5,11 +5,7 @@ import {
   withTenant,
 } from "@grasp-os/runtime/connector";
 import type { AccountLookup, IdTokenCheck } from "@grasp-os/runtime/connector";
-import {
-  connectorProviderSchema,
-  oauthProviderSchema,
-} from "@grasp-os/shared/connect";
-import type { OAuthProvider } from "@grasp-os/shared/connect";
+import { connectorProviderSchema } from "@grasp-os/shared/connect";
 import { directoryProviderSchema } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { placesProviderSchema } from "@grasp-os/shared/document-places";
@@ -34,7 +30,6 @@ import {
 import type { TokenSet } from "./oauth-client.ts";
 import {
   classesOnByDefault,
-  microsoftRights,
   rightKey,
   rightsFor,
   rightsHeld,
@@ -46,24 +41,21 @@ import type { LoginAnswer } from "./session-login.ts";
 // generic OAuth flow (src/oauth.ts) runs them all, and one API-key sign-in
 // those that take a key.
 //
-// Microsoft 365 is configured here until its connector declares its
-// sign-in (GRA-2324); Google Workspace's connector declares its own, which
-// `appRecord` reads like any app's. Grasp owns one multi-tenant app per
-// suite; its client ID and secret are Worker secrets on connect (threat
-// model Q1), and a suite whose secrets are unset can't be connected. Every suite is pinned to the
-// organization's own tenant, from the deployment's sign-in config: the
+// The suites, Microsoft 365 and Google Workspace, and every other app are
+// described by the provider record their native connector carries
+// (runtime/connector's sign-in.ts), and nothing here changes for a new
+// one. Its client ID and secret, for OAuth, are its entry in
+// `APP_OAUTH_CLIENTS`, found by its provider's name alone, so no record
+// reaches another app's secret (AP6). Its account is the one the app's own
+// lookup names, or its OpenID ID token. A suite's record pins its flow to
+// the organization's own tenant, from the deployment's sign-in config: the
 // flow asks the provider for that tenant only where the provider can do
-// so, and the account in the ID token must be in it (threat model CN5).
-// Accounts outside the organization can't be connected, personal ones
-// included.
+// so, and the account in the ID token must be in it (threat model CN5,
+// AP10 to AP18). Accounts outside the organization can't be connected,
+// personal ones included.
 //
-// Every other app is described by the provider record its native
-// connector carries (runtime/connector's sign-in.ts), and nothing here
-// changes for a new one. Its client ID and secret, for OAuth, are its
-// entry in `APP_OAUTH_CLIENTS`, found by its provider's name alone, so no
-// record reaches another app's secret (AP6). Its account is the one the
-// app's own lookup names, or its OpenID ID token; a record may pin its flow
-// to the organization's tenant as the suites' are (AP10 to AP18).
+// The directory's and the documents' read-only admin connections sign in
+// as their suite's record says, each with a client of its own.
 
 /** The client credentials of Grasp's app at a provider. */
 export interface OAuthClientCredentials {
@@ -349,150 +341,6 @@ const credentials = (
     ? undefined
     : { id, secret };
 
-/** Just the subject of an ID token, however the rest of it looks. */
-const oidOnly = z.object({ oid: z.string().min(1) });
-
-const microsoftClaims = z.object({
-  iss: z.string(),
-  aud: z.string(),
-  tid: z.string(),
-  oid: z.string().min(1),
-  /** Set for a B2B guest: the tenant that really signed them in. */
-  idp: z.string().optional(),
-  email: z.string().optional(),
-  preferred_username: z.string().optional(),
-});
-
-const microsoftLogin = "https://login.microsoftonline.com";
-
-/** How Entra may prefix a Microsoft Graph scope in a token's answer. */
-const graphScopePrefix = "https://graph.microsoft.com/";
-
-/**
- * The Entra account an ID token is for, if it comes from Entra for the
- * client `clientId` and the account is homed in `tenant`.
- */
-// oxlint-disable-next-line require-await -- an app's lookup is async
-const entraAccount: OAuthProviderConfig["account"] = async (
-  { idToken },
-  tenant,
-  clientId
-) => {
-  const parsed = microsoftClaims.safeParse(idTokenClaims(idToken));
-  if (!parsed.success) {
-    return null;
-  }
-  const {
-    iss,
-    aud,
-    tid,
-    oid,
-    idp,
-    email,
-    preferred_username: name,
-  } = parsed.data;
-  // A guest is homed in another tenant: not an account of the organization.
-  const inTenant =
-    tid.toLowerCase() === tenant &&
-    iss.toLowerCase() === `${microsoftLogin}/${tenant}/v2.0` &&
-    (idp === undefined || idp === iss) &&
-    aud === clientId;
-  return inTenant
-    ? { id: oid, name: name ?? null, email: email ?? name ?? null }
-    : null;
-};
-
-/**
- * Microsoft 365, through Entra ID's v2 endpoints for the organization's own
- * tenant, so the sign-in page offers only its accounts. Entra has no token
- * revocation endpoint: disconnecting deletes the tokens, and they lapse.
- */
-const microsoft: OAuthProviderConfig = {
-  kind: "oauth",
-  id: "microsoft",
-  server: "microsoft-365",
-  pinned: true,
-  isTenant: (tenant) => tenantKinds.guid.test(tenant),
-  authorizationEndpoint: (tenant) =>
-    `${microsoftLogin}/${tenant}/oauth2/v2.0/authorize`,
-  tokenEndpoint: (tenant) => `${microsoftLogin}/${tenant}/oauth2/v2.0/token`,
-  // Those of the classes on by default; a consent asks those of the classes
-  // the company turned on (`rightsFor`, GRA-717).
-  scopes: microsoftRights(classesOnByDefault),
-  // Asked for since the connector writes workbooks: a connection made
-  // before can't, and is reconnected in place. Change own asks for it.
-  renewalRequires: ["Files.ReadWrite.All"],
-  scopeSeparator: " ",
-  grantListed: true,
-  scopePrefix: graphScopePrefix,
-  authorizationParams: () => ({ response_mode: "query" }),
-  clientAuthentication: "client_secret_post",
-  client: (env) =>
-    credentials(env.MICROSOFT_CLIENT_ID, env.MICROSOFT_CLIENT_SECRET),
-  subject: ({ idToken }) => oidOnly.safeParse(idTokenClaims(idToken)).data?.oid,
-  account: entraAccount,
-};
-
-/** What the directory's Microsoft connection reads Graph with, and only that. */
-const microsoftDirectoryScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // Everyone's department, job title and manager: `User.ReadBasic.All`
-  // holds names and addresses only.
-  "User.Read.All",
-  // The groups an admin maps to teams, and their members, nested groups'
-  // included (GRA-2056, directory-groups.ts): asked of every company when
-  // it connects, so mapping a group never needs a second consent.
-  // `GroupMember.ReadBasic.All` reads members only, not the groups
-  // themselves, which a search and a group's properties need.
-  "Group.ReadBasic.All",
-] as const;
-
-/**
- * The directory's read-only admin connection to Entra (GRA-369), for the
- * onboarding to know who works where. It signs in with an Entra app
- * registration of its own
- * (`MICROSOFT_DIRECTORY_CLIENT_*`), since Entra puts every scope a person
- * ever granted an app into each token for it, and a token granted
- * anything beyond these scopes, or short of the read, is refused.
- */
-const microsoftDirectory: OAuthProviderConfig = {
-  ...microsoft,
-  id: "microsoft-directory",
-  // Read-only: the write a Microsoft 365 renewal must still hold isn't
-  // asked for here, so its renewal requires nothing of it.
-  renewalRequires: [],
-  // No connector: its connection takes no calls, only core's read uses it.
-  server: "microsoft-directory",
-  scopes: microsoftDirectoryScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDirectoryScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["User.Read.All", "Group.ReadBasic.All"],
-  },
-  sharedOnly: true,
-  // Another company's tenant, for its people only: Entra's sign-in for
-  // work accounts of any organization, the tenant the ID token's `tid` names.
-  openTenant: {
-    at: "organizations",
-    of: ({ idToken }) => {
-      const tid = microsoftClaims
-        .safeParse(idTokenClaims(idToken))
-        .data?.tid.toLowerCase();
-      return tid !== undefined && tenantKinds.guid.test(tid) ? tid : null;
-    },
-  },
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DIRECTORY_CLIENT_ID,
-      env.MICROSOFT_DIRECTORY_CLIENT_SECRET
-    ),
-};
-
 /**
  * HiBob, the HR platform's read-only connection (GRA-371), for the
  * onboarding to know who leads which team. HiBob signs in a service user
@@ -518,65 +366,9 @@ const hrProviders: Readonly<Record<HrProvider, ApiKeyProviderConfig>> = {
   "hibob-hr": hibobHr,
 };
 
-/** What the documents' Microsoft connection reads with, and only that. */
-const microsoftDocumentsScopes = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-  // The files the admin can open, in OneDrive and SharePoint, read only.
-  "Files.Read.All",
-  // The SharePoint sites they can open, to list them as places.
-  "Sites.Read.All",
-] as const;
-
-/**
- * The documents' read-only admin connection to SharePoint and OneDrive
- * (GRA-370), for the onboarding's documents step: the admin picks files
- * there instead of downloading and dropping them. As the directory's, it
- * signs in with an Entra app registration of its own
- * (`MICROSOFT_DOCUMENTS_CLIENT_*`), since Entra puts every scope a person
- * ever granted an app into each token for it; a token granted anything
- * beyond these scopes, a write among them, or short of the reads, is
- * refused. Delegated: it opens what the admin who connected it can open,
- * and nothing more.
- */
-const microsoftDocuments: OAuthProviderConfig = {
-  ...microsoft,
-  id: "microsoft-documents",
-  // Read-only: the write a Microsoft 365 renewal must still hold isn't
-  // asked for here, so its renewal requires nothing of it.
-  renewalRequires: [],
-  // No connector: its connection takes no calls, only core's reads use it.
-  server: "microsoft-documents",
-  scopes: microsoftDocumentsScopes,
-  granted: {
-    allowed: new Set(
-      microsoftDocumentsScopes.map((scope) => scope.toLowerCase())
-    ),
-    required: ["Files.Read.All", "Sites.Read.All"],
-  },
-  sharedOnly: true,
-  client: (env) =>
-    credentials(
-      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
-      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET
-    ),
-};
-
-/**
- * The suites connect configures itself, by provider: Microsoft 365, until
- * its connector declares its sign-in. Google Workspace's connector declares
- * its own (packages/connectors/google-workspace).
- */
-export const providers: Readonly<
-  Partial<Record<OAuthProvider, OAuthProviderConfig>>
-> = { microsoft };
-
 /**
  * Grasp's OAuth apps at the apps, by provider: one Worker secret, JSON,
- * which the admin delivers as it does the suites' secrets. Each entry
+ * which the admin delivers. Each entry
  * is read on its own, so one that's broken leaves only its own app unset.
  */
 const appClientsSchema = z.record(z.string(), z.unknown());
@@ -943,16 +735,36 @@ export const appProvider = ({
 };
 
 /**
- * Google Workspace's sign-in, as its connector declares it: the
- * directory's and the documents' Google connections sign in the same way,
- * each with a client of its own, so a grant of its own. None while the
- * release has no such connector, and then neither of them.
+ * The organization the claim `name` of `idToken` names, when it is a
+ * tenant of the `kind` its provider has: what a directory's flow for any
+ * organization is then held to (`openTenant`). The account check reads the
+ * rest of the token as for a pinned flow.
  */
-const googleWorkspace = ((): OAuthProviderConfig | undefined => {
-  const record = appRecord("google");
+const tenantClaim = (
+  idToken: string | undefined,
+  name: string,
+  kind: keyof typeof tenantKinds
+): string | null => {
+  const claims = idTokenClaims(idToken);
+  const value = isRecord(claims) ? claimOf(claims, name) : undefined;
+  const tenant = typeof value === "string" ? value.toLowerCase() : undefined;
+  return tenant !== undefined && tenantKinds[kind].test(tenant) ? tenant : null;
+};
+
+/**
+ * A suite's sign-in, as its connector declares it (`provider`'s record):
+ * the directory's and the documents' connections to it sign in the same
+ * way, each with a client of its own. None while the release has no such
+ * connector, and then neither of them.
+ */
+const suiteSignIn = (provider: string): OAuthProviderConfig | undefined => {
+  const record = appRecord(provider);
   const config = record === undefined ? undefined : appProvider(record);
   return config?.kind === "oauth" ? config : undefined;
-})();
+};
+
+const microsoft365 = suiteSignIn("microsoft");
+const googleWorkspace = suiteSignIn("google");
 
 /** Google's directory, read-only: its users, and nothing of Gmail or Drive. */
 const googleDirectoryScope =
@@ -995,19 +807,66 @@ const googleDirectory: OAuthProviderConfig | undefined = googleWorkspace && {
       : googleWorkspace.authorizationParams(tenant),
   openTenant: {
     at: "",
-    of: ({ idToken }) => {
-      const claims = idTokenClaims(idToken);
-      const hd = isRecord(claims) ? claimOf(claims, "hd") : undefined;
-      const domain = typeof hd === "string" ? hd.toLowerCase() : undefined;
-      return domain !== undefined && tenantKinds.domain.test(domain)
-        ? domain
-        : null;
-    },
+    of: ({ idToken }) => tenantClaim(idToken, "hd", "domain"),
   },
   client: (env) =>
     credentials(
       env.GOOGLE_DIRECTORY_CLIENT_ID,
       env.GOOGLE_DIRECTORY_CLIENT_SECRET
+    ),
+};
+
+/** What the directory's Microsoft connection reads Graph with, and only that. */
+const microsoftDirectoryScopes = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+  "User.Read",
+  // Everyone's department, job title and manager: `User.ReadBasic.All`
+  // holds names and addresses only.
+  "User.Read.All",
+  // The groups an admin maps to teams, and their members, nested groups'
+  // included (GRA-2056, directory-groups.ts): asked of every company when
+  // it connects, so mapping a group never needs a second consent.
+  // `GroupMember.ReadBasic.All` reads members only, not the groups
+  // themselves, which a search and a group's properties need.
+  "Group.ReadBasic.All",
+] as const;
+
+/**
+ * The directory's read-only admin connection to Entra (GRA-369), for the
+ * onboarding to know who works where. It signs in with an Entra app
+ * registration of its own (`MICROSOFT_DIRECTORY_CLIENT_*`), since Entra
+ * puts every scope a person ever granted an app into each token for it,
+ * and a token granted anything beyond these scopes, or short of the read,
+ * is refused.
+ */
+const microsoftDirectory: OAuthProviderConfig | undefined = microsoft365 && {
+  ...microsoft365,
+  id: "microsoft-directory",
+  // No connector: its connection takes no calls, only core's read uses it.
+  server: "microsoft-directory",
+  scopes: microsoftDirectoryScopes,
+  granted: {
+    allowed: new Set(
+      microsoftDirectoryScopes.map((scope) => scope.toLowerCase())
+    ),
+    required: ["User.Read.All", "Group.ReadBasic.All"],
+  },
+  sharedOnly: true,
+  // Another company's tenant, for its people only: Entra's sign-in for
+  // work accounts of any organization, the tenant the ID token's `tid`
+  // names. The sign-in its connector declares, and the documents', stay
+  // held to the tenant the flow names.
+  openTenant: {
+    at: "organizations",
+    of: ({ idToken }) => tenantClaim(idToken, "tid", "guid"),
+  },
+  client: (env) =>
+    credentials(
+      env.MICROSOFT_DIRECTORY_CLIENT_ID,
+      env.MICROSOFT_DIRECTORY_CLIENT_SECRET
     ),
 };
 
@@ -1057,6 +916,50 @@ const googleDocuments: OAuthProviderConfig | undefined = googleWorkspace && {
     ),
 };
 
+/** What the documents' Microsoft connection reads with, and only that. */
+const microsoftDocumentsScopes = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+  "User.Read",
+  // The files the admin can open, in OneDrive and SharePoint, read only.
+  "Files.Read.All",
+  // The SharePoint sites they can open, to list them as places.
+  "Sites.Read.All",
+] as const;
+
+/**
+ * The documents' read-only admin connection to SharePoint and OneDrive
+ * (GRA-370), for the onboarding's documents step: the admin picks files
+ * there instead of downloading and dropping them. As the directory's, it
+ * signs in with an Entra app registration of its own
+ * (`MICROSOFT_DOCUMENTS_CLIENT_*`), since Entra puts every scope a person
+ * ever granted an app into each token for it; a token granted anything
+ * beyond these scopes, a write among them, or short of the reads, is
+ * refused. Delegated: it opens what the admin who connected it can open,
+ * and nothing more.
+ */
+const microsoftDocuments: OAuthProviderConfig | undefined = microsoft365 && {
+  ...microsoft365,
+  id: "microsoft-documents",
+  // No connector: its connection takes no calls, only core's reads use it.
+  server: "microsoft-documents",
+  scopes: microsoftDocumentsScopes,
+  granted: {
+    allowed: new Set(
+      microsoftDocumentsScopes.map((scope) => scope.toLowerCase())
+    ),
+    required: ["Files.Read.All", "Sites.Read.All"],
+  },
+  sharedOnly: true,
+  client: (env) =>
+    credentials(
+      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
+      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET
+    ),
+};
+
 /** The documents' connections, by provider. */
 const placesProviders: Readonly<
   Partial<Record<PlacesProvider, OAuthProviderConfig>>
@@ -1070,11 +973,6 @@ const placesProviders: Readonly<
  * HR platform's, or an app of this release.
  */
 export const providerFor = (id: string): ProviderConfig | undefined => {
-  const suite = oauthProviderSchema.safeParse(id);
-  const configured = suite.success ? providers[suite.data] : undefined;
-  if (configured !== undefined) {
-    return configured;
-  }
   const directory = directoryProviderSchema.safeParse(id);
   if (directory.success) {
     return directoryProviders[directory.data];
@@ -1087,8 +985,6 @@ export const providerFor = (id: string): ProviderConfig | undefined => {
   if (hr.success) {
     return hrProviders[hr.data];
   }
-  // A suite's own config, above, is never replaced by a record: one for
-  // its name is read only once connect has none for it.
   const record = connectorProviderSchema.safeParse(id).success
     ? appRecord(id)
     : undefined;

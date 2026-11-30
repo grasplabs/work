@@ -112,8 +112,6 @@ export default defineProject({
             "test-previous-signing-key-of-32-chars-or-more",
           TOKEN_ENCRYPTION_KEY: testTokenKey,
           // Grasp's OAuth apps, as test/oauth-provider.ts knows them.
-          MICROSOFT_CLIENT_ID: clients.microsoft.id,
-          MICROSOFT_CLIENT_SECRET: clients.microsoft.secret,
           MICROSOFT_DIRECTORY_CLIENT_ID: clients.microsoftDirectory.id,
           MICROSOFT_DIRECTORY_CLIENT_SECRET: clients.microsoftDirectory.secret,
           MICROSOFT_DOCUMENTS_CLIENT_ID: clients.microsoftDocuments.id,

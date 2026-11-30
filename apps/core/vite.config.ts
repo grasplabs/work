@@ -375,17 +375,17 @@ export const coreProject = (
                 CF_VERSION_METADATA: connectVersionMetadata,
                 CAPABILITY_SIGNING_KEY: capabilitySigningKey,
                 TOKEN_ENCRYPTION_KEY: btoa("test-token-key-of-exactly-32-b!!"),
-                MICROSOFT_CLIENT_ID: connectClient.id,
-                MICROSOFT_CLIENT_SECRET: connectClient.secret,
                 MICROSOFT_DIRECTORY_CLIENT_ID: directoryClient.id,
                 MICROSOFT_DIRECTORY_CLIENT_SECRET: directoryClient.secret,
                 MICROSOFT_DOCUMENTS_CLIENT_ID: documentsClient.id,
                 MICROSOFT_DOCUMENTS_CLIENT_SECRET: documentsClient.secret,
-                // Google Workspace's, which the fake Google there knows:
-                // Stephen's eval on Google connects through it. Its
-                // connector declares its sign-in, so its client is its
-                // entry here.
+                // The suites' connectors declare their sign-ins, so their
+                // clients are their entries here: Microsoft 365's, which
+                // Entra there knows, and Google Workspace's, which the
+                // fake Google there knows (Stephen's eval on Google
+                // connects through it).
                 APP_OAUTH_CLIENTS: JSON.stringify({
+                  microsoft: connectClient,
                   google: googleConnectClient,
                 }),
                 // The directory's own Google client (connect's providers.ts).

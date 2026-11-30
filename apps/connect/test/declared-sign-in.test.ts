@@ -11,12 +11,7 @@ import { exchangeCode } from "../src/oauth-client.ts";
 import type { TokenSet } from "../src/oauth-client.ts";
 import { startConnection } from "../src/oauth.ts";
 import { holdsClassRights } from "../src/provider-rights.ts";
-import {
-  appProvider,
-  grantedAsAsked,
-  providerFor,
-  providers,
-} from "../src/providers.ts";
+import { appProvider, grantedAsAsked, providerFor } from "../src/providers.ts";
 import type { OAuthProviderConfig } from "../src/providers.ts";
 import {
   auditEvents,
@@ -71,8 +66,8 @@ import { callTool } from "./tool-calls.ts";
 // AP12 A pinned sign-in whose check never names the tenant (no claim, and
 //      an issuer of any tenant among its issuers), or that takes an
 //      account from a lookup: any tenant's account would do.
-// AP13 Claims read more loosely than the suites' own configs read them:
-//      a claim that's missing, of another type, in another case, or
+// AP13 Claims read more loosely than the suites' configs before them read
+//      them: a claim that's missing, of another type, in another case, or
 //      `"true"` for `true`.
 // AP14 More access than its scopes, or than the classes on ask for: a
 //      class, an implied right, a shared mailbox or a renewal asking a
@@ -82,8 +77,8 @@ import { callTool } from "./tool-calls.ts";
 // AP15 A scope prefix stripping one scope into another's name: a prefix
 //      no URL, one its own scopes start with, or stripped anywhere but
 //      at the start.
-// AP16 A provider ID taking another's place: a suite's config or client
-//      (MICROSOFT_CLIENT_*), the directory's, the documents', an HR
+// AP16 A provider ID taking another's place: a suite's client (its entry
+//      in APP_OAUTH_CLIENTS), the directory's, the documents', an HR
 //      platform's, Composio's or a URL connector's; two connectors for
 //      one provider.
 // AP17 Revoking one token where the grant is the account's: an owed
@@ -359,32 +354,12 @@ describe("threat model", () => {
 
   // AP12 is the declarations' alone: runtime's sign-in.test.ts.
 
-  it("AP13: reads an ID token exactly as the suites' own configs do", async () => {
+  it("AP13: reads an ID token as the suites' connectors declare it, no more loosely", async () => {
     const owner = "person:someone";
-    // Microsoft 365's, as its connector will declare it. Entra's default
-    // response mode for the code flow is `query`, so it needs no
-    // `response_mode`, which a record may not set.
-    const microsoft = declared("microsoft", {
-      authorizeUrl:
-        "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
-      tokenUrl: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
-      scopes: { openid: "", profile: "", email: "", offline_access: "" },
-      tenant: "guid",
-      idToken: {
-        issuer: "https://login.microsoftonline.com/{tenant}/v2.0",
-        subject: "oid",
-        name: ["preferred_username"],
-        email: ["email", "preferred_username"],
-        claims: { tid: "{tenant}" },
-        sameIssuer: ["idp"],
-      },
-    });
-    // Google Workspace's, as its connector declares it: the suite's own
-    // config it replaced took the same four of these cases, and no other.
+    const microsoft = providerFor("microsoft");
     const google = providerFor("google");
-    const entraSuite = providers.microsoft;
-    if (google?.kind !== "oauth" || entraSuite === undefined) {
-      throw new Error("Google Workspace's sign-in and Microsoft 365's config");
+    if (microsoft?.kind !== "oauth" || google?.kind !== "oauth") {
+      throw new Error("Microsoft 365's and Google Workspace's sign-ins");
     }
     const entra = `https://login.microsoftonline.com/${acmeTenant}/v2.0`;
     const microsoftBase = {
@@ -404,7 +379,6 @@ describe("threat model", () => {
         email: undefined,
         preferred_username: undefined,
       },
-      emptyEmail: { ...microsoftBase, email: "" },
       nullEmail: { ...microsoftBase, email: null },
       numberName: { ...microsoftBase, preferred_username: 7 },
       tenantInCase: { ...microsoftBase, tid: acmeTenant.toUpperCase() },
@@ -413,6 +387,9 @@ describe("threat model", () => {
         ...microsoftBase,
         iss: entra.replace(acmeTenant, otherTenant),
       },
+      // An issuer is compared exactly, as OpenID Connect has it (Core
+      // 3.1.3.7). Entra writes the tenant's GUID in lower case.
+      issuerInCase: { ...microsoftBase, iss: entra.toUpperCase() },
       sameIssuer: { ...microsoftBase, idp: entra },
       guest: { ...microsoftBase, idp: "https://sts.windows.net/other/" },
       numberGuest: { ...microsoftBase, idp: 1 },
@@ -449,63 +426,82 @@ describe("threat model", () => {
       otherClient: { ...googleBase, aud: clients.microsoft.id },
       emptySubject: { ...googleBase, sub: "" },
     };
-    /** The cases \`ours\` and \`theirs\` read differently. */
-    const differing = async (
-      ours: OAuthProviderConfig,
-      theirs: OAuthProviderConfig,
+    /** The cases `provider` takes an account from, each with its subject. */
+    const accepted = async (
+      provider: OAuthProviderConfig,
       tenant: string,
       clientId: string,
       cases: Record<string, unknown>
     ) => {
-      const results = await Promise.all(
+      const accounts = await Promise.all(
         Object.entries(cases).map(async ([name, claims]) => {
           const tokens: TokenSet = {
             accessToken: "access",
             expiresAt: Date.now() + 3_600_000,
             idToken: unsignedJwt(claims),
           };
-          return {
-            name,
-            declared: await ours.account(tokens, tenant, clientId, owner),
-            suite: await theirs.account(tokens, tenant, clientId, owner),
-            subjects: [ours.subject?.(tokens), theirs.subject?.(tokens)],
-          };
+          const account = await provider.account(
+            tokens,
+            tenant,
+            clientId,
+            owner
+          );
+          return account === null
+            ? []
+            : [{ name, account, subject: provider.subject?.(tokens) }];
         })
       );
-      return results.filter(
-        ({ declared: one, suite, subjects: [ourSubject, theirSubject] }) =>
-          JSON.stringify(one) !== JSON.stringify(suite) ||
-          ourSubject !== theirSubject
-      );
+      return accounts.flat();
     };
     await expect(
-      differing(
-        microsoft,
-        entraSuite,
-        acmeTenant,
-        clients.microsoft.id,
-        microsoftCases
-      )
-    ).resolves.toStrictEqual([]);
-    const googleAccounts = await Promise.all(
-      Object.entries(googleCases).map(async ([name, claims]) => {
-        const tokens: TokenSet = {
-          accessToken: "access",
-          expiresAt: Date.now() + 3_600_000,
-          idToken: unsignedJwt(claims),
-        };
-        const account = await google.account(
-          tokens,
-          acmeDomain,
-          clients.google.id,
-          owner
-        );
-        return account === null
-          ? []
-          : [{ name, account, subject: google.subject?.(tokens) }];
-      })
-    );
-    expect(googleAccounts.flat()).toStrictEqual([
+      accepted(microsoft, acmeTenant, clients.microsoft.id, microsoftCases)
+    ).resolves.toStrictEqual([
+      {
+        name: "member",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+      {
+        name: "noEmail",
+        account: { id: "oid-1", name: "ada@acme.test", email: "ada@acme.test" },
+        subject: "oid-1",
+      },
+      {
+        name: "noName",
+        account: { id: "oid-1", name: null, email: "ada.lovelace@acme.test" },
+        subject: "oid-1",
+      },
+      {
+        name: "neither",
+        account: { id: "oid-1", name: null, email: null },
+        subject: "oid-1",
+      },
+      {
+        name: "tenantInCase",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+      {
+        name: "sameIssuer",
+        account: {
+          id: "oid-1",
+          name: "ada@acme.test",
+          email: "ada.lovelace@acme.test",
+        },
+        subject: "oid-1",
+      },
+    ]);
+    await expect(
+      accepted(google, acmeDomain, clients.google.id, googleCases)
+    ).resolves.toStrictEqual([
       {
         name: "member",
         account: { id: "g-1", name: "ada@acme.test", email: "ada@acme.test" },
@@ -527,19 +523,6 @@ describe("threat model", () => {
         subject: "g-1",
       },
     ]);
-    // The one difference: an issuer is compared exactly, as OpenID
-    // Connect has it (Core `3.1.3.7), where Entra's config read it without
-    // case. Entra writes the tenant's GUID in lower case.
-    const upper = await differing(
-      microsoft,
-      entraSuite,
-      acmeTenant,
-      clients.microsoft.id,
-      { issuerInCase: { ...microsoftBase, iss: entra.toUpperCase() } }
-    );
-    expect(
-      upper.map(({ declared: one, suite }) => [one, suite === null])
-    ).toStrictEqual([[null, false]]);
   });
 
   it("AP14: a consent never asks for more than the declared scopes of the classes on", async () => {
@@ -711,7 +694,7 @@ describe("threat model", () => {
     expect(before).toContain("Account.Read");
   });
 
-  it("AP16: a suite's own config stands, and a declared provider's client is its own entry", async () => {
+  it("AP16: a declared provider's client is its own entry, a suite's too", async () => {
     const person = someone();
     const request = {
       person,
@@ -720,8 +703,8 @@ describe("threat model", () => {
       returnTo: "/",
       tenant: acmeTenant,
     } as const;
-    // An apps' entry under a suite's name changes nothing of the suite's
-    // flow: connect's own config, its endpoint and its client.
+    // A suite's client is its entry under its own name, at the endpoint
+    // its connector declares.
     const { url } = await startConnection(
       {
         ...env,
@@ -737,7 +720,7 @@ describe("threat model", () => {
       client: suite.searchParams.get("client_id"),
     }).toStrictEqual({
       endpoint: `https://login.microsoftonline.com/${acmeTenant}/oauth2/v2.0/authorize`,
-      client: clients.microsoft.id,
+      client: "apps-microsoft",
     });
     // The fixture's client is its own entry, found by its name only.
     await expect(

@@ -7,101 +7,23 @@ import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { appRecords } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 
-// What a suite (Microsoft 365) or a connector's own sign-in with `rights`
-// (Google Workspace's) is asked for, by the classes a company turned on
-// (GRA-717, GRA-756): least privilege at
-// any breadth. A consent asks only the
-// rights of the classes on for anyone in the company, a connection's tokens
-// keep the rights they were granted (`connection_tokens.granted_scopes`),
-// and turning a class on asks the connections that lack its rights to
-// connect again, in place (`requireClassRights`). The ways it can fail, which the tests
-// start from: a consent asks a right no class that is on needs (sending
-// mail while Reach others is off, reading Teams chats while Read others'
-// words is off); a class turned on runs on a grant that lacks its rights,
-// and fails at the provider instead of asking the person; a right read
-// with another's case or prefix counts as missing, or one that isn't
-// granted counts as held.
+// What a connector's own sign-in with `rights` (the suites', Microsoft
+// 365's and Google Workspace's) is asked for, by the classes a company
+// turned on (GRA-717, GRA-756): least privilege at any breadth. A consent
+// asks only the rights of the classes on for anyone in the company, a
+// connection's tokens keep the rights they were granted
+// (`connection_tokens.granted_scopes`), and turning a class on asks the
+// connections that lack its rights to connect again, in place
+// (`requireClassRights`). The ways it can fail, which the tests start
+// from: a consent asks a right no class that is on needs (sending mail
+// while Reach others is off, reading Teams chats while Read others' words
+// is off); a class turned on runs on a grant that lacks its rights, and
+// fails at the provider instead of asking the person; a right read with
+// another's case or prefix counts as missing, or one that isn't granted
+// counts as held.
 //
-// Microsoft 365's manifest (packages/connectors/microsoft-365) names the
-// most any class asks for; the tables here say which class asks which. A
-// connector's own sign-in says the same itself (`rights`, runtime/
-// connector's sign-in.ts), and is asked by class as these are.
-
-/** Asked whatever is on: the sign-in, and a refresh token. */
-const microsoftSignIn = [
-  "openid",
-  "profile",
-  "email",
-  "offline_access",
-  "User.Read",
-] as const;
-
-/**
- * Each class's rights. Reading the person's own is reading their mailbox
- * (and its categories), calendar, OneDrive and OneNote; changing it,
- * writing them (drafts, flags, events, their own documents, their To Do,
- * their notes). The company's is SharePoint, others' calendars and the
- * Planner plans of the person's groups, and reaching others is sending
- * mail. Reading others' words is the person's own Teams chats and the
- * transcripts of the meetings they were in (GRA-747), found through their
- * calendar. Shared mailboxes' rights come with pointing Stephen at one
- * (`sharedMailboxRights`).
- */
-const microsoftClassRights: Readonly<
-  Record<CompanyToolClass, readonly string[]>
-> = {
-  "read-own": [
-    "Mail.Read",
-    "MailboxSettings.Read",
-    "Calendars.Read",
-    "Files.Read",
-    "Notes.Read",
-  ],
-  "change-own": [
-    "Mail.ReadWrite",
-    "Calendars.ReadWrite",
-    "Files.ReadWrite.All",
-    "Tasks.ReadWrite",
-    "Notes.ReadWrite",
-  ],
-  "read-company": [
-    "Files.Read.All",
-    "Sites.Read.All",
-    "Calendars.Read.Shared",
-    "Tasks.Read",
-  ],
-  "change-company": [
-    "Files.ReadWrite.All",
-    "Sites.ReadWrite.All",
-    "Tasks.ReadWrite",
-  ],
-  "reach-others": ["Mail.Send"],
-  "read-others": [
-    "Calendars.Read",
-    "Chat.Read",
-    "OnlineMeetings.Read",
-    "OnlineMeetingTranscript.Read.All",
-  ],
-};
-
-/**
- * The rights each right takes in, besides itself, in Microsoft Graph's
- * own terms: writing reads, and a right on every file the person can
- * open covers their own.
- */
-const microsoftImpliedRights: Readonly<Record<string, readonly string[]>> = {
-  "mail.readwrite": ["mail.read"],
-  "calendars.readwrite": ["calendars.read"],
-  "files.readwrite.all": ["files.readwrite", "files.read.all", "files.read"],
-  "files.readwrite": ["files.read"],
-  "files.read.all": ["files.read"],
-  "sites.readwrite.all": ["sites.read.all"],
-  "tasks.readwrite": ["tasks.read"],
-  "notes.readwrite": ["notes.read"],
-};
-
-/** How Entra may prefix a Microsoft Graph right in a token's answer. */
-const graphPrefix = "https://graph.microsoft.com/";
+// Each sign-in says which class asks which right itself (`rights`,
+// runtime/connector's sign-in.ts).
 
 /**
  * A right as compared: lower case, without `prefix` (a provider's
@@ -113,19 +35,7 @@ export const rightKey = (right: string, prefix = ""): string => {
   return start !== "" && key.startsWith(start) ? key.slice(start.length) : key;
 };
 
-/**
- * Shared mailboxes' rights, asked only while the company points Stephen at
- * one (GRA-724): reading and sorting them, and sending from them only with
- * Reach others on too.
- */
-const sharedMailboxRights = (
-  classes: readonly CompanyToolClass[]
-): readonly string[] =>
-  classes.includes("reach-others")
-    ? ["Mail.ReadWrite.Shared", "Mail.Send.Shared"]
-    : ["Mail.ReadWrite.Shared"];
-
-/** How a suite is asked by class. */
+/** How a connector's sign-in is asked by class. */
 interface SuiteRights {
   /** Asked whatever is on. */
   signIn: readonly string[];
@@ -136,51 +46,11 @@ interface SuiteRights {
   sharedMailbox: (classes: readonly CompanyToolClass[]) => readonly string[];
   /** What a token answer may put before a right (`rightKey`). */
   scopePrefix?: string;
-  /**
-   * What a connection made before its grant was kept was asked for: one
-   * wide set, whatever was on. None for a connector's own sign-in, whose
-   * connections always kept theirs: one that didn't holds nothing.
-   */
-  before?: readonly string[];
 }
 
-const microsoftSuite: SuiteRights = {
-  signIn: microsoftSignIn,
-  classRights: microsoftClassRights,
-  implied: microsoftImpliedRights,
-  sharedMailbox: sharedMailboxRights,
-  scopePrefix: graphPrefix,
-  before: [
-    ...microsoftSignIn,
-    "Mail.ReadWrite",
-    "Mail.ReadWrite.Shared",
-    "Mail.Send",
-    "Mail.Send.Shared",
-    "Calendars.Read",
-    "Calendars.Read.Shared",
-    "Files.Read.All",
-    "Sites.Read.All",
-  ],
-};
-
-/** The suites asked by class, by provider. */
-const suites: Readonly<Record<string, SuiteRights>> = {
-  microsoft: microsoftSuite,
-};
-
-/**
- * How a connector's own sign-in asks by class, if it says (`rights`), and
- * connect has no table of its own for its provider.
- */
-const declaredSuite = ({
-  provider,
-  signIn,
-}: AppRecord): SuiteRights | undefined => {
-  if (
-    Object.hasOwn(suites, provider) ||
-    signIn.kind !== "oauth2" ||
-    signIn.rights === undefined
-  ) {
+/** How a connector's own sign-in asks by class, if it says (`rights`). */
+const declaredSuite = ({ signIn }: AppRecord): SuiteRights | undefined => {
+  if (signIn.kind !== "oauth2" || signIn.rights === undefined) {
     return undefined;
   }
   const { rights, scopePrefix } = signIn;
@@ -216,14 +86,11 @@ const declared: ReadonlyMap<string, SuiteRights> = new Map(
 );
 
 /** The providers whose connections are asked by class. */
-export const classRightsProviders = [
-  ...Object.keys(suites),
-  ...declared.keys(),
-];
+export const classRightsProviders = [...declared.keys()];
 
 /** The suite `provider` names, if it is asked by class. */
 const suiteOf = (provider: string): SuiteRights | undefined =>
-  Object.hasOwn(suites, provider) ? suites[provider] : declared.get(provider);
+  declared.get(provider);
 
 /**
  * What the right `key` takes in, by key. Own entries only: a token
@@ -276,12 +143,6 @@ const suiteRights = (
     .map(([, right]) => right);
 };
 
-/** The rights to ask Microsoft for, for `classes` (`suiteRights`). */
-export const microsoftRights = (
-  classes: readonly CompanyToolClass[],
-  sharedMailbox = false
-): string[] => suiteRights(microsoftSuite, classes, sharedMailbox);
-
 /**
  * The classes on until an admin changes them, for a core that names none
  * (`StartConnection.classes`).
@@ -310,10 +171,10 @@ export const grantedRights = (scope: string | undefined): string[] | null =>
 
 /**
  * Whether a `provider` connection granted `granted` (a token answer's
- * `scope`; null for one kept before grants were, which holds the suite's
- * old wide set, or nothing) holds every right `classes` ask for, but the sign-in's:
- * the provider's answer may leave those out, or name them otherwise. A
- * provider not asked by class holds what it holds.
+ * `scope`; null for one kept before grants were, which holds nothing)
+ * holds every right `classes` ask for, but the sign-in's: the provider's
+ * answer may leave those out, or name them otherwise. A provider not
+ * asked by class holds what it holds.
  */
 export const holdsClassRights = (
   provider: string,
@@ -325,10 +186,7 @@ export const holdsClassRights = (
   if (suite === undefined) {
     return true;
   }
-  const held = heldWith(
-    suite,
-    grantedRights(granted ?? undefined) ?? suite.before ?? []
-  );
+  const held = heldWith(suite, grantedRights(granted ?? undefined) ?? []);
   const key = (right: string): string => rightKey(right, suite.scopePrefix);
   const signInKeys = new Set(suite.signIn.map(key));
   return suiteRights(suite, classes, sharedMailbox)

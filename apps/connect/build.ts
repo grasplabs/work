@@ -500,12 +500,15 @@ export const buildConnectors = async (
       throw new Error(`Two connectors are named ${manifest.name}`);
     }
     // An app's record says how to sign in to it, and its connector gets its
-    // token: one connector per app, so neither is in doubt.
+    // token: one record per app, so neither is in doubt. A connector of the
+    // old kit has none: it runs on its suite's connections, where one names
+    // it as their server (connect's sample connectors), until GRA-2329.
     if (
       connectors.some(
         (each) =>
           each.manifest.provider === manifest.provider &&
-          (each.manifest.signIn !== undefined || manifest.signIn !== undefined)
+          each.manifest.signIn !== undefined &&
+          manifest.signIn !== undefined
       )
     ) {
       throw new Error(`Two connectors are for the app ${manifest.provider}`);
