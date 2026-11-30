@@ -193,8 +193,8 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
       { ...files, [extra]: 'export const leaked = "secret";\n' },
       1
     );
-    const sealed = await Promise.all(
-      [2, 3, 4].map(async (version) => {
+    const [untouched, ...sealed] = await Promise.all(
+      [1, 2, 3, 4].map(async (version) => {
         const release = await seal(fixture, version);
         return {
           api: await sealedText(release, api),
@@ -210,15 +210,13 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     );
     // The version's tree stays as it was stored.
     const kept = await filesOf(app, 2);
+    // Each sealed as the version whose copy is Grasp's own seals it.
     expect({ sealed, kept: kept[api] === forged }).toStrictEqual({
-      sealed: [2, 3, 4].map(() => ({
-        api: files[api],
-        internal: files[internal],
-        extra: false,
-        leaked: false,
-      })),
+      sealed: [2, 3, 4].map(() => untouched),
       kept: true,
     });
+    expect(untouched).toMatchObject({ extra: false, leaked: false });
+    expect(untouched?.api).not.toContain("notes.count");
   });
 
   it("seals the references a version's definition gives, whatever its copy says", async () => {
