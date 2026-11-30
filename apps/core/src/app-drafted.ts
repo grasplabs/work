@@ -2,8 +2,6 @@ import { appErrors } from "@grasp-os/shared/apps";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { log } from "@grasp-os/shared/log";
-import { waitUntil } from "cloudflare:workers";
 import type { SQL } from "drizzle-orm";
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -14,7 +12,6 @@ import type { Acting } from "./auth/identity.ts";
 import { stagesSoFar } from "./build-stages.ts";
 import { apps } from "./db/core/schema.ts";
 import type { DraftState, Live, Who } from "./draft-store.ts";
-import { preparePreview } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { stateOfObject, writeToObject } from "./object-drafts.ts";
@@ -76,8 +73,18 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
     state: async (live) => await stub().state(live),
     checkpointState: async (live, number) =>
       await stub().checkpointState(live, number),
-    write: async (live, writer, change) =>
-      await stub().write(live, writer, change),
+    write: async (live, writer, change) => {
+      // The write's stages so far, for the line of the change it makes.
+      const write = stagesSoFar();
+      return await stub().write(
+        live,
+        writer,
+        change,
+        write === undefined
+          ? undefined
+          : { fields: write.fields, startedAt: Date.now() - write.ms }
+      );
+    },
     restore: async (live, by, restored) =>
       await stub().restore(live, by, restored),
     discard: async (live, by, discarded) =>
@@ -124,47 +131,6 @@ export const appDrafted = async (
 };
 
 /**
- * Logs a write's one line (`build.gate`), unsampled, with App `id`'s ID
- * and the revision it left the draft at, and nothing else of it: the
- * write's own stages (its tidy, `tidyMs`, and `writeMs`, from its start
- * to the moment it landed), when it noted them (build-stages.ts); every
- * stage of the build that covered it, as the App's object noted them
- * (`preview.prepare`: reading the draft, sealing its server code,
- * compiling its pages, each type check, staging; `buildMs`, its time in
- * the object); and `ms`, from the landing until the build was done. The
- * App's object tells the draft's followers itself (app-preview.ts).
- */
-const gateLine = async (
-  env: Env,
-  id: string,
-  revision: number
-): Promise<void> => {
-  const write = stagesSoFar();
-  const written =
-    write === undefined ? {} : { ...write.fields, writeMs: write.ms };
-  const landed = Date.now();
-  const built = await preparePreview(env, id);
-  const {
-    appId: _app,
-    revision: builtRevision,
-    ms: buildMs,
-    ...stages
-  } = built ?? {};
-  log.info("build.gate", {
-    appId: id,
-    revision,
-    // Of a later revision: the build folded this change into the next.
-    ...(builtRevision === undefined || builtRevision === revision
-      ? {}
-      : { builtRevision }),
-    ...written,
-    // Nothing built for it: built already, or the object didn't say.
-    ...(built === undefined ? { outcome: "none" } : { ...stages, buildMs }),
-    ms: Date.now() - landed,
-  });
-};
-
-/**
  * App `id`'s draft as its builders' tools read it (`DraftState`), from
  * the App's object: the caller checked they build it.
  */
@@ -179,7 +145,7 @@ export const draftOf = async (env: Env, id: string): Promise<DraftState> =>
  * written as the draft's base has it is no change. `draft.conflict` once
  * another change landed since `over`. The caller checked the writer may
  * write it, and `admit`, if given, admits the write right before it is
- * made. Its preview is built for it, and its line logged (`build.gate`).
+ * made. The App's object builds its preview and logs its line.
  */
 export const saveDraft = async (
   env: Env,
@@ -206,6 +172,5 @@ export const saveDraft = async (
       ...("chat" in writer ? { chat: writer.chat } : { detail: writer.detail }),
     }
   );
-  waitUntil(gateLine(env, id, written.revision));
   return written;
 };

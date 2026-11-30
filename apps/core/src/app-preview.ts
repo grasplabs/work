@@ -104,6 +104,13 @@ export interface PreviewOpened {
   waited: boolean;
 }
 
+/** A write's stages in core before it reached the App's object. */
+export interface WrittenStages {
+  fields: StageFields;
+  /** When it began, in core's clock. */
+  startedAt: number;
+}
+
 export class AppPreview extends DurableObject<Env> {
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
@@ -118,6 +125,8 @@ export class AppPreview extends DurableObject<Env> {
   readonly #results = new PreviewResults(this.ctx.storage.kv);
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
+  /** The stages of the write landing now, for its line (`#revised`). */
+  #written: WrittenStages | undefined;
   /** The App this object previews: the name it was made by. */
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
@@ -158,12 +167,59 @@ export class AppPreview extends DurableObject<Env> {
     return this.#draft;
   }
 
-  /** Tells the draft's followers it is at `revision`, and builds it. */
+  /**
+   * Tells the draft's followers it is at `revision` (draft-watch.ts), and
+   * builds it (`prepare`), side by side, then logs the change's one line
+   * (`build.gate`), unsampled, with the App's ID and revision and nothing
+   * else of it: the write's own stages (its tidy, `tidyMs`, and `writeMs`,
+   * from its start in core to the moment it landed), when its write noted
+   * them (`write`); how long telling its followers took (`pushMs`); every
+   * stage of the build that covered it (`preview.prepare`: reading the
+   * draft, sealing its server code, compiling its pages, each type check,
+   * staging; `buildMs`, its time here); and `ms`, from the landing until
+   * both were done.
+   */
   async #revised(revision: number): Promise<void> {
-    await Promise.allSettled([
-      draftWatch(this.env, { kind: "app", id: this.#app }).revised(revision),
+    const write = this.#written;
+    this.#written = undefined;
+    const landed = Date.now();
+    const [pushMs, built] = await Promise.all([
+      (async () => {
+        try {
+          await draftWatch(this.env, { kind: "app", id: this.#app }).revised(
+            revision
+          );
+        } catch (error) {
+          log.warn("draft.watch_untold", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
+        return Date.now() - landed;
+      })(),
       this.prepare(),
     ]);
+    const {
+      appId: _app,
+      revision: builtRevision,
+      ms: buildMs,
+      ...stages
+    } = built ?? {};
+    log.info("build.gate", {
+      appId: this.#app,
+      revision,
+      // Of a later revision: the build folded this change into the next.
+      ...(builtRevision === undefined || builtRevision === revision
+        ? {}
+        : { builtRevision }),
+      ...(write === undefined
+        ? {}
+        : { ...write.fields, writeMs: landed - write.startedAt }),
+      pushMs,
+      // Nothing built for it: built already, or the build failed first.
+      ...(built === undefined ? { outcome: "none" } : { ...stages, buildMs }),
+      ms: Date.now() - landed,
+    });
   }
 
   /** The draft as stored here now (draft-store.ts `stored`). */
@@ -203,8 +259,11 @@ export class AppPreview extends DurableObject<Env> {
   async write(
     live: Live,
     writer: Writer,
-    change: DraftChange
+    change: DraftChange,
+    /** The write's stages in core so far, for its line (`#revised`). */
+    written?: WrittenStages
   ): Promise<DraftMeta> {
+    this.#written = written;
     return await this.#store().write(live, writer, change);
   }
 

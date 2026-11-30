@@ -71,11 +71,6 @@ import { z } from "zod";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
-  draftBlobs,
-  draftCheckpointFiles,
-  draftCheckpoints,
-  draftFiles,
-  drafts,
   sdkResourceBindings,
   projectItems,
   workflowResourceLifecycles,
@@ -1919,7 +1914,7 @@ export const buildWorkflowVersion = async (
   }
 };
 
-/** The file a workflow's draft and versions are, as drafts.ts holds them. */
+/** The file a workflow's draft and versions are: its one file. */
 export const workflowFile = "workflow.json";
 
 /**
@@ -2493,24 +2488,6 @@ const deletedOnce = async (
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
     // Its draft is its object's, erased once this lands (`eraseDraft`).
-    // RELEASE WINDOW (contract: the release that drops these tables): a
-    // draft a Worker of the release before wrote here goes now, as it may
-    // hold a sensitive parameter's default.
-    ...[
-      drafts,
-      draftFiles,
-      draftCheckpoints,
-      draftCheckpointFiles,
-      draftBlobs,
-    ].map((table) =>
-      db.delete(table).where(
-        and(
-          eq(table.subjectKind, "workflow"),
-          sql`${table.subjectId} IN (SELECT id
-              FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
-        )
-      )
-    ),
     // Out of every project, filed or shared: a deleted workflow takes no
     // project's room (projects.ts).
     db.delete(projectItems).where(

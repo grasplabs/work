@@ -178,11 +178,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "drafts of Apps and workflows they wrote",
   },
   "core.draft_blobs": { company: "drafts of Apps and workflows they wrote" },
-  // A workflow's draft in its own object (draft-store.ts), the company's
-  // as a draft here is; erased with the workflow, never with a person.
-  "draftStore.draft": { company: "drafts of workflows they wrote" },
-  "draftStore.checkpoints": { company: "drafts of workflows they wrote" },
-  "draftStore.blobs": { company: "drafts of workflows they wrote" },
+  // An App's or a workflow's draft in its own object (draft-store.ts),
+  // the company's as a draft here is; erased with the App or workflow,
+  // never with a person.
+  "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },
+  "draftStore.checkpoints": {
+    company: "drafts of Apps and workflows they wrote",
+  },
+  "draftStore.blobs": { company: "drafts of Apps and workflows they wrote" },
   "draftStore.base": noPerson,
   "draftStore.base_files": { company: "a published version's files" },
   "draftStore.audit_outbox": {

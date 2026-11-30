@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
@@ -276,7 +276,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     };
     // A page hears the latest write as it follows: it may have read the
     // draft before it.
-    const opened = await revisionOf(builder, app);
     await follow("mine", builder);
     await follow("also mine", await reconnected(builder));
     // Someone who doesn't build the App follows nothing of its draft.
@@ -288,7 +287,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
 
     await vi.waitFor(() => {
       expect({ heard: Object.fromEntries(heard), outsider }).toStrictEqual({
-        heard: { mine: [opened, written], "also mine": [opened, written] },
+        heard: { mine: [written], "also mine": [written] },
         outsider: "app.not_found",
       });
     });
@@ -365,7 +364,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const app = await notesApp(builder);
     const subject = { kind: "app" as const, id: app };
     const heard: number[] = [];
-    const opened = await revisionOf(builder, app);
     // The page never answers: its callback's promise never settles.
     await builder.api.drafts.watch(
       subject,
@@ -385,7 +383,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     await vi.waitFor(() => {
       expect({ saved, heard }).toStrictEqual({
         saved: written,
-        heard: [opened, written],
+        heard: [written],
       });
     });
   });
@@ -395,7 +393,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const app = await notesApp(builder);
     const subject = { kind: "app" as const, id: app };
     const heard: number[] = [];
-    const opened = await revisionOf(builder, app);
     await builder.api.drafts.watch(subject, (revision: number) => {
       heard.push(revision);
     });
@@ -403,7 +400,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       "src/routes/index.tsx": deskSaying("First"),
     });
     await vi.waitFor(() => {
-      expect(heard).toStrictEqual([opened, first]);
+      expect(heard).toStrictEqual([first]);
     });
 
     // Hibernated: its memory gone, the page's socket kept.
@@ -413,7 +410,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
 
     await vi.waitFor(() => {
-      expect(heard).toStrictEqual([opened, first, second]);
+      expect(heard).toStrictEqual([first, second]);
     });
   });
 
@@ -429,7 +426,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const app = await notesApp(builder);
     const subject = { kind: "app" as const, id: app };
     const heard: number[] = [];
-    const opened = await revisionOf(builder, app);
     await builder.api.drafts.watch(subject, (revision: number) => {
       heard.push(revision);
     });
@@ -437,7 +433,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       "src/routes/index.tsx": deskSaying("First"),
     });
     await vi.waitFor(() => {
-      expect(heard).toStrictEqual([opened, first]);
+      expect(heard).toStrictEqual([first]);
     });
 
     // Reset: memory and sockets gone; the write lands at once, whether
@@ -449,14 +445,14 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       "src/routes/index.tsx": deskSaying("Second"),
     });
     await vi.waitFor(() => {
-      expect(heard).toStrictEqual([opened, first, second]);
+      expect(heard).toStrictEqual([first, second]);
     });
     const third = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Third"),
     });
 
     await vi.waitFor(() => {
-      expect(heard).toStrictEqual([opened, first, second, third]);
+      expect(heard).toStrictEqual([first, second, third]);
     });
   });
 
@@ -473,7 +469,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       }
     );
     await subscription.release();
-    const opened = await revisionOf(builder, app);
     await builder.api.drafts.watch(subject, (revision: number) => {
       later.push(revision);
     });
@@ -483,7 +478,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     });
 
     await vi.waitFor(() => {
-      expect(later).toStrictEqual([opened, written]);
+      expect(later).toStrictEqual([written]);
     });
     // Only the telling it heard as it followed.
     expect(left.length <= 1).toBeTruthy();
@@ -924,6 +919,9 @@ export const Route = createFileRoute("/elsewhere")({ component: Elsewhere });
 
     const before = await answer(builder.api.apps.preview.open(app));
     await commitApp(builder.api, app, deskFiles("Committed"));
+    // Its draft over it, as an App made with a version starts.
+    const drafted = await appDraftedAt(env, app);
+    await drafted.object().begin(drafted.live, 1);
     const after = await builder.api.apps.preview.open(app);
 
     expect({
@@ -1234,7 +1232,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("shows the version live now for a draft that changes nothing when a version went live with no write of the draft", async () => {
+  it("shows the version live now for a draft that changes nothing once its object followed a version gone live with no write of the draft", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const { apps } = builder.api;
@@ -1242,9 +1240,9 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { version } = await commitApp(builder.api, app, {
       "server/notes.ts": titlesSaying("from version 2"),
     });
-    // Version 2 goes live with the draft as it was, as publishing a draft
-    // that changes nothing over a version never live leaves it, told as it
-    // tells it (publish.ts `draftRevised`): the draft's revision stays.
+    // Version 2 goes live with no write of the draft, and the draft's
+    // object follows it, as after a publish (publish.ts `followLive`): the
+    // draft over it, one revision on.
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE app_versions SET status = 'published' WHERE app_id = ? AND version = ?"
@@ -1254,14 +1252,16 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         app
       ),
     ]);
+    const drafted = await appDraftedAt(env, app);
+    await drafted.object().activated(drafted.live);
     await previewOf(app).prepare();
     const after = await apps.preview.open(app);
 
     expect({
       before: before.refresh?.appVersion,
       after: after.refresh?.appVersion,
-      sameRevision: after.revision === before.revision,
-    }).toStrictEqual({ before: 1, after: version, sameRevision: true });
+      revisions: after.revision - before.revision,
+    }).toStrictEqual({ before: 1, after: version, revisions: 1 });
   });
 
   it("keeps the last build that built running while the newest doesn't build, says why to a frame that asks for it, and takes the next that builds", async () => {
@@ -1556,25 +1556,17 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const { apps } = builder.api;
     const before = await apps.preview.open(app);
     const preview = previewOf(app);
-    const { APP_PREVIEWS: previews } = env;
-    // The write's own build of the preview reaches nothing: the test asks
-    // for each build as the race needs it.
-    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
-    let written: number;
-    try {
-      written = await writeDraftNow(builder, app, {
-        "src/routes/index.tsx": deskSaying("Newest"),
-        "server/notes.ts": resealedNotes(),
-      });
-    } finally {
-      env.APP_PREVIEWS = previews;
-    }
+    let written = 0;
     const { taken, said } = await withSandbox(
       { hold: "inspection" },
       async (sandbox) =>
         await withHeldHead(async (r2) => {
-          // The draft's build, held at the inspection of its server code.
-          const building = preview.prepare();
+          // The write, its own build of the draft (the App's object's)
+          // held at the inspection of its server code.
+          written = await writeDraftNow(builder, app, {
+            "src/routes/index.tsx": deskSaying("Newest"),
+            "server/notes.ts": resealedNotes(),
+          });
           await sandbox.reached();
           r2.arm();
           // A frame asks for the draft's revision: it finds the last build
@@ -1583,7 +1575,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           await r2.answered(frameKey(before.artifact));
           await preview.referencesKept();
           sandbox.release();
-          await building;
+          // The build under way, joined.
+          await preview.prepare();
           // The pass the join asked for finds the draft built, and looks
           // whether its frame is staged: the packages change as it looks.
           await r2.reached();
