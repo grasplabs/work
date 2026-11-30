@@ -43,6 +43,11 @@ export type ProviderReply =
       /** The model hit its output limit (Anthropic and chat completions). */
       truncated?: boolean;
       /**
+       * Streams the first half of the first tool call's arguments, then
+       * waits for `until` before the rest: a call caught half written.
+       */
+      toolPause?: { until: Promise<unknown> };
+      /**
        * Streams the text's first `at` characters, then waits for `until`
        * before the rest: an answer caught
        * mid-stream. `reached` is called when the stream gets there, its
@@ -147,6 +152,26 @@ const piecesOf = (
   }
   pieces.push(part(text.slice(from)));
   return pieces;
+};
+
+/**
+ * A tool call's arguments in their parts, each as `part` makes it: in
+ * halves either side of `pause` (`Answer.toolPause`) for the first call.
+ */
+const argumentPieces = (
+  args: string,
+  pause: Answer["toolPause"] | undefined,
+  part: (piece: string, first: boolean) => StreamEvent
+): (StreamEvent | StreamPause)[] => {
+  if (pause === undefined) {
+    return [part(args, true)];
+  }
+  const half = Math.floor(args.length / 2);
+  return [
+    part(args.slice(0, half), true),
+    pause,
+    part(args.slice(half), false),
+  ];
 };
 
 /** A text block's deltas: the text, in its parts either side of each pause. */
@@ -275,19 +300,20 @@ const anthropicEvents = (answer: Answer): (StreamEvent | StreamPause)[] => {
           ]
         : []),
       ...(block.type === "tool_use"
-        ? [
-            {
+        ? argumentPieces(
+            JSON.stringify(block.arguments),
+            block.id === answer.toolCalls?.[0]?.id
+              ? answer.toolPause
+              : undefined,
+            (part) => ({
               event: "content_block_delta",
               data: {
                 type: "content_block_delta",
                 index,
-                delta: {
-                  type: "input_json_delta",
-                  partial_json: JSON.stringify(block.arguments),
-                },
+                delta: { type: "input_json_delta", partial_json: part },
               },
-            },
-          ]
+            })
+          )
         : []),
       {
         event: "content_block_stop",
@@ -351,28 +377,32 @@ const chatCompletionEvents = (
           }),
         ]),
     ...piecesOf(text, pause, content),
-    ...(answer.toolCalls ?? []).map((call, index) =>
-      chunk({
-        choices: [
-          {
-            index: 0,
-            delta: {
-              tool_calls: [
-                {
-                  index,
-                  id: call.id,
-                  type: "function",
-                  function: {
-                    name: call.name,
-                    arguments: JSON.stringify(call.arguments),
-                  },
+    ...(answer.toolCalls ?? []).flatMap((call, index) =>
+      argumentPieces(
+        JSON.stringify(call.arguments),
+        index === 0 ? answer.toolPause : undefined,
+        (part, first) =>
+          chunk({
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    first
+                      ? {
+                          index,
+                          id: call.id,
+                          type: "function",
+                          function: { name: call.name, arguments: part },
+                        }
+                      : { index, function: { arguments: part } },
+                  ],
                 },
-              ],
-            },
-            finish_reason: null,
-          },
-        ],
-      })
+                finish_reason: null,
+              },
+            ],
+          })
+      )
     ),
     chunk({
       choices: [
@@ -495,13 +525,23 @@ const responsesEvents = (answer: Answer) => {
           item: added,
         },
       },
-      ...deltas.flatMap((delta) =>
-        delta.type === "response.output_text.delta"
-          ? piecesOf(text, pause, (part) => ({
-              data: { ...delta, delta: part, output_index: index },
-            }))
-          : [{ data: { ...delta, output_index: index } }]
-      ),
+      ...deltas.flatMap((delta) => {
+        if (delta.type === "response.output_text.delta") {
+          return piecesOf(text, pause, (part) => ({
+            data: { ...delta, delta: part, output_index: index },
+          }));
+        }
+        if (delta.type === "response.function_call_arguments.delta") {
+          return argumentPieces(
+            delta.delta,
+            added.type === "function_call" && added.id === "fc_0"
+              ? answer.toolPause
+              : undefined,
+            (part) => ({ data: { ...delta, delta: part, output_index: index } })
+          );
+        }
+        return [{ data: { ...delta, output_index: index } }];
+      }),
       {
         data: {
           type: "response.output_item.done",

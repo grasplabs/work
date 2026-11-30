@@ -1307,6 +1307,20 @@ describe("model gateway for agents", () => {
       "truncated",
     ],
     [
+      "still thinking, its thinking unsigned",
+      {
+        ...answer("Words it never got to."),
+        thinking: {
+          text: "Weigh the options first.",
+          tokens: 40,
+          // Never released: the thinking never gets its signature.
+          pause: { until: Promise.withResolvers<boolean>().promise },
+        },
+      },
+      { stopReason: "error", failure: "model.timeout", kept: "" },
+      "failed",
+    ],
+    [
       "with no words yet",
       { hang: true } as const,
       { stopReason: "error", failure: "model.timeout", kept: "" },
@@ -1340,6 +1354,81 @@ describe("model gateway for agents", () => {
       }).toStrictEqual(ended);
       const [event] = await auditedFor(trigger.userId, 1);
       expect(event?.detail).toMatchObject({ outcome: audited });
+    }
+  );
+
+  // Each API's thinking: Anthropic's signed block, OpenAI's reasoning item
+  // (its signature), and chat completions' reasoning, which has none.
+  it.each([opus, openai, mistralLarge])(
+    "keeps what %s wrote up to its last words when the ceiling cuts it in a tool call, its thinking among it, never the half-written call, and the next request carries it back",
+    async (model) => {
+      const { provider, providerEnv } = await withProvider(
+        [
+          {
+            text: "Here is the plan.",
+            thinking: { text: "Weigh the options first.", tokens: 40 },
+            toolCalls: [
+              {
+                id: "call_half",
+                name: "executeCode",
+                arguments: { code: "countEveryInvoiceOfTheYear()" },
+              },
+            ],
+            // Never released: the call is half written at the ceiling.
+            toolPause: { until: Promise.withResolvers<boolean>().promise },
+            inputTokens: 1000,
+            outputTokens: 100,
+          },
+          answer("Going on from the plan."),
+        ],
+        { models: [model] }
+      );
+      const agent = await models({
+        ...providerEnv,
+        MODEL_STREAM_CEILING_MS: String(ceilingMs),
+      }).agent({
+        model,
+        purpose: "chat.turn",
+        trigger: newPerson(),
+        work: work(),
+      });
+      const asked = withTool("Plan the year's invoices.");
+
+      const cut = await agent.stream(agent.model, asked).result();
+      const next = await agent
+        .stream(agent.model, {
+          ...asked,
+          messages: [
+            ...asked.messages,
+            cut,
+            { role: "user", content: "Go on.", timestamp: Date.now() },
+          ],
+        })
+        .result();
+
+      expect({
+        stopReason: cut.stopReason,
+        kept: cut.content.map((block) =>
+          block.type === "thinking" ? "thinking" : block.type
+        ),
+        text: textOf(cut),
+      }).toStrictEqual({
+        stopReason: "length",
+        kept: ["thinking", "text"],
+        text: "Here is the plan.",
+      });
+      const sent = JSON.stringify(provider.requests[1]?.body);
+      expect({
+        answered: [next.stopReason, textOf(next)],
+        words: sent.includes("Here is the plan."),
+        thought: sent.includes("Weigh the options first."),
+        call: sent.includes("call_half") || sent.includes("countEvery"),
+      }).toStrictEqual({
+        answered: ["stop", "Going on from the plan."],
+        words: true,
+        thought: true,
+        call: false,
+      });
     }
   );
 
