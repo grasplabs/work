@@ -2369,7 +2369,7 @@ describe("chats", () => {
     // Marked, and the object stopped before its alarm was set.
     await runInDurableObject(kept, async (_instance, state) => {
       state.storage.sql.exec(
-        "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, ?)",
+        "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, ?)",
         id,
         JSON.stringify(annAsConnect),
         JSON.stringify({ type: "person", userId: ann.userId }),
@@ -2464,7 +2464,7 @@ describe("chats", () => {
     const afterOne = await runInDurableObject(kept, async (instance, state) => {
       for (const id of ids) {
         state.storage.sql.exec(
-          "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, 0)",
+          "INSERT INTO chat_deletes (chat_id, person, actor, next_at) VALUES (?, ?, ?, 0)",
           id,
           JSON.stringify(annAsConnect),
           JSON.stringify({ type: "person", userId: ann.userId })

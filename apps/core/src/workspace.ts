@@ -37,7 +37,6 @@ import {
   lte,
   isNotNull,
   isNull,
-  ne,
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -60,7 +59,7 @@ import {
   turnToldSchema,
   chatSaidSchema,
 } from "./chat-transcript.ts";
-import type { TurnTold } from "./chat-transcript.ts";
+import type { ChatFacts, TurnTold } from "./chat-transcript.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
@@ -224,14 +223,8 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
  * (GRA-1919), never one being deleted (`notDeleting`). A conversation in
  * a chat app has its own object (channel-conversation.ts) and no row here.
  */
-// RELEASE WINDOW (contract: drop the `via` condition, with `chats.via`):
-// the hidden chats the release before kept here for chat app
-// conversations, which no list, search, address, fact or Brain hand-over
-// reads, until their person forgets them (`forgetChatApps`).
-const cameThroughGrasp = eq(chats.via, "web");
-
 const shownInGrasp = (personId: string) =>
-  and(eq(chats.personId, personId), cameThroughGrasp, notDeleting);
+  and(eq(chats.personId, personId), notDeleting);
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends DurableObject<Env> {
@@ -405,9 +398,8 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * Refuses `personId` a new chat once they keep {@link maxChatsPerPerson}
-   * in Grasp (`shownInGrasp`). A chat app's conversations count toward no
-   * cap: the person deletes them (`forgetChatApps`), and a chat app's
-   * message is never refused for them.
+   * in Grasp (`shownInGrasp`). A chat app's conversations have their own
+   * objects (channel-conversation.ts) and count toward no cap.
    */
   requireRoomForChat(personId: string): void {
     const [kept] = this.#db
@@ -1465,91 +1457,15 @@ export class Workspace extends DurableObject<Env> {
     if (marked.length > 0) {
       await this.#healRunning(marked);
     }
-    this.#markDeleting([chat.id], person, by, true);
+    this.#markDeleting([chat.id], person, by);
     await this.#armDeletes();
     await this.#tryDelete(chat.id);
   }
 
   /**
-   * RELEASE WINDOW (contract: delete, with `chats.via`). Deletes the hidden
-   * chats the release before kept for `personId`'s conversations in a chat
-   * app (Teams, Slack); this release keeps none here
-   * (channel-threads.ts `forgetChatApps`, which asks this first). Nothing,
-   * and no event, when there are none. Grasp never shows them as a chat
-   * (`shownInGrasp`), each as `deleteChat` deletes a chat: what their
-   * Brain kept of it, the writes held in it, the connections granted in
-   * it, the transcript its agent replays, its rows. Their next message
-   * there starts a conversation anew. What the chat app itself keeps of
-   * it is the chat app's. One its agent is working in stays
-   * (`agent.conversation_answering`, once the others are marked); every
-   * other is marked at once and finishes by itself, as `deleteChat`'s
-   * does. Asked again while some are being deleted, refused
-   * (`agent.delete_under_way`): that call answers for them. Audited once
-   * for the action, as `by`'s, with how many went and how many didn't:
-   * never one event per conversation, nor anything they said. How many it
-   * deleted.
-   */
-  async forgetChatApps(
-    personId: string,
-    person: ConnectionPerson,
-    by: AuditActor
-  ): Promise<number> {
-    if (person.userId !== personId) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    const ofChatApps = () =>
-      this.#db
-        .select({ id: chats.id })
-        .from(chats)
-        .where(and(eq(chats.personId, personId), ne(chats.via, "web")))
-        .all();
-    const marked = this.#markedRunning(ofChatApps().map(({ id }) => id));
-    if (marked.length > 0) {
-      await this.#healRunning(marked);
-    }
-    const conversations = ofChatApps();
-    if (conversations.length === 0) {
-      return 0;
-    }
-    if (conversations.some(({ id }) => this.#isDeleting(id))) {
-      throw agentErrors.create("agent.delete_under_way");
-    }
-    const answering = conversations.filter(({ id }) => this.#isRunning(id));
-    const going = conversations.flatMap(({ id }) =>
-      this.#isRunning(id) ? [] : [id]
-    );
-    this.#markDeleting(going, person, by, {
-      actor: by,
-      action: "chat.apps_deleted",
-      target: { type: "person", id: personId },
-      detail: {
-        workspace: this.ctx.id.name ?? null,
-        deleted: going.length,
-        failed: answering.length,
-      },
-    });
-    this.#deliverAudit();
-    if (going.length > 0) {
-      await this.#armDeletes();
-      await Promise.all(
-        going.map(async (id) => {
-          await this.#tryDelete(id);
-        })
-      );
-    }
-    if (answering.length > 0) {
-      throw agentErrors.create("agent.conversation_answering");
-    }
-    return going.length;
-  }
-
-  /**
    * Marks chats `ids` deleted by `by` for `person` (`chatDeletes`), in one
    * transaction, each tried first by the caller and then by the alarm
-   * (`#finishDeletes`); recorded each as `chat.deleted` (`true`), or by
-   * the one event of an action that records itself once
-   * (`forgetChatApps`), written with the marks, before any chat's object
-   * is told, so a reset meanwhile never deletes unrecorded.
+   * (`#finishDeletes`), each recorded as `chat.deleted` as it finishes.
    * Refused (`agent.busy`) while the agent of any works in it, as the
    * caller found after `#healRunning`, with nothing awaited between. Each
    * chat's own object is told first of the steps (`#deleteSteps`).
@@ -1557,17 +1473,13 @@ export class Workspace extends DurableObject<Env> {
   #markDeleting(
     ids: readonly ChatId[],
     person: ConnectionPerson,
-    by: AuditActor,
-    audited: true | AuditEntry
+    by: AuditActor
   ): void {
     if (ids.some((id) => this.#isRunning(id))) {
       throw agentErrors.create("agent.busy");
     }
     const nextAt = new Date(Date.now() + deleteRetryMs.first);
     this.ctx.storage.transactionSync(() => {
-      if (audited !== true) {
-        this.#outboxEntry(audited);
-      }
       for (const chatId of ids) {
         this.#db
           .insert(chatDeletes)
@@ -1575,7 +1487,6 @@ export class Workspace extends DurableObject<Env> {
             chatId,
             person,
             actor: by,
-            audited: audited === true,
             nextAt,
           })
           .onConflictDoNothing()
@@ -1643,23 +1554,16 @@ export class Workspace extends DurableObject<Env> {
     ) {
       return undefined;
     }
-    return this.#db
-      .select()
-      .from(chats)
-      .where(and(eq(chats.id, chatId), cameThroughGrasp))
-      .get();
+    return this.#db.select().from(chats).where(eq(chats.id, chatId)).get();
   }
 
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
    * (chat-session.ts `#factsOrNone`): whose it is, a chat in Grasp that
    * answers them alone. `undefined` for a chat this object isn't, doesn't
-   * hold or is deleting,
-   * and while its person is being erased.
+   * hold or is deleting, and while its person is being erased.
    */
-  chatFacts(
-    ref: ChatRef
-  ): Pick<Chat, "personId" | "via" | "thread"> | undefined {
+  chatFacts(ref: ChatRef): Omit<ChatFacts, "privateRead"> | undefined {
     const chat = this.#heldChat(ref);
     return chat === undefined
       ? undefined
@@ -1800,7 +1704,7 @@ export class Workspace extends DurableObject<Env> {
     if (marked === undefined) {
       return;
     }
-    const { person, actor: by, audited } = marked;
+    const { person, actor: by } = marked;
     await this.#toSession(id, async (session) => {
       await session.markDeleting();
     });
@@ -1842,9 +1746,7 @@ export class Workspace extends DurableObject<Env> {
       // Its ID stays taken here for good (`createChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
-      if (audited) {
-        this.#outboxed(by, "chat.deleted", id, { declined: total });
-      }
+      this.#outboxed(by, "chat.deleted", id, { declined: total });
       return true;
     });
     if (!finished) {

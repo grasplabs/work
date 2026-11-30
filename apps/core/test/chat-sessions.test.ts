@@ -124,7 +124,7 @@ const sessionOf = (
       agentId: chatAgentId,
       chatId: chat.id,
       personId,
-      via: chat.via,
+      via: "web",
     },
     question: { text, model: asked, files: [] },
     shared: false,

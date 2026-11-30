@@ -11,12 +11,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { chatAgentId } from "./agent-scope.ts";
 import { outboxed } from "./audit-outbox.ts";
 import { channelThreads } from "./db/core/schema.ts";
-import { channelConversation, workspace } from "./durable-objects.ts";
-import {
-  channelWorkspaceId,
-  personalWorkspaceId,
-  personOfChannel,
-} from "./personal-workspace.ts";
+import { channelConversation } from "./durable-objects.ts";
+import { channelWorkspaceId, personOfChannel } from "./personal-workspace.ts";
 
 // Which object holds each person's conversation in a chat app thread
 // (channel-conversation.ts): one row per person, platform and thread, in
@@ -203,19 +199,6 @@ export const forgetChatApps = async (
     }
     return 0;
   }
-  // RELEASE WINDOW (contract: drop with `chats.via`): the hidden chats the
-  // release before kept for a chat app's conversations, in their Workspace.
-  const before = await workspace(env, personalWorkspaceId(userId))
-    .forgetChatApps(userId, person, by)
-    .then(
-      (count) => ({ count, answering: false }),
-      (error: unknown) => {
-        if (agentErrors.codeOf(error) !== "agent.conversation_answering") {
-          throw error;
-        }
-        return { count: 0, answering: true };
-      }
-    );
   await db.batch([
     outboxed(db, {
       actor: by,
@@ -229,8 +212,8 @@ export const forgetChatApps = async (
     }),
     rowsOf([...going, ...gone]),
   ]);
-  if (answering > 0 || before.answering) {
+  if (answering > 0) {
     throw agentErrors.create("agent.conversation_answering");
   }
-  return going.length + before.count;
+  return going.length;
 };

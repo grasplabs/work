@@ -83,24 +83,40 @@ describe("Workspace schema", () => {
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
-  it("reads a chat made before chats kept their channel as made in Grasp's own app", async () => {
+  it("ends the hidden chats the release before kept for a chat app's conversations, with their rows, and leaves a chat in Grasp and a deletion under way", async () => {
     const { stub, person } = newWorkspace();
-    const before = migrations.journal.entries.findIndex(
-      ({ tag }) => tag === "0017_chat_via"
-    );
-    const rows = await runInDurableObject(stub, async (_instance, state) => {
+    await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
-      migrateOnWake(state, {
-        journal: { entries: migrations.journal.entries.slice(0, before) },
-        migrations: migrations.migrations,
-      });
-      state.storage.sql.exec(
-        `INSERT INTO chats (id, title, created_at, person_id, agent_id) VALUES ('old', 'Old', 1, '${person}', 'agent-1')`
-      );
-      migrateOnWake(state, beforeTheCut);
-      return state.storage.sql.exec("SELECT id, via FROM chats").toArray();
+      migrateOnWake(state, previousRelease);
+      for (const statement of [
+        `INSERT INTO chats (id, title, created_at, person_id, agent_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'agent-1', 'web', NULL), ('direct', 'Microsoft Teams', 2, '${person}', 'agent-1', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'agent-1', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'agent-1', 'teams', NULL)`,
+        "INSERT INTO chat_search_rows (chat_id, message_id) VALUES ('grasp', 1), ('direct', 1), ('group', 1)",
+        "INSERT INTO chat_request_keys (kind, key, chat_id, at) VALUES ('send', 'key-grasp', 'grasp', 1), ('send', 'key-direct', 'direct', 1)",
+        `INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES ('forgetting', '{}', '{}', 0, 1)`,
+      ]) {
+        state.storage.sql.exec(statement);
+      }
     });
-    expect(rows).toStrictEqual([{ id: "old", via: "web" }]);
+
+    await runInDurableObject(stub, (_instance, state) => {
+      migrateOnWake(state, migrations);
+    });
+
+    const rows = await runInDurableObject(stub, (_instance, state) => {
+      const all = (query: string) => state.storage.sql.exec(query).toArray();
+      return {
+        chats: all("SELECT id FROM chats ORDER BY id"),
+        searched: all("SELECT chat_id AS id FROM chat_search_rows"),
+        keys: all("SELECT chat_id AS id FROM chat_request_keys"),
+        deleting: all("SELECT chat_id AS id FROM chat_deletes"),
+      };
+    });
+    expect(rows).toStrictEqual({
+      chats: [{ id: "grasp" }],
+      searched: [{ id: "grasp" }],
+      keys: [{ id: "grasp" }],
+      deleting: [{ id: "forgetting" }],
+    });
   });
 
   it("keeps chats that have a person and an agent, and drops those without, with their rows, when chats take both for good", async () => {

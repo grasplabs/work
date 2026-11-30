@@ -7,11 +7,9 @@ import { z } from "zod";
 
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { inertOn } from "../src/channels/inert.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { channelConversation, workspace } from "../src/durable-objects.ts";
+import { channelConversation } from "../src/durable-objects.ts";
 import { keepMadeInObject } from "../src/object-drafts.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
-import { maxChatsPerPerson } from "../src/workspace.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -370,36 +368,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       linkForm: false,
       linksToChat: false,
     });
-  });
-
-  it("counts toward no cap on chats: a person with as many chat-app conversations as the cap still starts a chat in Grasp, and is answered in Teams", async () => {
-    const { api, userId, teams } = await member(idp, says("Still here."));
-    // As many group chats' conversations as the cap allows chats, kept as
-    // the release before kept them: hidden chats in their Workspace.
-    await runInDurableObject(
-      workspace(env, personalWorkspaceId(userId)),
-      (_instance, state) => {
-        for (let at = 0; at < maxChatsPerPerson; at += 1) {
-          state.storage.sql.exec(
-            "INSERT INTO chats (id, title, created_at, last_at, person_id, via, thread) VALUES (?, 'Microsoft Teams group chat', ?, ?, ?, 'teams', ?)",
-            crypto.randomUUID(),
-            Date.now(),
-            Date.now(),
-            userId,
-            `19:${at}@thread.v2`
-          );
-        }
-      }
-    );
-
-    const started = await outcome(startedThrough(api.chats, "Leave plans"));
-    await post(messageFrom(teams, { text: "Are you there?" }));
-
-    const { activities } = await reached(teams.conversation);
-    expect({
-      started,
-      answered: JSON.stringify(activities).includes("Still here."),
-    }).toStrictEqual({ started: "ok", answered: true });
   });
 
   it("is deleted from Settings with every other in one action, recorded once with how many went, and a second click is an action of its own", async () => {
