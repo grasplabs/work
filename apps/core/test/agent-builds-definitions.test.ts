@@ -1,11 +1,10 @@
 import { appErrors } from "@grasp-os/shared/apps";
-import { actorOf } from "@grasp-os/shared/audit";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appDraftedAt, draftOf, saveDraft } from "../src/app-drafted.ts";
+import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import {
   draftDefinitionOf,
@@ -45,30 +44,25 @@ import { signedInApi } from "./sign-in.ts";
 mockIdpWith(idp);
 
 /**
- * `builder`'s change of App `app`'s draft, written as they write one: the
- * draft over the version its object keeps it over.
+ * `builder`'s draft of App `app` over version `version`: that version
+ * restored as the draft (its files and definition, over the version
+ * live), and a change of their own written over it.
  */
 const draftOver = async (
-  builder: { userId: string },
-  app: string
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  app: string,
+  version: number
 ): Promise<void> => {
-  const { revision } = await draftOf(env, app);
-  await saveDraft(
-    env,
-    app,
-    revision,
-    { changes: { "notes.md": "Notes\n" } },
-    {
-      by: {
-        userId: builder.userId,
-        role: "builder",
-        teams: [],
-        staff: false,
-        actor: actorOf({ userId: builder.userId, staff: false }),
-      },
-      detail: {},
-    }
+  const subject = { kind: "app", id: app } as const;
+  const { revision } = await builder.api.drafts.get(subject);
+  const restored = await builder.api.versions.restore(
+    subject,
+    version,
+    revision
   );
+  await builder.api.drafts.write(subject, restored.revision, {
+    "notes.md": "Notes\n",
+  });
 };
 
 /** Code that writes the App `app`'s draft, and calls an App's function it doesn't have. */
@@ -408,7 +402,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     // A builder's draft over version 2: the agent changes what they
     // began.
-    await draftOver(builder, app);
+    await draftOver(builder, app, 2);
 
     await chat.ask("Index the notes by title");
 
@@ -452,7 +446,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await restoredAndPublished(env, await builder.api.whoami(), app, 1);
     // A builder's draft over version 2 still: the agent changes what they
     // began.
-    await draftOver(builder, app);
+    await draftOver(builder, app, 2);
 
     await chat.ask("Call the nickname a display name");
 

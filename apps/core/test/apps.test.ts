@@ -7,6 +7,7 @@ import { ownFiles } from "@grasp-os/runtime/host";
 import { appLimits } from "@grasp-os/shared/app-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Role } from "@grasp-os/shared/roles";
@@ -15,6 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { definitionRefusal } from "../src/app-definition.ts";
+import { appDraftedAt } from "../src/app-drafted.ts";
 import { reviewDraft } from "../src/app-review.ts";
 import { findApp } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -130,6 +132,9 @@ const storedUnchecked = async (
       author
     )
     .run();
+  // Its draft over it, as an App made with a version starts.
+  const own = await appDraftedAt(env, appIdSchema.parse(app));
+  await own.object().begin(own.live, 1);
 };
 
 /**

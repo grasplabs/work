@@ -477,11 +477,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
+      // One they may change: an archived App has no chat to carry on in.
       const drafted = await objectDrafted(
         this.#env,
         person,
         parsed.data.kind,
-        parsed.data.id
+        parsed.data.id,
+        { writes: true }
       );
       const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(

@@ -6,6 +6,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
+import { appDraftedAt } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
@@ -66,7 +67,10 @@ export const appWith = async (
   const { id } = await createApp(env, owner, { name });
   // Published, for the people it is shared with: a draft is its builders'
   // alone (app-status.ts), and these tests aren't about its status.
-  await commitDefined(env, owner, id, files);
+  const { version } = await commitDefined(env, owner, id, files);
+  // Its draft over that version, as an App made with one starts.
+  const drafted = await appDraftedAt(env, id);
+  await drafted.object().begin(drafted.live, version);
   return { owner, app: id, store: await appStoreFor(env, owner, id) };
 };
 
