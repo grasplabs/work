@@ -31,6 +31,14 @@
  * client's models bucket, at `deployedModelKey`, where core's embedder
  * reads and checks it again.
  *
+ * A release names the commits on main it holds (`commits`): its own and
+ * the ones before it, newest first, as many as `MAX_RELEASE_COMMITS`. A
+ * release can hold several merges, as a merge whose publish found main
+ * moved on gets no release of its own (scripts/release/upload-release.ts):
+ * the admin names those since any earlier release by where that one's
+ * commit is in the list (`commitsSince`), and shows them to whoever
+ * approves a promotion.
+ *
  * Nothing but Web APIs, so CI (Node) and the admin (workerd) verify a
  * release with the same code.
  */
@@ -38,6 +46,13 @@ import { z } from "zod";
 
 import { toHex } from "./encoding.ts";
 import { releaseIdSchema } from "./release-id.ts";
+
+/**
+ * Most commits a release names, its own first: far more than ever land
+ * between two releases (one merge in ten gets none of its own), and a few
+ * kilobytes of its manifest.
+ */
+export const MAX_RELEASE_COMMITS = 50;
 
 /** The manifest shape the admin must understand (see the header comment). */
 export const MANIFEST_VERSION = 1;
@@ -221,6 +236,14 @@ export const releaseManifestSchema = z.object({
    * request's Conventional Commit title.
    */
   notes: z.string(),
+  /**
+   * The commits on main up to its own, newest first, at most
+   * `MAX_RELEASE_COMMITS`, each with its subject (see the header comment).
+   * A release built before they were named names none.
+   */
+  commits: z
+    .array(z.object({ commit: commitSchema, subject: z.string() }))
+    .default([]),
   wranglerVersion: z.string(),
   /** One compatibility date for the whole platform. */
   compatibilityDate: z.iso.date(),
@@ -239,6 +262,26 @@ export const releaseManifestSchema = z.object({
 });
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
+
+/** One commit a release holds, as its manifest names it. */
+export type ReleaseCommit = ReleaseManifest["commits"][number];
+
+/**
+ * The commits `manifest` holds that came after `since`, newest first: all
+ * it names up to that commit, which isn't among them. `complete` once
+ * `since` was found among them; when it isn't (a release from further
+ * back than they reach, or one built before releases named their
+ * commits), all it names, and older ones may be missing.
+ */
+export const commitsSince = (
+  manifest: Pick<ReleaseManifest, "commits">,
+  since: string
+): { commits: ReleaseCommit[]; complete: boolean } => {
+  const at = manifest.commits.findIndex(({ commit }) => commit === since);
+  return at === -1
+    ? { commits: manifest.commits, complete: false }
+    : { commits: manifest.commits.slice(0, at), complete: true };
+};
 
 /** Where a Worker module is stored, in the release directory and in R2. */
 export const moduleKey = (hash: string): string => `blobs/modules/${hash}`;

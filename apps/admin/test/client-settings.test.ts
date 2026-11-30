@@ -125,7 +125,7 @@ describe("a client's settings", () => {
         {
           actor: staff.email,
           target: null,
-          detail: JSON.stringify({ channel: "beta" }),
+          detail: JSON.stringify({ channel: "beta", from: "stable" }),
         },
       ],
     });
@@ -389,8 +389,8 @@ describe("a client's settings", () => {
 
     expect(history.map(({ action, detail }) => [action, detail])).toStrictEqual(
       [
-        ["client.channel", JSON.stringify({ channel: "edge" })],
-        ["client.channel", JSON.stringify({ channel: "beta" })],
+        ["client.channel", JSON.stringify({ channel: "edge", from: "beta" })],
+        ["client.channel", JSON.stringify({ channel: "beta", from: "stable" })],
         ["client.create", null],
       ]
     );

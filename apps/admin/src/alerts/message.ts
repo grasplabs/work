@@ -63,7 +63,8 @@ export interface AlertCard {
   next: AlertWords[];
   fields: AlertField[];
   link: string | null;
-  tone: "failure" | "recovery" | "test";
+  /** A failure, its recovery, a change staff made to Stable, or a sample. */
+  tone: "failure" | "recovery" | "change" | "test";
 }
 
 /**
@@ -108,6 +109,11 @@ const subjectFor = (env: Env, subject: string): string =>
 const pathOf = (event: AlertEvent): string => {
   if ("clientId" in event) {
     return `/organizations/${encodeURIComponent(event.clientId)}/setup`;
+  }
+  if (event.kind === "stable_change") {
+    return event.change.action === "channel.promote"
+      ? "/platform"
+      : `/organizations/${encodeURIComponent(event.change.clientId)}/setup?tab=releases`;
   }
   return event.kind === "rollout_halted" || event.kind === "rollout_blocked"
     ? "/platform"
@@ -271,6 +277,66 @@ interface Parts {
   fields: AlertField[];
 }
 
+/** What the alert of a change to Stable says: who changed what, and what to do if nobody at Grasp meant it. */
+const stableChangeParts = (
+  event: Extract<AlertEvent, { kind: "stable_change" }>,
+  organization: AlertOrganization | null,
+  at: Date,
+  stage: string
+): Parts => {
+  const { change, by } = event;
+  const when = moment(at);
+  const { stable } = channelWords;
+  if (change.action === "channel.promote") {
+    const from =
+      change.fromReleaseId === null ? "" : ` from ${change.fromReleaseId}`;
+    return {
+      what: ["Stable moved", "Stable moved"],
+      about: change.releaseId,
+      line: say`${by} moved ${stable}${from} to ${change.releaseId} at ${when}. Its organizations take it a few at a time.`,
+      next: [
+        `Nobody needs to do anything if this was planned. If nobody at Grasp meant to, set ${stable} back on the Platform page and check who can sign in to the admin.`,
+      ],
+      fields: [stageField(stage)],
+    };
+  }
+  const name = organization?.name ?? change.clientId;
+  const fields = [
+    { name: "Organization ID", value: change.clientId, code: true },
+    stageField(stage),
+  ];
+  const undo = `Nobody needs to do anything if this was planned. If nobody at Grasp meant to, change it back on ${name}'s Setup page and check who can sign in to the admin.`;
+  if (change.action === "client.pin") {
+    const line =
+      change.releaseId === null
+        ? say`${by} unpinned ${name}, on ${stable}, at ${when}: it takes ${stable}'s release again.`
+        : say`${by} pinned ${name}, on ${stable}, to ${change.releaseId} at ${when}: new releases skip it until someone unpins it.`;
+    return {
+      what:
+        change.releaseId === null
+          ? [
+              "Organization on Stable unpinned",
+              "Organizations on Stable unpinned",
+            ]
+          : ["Organization on Stable pinned", "Organizations on Stable pinned"],
+      about: name,
+      line,
+      next: [undo],
+      fields,
+    };
+  }
+  return {
+    what: [
+      "Organization moved onto or off Stable",
+      "Organizations moved onto or off Stable",
+    ],
+    about: name,
+    line: say`${by} moved ${name} from ${channelWords[change.channel]} to ${channelWords[change.toChannel]} at ${when}.`,
+    next: [undo],
+    fields,
+  };
+};
+
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
@@ -315,6 +381,9 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       next: say`Nothing new starts on ${channel} until someone resumes the rollout or promotes another release on the Platform page.`,
       fields: stageOnly,
     };
+  }
+  if (event.kind === "stable_change") {
+    return stableChangeParts(event, organization, at, stage);
   }
   if (event.kind === "rollout_blocked") {
     return {
@@ -424,6 +493,9 @@ export const cardOf = (
   const recovered =
     facts.event.kind === "imported" || facts.event.kind === "deployed";
   let tone: AlertCard["tone"] = recovered ? "recovery" : "failure";
+  if (facts.event.kind === "stable_change") {
+    tone = "change";
+  }
   if (facts.test) {
     tone = "test";
   }

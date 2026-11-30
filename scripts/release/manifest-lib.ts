@@ -37,7 +37,11 @@ import {
   sha256OfBytes,
   verifyReleaseBlobs,
 } from "@grasp-os/shared/release";
-import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
+import type {
+  ReleaseCommit,
+  ReleaseManifest,
+  WorkerEntry,
+} from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { stableStringify } from "./hash-lib.ts";
@@ -307,6 +311,8 @@ export interface ReleaseInfo {
   commit: string;
   createdAt: string;
   notes: string;
+  /** The commits on main up to its own, newest first (`MAX_RELEASE_COMMITS`). */
+  commits: ReleaseCommit[];
   wranglerVersion: string;
   packages: Record<string, string>;
   /** The model files the Worker that binds `modelFilesBinding` runs. */

@@ -10,11 +10,10 @@ import { env } from "cloudflare:workers";
 import { eq, ne } from "drizzle-orm";
 
 import { adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
+import { clients, releases } from "../src/db/schema.ts";
 import type { CoreState } from "./cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "./cloudflare-api.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { onChannel, staff } from "./hosting.ts";
 import { namespaceRelease } from "./namespace-release.ts";
 import { deployPlaced, placedClientRecord, placedRelease } from "./placed.ts";
@@ -32,8 +31,8 @@ export interface Seeded {
 /** Takes `releaseId` through Edge and Beta to Stable, as staff promote it. */
 const toStable = async (releaseId: string): Promise<void> => {
   await releaseToEdge(env, [releaseId]);
-  await promoteRelease(env, staff, { channel: "beta", releaseId });
-  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await promote(env, staff, { channel: "beta", releaseId });
+  await promote(env, staff, { channel: "stable", releaseId });
 };
 
 /** The admin's migrations, as drizzle-kit writes them (src/db/migrations). */
@@ -108,17 +107,48 @@ export const seed = async (
     .update(clients)
     .set({ status: "offboarded" })
     .where(eq(clients.status, "active"));
-  const previous = await placedRelease("feat(core): what runs", {
-    core: "export default { core: 1 };",
-    connect: "export default { connect: 1 };",
-  });
+  const previous = await placedRelease(
+    "feat(chat): answers cite the documents they come from",
+    {
+      core: "export default { core: 1 };",
+      connect: "export default { connect: 1 };",
+    }
+  );
   await toStable(previous);
   const { clientId } = await placedClientRecord(cloudflare);
   await deployPlaced(clientId, previous);
-  const next = await placedRelease("feat(core): promote", {
-    core: "export default { core: 2 };",
-    connect: "export default { connect: 2 };",
-  });
+  const stored = await adminDatabase(env.DB)
+    .select({ commitSha: releases.commitSha })
+    .from(releases)
+    .where(eq(releases.id, previous))
+    .get();
+  // The merges since, some with no release of their own, as main's are.
+  const next = await placedRelease(
+    "feat(workflows): run a workflow on a schedule",
+    {
+      core: "export default { core: 2 };",
+      connect: "export default { connect: 2 };",
+      earlier: [
+        {
+          commit: "e".repeat(40),
+          subject: "fix(connect): Outlook invites keep their time zone",
+        },
+        {
+          commit: "d".repeat(40),
+          subject: "feat(chat): search across every conversation",
+        },
+        {
+          commit: "c".repeat(40),
+          subject: "fix(web): the sidebar keeps its width after a reload",
+        },
+        { commit: "b".repeat(40), subject: "chore(deps): a newer zod" },
+        {
+          commit: stored?.commitSha ?? "",
+          subject: "feat(chat): answers cite the documents they come from",
+        },
+      ],
+    }
+  );
   await releaseToEdge(env, [next]);
   return { clientId, releaseId: next, previousReleaseId: previous };
 };

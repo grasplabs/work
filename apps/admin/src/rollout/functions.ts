@@ -11,6 +11,9 @@ import { z } from "zod";
 import { adminDatabase } from "../db/act.ts";
 import { deploySecrets, MissingStoreSecretError } from "../deploy/context.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
+import { previewChange } from "./change-preview.ts";
+import type { ChangePreview } from "./change-preview.ts";
+import { changeSchema } from "./change.ts";
 import {
   channelSchema,
   pinClient,
@@ -103,6 +106,23 @@ export const setChannelFn = createServerFn({ method: "POST" })
         await setClientChannel(env, context.staff, data);
       })
   );
+
+/**
+ * What a change to Stable does, for the confirmation dialog before staff
+ * make it; null for an organization the admin doesn't have.
+ */
+export const previewChangeFn = createServerFn({ method: "GET" })
+  .validator(changeSchema)
+  .handler(async ({ data }): Promise<ChangePreview | null> => {
+    try {
+      return await previewChange(adminDatabase(env.DB), data);
+    } catch (error) {
+      if (error instanceof RolloutError) {
+        return null;
+      }
+      throw error;
+    }
+  });
 
 /**
  * A client's drift, read live from its account, with whether it runs the

@@ -11,11 +11,10 @@ import {
 } from "../src/db/schema.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
 import { promoteReleaseFn, resumeRolloutFn } from "../src/rollout/functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
@@ -85,8 +84,8 @@ const crowdTheList = async (): Promise<void> => {
 /** Takes `releaseId` to Stable as staff would: Edge, then Beta, then Stable. */
 const toStable = async (releaseId: string): Promise<void> => {
   await releaseToEdge(env, [releaseId]);
-  await promoteRelease(env, staff, { channel: "beta", releaseId });
-  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await promote(env, staff, { channel: "beta", releaseId });
+  await promote(env, staff, { channel: "stable", releaseId });
 };
 
 /**
@@ -241,10 +240,12 @@ describe("promoting a release from the Platform page", () => {
     const skipping = await callServerFn(promoteReleaseFn, {
       channel: "stable",
       releaseId: release,
+      fromReleaseId: null,
     });
     const toBeta = await callServerFn(promoteReleaseFn, {
       channel: "beta",
       releaseId: release,
+      fromReleaseId: null,
     });
     const beta = await db
       .select({ releaseId: channels.releaseId })

@@ -161,6 +161,7 @@ const WhereReleases = ({
       {/* Only a live company is pinned: one being set up gets the release it was added with. */}
       {client?.status === "active" ? (
         <PinRelease
+          channel={client.channel}
           clientId={clientId}
           pinned={pinned}
           refresh={refresh}

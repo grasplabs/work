@@ -36,6 +36,7 @@ const release = (
   commit: "0".repeat(40),
   createdAt: "2026-11-27T09:00:00.000Z",
   notes: "feat(core): something",
+  commits: [],
   wranglerVersion: "4.0.0",
   compatibilityDate: "2026-09-15",
   packages: pi === undefined ? {} : { "@earendil-works/pi-durable": pi },

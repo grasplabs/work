@@ -5,13 +5,12 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { auditEvents, channels, clients, releases } from "../src/db/schema.ts";
 import {
   pinClient,
-  promoteRelease,
   promotionHistory,
   setClientChannel,
 } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { client, db, staff } from "./hosting.ts";
 import { placedRelease } from "./placed.ts";
 
@@ -29,7 +28,7 @@ const promoting = async (
   releaseId: string
 ): Promise<string | null> => {
   try {
-    await promoteRelease(env, staff, { channel, releaseId });
+    await promote(env, staff, { channel, releaseId });
     return null;
   } catch (error) {
     if (error instanceof RolloutError) {
@@ -63,7 +62,7 @@ describe("changing the desired state", () => {
     const toBeta = await promoting("beta", first);
     const toStable = await promoting("stable", first);
     await releaseToEdge(env, [second]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: second });
+    await promote(env, staff, { channel: "beta", releaseId: second });
     const back = await promoting("beta", first);
     const again = await promoting("beta", first);
 
@@ -106,7 +105,7 @@ describe("changing the desired state", () => {
     await db.delete(channels);
     await releaseToEdge(env, [first]);
     await releaseToEdge(env, [second]);
-    await promoteRelease(env, staff, { channel: "edge", releaseId: first });
+    await promote(env, staff, { channel: "edge", releaseId: first });
 
     const [latest, before] = await promotionHistory(db, {
       releaseIds: [first, second],

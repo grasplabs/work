@@ -26,6 +26,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
+import { MAX_RELEASE_COMMITS } from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { parseJsonc } from "../wrangler-config-rules.ts";
@@ -93,6 +94,44 @@ if (args.out === undefined) {
 const out = path.resolve(args.out);
 
 const commit = process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]);
+
+/** The most characters of a commit's subject a release keeps: a pull request's title, seldom near it. */
+const MAX_SUBJECT_CHARS = 200;
+
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** `subject` cut to `MAX_SUBJECT_CHARS` characters as people see them, an ellipsis where it was cut. */
+const shortSubject = (subject: string): string => {
+  const characters = Array.from(
+    graphemes.segment(subject),
+    ({ segment }) => segment
+  );
+  return characters.length <= MAX_SUBJECT_CHARS
+    ? subject
+    : `${characters.slice(0, MAX_SUBJECT_CHARS - 1).join("")}…`;
+};
+
+/**
+ * The commits on main up to `head`, newest first, each with its subject:
+ * the release's own and the merges before it, as many as
+ * `MAX_RELEASE_COMMITS` (first parents: each a squash merge of one pull
+ * request). As many as the checkout holds: CI fetches enough history
+ * (ci.yml, `release`).
+ */
+const commitsUpTo = (head: string) =>
+  run("git", [
+    "log",
+    "--first-parent",
+    `--max-count=${MAX_RELEASE_COMMITS}`,
+    "--format=%H%x1f%s",
+    head,
+  ])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [sha = "", subject = ""] = line.split("\u001F");
+      return { commit: sha, subject: shortSubject(subject) };
+    });
 
 // A build's id until it's published: a timestamp, so every build is a
 // release of its own. CI's publish gives it its id (`YY.MM.N`) from the
@@ -247,6 +286,7 @@ const manifest = generateManifest(
     commit,
     createdAt: new Date().toISOString(),
     notes: run("git", ["log", "-1", "--format=%s", commit]),
+    commits: commitsUpTo(commit),
     wranglerVersion,
     packages: packageVersions([...RELEASED_APPS, FRONTEND]),
     modelFiles,

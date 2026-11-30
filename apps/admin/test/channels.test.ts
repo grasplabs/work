@@ -20,7 +20,6 @@ import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
 import {
   pinClient,
-  promoteRelease,
   resumeRollout,
   retryClient,
   setClientChannel,
@@ -33,7 +32,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import {
   livePlacedClient,
@@ -259,9 +258,9 @@ const promoteTo = async (channel: Channel, releaseId: string) => {
   if (channel === "edge") {
     return;
   }
-  await promoteRelease(env, staff, { channel: "beta", releaseId });
+  await promote(env, staff, { channel: "beta", releaseId });
   if (channel === "stable") {
-    await promoteRelease(env, staff, { channel: "stable", releaseId });
+    await promote(env, staff, { channel: "stable", releaseId });
   }
 };
 
@@ -417,10 +416,10 @@ describe("release channels", () => {
     const second = await placedRelease("feat(core): second");
     await releaseToEdge(env, [first]);
     await releaseToEdge(env, [second]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: first });
-    await promoteRelease(env, staff, { channel: "beta", releaseId: second });
+    await promote(env, staff, { channel: "beta", releaseId: first });
+    await promote(env, staff, { channel: "beta", releaseId: second });
     // Set back by staff: a rollout of its own, approved by them.
-    await promoteRelease(env, staff, { channel: "edge", releaseId: first });
+    await promote(env, staff, { channel: "edge", releaseId: first });
     const moved = {
       edge: await rolloutsOf("edge", [first, second]),
       beta: await rolloutsOf("beta", [first, second]),
@@ -495,17 +494,17 @@ describe("release channels", () => {
     const release = await placedRelease("feat(core): goes wrong");
     await releaseToEdge(env, [release]);
 
-    const skipping = await promoteRelease(env, staff, {
+    const skipping = await promote(env, staff, {
       channel: "stable",
       releaseId: release,
     }).then(
       () => null,
       (error: unknown) => (error instanceof RolloutError ? error.code : error)
     );
-    await promoteRelease(env, staff, { channel: "beta", releaseId: release });
+    await promote(env, staff, { channel: "beta", releaseId: release });
     await runs.converge();
     const promoted = await releasesOf(client.clientId);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: previous });
+    await promote(env, staff, { channel: "beta", releaseId: previous });
     await runs.converge();
 
     expect({
@@ -528,7 +527,7 @@ describe("release channels", () => {
     await promoteTo("beta", release);
     await runs.converge();
 
-    const back = await promoteRelease(env, staff, {
+    const back = await promote(env, staff, {
       channel: "beta",
       releaseId: previous,
     }).then(
@@ -572,7 +571,7 @@ describe("release channels", () => {
       cloudflare.failNext(await coreUpload(clientId), 400);
     }
 
-    await promoteRelease(env, staff, { channel: "stable", releaseId: release });
+    await promote(env, staff, { channel: "stable", releaseId: release });
     await runs.converge();
     const rollout = await rolloutOf("stable");
     const id = rollout?.id ?? "";
@@ -791,12 +790,12 @@ describe("release channels", () => {
       .set({ status: "halted", haltedReason: "failed" })
       .where(and(eq(rollouts.channel, "edge"), eq(rollouts.status, "running")));
 
-    const refused = await promoteRelease(env, staff, {
+    const refused = await promote(env, staff, {
       channel: "beta",
       releaseId: release,
     }).then(() => null, codeOf);
     await resumeRollout(env, staff, { channel: "edge" });
-    await promoteRelease(env, staff, { channel: "beta", releaseId: release });
+    await promote(env, staff, { channel: "beta", releaseId: release });
 
     const pointing = await channelReleases(db);
 

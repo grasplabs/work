@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   assetContentKey,
+  commitsSince,
   encodeAsset,
   mapConcurrently,
 } from "../src/release.ts";
@@ -86,5 +87,33 @@ describe("bounded concurrency", () => {
 
     await expect(run).rejects.toThrow("two failed");
     expect(started).toStrictEqual([1, 2, 3]);
+  });
+});
+
+/** A commit's SHA, all `digit`. */
+const sha = (digit: string): string => digit.repeat(40);
+
+describe("the commits a release holds beyond another", () => {
+  const commits = [
+    { commit: sha("c"), subject: "fix(core): its own" },
+    {
+      commit: sha("b"),
+      subject: "feat(web): a merge with no release of its own",
+    },
+    { commit: sha("a"), subject: "feat(core): the release before" },
+  ];
+
+  it("names those after the other's commit, and all it names, maybe not every one, when that's out of its reach", () => {
+    expect({
+      since: commitsSince({ commits }, sha("a")),
+      itself: commitsSince({ commits }, sha("c")),
+      beyond: commitsSince({ commits }, sha("9")),
+      none: commitsSince({ commits: [] }, sha("a")),
+    }).toStrictEqual({
+      since: { commits: commits.slice(0, 2), complete: true },
+      itself: { commits: [], complete: true },
+      beyond: { commits, complete: false },
+      none: { commits: [], complete: false },
+    });
   });
 });

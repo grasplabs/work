@@ -68,6 +68,7 @@ export const info: ReleaseInfo = {
   commit: "0".repeat(40),
   createdAt: "2026-01-01T00:00:00.000Z",
   notes: "feat(core): a fixture",
+  commits: [{ commit: "0".repeat(40), subject: "feat(core): a fixture" }],
   wranglerVersion: "0.0.0-fixture",
   packages: { zod: "0.0.0-fixture" },
   modelFiles: fixtureModelFiles.map(({ name, sha256, size }) => ({

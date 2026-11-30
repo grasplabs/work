@@ -1,7 +1,9 @@
 /**
  * Telling staff when a release or a rollout needs a person: a release
  * that didn't import, an organization whose deploy failed, and each one's
- * recovery. Whatever writes the audit event of such a failure, or of its
+ * recovery; and every change to what Stable's organizations run, so no
+ * account changes Stable quietly (`stableChangeAlert`, beside the change
+ * in src/rollout/channels.ts). Whatever writes the audit event of such a failure, or of its
  * end, calls `alert` beside it: the import (src/releases/import.ts), a
  * deploy's end (src/rollout/deploy.ts), the rollout pass for a halt
  * (src/rollout/scheduler.ts), and an organization's rollout for a 429
@@ -58,7 +60,9 @@ const failedAtSchema = z.number().int().optional();
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token
  * `until` then; an organization set aside after platform faults in a
- * row (`since` its last deploy started: each time its own). Identifiers,
+ * row (`since` its last deploy started: each time its own); a change to
+ * what Stable's organizations run (`change`, `by` the staff member who
+ * made it, each its own). Identifiers,
  * codes, counts and times, as the audit event has them, and an import's
  * error message, which is about the release CI built and never anything
  * written in Grasp: each code and message redacted and cut short
@@ -111,6 +115,30 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     since: z.number().int(),
   }),
   z.object({ kind: z.literal("rollout_blocked"), until: z.number().int() }),
+  z.object({
+    kind: z.literal("stable_change"),
+    changeId: z.string(),
+    change: z.discriminatedUnion("action", [
+      z.object({
+        action: z.literal("channel.promote"),
+        fromReleaseId: z.string().nullable(),
+        releaseId: z.string(),
+      }),
+      z.object({
+        action: z.literal("client.pin"),
+        clientId: z.string(),
+        fromReleaseId: z.string().nullable(),
+        releaseId: z.string().nullable(),
+      }),
+      z.object({
+        action: z.literal("client.channel"),
+        clientId: z.string(),
+        channel: z.enum(channelIds),
+        toChannel: z.enum(channelIds),
+      }),
+    ]),
+    by: z.string(),
+  }),
   z.object({
     kind: z.literal("deploy_set_aside"),
     clientId: z.string(),
@@ -181,6 +209,9 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
   }
   if (event.kind === "deploy_set_aside") {
     return { key: `aside:${event.clientId}:${event.since}`, failing: true };
+  }
+  if (event.kind === "stable_change") {
+    return { key: `stable:${event.changeId}`, failing: true };
   }
   return "clientId" in event
     ? {
@@ -265,6 +296,27 @@ export const alert = async (
   }
 };
 
+/**
+ * The alert of a change to Stable, `event`, at `now`, as a statement for
+ * the batch that makes the change, right after its audit event: recorded
+ * only when that audit event was (`changes()`), so a change is never
+ * made without its alert, nor alerted without being made. `pending` are
+ * the channels switched on (`switchedOn`), read before the batch.
+ */
+export const stableChangeAlert = (
+  db: AdminDatabase,
+  event: Extract<AlertEvent, { kind: "stable_change" }>,
+  pending: ReadonlySet<AlertChannel>,
+  now: Date
+) => {
+  const { key } = subjectOf(event);
+  return db
+    .insert(alerts)
+    .select(
+      sql`SELECT ${key}, 1, ${JSON.stringify(event)}, ${now.getTime()}, ${JSON.stringify([...pending])}, 0, '[]' WHERE changes() > 0`
+    );
+};
+
 const pendingSchema = z.array(z.enum(alertChannelIds));
 
 /**
@@ -289,18 +341,30 @@ const readStored = (
   }
 };
 
+/** The organization `event` is about; null for a release, a rollout or a move of Stable. */
+export const clientOf = (event: AlertEvent): string | null => {
+  if ("clientId" in event) {
+    return event.clientId;
+  }
+  return event.kind === "stable_change" &&
+    event.change.action !== "channel.promote"
+    ? event.change.clientId
+    : null;
+};
+
 /** The organization `event` is about, as the admin keeps it; null for a release, or one it doesn't hold. */
 const organizationOf = async (
   db: AdminDatabase,
   event: AlertEvent
 ): Promise<AlertOrganization | null> => {
-  if (!("clientId" in event)) {
+  const clientId = clientOf(event);
+  if (clientId === null) {
     return null;
   }
   const [organization] = await db
     .select({ name: clients.name })
     .from(clients)
-    .where(eq(clients.id, event.clientId));
+    .where(eq(clients.id, clientId));
   return organization ?? null;
 };
 
@@ -364,7 +428,7 @@ const deliveryOf = async (
 
 /**
  * `deliveries` in the groups told in one message each: of one kind, and
- * an organization's on their own.
+ * an organization's, and each change to Stable, on their own.
  */
 const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
   const groups = new Map<string, Delivery[]>();
@@ -373,7 +437,11 @@ const groupsOf = (deliveries: readonly Delivery[]): Delivery[][] => {
     if (event === undefined) {
       continue;
     }
-    const key = `${event.kind} ${"clientId" in event ? event.clientId : ""}`;
+    // A change to Stable is told on its own: each says who did what.
+    const key =
+      event.kind === "stable_change"
+        ? `stable ${event.changeId}`
+        : `${event.kind} ${"clientId" in event ? event.clientId : ""}`;
     groups.set(key, [...(groups.get(key) ?? []), delivery]);
   }
   return [...groups.values()];

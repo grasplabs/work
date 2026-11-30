@@ -134,7 +134,7 @@ const changes: {
         make: async () =>
           await callServerFn(
             promoteReleaseFn,
-            { channel: "beta", releaseId },
+            { channel: "beta", releaseId, fromReleaseId: null },
             { email: caller }
           ),
         audited: {

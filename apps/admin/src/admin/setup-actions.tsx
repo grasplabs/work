@@ -62,6 +62,7 @@ import type { StaffWindow } from "../deploy/core-config.ts";
 import type { SealedSecretName } from "../deploy/sealed-secrets.ts";
 import { formatTime } from "../releases/format.ts";
 import { releaseName } from "../releases/version.ts";
+import type { Change } from "../rollout/change.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 import type { Channel } from "../rollout/channel-ids.ts";
 import { channelWords } from "../rollout/channel-words.ts";
@@ -69,6 +70,7 @@ import type { ClientDriftState } from "../rollout/drift.ts";
 import { pinClientFn, setChannelFn } from "../rollout/functions.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
+import { ChangeDialog } from "./change-dialog.tsx";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
 
@@ -99,11 +101,14 @@ export const useRefreshSetup = (): Refresh => {
 /** Pinning it to a release, and letting it follow its channel again. */
 export const PinRelease = ({
   clientId,
+  channel,
   pinned,
   releases,
   refresh,
 }: {
   clientId: string;
+  /** The channel it follows: on Stable, a pin is confirmed first. */
+  channel: Channel;
   pinned: string | null;
   /** The imported releases, newest first. */
   releases: readonly {
@@ -113,7 +118,9 @@ export const PinRelease = ({
   refresh: Refresh;
 }) => {
   const { busy, failure, run } = useRolloutAction();
-  const pin = (releaseId: string | null) => {
+  // The pin being confirmed, for an organization on Stable.
+  const [confirming, setConfirming] = useState<Change | null>(null);
+  const pinNow = (releaseId: string | null) => {
     void run(
       async () =>
         await thenRefresh(
@@ -122,6 +129,13 @@ export const PinRelease = ({
         )
     );
   };
+  const pin = (releaseId: string | null) => {
+    if (channel === "stable") {
+      setConfirming({ action: "client.pin", clientId, releaseId });
+      return;
+    }
+    pinNow(releaseId);
+  };
   return (
     <FormStack
       onSubmit={(event) => {
@@ -129,6 +143,18 @@ export const PinRelease = ({
         pin(textOf(new FormData(event.currentTarget), "releaseId"));
       }}
     >
+      <ChangeDialog
+        change={confirming}
+        onClose={() => {
+          setConfirming(null);
+        }}
+        onConfirm={(preview) => {
+          setConfirming(null);
+          if (preview.change.action === "client.pin") {
+            pinNow(preview.change.releaseId);
+          }
+        }}
+      />
       <Field>
         <FieldLabel>Pin it to</FieldLabel>
         <NativeSelect
@@ -187,6 +213,17 @@ export const ChannelChange = ({
   refresh: Refresh;
 }) => {
   const { busy, failure, run } = useRolloutAction();
+  // The move being confirmed, onto or off Stable.
+  const [confirming, setConfirming] = useState<Change | null>(null);
+  const move = (next: Channel) => {
+    void run(
+      async () =>
+        await thenRefresh(
+          async () => await setChannelFn({ data: { clientId, channel: next } }),
+          refresh
+        )
+    );
+  };
   return (
     <FormStack
       onSubmit={(event) => {
@@ -195,19 +232,28 @@ export const ChannelChange = ({
           (each) =>
             each === textOf(new FormData(event.currentTarget), "channel")
         );
-        if (next === undefined) {
+        if (next === undefined || next === channel) {
           return;
         }
-        void run(
-          async () =>
-            await thenRefresh(
-              async () =>
-                await setChannelFn({ data: { clientId, channel: next } }),
-              refresh
-            )
-        );
+        if (channel === "stable" || next === "stable") {
+          setConfirming({ action: "client.channel", clientId, channel: next });
+          return;
+        }
+        move(next);
       }}
     >
+      <ChangeDialog
+        change={confirming}
+        onClose={() => {
+          setConfirming(null);
+        }}
+        onConfirm={(preview) => {
+          setConfirming(null);
+          if (preview.change.action === "client.channel") {
+            move(preview.change.channel);
+          }
+        }}
+      />
       <Field>
         <FieldLabel>Channel</FieldLabel>
         <NativeSelect
