@@ -198,22 +198,68 @@ const picked = (
     })
   );
 
+/** Where the host's own generated files are, which App code never imports. */
+export const hostGeneratedFolder = ".grasp/";
+
 /**
- * The data model's types a front end is checked with (`pageDataModel`):
- * the host's, written from the schema's descriptors as plain types,
- * when the host generated them beside the references; otherwise, or for
- * a front end that names `DataModel` (the schema's tables, which only
- * the schema gives), the schema's own (`pageDataModelStandIn`), as
- * server code has them.
+ * Whether `path` is one Grasp generates (`server/_generated/`, `.grasp/`,
+ * the route tree), never one a builder writes: a build generates its own,
+ * whatever the files hold of it.
+ */
+export const isGeneratedPath = (path: string): boolean =>
+  path.startsWith(generatedServerFolder) ||
+  path.startsWith(hostGeneratedFolder) ||
+  path === routeTreePath;
+
+/**
+ * Where an App file names the data model's module
+ * (`@server/_generated/dataModel`), however: in an import, an export,
+ * an `import()` type.
+ */
+const dataModelUse = new RegExp(
+  String.raw`["']${pageDataModel.specifier}["']`,
+  "gu"
+);
+
+/**
+ * The text right before `"@server/_generated/dataModel"` in an import of
+ * named types alone, plain names (no escape) in braces: `import type {
+ * Doc, Id } from`, `import { type Doc } from`.
+ */
+const namedTypesImport = /\bimport\s+(?:type\s+)?\{[\w$\s,]*\}\s*from\s*$/u;
+
+/**
+ * Whether `source`, an App file, may reach the data model's `DataModel`:
+ * it names it, or it takes the module otherwise than by an import of
+ * other names (a namespace, a re-export, an `import()` type), which
+ * could reach it under another name. When in doubt, it may.
+ */
+const mayNameDataModel = (source: string): boolean =>
+  source.includes("DataModel") ||
+  [...source.matchAll(dataModelUse)].some(
+    ({ index }) => !namedTypesImport.test(source.slice(0, index))
+  );
+
+/**
+ * The data model's types a pages check is given (`pageDataModel`): the
+ * host's, written from the schema's descriptors as plain types, when the
+ * host generated them beside the references; otherwise, or should any
+ * App file the check reads (`checked`) reach `DataModel` (the schema's
+ * tables, which only the schema gives; `mayNameDataModel`), the schema's
+ * own (`pageDataModelStandIn`), as server code has them: always right,
+ * at the schema's cost.
  */
 const pageDataModelOf = (
   files: Readonly<Record<string, string>>,
-  own: Readonly<Record<string, string>>
+  checked: Readonly<Record<string, string>>
 ): string => {
   const generated = Object.hasOwn(files, pageDataModel.path)
     ? files[pageDataModel.path]
     : undefined;
-  return generated === undefined || frontEndNames(own, "DataModel")
+  return generated === undefined ||
+    Object.entries(checked).some(
+      ([path, source]) => !isGeneratedPath(path) && mayNameDataModel(source)
+    )
     ? pageDataModelStandIn
     : generated;
 };
@@ -258,12 +304,17 @@ export const buildFiles = (
         [serverModulePath]: serverModuleSource,
       }
     : {};
+  const schema = picked(files, pageDataModel.reads);
   const typed =
-    frontEnd && Object.hasOwn(files, pageDataModel.reads[0])
+    frontEnd && Object.hasOwn(schema, pageDataModel.reads[0])
       ? {
-          ...picked(files, pageDataModel.reads),
+          ...schema,
           [generatedPaths.dataModel]: dataModelSource,
-          [pageDataModel.path]: pageDataModelOf(files, own),
+          [pageDataModel.path]: pageDataModelOf(files, {
+            ...own,
+            ...referenced,
+            ...schema,
+          }),
         }
       : {};
   const read = { ...own, ...referenced, ...typed };
@@ -375,19 +426,6 @@ const generatedLimits = {
   fileLength: 4 * appManifestMaxBytes,
   totalLength: 8 * appManifestMaxBytes,
 } as const;
-
-/** Where the host's own generated files are, which App code never imports. */
-export const hostGeneratedFolder = ".grasp/";
-
-/**
- * Whether `path` is one Grasp generates (`server/_generated/`, `.grasp/`,
- * the route tree), never one a builder writes: a build generates its own,
- * whatever the files hold of it.
- */
-export const isGeneratedPath = (path: string): boolean =>
-  path.startsWith(generatedServerFolder) ||
-  path.startsWith(hostGeneratedFolder) ||
-  path === routeTreePath;
 
 /**
  * Why a build of an App's server code (`appCodeFiles`) or pages
