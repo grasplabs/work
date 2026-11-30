@@ -899,6 +899,7 @@ const deskOfVersion1: PreviewBundle = {
     modules: {},
     css: "",
     kit: [],
+    kitOpened: 0,
     appVersion: 1,
   },
 };

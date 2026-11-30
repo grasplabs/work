@@ -400,12 +400,14 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's files it loads, each by the hash of its bytes: an update
-   * that needs one the frame didn't load, another release's included,
-   * can't come in through Refresh, as the frame's import map is fixed
-   * once it loaded.
+   * The kit's files its frame's import map names, every file of the kit
+   * it was built on, each by the hash of its bytes: an update on another
+   * release's kit can't come in through Refresh, as the frame's import
+   * map is fixed once it loaded.
    */
   kit: string[];
+  /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
+  kitOpened: number;
   /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does

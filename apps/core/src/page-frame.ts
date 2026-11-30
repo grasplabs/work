@@ -136,18 +136,22 @@ export interface FrameCode {
    * The kit's files the App's modules need (@grasp-os/compiler's
    * `KitFiles`): each kit module's flat name its frame's import map names,
    * by the file that holds it, the hash of its bytes. Every name of a file
-   * it loads, not only those it imports: a preview's update may import
-   * another module of a file the frame loaded, which its import map,
-   * fixed once it loaded, must already name.
+   * it loads, not only those it imports; a preview's, every name of the
+   * kit (pages.ts `kitOfClosure`): its update may import any of them,
+   * which its import map, fixed once it loaded, must already name.
    */
   kit: Record<string, string>;
   /**
-   * The code of each of `kit`'s files, by its name: kept with the build, as
-   * a release seals it, so its frame loads it after this release too
-   * (`archiveKitFiles`).
+   * The code of each of `kit`'s files the App's modules load, by its name:
+   * kept with the build, as a release seals it, so its frame loads it
+   * after this release too (`archiveKitFiles`). A preview's `kit` names
+   * more files than it loads; those it doesn't are this release's.
    */
   kitCode: Record<string, string>;
-  /** Of `kit`'s files, those only an `import()` asks for: never preloaded. */
+  /**
+   * Of `kit`'s files, those only an `import()` asks for, and a preview's
+   * its pages don't load yet: never preloaded.
+   */
   lazyKit: string[];
   css: string;
 }
@@ -440,7 +444,8 @@ export const hasFrameAccess = async (
 // other's `blob:` address, and would need a loader of our own.
 //
 // A kit file is named by the SHA-256 of its bytes, and the MAC'd manifest
-// names which the frame loads. Core serves one from the release's own
+// names which the frame may load: the files its pages load, and for a
+// preview every file of its release's kit. Core serves one from the release's own
 // static assets, which only a deploy writes, only when its bytes hash to
 // its name, checked once per isolate (`releaseKitFile`). An older
 // release's file it
@@ -450,7 +455,12 @@ export const hasFrameAccess = async (
 // SHA-256 as its integrity, so the browser checks the bytes it got too.
 // A file core can't serve so is a 404, and the frame's import of it
 // fails: the page never starts, and its next open archives the file
-// again (`stageFrame`).
+// again (`stageFrame`). A preview's file its pages never loaded is never
+// archived: once its release is gone, only an update could ask for it,
+// built on a later release. The frame takes that update only if its map
+// names every file of the update's kit (web's preview-updates.ts), so a
+// file it asks for then is the later release's too, served from its
+// assets; any other update starts the frame afresh on the later release.
 
 const hashPattern = /^[0-9a-f]{64}$/u;
 
@@ -896,7 +906,9 @@ const archiveKitFiles = async (
 ): Promise<void> => {
   const release = await releaseKitFiles(env.ASSETS);
   // Only the files the build loads (its lazy ones among them), which its
-  // artifact names: nothing else `kitCode` might hold.
+  // artifact names: nothing else `kitCode` might hold. A preview's map
+  // names the kit's other files too, which it never loaded: those are
+  // never archived (see the threat model above).
   const loaded = new Set(Object.values(kit));
   await Promise.all(
     Object.entries(kitCode)
@@ -2002,10 +2014,9 @@ export const pageFrameResponse = async (
     ])
   );
   const importMap = scriptJson({ imports: kit.imports, integrity });
-  const preloads = preloadLinks([
-    ...kit.files.filter(({ preload }) => preload),
-    ...app,
-  ]);
+  // What the document asks for as it is read: the files the page loads.
+  const opening = [...kit.files.filter(({ preload }) => preload), ...app];
+  const preloads = preloadLinks(opening);
   const page = scriptJson({
     artifact: artifact.data,
     entry: `${appDirectory}${manifest.app[manifest.entry] ?? ""}.js${appQuery}`,
@@ -2039,7 +2050,7 @@ export const pageFrameResponse = async (
   <body></body>
 </html>
 `;
-  logServed(manifest, kit.files.length + app.length, started);
+  logServed(manifest, opening.length, started);
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",

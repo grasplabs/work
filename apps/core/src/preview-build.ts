@@ -26,8 +26,8 @@ const encoder = new TextEncoder();
 /**
  * What the open frame of a preview imports of `built`, a build of its
  * draft at `revision` (@grasp-os/runtime's preview-runtime.ts): its route
- * tree's module, by address, and the App's and the kit's modules it
- * loads, and the App's version it is of, when it shows one
+ * tree's module, by address, the App's modules it loads, the kit's files
+ * its import map names, and the App's version it is of, when it shows one
  * (`PreviewRefresh.appVersion`), and whether it runs in place of server
  * code that doesn't build (`PreviewRefresh.serverUnbuilt`).
  */
@@ -46,10 +46,13 @@ export const refreshOf = (
     ])
   ),
   css: code.css,
-  // Its files, each the hash of its bytes: a release of the kit changes
-  // what a name holds, and a frame's import map, fixed once it loaded,
-  // holds the old.
+  // Every file of the kit, each the hash of its bytes: a release of the
+  // kit changes what a name holds, and a frame's import map, fixed once it
+  // loaded, holds the old.
   kit: [...new Set(Object.values(code.kit))],
+  kitOpened: Object.keys(code.kitCode).filter(
+    (file) => !code.lazyKit.includes(file)
+  ).length,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 

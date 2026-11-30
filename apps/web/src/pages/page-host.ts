@@ -1705,7 +1705,7 @@ const reportStart = async (
       ...(refresh === undefined
         ? {}
         : {
-            modules: Object.keys(refresh.modules).length + refresh.kit.length,
+            modules: Object.keys(refresh.modules).length + refresh.kitOpened,
           }),
       ...(cold === true ? { cold } : {}),
     });

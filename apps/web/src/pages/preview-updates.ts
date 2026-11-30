@@ -30,10 +30,11 @@ import { reconnectDelay, wait } from "../core.ts";
 //   swapped back after one failed to render), a new visit, under which
 //   the frame evaluates every module afresh: a browser evaluates one
 //   address once, and Refresh takes only code evaluated anew;
-// - nothing the frame couldn't load as it is: an update that needs a kit
-//   module the frame didn't load (its import map is fixed), or past the
-//   revisions and bytes one frame takes (`previewResetRevisions`,
-//   `previewResetBytes`, spec 18.1), starts the frame afresh instead.
+// - nothing the frame couldn't load as it is: an update on another
+//   release's kit (the frame's import map names every file of the kit it
+//   opened on, and is fixed), or past the revisions and bytes one frame
+//   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
+//   starts the frame afresh instead.
 //
 // When an update doesn't build, doesn't evaluate or fails to render, or
 // the page reports a problem, the frame keeps showing the last version
@@ -141,7 +142,7 @@ const newBytes = (
 export class PreviewUpdates {
   readonly #app: string;
   readonly #host: PreviewUpdatesHost;
-  /** The kit modules the frame loaded: all an update may import. */
+  /** The kit's files the frame's import map names: all an update may import. */
   readonly #kit: ReadonlySet<string>;
   #toFrame: FrameReceiver | undefined;
   /** The revision the frame shows. */
@@ -438,8 +439,8 @@ export class PreviewUpdates {
   }
 
   /**
-   * Whether the frame can take `version` as it is: every kit module it
-   * imports loaded, and within what one frame takes.
+   * Whether the frame can take `version` as it is: every kit file it
+   * names in the frame's import map, and within what one frame takes.
    */
   #fits(version: PreviewRefresh): boolean {
     const { revisions, bytes } = this.#taken;

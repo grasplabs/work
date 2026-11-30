@@ -7,6 +7,7 @@ import type {
 } from "@playwright/test";
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
+import { countingPage } from "../apps/core/test/counting-page.ts";
 import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
 import { modelScripts } from "./model-scripts.ts";
@@ -319,6 +320,69 @@ test("an App's workspace previews its draft over the tab's one connection, and t
       sockets: 2,
       opens: 1,
     });
+  } finally {
+    core[Symbol.dispose]();
+  }
+});
+
+test("an App's preview takes a write that adds its page's first chart in place, the kit's chart file loading then, pinned by the frame's import map, and the page keeping what it holds", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const name = `Desk ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const app = await api.apps.create({ name });
+    await publishApp(api, app.id, tallyFiles("in the App"));
+    const subject = { kind: "app" as const, id: app.id };
+    const unwritten = await api.drafts.get(subject);
+    const { revision } = await api.drafts.write(subject, unwritten.revision, {
+      "src/routes/index.tsx": countingPage(false),
+    });
+
+    // Each frame document the page loads, and each kit file a frame asks
+    // for, with what core answered.
+    const page = await pageOf(builder);
+    let documents = 0;
+    const kitFiles: { url: string; status: number }[] = [];
+    page.on("response", (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname === "/page-frame") {
+        documents += 1;
+      }
+      if (pathname.startsWith("/_kit/")) {
+        kitFiles.push({ url: response.url(), status: response.status() });
+      }
+    });
+    await page.goto(`/apps/${app.id}`);
+    const frame = page
+      .getByRole("region", { name: `${name}, your version` })
+      .frameLocator("iframe");
+    await expect(frame.getByRole("status")).toHaveText("0 clicked", {
+      timeout: 30_000,
+    });
+    await frame.getByRole("button", { name: "Add one" }).click();
+    await frame.getByRole("button", { name: "Add one" }).click();
+    await expect(frame.getByRole("status")).toHaveText("2 clicked");
+    const loadedFirst = kitFiles.length;
+
+    // The first chart: its kit file, which the frame didn't load, comes
+    // in with the write, the frame and its count as they were.
+    await api.drafts.write(subject, revision, {
+      "src/routes/index.tsx": countingPage(true),
+    });
+    await expect(frame.locator(".recharts-bar-rectangle")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(frame.getByRole("status")).toHaveText("2 clicked");
+    // Loaded as the browser checked it against the integrity the frame's
+    // import map names: a file that failed it would not run.
+    const loadedThen = kitFiles.slice(loadedFirst);
+    expect({
+      documents,
+      loadedThen: loadedThen.length > 0,
+      served: loadedThen.every(({ status }) => status === 200),
+    }).toStrictEqual({ documents: 1, loadedThen: true, served: true });
   } finally {
     core[Symbol.dispose]();
   }

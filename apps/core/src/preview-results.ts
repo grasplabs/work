@@ -26,7 +26,7 @@ import { sealedBy } from "./draft-seals.ts";
 // a revocation the object never heard of hands out nothing of it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 2;
+export const previewResultFormat = 3;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";

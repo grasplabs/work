@@ -16,7 +16,7 @@ const app = appIdSchema.parse("a".repeat(32));
 /** An update at `revision`, its page's module `entry`, as a build answers one. */
 const builtAt = (revision: number, entry: string): PreviewUpdate => ({
   app,
-  refresh: { revision, entry, modules: {}, css: "", kit: [] },
+  refresh: { revision, entry, modules: {}, css: "", kit: [], kitOpened: 0 },
 });
 
 /** What an ask answered: its update's module, or the code of its refusal. */
