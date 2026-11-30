@@ -11,10 +11,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
-import { alerts } from "../db/schema.ts";
+import { alertChannelIds, alerts } from "../db/schema.ts";
+import type { AlertChannel } from "../db/schema.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
-import { alertChannelIds } from "./alert-channels.ts";
-import type { AlertChannel } from "./alert-channels.ts";
 
 /** A change to what Stable's organizations run, by `by` (a staff member, or `system`). */
 export const stableChangeSchema = z.object({
