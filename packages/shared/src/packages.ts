@@ -437,7 +437,8 @@ export interface BuildLock {
  * The files of a package the kit's own code holds, by the package's
  * `name@version`, each as a path within it: a page's build of that
  * package takes each of them from the kit's module of the package's name,
- * which exports what each exports as `"<path>#<name>"`, never a copy of
+ * which exports what the `index`th of them exports as `"<index>#<name>"`,
+ * never a copy of
  * its own. So a page has one copy of that code, and of what it keeps (a
  * React context, say), whether the kit or the App's code draws with it.
  */

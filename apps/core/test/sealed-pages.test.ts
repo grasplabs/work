@@ -1,4 +1,4 @@
-import { packageModuleName } from "@grasp-os/compiler";
+import { packageModuleName, platformPackages } from "@grasp-os/compiler";
 import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -245,7 +245,12 @@ const sealWithIconFiles = async (app: AppId): Promise<string> => {
   const icons = packageModuleName("lucide-react");
   const { [icons]: _icons, ...modules } = sealed.code.modules;
   const { [icons]: address, ...addresses } = sealed.code.addresses;
-  const iconFile = `import{"dist/esm/createLucideIcon.mjs#default" as e}from"kit~base.js";var t={name:"inbox",size:24,node:[["path",{d:"M2 12h6l2 3h4l2-3h6"}]],aliases:[]};var n=e(t);export{t as __iconData,n as default};`;
+  // The kit's `createLucideIcon`, as its file exports it (`KitSharedFiles`).
+  const { shared } = await platformPackages(env.ASSETS);
+  const factory = Object.values(shared)
+    .flat()
+    .indexOf("dist/esm/createLucideIcon.mjs");
+  const iconFile = `import{"${factory}#default" as e}from"kit~base.js";var t={name:"inbox",size:24,node:[["path",{d:"M2 12h6l2 3h4l2-3h6"}]],aliases:[]};var n=e(t);export{t as __iconData,n as default};`;
   const file = await sha256Hex(iconFile);
   const code = {
     ...sealed.code,

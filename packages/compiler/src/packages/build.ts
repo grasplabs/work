@@ -664,13 +664,16 @@ const loaded = new Uint8Array();
 
 /**
  * The most modules one entry's build reads: far past what an App takes
- * by name of any package measured (recharts whole is 575), and short of
- * where esbuild's memory meets the isolate's (an icon set's 1,863
- * modules, taken whole, took 132 MB). Past it the entry is refused, as
- * taking more than a build holds: what a whole barrel package does
- * (`import * as`), which is never what a page draws.
+ * of any package measured (recharts whole is 575), and short of where
+ * esbuild's memory meets the isolate's (an icon set's 1,863 modules,
+ * taken whole, took 132 MB and 14 s). Past it the entry is refused
+ * (`assertReach`), as taking more than a build holds: what a whole
+ * barrel package does (`import * as`), which is never what a page draws.
  */
 const maxModules = 1000;
+
+/** Why an entry's build is refused past `maxModules`. */
+const tooManyModules = `What the App takes of it reaches more than ${maxModules} of its modules, more than a build holds: import only the names the code uses, as import { a, b } from, never all of it (import * as, export *, import()).`;
 
 /**
  * What the kit's shared files (`KitSharedFiles`) are imported from in a
@@ -680,15 +683,15 @@ const maxModules = 1000;
 const kitModulePrefix = "\0kit:";
 
 /**
- * The module standing in for `file` of package `name`, which the kit
- * holds (`KitSharedFiles`): each name it exports, from the kit's module
- * of the package, which exports it as `"<file>#<name>"`.
+ * The module standing in for a file of package `name` the kit holds,
+ * the `index`th of its `KitSharedFiles`: each name it exports, from the
+ * kit's module of the package, which exports it as `"<index>#<name>"`.
  */
-const sharedFile = (name: string, file: string, source: string): string => {
+const sharedFile = (name: string, index: number, source: string): string => {
   const names = parseModule(source)[1].flatMap((each) =>
     each.type === "reexport-all" || each.typeOnly ? [] : [each.name]
   );
-  return `export { ${names.map((each) => `${JSON.stringify(`${file}#${each}`)} as ${JSON.stringify(each)}`).join(", ")} } from ${JSON.stringify(`${kitModulePrefix}${name}`)};`;
+  return `export { ${names.map((each) => `${JSON.stringify(`${index}#${each}`)} as ${JSON.stringify(each)}`).join(", ")} } from ${JSON.stringify(`${kitModulePrefix}${name}`)};`;
 };
 
 /** How the lock's plugin resolves an import of `path` from `from`. */
@@ -710,12 +713,13 @@ const lockPlugin = (
   target: PackageTarget,
   /** Whether this build is the last to read the files: it lets each go once loaded. */
   release: { readonly files: boolean },
-  /** The files a page takes from the kit (`KitSharedFiles`), each as `<key>/<file>`. */
-  shared: ReadonlySet<string>
+  /** The files a page takes from the kit, each as `<key>/<file>`, by its place among its package's (`KitSharedFiles`). */
+  shared: ReadonlyMap<string, number>
 ): {
   plugin: Plugin;
   resolve: Resolve;
   specifierOf: (at: Located) => string;
+  startModule: (path: string, kind: ImportKind) => OnResolveResult;
 } => {
   const conditions = conditionsOf[target];
   const locatedIn = (at: Located): OnResolveResult =>
@@ -968,11 +972,16 @@ const lockPlugin = (
       ? within(path, from, kind)
       : bare(path, from, kind);
   };
+  /** What a build starting from `path` (the entry, or what its stand-in imports) loads first. */
+  const startModule = (path: string, kind: ImportKind): OnResolveResult => {
+    const standIn = standIns.get(path);
+    return standIn === undefined
+      ? resolve(path, undefined, kind)
+      : locatedIn(standIn);
+  };
   const plugin: Plugin = {
     name: "grasp-lock",
     setup: (on) => {
-      // Each build of the entry counts its own (`maxModules`).
-      let modules = 0;
       on.onResolve({ filter: anything, namespace: "kit" }, ({ path }) => ({
         path,
         external: true,
@@ -1023,16 +1032,6 @@ const lockPlugin = (
             errors: [{ text: "A module was loaded without its package." }],
           };
         }
-        modules += 1;
-        if (modules > maxModules) {
-          return {
-            errors: [
-              {
-                text: `What the App takes of it reaches more than ${maxModules} of its modules, more than a build holds: import only the names the code uses, as import { a, b } from, never all of it (import * as, export *, import()).`,
-              },
-            ],
-          };
-        }
         // Only code was kept as it unpacked.
         const files = packages.get(pluginData.key)?.files;
         const bytes = files?.get(pluginData.file);
@@ -1042,11 +1041,11 @@ const lockPlugin = (
           };
         }
         const name = lock.packages[pluginData.key]?.name;
+        const index = shared.get(`${pluginData.key}/${pluginData.file}`);
         const kept =
-          name !== undefined &&
-          shared.has(`${pluginData.key}/${pluginData.file}`)
-            ? sharedFile(name, pluginData.file, utf8.decode(bytes))
-            : bytes;
+          name === undefined || index === undefined
+            ? bytes
+            : sharedFile(name, index, utf8.decode(bytes));
         // esbuild loads each file once a build, and holds what it loaded.
         if (release.files) {
           files.set(pluginData.file, loaded);
@@ -1060,7 +1059,7 @@ const lockPlugin = (
       });
     },
   };
-  return { plugin, resolve, specifierOf };
+  return { plugin, resolve, specifierOf, startModule };
 };
 
 /** Module `at`'s source, if it is a package's JavaScript the build holds. */
@@ -1416,6 +1415,67 @@ const startOf = (
       };
 };
 
+/**
+ * Refuses a build from `start` that reaches more than `maxModules`
+ * modules, before esbuild reads any: every module it reaches by its
+ * import and export statements (es-module-lexer), resolved as the build
+ * resolves them, each counted once; past a file the kit holds
+ * (`kitHolds`), nothing. esbuild reads every module a barrel names,
+ * side effects or not, in time and memory that grow with each.
+ */
+const assertReach = (
+  start: Start,
+  startModule: (path: string, kind: ImportKind) => OnResolveResult,
+  resolve: Resolve,
+  packages: ReadonlyMap<string, Unpacked>,
+  kitHolds: ReadonlyMap<string, number>
+): void => {
+  const reached = new Set<string>();
+  const pending: Located[] = [];
+  const reach = (at: OnResolveResult): void => {
+    const where: unknown = at.pluginData;
+    if (at.namespace !== "pkg" || !isLocated(where)) {
+      return;
+    }
+    const id = `${where.key}/${where.file}`;
+    if (reached.has(id)) {
+      return;
+    }
+    reached.add(id);
+    if (reached.size > maxModules) {
+      throw new RefusedError(tooManyModules);
+    }
+    if (!kitHolds.has(id)) {
+      pending.push(where);
+    }
+  };
+  if ("stdin" in start.options) {
+    for (const { specifier } of parseModule(start.options.stdin.contents)[0]) {
+      if (typeof specifier === "string") {
+        reach(startModule(specifier, "import-statement"));
+      }
+    }
+  } else {
+    for (const entry of start.options.entryPoints) {
+      reach(startModule(entry, "entry-point"));
+    }
+  }
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    const read = sourceOf({ namespace: "pkg", pluginData: at }, packages);
+    let imports: ReturnType<typeof parseModule>[0] = [];
+    try {
+      imports = read === undefined ? [] : parseModule(read.source)[0];
+    } catch {
+      // What doesn't lex is left to esbuild, which says why.
+    }
+    for (const { specifier } of imports) {
+      if (typeof specifier === "string") {
+        reach(resolve(specifier, at, "import-statement"));
+      }
+    }
+  }
+};
+
 /** esbuild, started once per isolate on the module it was loaded with. */
 let started: Promise<void> | undefined;
 
@@ -1481,10 +1541,10 @@ export const buildLock = async (
   const takenOf = (entry: string): readonly string[] | undefined =>
     Object.hasOwn(imports, entry) ? imports[entry] : undefined;
   // The kit is a page's alone.
-  const kitHolds = new Set(
+  const kitHolds = new Map(
     target === "browser"
       ? Object.entries(shared).flatMap(([key, files]) =>
-          files.map((file) => `${key}/${file}`)
+          files.map((file, index) => [`${key}/${file}`, index] as const)
         )
       : []
   );
@@ -1505,7 +1565,7 @@ export const buildLock = async (
       continue;
     }
     const release = { files: false };
-    const { plugin, resolve, specifierOf } = lockPlugin(
+    const { plugin, resolve, specifierOf, startModule } = lockPlugin(
       lock,
       packages,
       target,
@@ -1531,6 +1591,7 @@ export const buildLock = async (
       });
     try {
       const start = startOf(entry, names, resolve, specifierOf, packages);
+      assertReach(start, startModule, resolve, packages, kitHolds);
       // A module standing in for an ES module entry may be built again
       // whole (below): only a build that can't be lets the files go.
       release.files = entry === lastBuilt && !start.narrowed;
@@ -1552,12 +1613,14 @@ export const buildLock = async (
           throw error;
         }
         release.files = entry === lastBuilt;
-        // oxlint-disable-next-line no-await-in-loop
-        result = await bundled({
+        const whole: Start = {
           options: { entryPoints: [entry] },
           narrowed: false,
           commonJs: false,
-        });
+        };
+        assertReach(whole, startModule, resolve, packages, kitHolds);
+        // oxlint-disable-next-line no-await-in-loop
+        result = await bundled(whole);
       }
       modules[entry] = result.outputFiles[0]?.text ?? "";
       if (start.commonJs) {

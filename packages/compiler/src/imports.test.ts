@@ -58,7 +58,7 @@ describe("a page's imports", () => {
       graphHash: graph,
       modules: {
         "lucide-react":
-          'import{"dist/esm/createLucideIcon.mjs#default" as c}from"lucide-react";const i=c({});export{i as InboxIcon,i as Inbox};',
+          'import{"2#default" as c}from"lucide-react";const i=c({});export{i as InboxIcon,i as Inbox};',
       },
       refused: {},
       commonJs: new Set(),
@@ -109,13 +109,13 @@ describe("a page's imports", () => {
     const imported = { app: new Set<string>(), kit: new Set<string>() };
 
     const code = rewritePackageImports(
-      'import { useState } from "react";\nimport { "dist/esm/Icon.mjs#default" as Icon } from "lucide-react";\nexport const use = [useState, Icon];\n',
+      'import { useState } from "react";\nimport { "0#default" as Icon } from "lucide-react";\nexport const use = [useState, Icon];\n',
       withModules,
       imported
     );
 
     expect({ code, kit: [...imported.kit] }).toStrictEqual({
-      code: `import { useState } from ${JSON.stringify(kitModuleName("react"))};\nimport { "dist/esm/Icon.mjs#default" as Icon } from ${JSON.stringify(kitModuleName("lucide-react"))};\nexport const use = [useState, Icon];\n`,
+      code: `import { useState } from ${JSON.stringify(kitModuleName("react"))};\nimport { "0#default" as Icon } from ${JSON.stringify(kitModuleName("lucide-react"))};\nexport const use = [useState, Icon];\n`,
       kit: [kitModuleName("react"), kitModuleName("lucide-react")],
     });
     expect(() =>

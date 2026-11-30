@@ -352,7 +352,7 @@ const sharedEntries = (): Entry[] =>
 
 /**
  * The kit's module of each platform package (`platformPackages`): what
- * the kit holds of it, each file's exports as `"<file>#<name>"`
+ * the kit holds of it, each file's exports as `"<index>#<name>"`
  * (`KitSharedFiles`), for an App's build of the package to take instead
  * of a copy. Empty until `held` has its code (`sharedOf`), between the
  * kit's two builds (`buildKitModules`).
@@ -390,7 +390,7 @@ const platformKey = (name: string): string => {
  * of it in the kit's file that holds the package's own module, as the
  * kit's first build places every module (`claimed`), each whose exports
  * can be listed, by `name@version`; their code, which re-exports what
- * each exports as `"<file>#<name>"`, goes in `held`. Fails when a file
+ * the `index`th of them exports as `"<index>#<name>"`, goes in `held`. Fails when a file
  * of the package that another of its files imports, its shared code, is
  * in another of the kit's files: an App's build of the package would
  * then hold a copy of its own, and of what it keeps.
@@ -439,10 +439,12 @@ const sharedOf = (
           names.length > 0 &&
           names.length === exported.length
         ) {
-          const relative = path.relative(dir, file).split(path.sep).join("/");
-          listed.push(relative);
+          // By its place among them, as a page's build names it: what
+          // every page's file of the kit carries, so short.
+          const index = listed.length;
+          listed.push(path.relative(dir, file).split(path.sep).join("/"));
           lines.push(
-            `export { ${names.map((name) => `${JSON.stringify(name)} as ${JSON.stringify(`${relative}#${name}`)}`).join(", ")} } from ${JSON.stringify(file)};`
+            `export { ${names.map((name) => `${JSON.stringify(name)} as ${JSON.stringify(`${index}#${name}`)}`).join(", ")} } from ${JSON.stringify(file)};`
           );
         }
       }
