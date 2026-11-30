@@ -263,11 +263,14 @@ const entryId = "\0connector-entry";
 
 /**
  * The code still written with the old kit, Zod and the runtime, which may
- * import what it does until it moves to `sdkConnector` (GRA-2324,
- * GRA-2329): every connector package that depends on the kit, the sample
- * connectors of connect's tests written with it, and Google Workspace's
- * native syncs, with the entry that serves them (`withNativeSyncs`), until
- * they are declared syncs (GRA-2311).
+ * import what it does until it moves to `sdkConnector` (GRA-2329): every
+ * connector package that depends on the kit, the sample connectors of
+ * connect's tests written with it, and Google Workspace's and Microsoft
+ * 365's native syncs, with the entry that serves them (`withNativeSyncs`),
+ * until they are declared syncs (GRA-2311). And Microsoft 365's readers of
+ * HTML and Word's XML, which read those standard formats with their
+ * conformant parsers (parse5, saxes and fflate), which the SDK doesn't
+ * offer.
  */
 const oldKit = [
   ...connectorPackages()
@@ -283,6 +286,16 @@ const oldKit = [
     "google-sync.ts",
     "shared-drive-sync.ts",
   ].map((file) => path.join(packages, "google-workspace/src", file)),
+  ...[
+    "index.ts",
+    "calendar-sync.ts",
+    "graph-sync.ts",
+    "library-sync.ts",
+    "mail-sync.ts",
+    "onedrive-sync.ts",
+    "text.ts",
+    "word.ts",
+  ].map((file) => path.join(packages, "microsoft-365/src", file)),
   ...[
     "sample-connector.ts",
     "sample-sync-connector.ts",

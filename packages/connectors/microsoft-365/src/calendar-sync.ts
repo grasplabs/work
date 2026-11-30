@@ -19,7 +19,8 @@ import type { SyncItem, SyncPage, SyncReader } from "@grasp-os/shared/sync";
 import { ownPlace } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import { graphFailure, graphHost, graphUrl, v1 } from "./graph.ts";
+import { graphFailure, graphUrl } from "./graph-sync.ts";
+import { graphBase, graphHost } from "./graph.ts";
 
 // Native sync of a person's own Outlook calendar (GRA-1759, PR H): every
 // event of their primary calendar within a window, then what changed and
@@ -654,9 +655,9 @@ export const calendarSync = defineSync({
   name: "calendar",
   kind: "event",
   routes: [
-    { method: "GET", host: graphHost, path: `${v1}${me}` },
-    { method: "GET", host: graphHost, path: `${v1}${delta}` },
-    { method: "GET", host: graphHost, path: `${v1}${events}/{event}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${me}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${delta}` },
+    { method: "GET", host: graphHost, path: `${graphBase}${events}/{event}` },
   ],
   read: async ({ place, cursor, deadline }) => {
     if (place !== ownPlace) {
