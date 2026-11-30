@@ -94,8 +94,12 @@ const styles = stylex.create({
     zIndex: -1,
     pointerEvents: "none",
     opacity: size.textureStrength,
-    maskImage: pixel.mask,
-    maskSize: "3px 3px",
+    // Through the pixel, and away from the header's mark and its controls at either end: its dots
+    // never lie behind anything there (Ruben: never through a component).
+    maskImage: `${pixel.mask}, linear-gradient(to right, transparent 96px, black 220px, black calc(100% - 460px), transparent calc(100% - 320px))`,
+    maskSize: "3px 3px, 100% 100%",
+    maskRepeat: "repeat, no-repeat",
+    maskComposite: "intersect",
     display: { default: "block", [media.forcedColors]: "none" },
     backgroundImage: `linear-gradient(to bottom, ${colors.mint}, transparent 95%)`,
   },
@@ -183,12 +187,12 @@ export const DitherOver = () => (
 );
 
 /**
- * The frame: the header across the window, the calm dither behind it on
- * every screen but the read-back, and the screen; on Stephen's field
+ * The frame: the header across the window, the calm dither behind it, and
+ * the screen; on Stephen's field
  * instead, resting where `pose` says, for a calm screen.
  */
 export const Frame = ({
-  strip = true,
+  language = true,
   pose,
   actions,
   scene,
@@ -196,8 +200,8 @@ export const Frame = ({
 }: {
   /** Which screen this is, as far as a change of it should be seen: once it changes, each screen fades in. */
   scene?: string;
-  /** The texture behind the header. */
-  strip?: boolean;
+  /** The header's language picker; not on the screen where the language is first picked. */
+  language?: boolean;
   /** Where Stephen's field rests behind the screen; left out, he keeps out of the way and the header has its texture. */
   pose?: Pose;
   /** More at the header's end, after the language and light or dark, as the setup's bar ends with its way out. */
@@ -222,15 +226,17 @@ export const Frame = ({
         </span>
         <div {...stylex.props(styles.end)}>
           {/* Its own box, so the guide's light can find it (guide.tsx). */}
-          <span data-guide="language" {...stylex.props(styles.tool)}>
-            <LanguagePicker />
-          </span>
+          {language ? (
+            <span data-guide="language" {...stylex.props(styles.tool)}>
+              <LanguagePicker />
+            </span>
+          ) : null}
           <Appearance />
           <StartOver size="icon-sm" />
           {actions}
         </div>
       </header>
-      {strip && pose === undefined ? (
+      {pose === undefined ? (
         <div
           aria-hidden="true"
           {...stylex.props(styles.field, styles.strip, seen.moved && fadeIn)}

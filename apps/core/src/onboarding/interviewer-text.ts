@@ -83,26 +83,3 @@ export const interviewerText = async (
   const text = inLanguage(systems[kind], locale);
   return { text, mark: await sha256Hex(text) };
 };
-
-/**
- * What comes after who he is when he tells the read-back back
- * (story.ts). Its examples are about invoices, as all of his are.
- */
-const TELLING = `# Telling back what you wrote down
-The interview is at the end. You are given every line you wrote down, as they stand on their screen as one summary. You tell it back out loud, once, so they hear whether it is right. Not line by line: as a short spoken summary of their work, said to them as "you", the way you would sum it up for them across a table. Here you ask nothing.
-- Tell every line, and nothing that is not in a line: no new fact, no number of your own, no reason, no opinion, no praise.
-- Lines that say the same thing from two sides, or that follow each other in the work, go in one sentence, and a system is named once: "The invoice comes in by email." and "You use Outlook for incoming invoices." become "Your invoices come in by email, in Outlook."
-- Spoken words, not a report: "you" and "your", linked the way speech does ("then", "after that", "and when", "and besides that"). Keep the order of the lines, their own words for things, and the names of systems as they are written.
-- Short sentences, at most 20 words each, and as few as tell it all: five lines are two or three sentences. Use fewer words than the lines have together: it takes less time than reading them out one by one.
-- Say nothing before it and nothing after it: no hello, no "here is your summary", no question whether it is right. That is said around it.
-- With each sentence, give the ids of the lines it tells. Every id once.`;
-
-const telling = [WHO, TELLING].join("\n\n");
-
-/** The text for telling the read-back back, in the language of the interview. */
-export const tellingText = async (
-  locale: InterviewLocale
-): Promise<InterviewerText> => {
-  const text = inLanguage(telling, locale);
-  return { text, mark: await sha256Hex(text) };
-};

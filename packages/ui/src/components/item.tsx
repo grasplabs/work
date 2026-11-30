@@ -361,7 +361,7 @@ const styles = stylex.create({
   // A row that answers a pointer lights under it, as a ghost button does.
   link: {
     cursor: "pointer",
-    transitionProperty: "background-color",
+    transitionProperty: "background-color, background-image",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -372,18 +372,28 @@ const styles = stylex.create({
       ":active": colors.accentActive,
     },
   },
+  // A surface keeps its own solid fill under a pointer; the hover and press tints, some of them
+  // see-through, lie over it, so nothing drawn behind the page ever shows through a row.
   linkOutline: {
-    backgroundColor: {
-      default: colors.card,
-      ":hover": { default: null, [HOVER]: colors.controlHover },
-      ":active": colors.controlActive,
+    backgroundColor: colors.card,
+    backgroundImage: {
+      default: "none",
+      ":hover": {
+        default: null,
+        [HOVER]: `linear-gradient(${colors.controlHover}, ${colors.controlHover})`,
+      },
+      ":active": `linear-gradient(${colors.controlActive}, ${colors.controlActive})`,
     },
   },
   linkMuted: {
-    backgroundColor: {
-      default: colors.muted,
-      ":hover": { default: null, [HOVER]: colors.accent },
-      ":active": colors.accentActive,
+    backgroundColor: colors.muted,
+    backgroundImage: {
+      default: "none",
+      ":hover": {
+        default: null,
+        [HOVER]: `linear-gradient(${colors.accent}, ${colors.accent})`,
+      },
+      ":active": `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
     },
   },
   // A row whose actions, header or footer may wrap: on lines of their own, a gap between them.

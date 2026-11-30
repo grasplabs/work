@@ -464,7 +464,7 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
     });
   });
 
-  it("is tried again after a minute, five and thirty, then given up and logged, and drawn again once someone agrees to more", async () => {
+  it("is tried again after a minute, five and thirty, then every six hours, and drawn once it can be", async () => {
     const store = onboardingStore(env);
     const ids = await team();
     const { tickets } = await mapped(ids);
@@ -487,7 +487,7 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
         await store.drawNext(now + minute + 1),
         await store.drawNext(now + 7 * minute),
         await store.drawNext(now + 38 * minute),
-        // Given up: nothing is due.
+        // Not given up: tried again six hours on, not before.
         await store.drawNext(now + 120 * minute),
       ]
     );
@@ -499,7 +499,7 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
     ]);
     const { result: again } = await answering(
       [ticketsReply(ids)],
-      async () => await store.drawNext()
+      async () => await store.drawNext(now + 38 * minute + 6 * 60 * minute + 1)
     );
     const logged = await onboardingLog("work", store);
     const entries = logged.toReversed();
@@ -521,11 +521,11 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
         null,
       ],
       calls: 4,
-      dueAfter: false,
+      dueAfter: true,
       again: `work:${tickets}`,
       log: [
         "work.drawn",
-        "work.gave_up",
+        "work.failed",
         "work.failed",
         "work.failed",
         "work.failed",

@@ -198,18 +198,6 @@ const heard = (...answers: string[]): VoiceLine[] => [
   ...answers.map((text) => ({ from: "person" as const, text })),
 ];
 
-/** The lines read back, as the page holds them in the read-back. */
-const readBack = {
-  ...standing,
-  phase: "readback",
-  facts: [
-    { id: "f1", tag: "step", text: "You check the invoices in Exact." },
-    { id: "f2", tag: "wait", text: "It waits two days for approval." },
-  ],
-  noted: 0,
-  reading: ["f1", "f2"],
-} as const;
-
 const exactFact = {
   tag: "step",
   text: "You check the invoices in Exact every morning.",
@@ -322,6 +310,57 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       ],
       auditCarries: [],
       used: 900,
+    });
+  });
+
+  it("hands a typed conversation a signed address of ElevenLabs's for a WebSocket, at the host it was asked at, asked with Grasp's key, never a token or the key, and refuses an address that isn't a secure one of ElevenLabs's", async () => {
+    const link = await opened();
+    const signedPath = `/v1/convai/conversation?agent_id=${agent.id}&conversation_signature=signed`;
+    // ElevenLabs answers its usual host, asked at its EU one: joined where it was asked.
+    const signedUrl = `wss://api.eu.residency.elevenlabs.io${signedPath}`;
+    await plan(platformElevenLabsKey, [
+      {
+        status: 200,
+        body: { signed_url: `wss://api.elevenlabs.io${signedPath}` },
+      },
+      { status: 200, body: { signed_url: "ws://elsewhere.test/socket" } },
+    ]);
+    const before = await carrying(platformElevenLabsKey);
+    const typed = {
+      action: "open",
+      event: "start",
+      ...standing,
+      textOnly: true,
+    };
+    const opening = await ask(link, typed);
+    const joined: VoiceSessionJoin = await opening.json();
+    const refusal = await ask(link, typed);
+    const refused = refusal.status;
+    const after = await carrying(platformElevenLabsKey);
+    const asked = after
+      .slice(before.length)
+      .map(({ method, path }) => ({ method, path }));
+    expect({
+      way: "signedUrl" in joined ? joined.signedUrl : "a token",
+      token: "conversationToken" in joined,
+      keyHandedBack: JSON.stringify(joined).includes(platformElevenLabsKey),
+      refused,
+      asked,
+    }).toStrictEqual({
+      way: signedUrl,
+      token: false,
+      keyHandedBack: false,
+      refused: 503,
+      asked: [
+        {
+          method: "GET",
+          path: `/v1/convai/conversation/get-signed-url?agent_id=${agent.id}`,
+        },
+        {
+          method: "GET",
+          path: `/v1/convai/conversation/get-signed-url?agent_id=${agent.id}`,
+        },
+      ],
     });
   });
 
@@ -755,9 +794,12 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const { link } = await openedFor({ participating: false });
     const before = await tokensAsked();
     const open = { action: "open", event: "start", ...standing };
+    // An answer on a pass of its own making: refused before any pass is looked at.
     const correction = {
       action: "answer",
-      ...readBack,
+      ...standing,
+      pass: "made-up",
+      noted: 0,
       said: [{ from: "person", text: "Three days.", typed: true }],
     };
     const { requests, result } = await answering([], async () => {
@@ -794,140 +836,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("writes down what they put right in the read-back, told which lines were read back, and quotes a typed correction only as it stands", async () => {
-    const link = await opened();
-    const said = "No, it waits three days, and Sam approves it by e-mail.";
-    const written = {
-      facts: [
-        {
-          tag: "next",
-          text: "Sam approves it.",
-          record: "Sam approves it.",
-          quote: "Sam approves it",
-        },
-        // Their words but for a hyphen: how a spoken answer is heard, never how a typed one stands.
-        {
-          tag: "system",
-          text: "The approval comes by email.",
-          record: "The approval comes by email.",
-          quote: "by email",
-        },
-      ],
-      changes: [
-        {
-          id: "f2",
-          text: "It waits three days for approval.",
-          record: "It waits three days for approval.",
-        },
-        // No line of theirs: left out.
-        { id: "f9", text: "Unknown.", record: "Unknown." },
-      ],
-    };
-    const { requests, result } = await answering(
-      [notes(written), notes(written)],
-      async () => {
-        const correct = async (typed: boolean): Promise<VoiceAnswered> => {
-          // No conversation is open in the read-back: no pass.
-          const answered = await ask(link, {
-            action: "answer",
-            ...readBack,
-            before: heard("I check the invoices in Exact."),
-            said: [{ from: "person", text: said, ...(typed ? { typed } : {}) }],
-          });
-          return await answered.json();
-        };
-        return { typed: await correct(true), spoken: await correct(false) };
-      }
-    );
-    const brief = JSON.stringify(requests[0]?.body);
-    expect({
-      typed: {
-        facts: result.typed.turn?.facts.map(({ text }) => text),
-        changes: result.typed.turn?.changes,
-      },
-      spoken: result.spoken.turn?.facts.map(({ text }) => text),
-      toldWhatWasRead: brief.includes(
-        "You read these lines back to Oli: f1, f2. Their last line is their answer to that."
-      ),
-      toldTheConversation: brief.includes("I check the invoices in Exact."),
-    }).toStrictEqual({
-      typed: {
-        facts: ["Sam approves it."],
-        changes: [
-          {
-            id: "f2",
-            text: "It waits three days for approval.",
-            record: "It waits three days for approval.",
-          },
-        ],
-      },
-      spoken: ["Sam approves it.", "The approval comes by email."],
-      toldWhatWasRead: true,
-      toldTheConversation: true,
-    });
-  });
-
-  it("answers a line they changed on their screen as exactly that change, whatever the notes' model makes of it", async () => {
-    const link = await opened();
-    const edit = { id: "f2", text: "It waits three days for approval." };
-    const edited = async (): Promise<VoiceAnswered> => {
-      const answered = await ask(link, {
-        action: "answer",
-        ...readBack,
-        said: [
-          {
-            from: "person",
-            text: "Change “It waits two days for approval” to “It waits three days for approval”.",
-            typed: true,
-          },
-        ],
-        edit,
-      });
-      return await answered.json();
-    };
-    const { result } = await answering(
-      [
-        // Other words than theirs, another line changed, and a fact of its own.
-        notes({
-          facts: [
-            {
-              tag: "wait",
-              text: "It waits three days.",
-              record: "It waits three days.",
-              quote: "It waits three days for approval",
-            },
-          ],
-          changes: [
-            {
-              id: "f2",
-              text: "Approval takes about three days.",
-              record: "The invoice waits 3 days for approval.",
-            },
-            { id: "f1", text: "", record: "" },
-          ],
-        }),
-        // Nothing changed at all.
-        notes({ facts: [], changes: [] }),
-      ],
-      async () => [await edited(), await edited()]
-    );
-    expect(result.map(({ turn }) => turn)).toStrictEqual([
-      {
-        facts: [],
-        changes: [
-          { ...edit, record: "The invoice waits 3 days for approval." },
-        ],
-        phase: "readback",
-      },
-      {
-        facts: [],
-        changes: [{ ...edit, record: edit.text }],
-        phase: "readback",
-      },
-    ]);
-  });
-
-  it("takes no answer of a conversation without its pass, and no changed line outside the lines they have", async () => {
+  it("takes no answer without the pass of a conversation it opened, nor one the old read-back sent without a pass", async () => {
     const link = await opened();
     const said = heard("I check the invoices in Exact every morning.");
     const { requests, result } = await answering([], async () => [
@@ -937,18 +846,20 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       await codeOf(
         await ask(link, {
           action: "answer",
-          ...readBack,
+          ...standing,
+          pass: "made-up",
+          noted: 0,
           said,
-          edit: { id: "f7", text: "Something else." },
         })
       ),
       await codeOf(
         await ask(link, {
           action: "answer",
           ...standing,
+          phase: "readback",
           noted: 0,
           said,
-          edit: { id: "f1", text: "Something else." },
+          reading: ["f1"],
         })
       ),
     ]);

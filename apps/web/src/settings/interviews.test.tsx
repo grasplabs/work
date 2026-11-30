@@ -183,6 +183,10 @@ const shown = async (fake: Fake): Promise<void> => {
         fake.asked.push(`nudge ${id}`);
         return await Promise.resolve({ mailed: fake.nudge(id) });
       },
+      openTeamLinks: async (id: string) => {
+        fake.asked.push(`open ${id}`);
+        return await Promise.resolve(2);
+      },
       correctAddress: async (person: string, email: string) => {
         fake.asked.push(`correct ${person} ${email}`);
         fake.correct?.();
@@ -433,12 +437,15 @@ describe("Settings › Interviews", () => {
   });
 
   it("lists every team once with its lead, its numbers and one status", async () => {
-    await shown(fakeOf());
+    // Someone in Ops still waits for their link: its links can be sent now.
+    await shown(
+      fakeOf({ links: [link("oli", "Oli Berg", { team: "Ops", path: null })] })
+    );
 
     expect(rowsOf("Teams")).toStrictEqual([
       "Sales1064",
-      "OpsLea SmitHasn’t talked yet6Too few to showQuiet",
-      "Fewer than 5 people were asked in this team, so no reminder goes to it.LegalToo few to show",
+      "OpsLea SmitHasn’t talked yetSend their links now6Too few to showQuiet",
+      "Fewer than 5 people in this team are counted so far, so no reminder goes to it yet.LegalToo few to show",
     ]);
   });
 
@@ -459,7 +466,7 @@ describe("Settings › Interviews", () => {
     }).toStrictEqual({
       row: true,
       off: true,
-      why: "Fewer than 5 people were asked in this team, so no reminder goes to it.",
+      why: "Fewer than 5 people in this team are counted so far, so no reminder goes to it yet.",
     });
   });
 
@@ -487,6 +494,29 @@ describe("Settings › Interviews", () => {
       said: true,
       cleared: true,
       reminded: 2,
+    });
+  });
+
+  it("sends a team's links when its lead hasn't talked, at the admin's press, and offers it only while someone waits", async () => {
+    const out = fakeOf({ links: [link("oli", "Oli Berg", { team: "Ops" })] });
+    await shown(out);
+    const offeredWhenOut = hasButton("Send their links now");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    expect(offeredWhenOut).toBeFalsy();
+    const fake = fakeOf({
+      links: [link("oli", "Oli Berg", { team: "Ops", path: null })],
+    });
+    await shown(fake);
+    await click(found("button", "Send their links now"));
+    // Asked first: nothing goes before the admin confirms.
+    const before = [...fake.asked];
+    await click(found("button", "Send links"));
+    expect({ before, after: fake.asked }).toStrictEqual({
+      before: [],
+      after: ["open ops"],
     });
   });
 
@@ -619,7 +649,7 @@ describe("Settings › Interviews", () => {
     });
   });
 
-  it("shows the links that need the admin first, every link that is out on All, and narrows them by a search", async () => {
+  it("shows the links that need the admin first, everyone on All (whose link isn't out yet too), and narrows them by a search", async () => {
     const fake = fakeOf({
       links: [
         link("ada", "Ada Lund", { team: "Ops" }),
@@ -640,6 +670,8 @@ describe("Settings › Interviews", () => {
         "Ben BosSalesben@acme.tsetDidn’t arrive",
         "Ada LundOpsada@acme.testSent",
         "Cas VisserSalescas@acme.testSent",
+        // Not out yet, still listed: the admin finds everyone, not only the leads.
+        "Eli MaasSaleseli@acme.testNot out yet",
       ],
       found: ["Ada Lund"],
     });

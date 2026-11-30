@@ -100,16 +100,33 @@ export const guideDone = (place: number): void => {
 };
 
 /**
- * He is stopped part way (paused): what he said so far stands, and no more
- * comes until he says it again.
+ * He is stopped part way (paused): the line he was saying stands whole at
+ * once, so the transcript holds still through the pause and doesn't type
+ * it out again when he says it once more on carrying on (Ruben: it went
+ * away and came again).
  */
+/** How long he has to have been saying a line for a stop to show it whole, in ms. */
+const heldAfterMs = 600;
+
+/** The guide starts over from nothing (shown again, on a local stack's jump): none of its lines stand. */
+export const guideForget = (): void => {
+  steps = [];
+  told();
+};
+
 export const guideHeld = (): void => {
   const now = performance.now();
-  steps = steps.map((step) =>
-    step === undefined
-      ? step
-      : { ...step, at: -Infinity, kept: shownOf(step, now) }
-  );
+  steps = steps.map((step) => {
+    if (step === undefined || step.done) {
+      return step;
+    }
+    // Only a line he was really saying stands whole: one stopped the moment it began (the page
+    // drawn again, React's second look in development) stands as far as it came, nothing, and
+    // comes word by word when he says it.
+    return now - step.at > heldAfterMs
+      ? { ...step, at: -Infinity, kept: step.text, done: true }
+      : { ...step, at: -Infinity, kept: shownOf(step, now) };
+  });
   told();
 };
 

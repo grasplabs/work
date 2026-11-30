@@ -156,7 +156,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   );
   await page.goto("/setup?step=welcome");
   await expect(
-    page.getByRole("heading", { level: 1, name: /, I’m Stephen$/u })
+    page.getByRole("heading", { level: 1, name: "Pick your language" })
   ).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
@@ -178,7 +178,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: /^(?:Connect your .+ account|Share your staff list)$/u,
+      name: /^(?:Import your staff|Upload your staff list)$/u,
     })
   ).toBeVisible();
   const run = crypto.randomUUID().slice(0, 8);
@@ -208,7 +208,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Share documents that explain how you work",
+      name: "Upload documents about how you work",
     })
   ).toBeVisible();
   await readOn(page, page.getByRole("button", { name: "Skip for now" }));
@@ -245,7 +245,7 @@ test("the admin signs in, gives the staff list, confirms and plans, and the link
   // every team that takes part. Then launch.
   await expect(
     page.getByRole("heading", {
-      name: "Before I reach out, let your team know",
+      name: "Schedule the interviews",
     })
   ).toBeVisible();
   // Typed, the day counts once it is committed (Enter), as a person does:

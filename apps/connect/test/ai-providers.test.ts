@@ -740,11 +740,12 @@ describe("AI providers in connect", () => {
       });
     });
 
-    it("asks for a conversation token of Grasp's ElevenLabs agent, or reads how it is set up, with Grasp's key alone, by GET, at their one path each", async () => {
+    it("asks for a conversation token of Grasp's ElevenLabs agent, or a typed conversation's signed address, or reads how it is set up, with Grasp's key alone, by GET, at their one path each", async () => {
       const elevenKey = "test-platform-elevenlabs-key-0001";
       const withKey = connect({ ELEVENLABS_API_KEY: elevenKey });
       const host = "api.eu.residency.elevenlabs.io";
       const tokenUrl = `https://${host}/v1/convai/conversation/token`;
+      const signedUrl = `https://${host}/v1/convai/conversation/get-signed-url`;
       const empty = await sha256Hex("");
       const grant = async (scope: Partial<ModelGrantScope> = {}) =>
         await grantFor({
@@ -761,6 +762,21 @@ describe("AI providers in connect", () => {
         token: refusalOf(
           await withKey.modelFetch(
             toElevenLabs(`${tokenUrl}?agent_id=${agent}`),
+            await grant()
+          )
+        ),
+        // A typed conversation's signed address, with the same one query and nothing more.
+        signed: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(`${signedUrl}?agent_id=${agent}`),
+            await grant()
+          )
+        ),
+        signedMore: refusalOf(
+          await withKey.modelFetch(
+            toElevenLabs(
+              `${signedUrl}?agent_id=${agent}&include_conversation_id=true`
+            ),
             await grant()
           )
         ),
@@ -846,6 +862,8 @@ describe("AI providers in connect", () => {
       }).toStrictEqual({
         outcomes: {
           token: "sent",
+          signed: "sent",
+          signedMore: "endpoint",
           noAgent: "endpoint",
           more: "endpoint",
           notAnAgent: "endpoint",
@@ -862,6 +880,12 @@ describe("AI providers in connect", () => {
             method: "GET",
             host,
             path: `/v1/convai/conversation/token?agent_id=${agent}`,
+            key: elevenKey,
+          },
+          {
+            method: "GET",
+            host,
+            path: `/v1/convai/conversation/get-signed-url?agent_id=${agent}`,
             key: elevenKey,
           },
           {

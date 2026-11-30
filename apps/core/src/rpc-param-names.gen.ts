@@ -355,6 +355,7 @@ export const rpcParamNames: ParamNames = {
     "linksTaken": ["people"],
     "listDocumentPlaces": [],
     "nudge": ["team"],
+    "openTeamLinks": ["team"],
     "place": [],
     "placeItems": ["input"],
     "programme": [],

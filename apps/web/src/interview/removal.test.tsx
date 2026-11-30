@@ -314,7 +314,7 @@ describe("deleting and withdrawing on the interview page", () => {
       text().includes("The 7 days to add something or delete it have passed.")
     );
     expect({
-      add: buttonNamed("Add something") !== undefined,
+      add: buttonNamed("Forgot something? Add it") !== undefined,
       delete: buttonNamed("Delete my interview") !== undefined,
       asked,
     }).toStrictEqual({ add: false, delete: false, asked: [] });

@@ -39,6 +39,7 @@ const UNIFORMS = [
   "u_pointer",
   "u_holds[0]",
   "u_holdLooks[0]",
+  "u_keep[0]",
   "u_trail[0]",
   "u_motion",
 ] as const;
@@ -288,6 +289,67 @@ const him: Him = {
   motion: { x: 0, y: 0 },
 };
 
+/** How many boxes his dots keep clear of (`u_keep` in the shader). */
+const KEEPS = 24;
+/**
+ * What stands on the page that his dots never cross: every control, field, card and block of
+ * words (Ruben: "dots cannot go through components", on every screen). Pressable things first, so
+ * they are never the ones left out when a page has more than the shader takes.
+ */
+const KEEP_FIRST =
+  'button, a[href], input, textarea, select, [role="button"], [role="dialog"], [role="alert"], [data-slot="prompt-input"], [data-slot="file-input-dropzone"], [data-field-keep]';
+const KEEP_THEN =
+  '[data-slot="card"], [data-slot="item"], [data-slot="badge"], [data-slot="bubble"], [data-slot="separator"], [role="separator"], hr, h1, h2, h3, p, li, label, output';
+/** How often the boxes are read from the page again, in ms: a layout that moves is followed this soon. */
+const KEEP_EVERY = 200;
+
+/** The boxes his dots keep clear of now, read from the page now and then (`readKeeps`). */
+let keeps: Box[] = [];
+
+/** Reads what stands on the page, as boxes in CSS pixels: on the screen, seen, and not his own canvas. */
+const readKeeps = (): Box[] => {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const boxes: Box[] = [];
+  const seen = new Set<Element>();
+  for (const selector of [KEEP_FIRST, KEEP_THEN]) {
+    for (const element of document.querySelectorAll(selector)) {
+      if (boxes.length >= KEEPS) {
+        return boxes;
+      }
+      // Inside one already kept clear: its box covers it.
+      if (seen.has(element) || element.closest("[aria-hidden=true]") !== null) {
+        continue;
+      }
+      let inside = false;
+      for (const kept of seen) {
+        if (kept.contains(element)) {
+          inside = true;
+          break;
+        }
+      }
+      if (inside) {
+        continue;
+      }
+      const box = element.getBoundingClientRect();
+      if (
+        box.width < 1 ||
+        box.height < 1 ||
+        box.bottom < 0 ||
+        box.right < 0 ||
+        box.top > height ||
+        box.left > width ||
+        getComputedStyle(element).visibility === "hidden"
+      ) {
+        continue;
+      }
+      seen.add(element);
+      boxes.push([box.left, box.top, box.width, box.height]);
+    }
+  }
+  return boxes;
+};
+
 /** How many points of the pointer's trail the shader takes. */
 const TRAIL = 8;
 
@@ -343,6 +405,13 @@ const draw = (layer: Layer, colours: Colours) => {
   gl.uniform4fv(
     u("u_holds[0]"),
     holds.flatMap((hold) => hold?.box ?? [0, 0, 0, 0])
+  );
+  gl.uniform4fv(
+    u("u_keep[0]"),
+    Array.from(
+      { length: KEEPS },
+      (_, slot) => keeps[slot] ?? [0, 0, 0, 0]
+    ).flat()
   );
   gl.uniform3fv(
     u("u_holdLooks[0]"),
@@ -447,6 +516,7 @@ export const attachField = (
   let { mint } = readTones(canvas);
   let frame = 0;
   let last = performance.now();
+  let keptAt = Number.NEGATIVE_INFINITY;
 
   const size = () => {
     canvas.width = Math.ceil(window.innerWidth / CELL);
@@ -458,6 +528,10 @@ export const attachField = (
     last = now;
     him.clock += elapsed / 1000;
     settle(elapsed);
+    if (now - keptAt > KEEP_EVERY) {
+      keptAt = now;
+      keeps = readKeeps();
+    }
     draw(layer, colours);
     drawMarks(marks, him.holds, mint, him.clock);
     frame = requestAnimationFrame(loop);
@@ -466,8 +540,10 @@ export const attachField = (
     cancelAnimationFrame(frame);
     if (still.matches) {
       rested();
+      keeps = readKeeps();
       draw(layer, colours);
       redrawStill = () => {
+        keeps = readKeeps();
         draw(layer, colours);
       };
       return;

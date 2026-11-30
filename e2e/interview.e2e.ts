@@ -352,7 +352,7 @@ test("someone removes a line of theirs and takes out what was written from it, a
 
   // Back from the same tab to add something: what they add is written down
   // and kept, and what was erased doesn't come back.
-  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByRole("button", { name: "Forgot something? Add it" }).click();
   // He asks what they'd like to add before they answer.
   await expect(page.getByText(adding)).toBeVisible();
   const more = page.getByLabel("Your answer");

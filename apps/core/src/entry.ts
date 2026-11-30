@@ -27,7 +27,6 @@ import {
   interviewApiPath,
   interviewPagePath,
 } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath } from "@grasp-os/shared/interview-story";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import { labPath } from "@grasp-os/shared/lab";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -88,7 +87,6 @@ import { hearResponse } from "./onboarding/hear.ts";
 import { labResponse } from "./onboarding/lab.ts";
 import { interviewResponse } from "./onboarding/links.ts";
 import { speechResponse } from "./onboarding/speech.ts";
-import { interviewStoryResponse } from "./onboarding/story.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
@@ -241,9 +239,6 @@ const linkResponse = async (
   }
   if (pathname === interviewVoicePath) {
     return await interviewVoiceResponse(request, env, requestId, ctx);
-  }
-  if (pathname === interviewStoryPath) {
-    return await interviewStoryResponse(request, env, requestId, ctx);
   }
   if (pathname === speechPath) {
     return await speechResponse(request, env, requestId);

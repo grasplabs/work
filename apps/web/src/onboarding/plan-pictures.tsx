@@ -389,6 +389,12 @@ export const PlanPictures = ({
     pictures.current?.show(scene);
   }, [scene]);
   return (
-    <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.canvas)} />
+    <canvas
+      aria-hidden="true"
+      // The way into the platform takes the picture over from here (platform-entry.tsx).
+      data-story-picture=""
+      ref={canvas}
+      {...stylex.props(styles.canvas)}
+    />
   );
 };

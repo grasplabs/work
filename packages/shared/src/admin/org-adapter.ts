@@ -406,6 +406,7 @@ export const orgOfSnapshot = (snapshot: StaffSnapshot): Org => {
           : 0,
         toRead: false,
         rating: interview.progress.rating ?? null,
+        feedback: interview.progress.feedback ?? null,
         ...heldBy(interview),
       },
     ];

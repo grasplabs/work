@@ -1,14 +1,5 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type {
-  InterviewFact,
-  InterviewLine,
-} from "@grasp-os/shared/interview-links";
-import { readBackParts, storyKey } from "@grasp-os/shared/interview-story";
-import type {
-  ReadBackPart,
-  StorySentence,
-} from "@grasp-os/shared/interview-story";
-import type {
   FactTag,
   InterviewPhase,
   VoiceTag,
@@ -22,13 +13,14 @@ import { useSyncExternalStore } from "react";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
-import { answerVoice, askStory, isRefused } from "./api.ts";
+import { answerVoice, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import type { DotSign } from "./dot-signs.ts";
-import { openEar, pauseMs } from "./ear.ts";
-import type { Ear, EarEvent } from "./ear.ts";
+import { openEar } from "./ear.ts";
+import type { Ear } from "./ear.ts";
 import {
   approveWhenKept,
+  keepNow,
   kindNow,
   linkNow,
   progressNow,
@@ -38,7 +30,6 @@ import { joinLive } from "./live.ts";
 import type { AgentOpening, Live, LiveDoing, LiveSegment } from "./live.ts";
 import {
   hangUp,
-  lastHeard,
   micMuted,
   muteMic,
   reachMic,
@@ -51,31 +42,15 @@ import {
   isReading,
   minutesAt,
   openingEvent,
-  partConfirmed,
   steered,
   ticked,
-  withFactText,
   withLine,
   withSpoken,
+  withoutStranger,
 } from "./progress.ts";
-import {
-  onFirstSound,
-  piecesOf,
-  prepare,
-  say,
-  sayInPieces,
-  setSound,
-  stopSpeaking,
-} from "./speech.ts";
-import type { Voicing } from "./speech.ts";
-import {
-  echoes,
-  pauseFor,
-  quietFloor,
-  step,
-  unanswered,
-} from "./turn-taking.ts";
-import type { Act, Floor, Happening, Wait } from "./turn-taking.ts";
+import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
+import { questionOf } from "./spoken.tsx";
+import { leadsIn } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
 
 // The interview as it runs. It is one live conversation with Grasp's
@@ -87,22 +62,15 @@ import type { LoopWords } from "./words.ts";
 // come as text, and stand on the stage to be read. Core writes down what
 // was said after each answer, from the conversation as the page heard it
 // (`/api/interview/voice`); an answer it couldn't write down is asked
-// with again at the next, and before the read-back.
+// with again at the next, and before the end.
 //
-// When he says he will read back, the conversation is left and the
-// read-back goes on here: he tells what he wrote down, a part at a time,
-// as a short story (`/api/interview/story`), out loud (speech.ts), its
-// lines lighting up as he says them, or at the pace he would say it
-// without sound. They agree to it with the button or a plain yes, put a
-// line right or take one out. What they put right, typed, said or
-// changed on screen, core's notes write down like any answer, with the
-// lines read back. What was said is kept with the interview (kept.ts);
-// this is only the moment.
-//
-// In the read-back whose turn it is is decided by turn-taking.ts, which
-// is told everything that happens there, also what his own ears hear
-// (ear.ts), for whoever chose to talk: he doesn't listen until he asks
-// whether it is right.
+// At the end he sums it up himself, in the conversation: that summary is
+// the only one (the owner's ask, 2026-11-28). It stands on the stage as he
+// says it, they agree with a button or put it right, and once he says
+// goodbye and hangs up what was said is agreed as it stands. When the
+// minutes are over he is told so, and sums up the same way (`timeIsUp`).
+// What was said is kept with the interview (kept.ts); this is only the
+// moment.
 //
 // Nothing goes on quietly in another way when the conversation can't be
 // had. When core opens none, the bar at the top says why, as core said
@@ -110,9 +78,8 @@ import type { LoopWords } from "./words.ts";
 // written down, that. Each with a way to try again where that can help.
 //
 // Every answer typed is measured from when it was sent
-// (answer-meter.ts). Everything that happens in the read-back, what is
-// done about it and each answer measured is told on `window` as a
-// `loopEventName` event, so tests can follow the conversation.
+// (answer-meter.ts), and told on `window` as a `loopEventName` event, so
+// tests can follow the conversation.
 
 /** What stands in the bar at the top when the conversation can't go on, and whether trying again can help (`goOn`). */
 export interface LoopTrouble {
@@ -124,14 +91,12 @@ export interface LoopTrouble {
 export interface LoopState {
   /** Nothing yet, saying his line, waiting for their answer, or thinking about it. */
   doing: "idle" | "speaking" | "listening" | "thinking";
-  /** His line on screen. In the read-back, what the part is. */
+  /** His line on screen. */
   line: string;
   /** Which saying of a line this is: a new one lights up from `from` on. */
   saying: number;
   /** How much of the line was said before, and stands lit at once. */
   from: number;
-  /** In the read-back, while he tells a part: the lines he tells now, and those he told. */
-  telling: { now: string[]; told: string[] } | null;
   /** What they said since his last line, for the bubble over the box. */
   said: Said | null;
   /** They are talking right now. */
@@ -151,14 +116,31 @@ export interface LoopState {
    * summary): his line that sums it up, from the moment he begins it, and
    * whether he asked if it is right. Shown big on the stage in his place.
    */
-  summary: { line: string; asked: boolean } | null;
+  summary: {
+    line: string;
+    asked: boolean;
+    /** Which saying of it this is: one more each time he sums up again or answers a change. */
+    round: number;
+    /**
+     * His answer to a change they asked for, when he gave it without the whole summary again
+     * ("I added it: … Is it right now?"): shown under the summary, which still stands.
+     */
+    update: string | null;
+  } | null;
+  /**
+   * Their voice conversation couldn't be had, so it went on typed by itself
+   * (the owner's ask: when voice fails, text takes over): said over the box,
+   * until they talk again.
+   */
+  fellBack: boolean;
+  /** A conversation is open: only then is it interview time (the clock, page.tsx). */
+  joined: boolean;
 }
 
 /** What happens in the conversation, as it is told on `window` (`loopEventName`). */
-export type LoopEvent =
-  | { happened: Happening }
-  | { did: Act }
-  | { measured: Measured };
+export interface LoopEvent {
+  measured: Measured;
+}
 
 /** The name of the event on `window` that tells each `LoopEvent`. */
 export const loopEventName = "grasp:interview-loop";
@@ -170,15 +152,8 @@ export interface Said {
   waiting: boolean;
 }
 
-/** How long what he marked stays over the box, and how long the pen shows beside him. */
-const notedMs = 2600;
+/** How long the pen shows beside him once he wrote something down. */
 const penMs = 1400;
-/** How long the summary's story is waited for once he brought it in: it is all of it, and takes a while to write. */
-const storyWaitMs = 6000;
-/** How he sounds saying that something doesn't work. */
-const sorry: VoiceTag = "upbeat, reassuring";
-/** How long their yes to a part stays before the next part. */
-const agreedMs = 900;
 /** The shortest a line takes on screen, however short. */
 const leastMs = 700;
 
@@ -196,13 +171,14 @@ const idle: LoopState = {
   line: "",
   saying: 0,
   from: 0,
-  telling: null,
   said: null,
   talking: false,
   sign: null,
   trouble: null,
   ahead: null,
   summary: null,
+  fellBack: false,
+  joined: false,
 };
 
 let state: LoopState = idle;
@@ -229,22 +205,13 @@ export const useLoop = (): LoopState =>
 let words: LoopWords | null = null;
 /** Whether the conversation is on screen: nothing that comes back late does anything once it is not. */
 let on = false;
-/** In the read-back: whose turn it is, and what they said that he hasn't taken yet. */
-let floor: Floor = quietFloor;
-/** Which of his lines is being said: a later one makes an earlier one's end count for nothing. */
-let speaking = 0;
 let sayingCount = 0;
-let noting = 0;
-/** The waits the floor set, by name. */
-const waits = new Map<Wait, number>();
 /** How he says the line on screen, and whether it asked something. */
 let tone: VoiceTag | null = null;
 let asked = false;
 /** What trying again does, while the bar at the top offers it. */
 let owed: (() => void) | null = null;
 let unmeasure: (() => void) | null = null;
-/** The line he says or said last, and what follows it: said again when what cut him off was nothing. */
-let lastSaid: { how: VoiceTag | null; after: () => void } | null = null;
 /** The language the last session was opened in: one opened in another goes on in that one. */
 let sessionIn: string | null = null;
 
@@ -276,9 +243,7 @@ const signFor = (doing: LoopState["doing"]): DotSign | null => {
     return (tone === null ? undefined : feelings[tone]) ?? null;
   }
   if (doing === "listening") {
-    return floor.parts.length === 0 && !floor.talking && asked
-      ? "question"
-      : null;
+    return asked ? "question" : null;
   }
   return null;
 };
@@ -288,7 +253,7 @@ const show = (
   doing: LoopState["doing"],
   more: Partial<LoopState> = {}
 ): void => {
-  state = { ...state, doing, telling: null, ...more };
+  state = { ...state, doing, ...more };
   set({ sign: more.sign === undefined ? signFor(doing) : more.sign });
 };
 
@@ -297,24 +262,43 @@ const rest = (): void => {
   stopSpeaking();
 };
 
-/** How he says a line: in the voice of whoever holds the interview. */
-const voiceOf = (how: VoiceTag | null): Voicing => ({
-  speaker: progressNow().interviewer ?? "stephen",
-  tone: how,
-});
-
+/**
+ * Since when the conversation couldn't go on: none of that is interview time. Once it can, or the
+ * page leaves it, it counts as time away (`awayMs`), so the minutes left stand where they were.
+ */
+let heldSince: number | null = null;
 /**
  * The conversation can't go on: why stands in the bar at the top, with a
  * way to try again (`again`) where that can help.
  */
 const stuck = (message: string, again: (() => void) | null): void => {
   owed = again;
+  heldSince ??= Date.now();
   set({ trouble: { message, again: again !== null } });
+};
+
+const unheld = (): void => {
+  if (heldSince === null) {
+    return;
+  }
+  const at = Date.now();
+  const away = at - heldSince;
+  heldSince = null;
+  update((progress) =>
+    progress.startedAt === null
+      ? progress
+      : {
+          ...progress,
+          awayMs: (progress.awayMs ?? 0) + away,
+          seenAt: Math.max(progress.seenAt ?? 0, at),
+        }
+  );
 };
 
 /** Nothing stands in the bar any more. */
 const unstuck = (): void => {
   owed = null;
+  unheld();
   if (state.trouble !== null) {
     set({ trouble: null });
   }
@@ -330,27 +314,6 @@ export const goOn = (): void => {
   retry();
 };
 
-/** What they said since his last line, for the bubble: every stretch so far, and what they are saying now. */
-const bubble = (): void => {
-  window.clearTimeout(noting);
-  const text = unanswered(floor);
-  set({
-    said: text === "" ? null : { text, marks: [], waiting: true },
-    talking: floor.talking,
-    sign: signFor(state.doing),
-  });
-};
-
-/** What they said stays over the box a little longer, with what he marked, then goes. */
-const fade = (): void => {
-  window.clearTimeout(noting);
-  noting = window.setTimeout(() => {
-    if (floor.parts.length === 0 && floor.live === "") {
-      set({ said: null });
-    }
-  }, notedMs);
-};
-
 /** A pen beside him for a moment: he wrote something down. */
 const wroteDown = (): void => {
   set({ sign: "pen" });
@@ -361,168 +324,8 @@ const wroteDown = (): void => {
   }, penMs);
 };
 
-/**
- * He waits for their answer: in the box at the bottom, and through the ear
- * when they chose to talk. With `afterReading`, he listens again after the
- * read-back's lines: he asked whether it is right, or it wasn't the
- * read-back after all.
- */
-const listen = (afterReading = false, nudge = false): void => {
-  show("listening");
-  // oxlint-disable-next-line no-use-before-define -- the floor decides, and may open the ear
-  happen({ type: "listen", at: performance.now(), asked: afterReading, nudge });
-};
-
-/**
- * Stephen says a line, a sentence at a time, its words lighting up as he
- * says them; then `after`, unless something else happened meanwhile.
- */
-const speak = (line: string, how: VoiceTag | null, after: () => void): void => {
-  speaking += 1;
-  const mine = speaking;
-  rest();
-  lastSaid = { how, after };
-  // oxlint-disable-next-line no-use-before-define -- the floor decides whether he listens while he speaks
-  happen({ type: "speak", at: performance.now() });
-  tone = how;
-  asked = line.trim().endsWith("?");
-  sayingCount += 1;
-  show("speaking", { line, saying: sayingCount, from: 0 });
-  const saying = sayInPieces(line, voiceOf(how), { done: true });
-  void (async () => {
-    await saying.over;
-    if (speaking === mine && on) {
-      after();
-    }
-  })();
-};
-
-/** Says a line and waits until it is said; false when something else happened meanwhile. */
-const sayThrough = async (
-  line: string,
-  mine: number,
-  from = 0,
-  /** What he says, when it is not what the screen shows: then the line on screen stands whole. */
-  spoken?: string
-): Promise<boolean> => {
-  sayingCount += 1;
-  set({
-    line,
-    saying: sayingCount,
-    from: spoken === undefined ? from : line.length,
-  });
-  await say(spoken ?? line.slice(from), voiceOf(tone));
-  return speaking === mine && on;
-};
-
-/** The line he may have to say out of turn is fetched ahead, a sentence at a time as he says it. */
-const readyToTell = (told: LoopWords): void => {
-  const voicing = voiceOf(sorry);
-  for (const piece of piecesOf(told.unheard)) {
-    prepare(piece.text, voicing);
-  }
-};
-
-/**
- * Something he has to tell them that is no part of the conversation: he
- * couldn't hear them. He only says it: the screen keeps his own line,
- * whole.
- */
-const notice = (line: string, then: () => void): void => {
-  const was = state.line;
-  const question = asked;
-  speak(line, sorry, () => {
-    asked = question;
-    set({ line: was, from: was.length });
-    then();
-  });
-  set({ line: was, from: was.length });
-};
-
-/** The lines of the part on screen, by id, as core is told what was read back. */
-const readingIds = (facts: InterviewFact[], part: number): string[] =>
-  (readBackParts(facts)[part]?.facts ?? []).map(({ id }) => id).slice(0, 60);
-
-/** What they said, as the bubble shows it. */
-const theirs = (said: InterviewLine): Said | null =>
-  said.text === "" ? null : { text: said.text, marks: [], waiting: false };
-
-/** What they said since his last line, as one line of theirs; none when nothing. */
-const saidNow = (): InterviewLine | undefined => {
-  const text = unanswered(floor);
-  if (text === "") {
-    return undefined;
-  }
-  const typed = floor.live === "" && floor.parts.every((part) => part.typed);
-  // Stamped as it is said: the read-back tells when it was.
-  return { from: "person", text, ...(typed ? { typed } : {}), at: Date.now() };
-};
-
-/** The stories asked for, by the lines they are of: each is asked for once. */
-const stories = new Map<string, Promise<StorySentence[] | null>>();
-
-/**
- * A part of the read-back as he tells it; none for a part of one line,
- * which is said as it stands. Asked for once per part and its lines: the
- * page shows the same story he tells (read-back-story.tsx).
- */
-export const storyFor = async (
-  part: ReadBackPart
-): Promise<StorySentence[] | null> => {
-  const lines = part.facts
-    .filter(({ out }) => out !== true)
-    .map(({ id, text }) => ({ id, text }));
-  const link = linkNow();
-  if (words === null || link === null || lines.length < 2) {
-    return null;
-  }
-  const interviewer = progressNow().interviewer ?? "stephen";
-  const key = [words.locale, interviewer, storyKey(lines)].join("\u0002");
-  const known = stories.get(key);
-  if (known !== undefined) {
-    return await known;
-  }
-  const telling = askStory({
-    ...link,
-    locale: words.locale,
-    interviewer,
-    lines,
-  });
-  stories.set(key, telling);
-  const story = await telling;
-  // One that could not be had is asked for again the next time.
-  if (story === null) {
-    stories.delete(key);
-  }
-  return story;
-};
-
-/** The story of the part they are at, asked for ahead of time. */
-const foretell = (): void => {
-  const now = progressNow();
-  const part = readBackParts(now.facts)[now.confirmed];
-  if (part !== undefined) {
-    void storyFor(part);
-  }
-};
-
-/** What is asked for, if it is there within `ms`; else nothing. */
-const within = async <T>(
-  coming: Promise<T | null>,
-  ms: number
-): Promise<T | null> =>
-  await Promise.race([
-    coming,
-    (async () => {
-      await pause(ms);
-      return null;
-    })(),
-  ]);
-
-/** Their first name, as he says goodbye with it: the page tells it (`setLoopName`). */
+/** Their first name, as the page tells it (`setLoopName`). */
 let firstName = "";
-/** His goodbye is being said: it goes on while the page moves to the thanks. */
-let farewell = false;
 
 /** Their first name, as the page told it: the guide greets them by it. */
 export const loopFirstName = (): string => firstName;
@@ -530,11 +333,33 @@ export const loopFirstName = (): string => firstName;
 /** Whether they lead a team and tell about its work, not their own. */
 let leads = false;
 
+/** The company's name, as the page knows it: he says where he looks, in the guide. */
+let company = "";
+export const loopCompany = (): string => company;
+export const setLoopCompany = (name: string | undefined): void => {
+  company = (name ?? "").trim();
+};
+
 /** Who he talks to, by the name the page knows them by, and whether they lead their team. */
 export const setLoopName = (name: string, lead = false): void => {
   firstName = name.trim();
   leads = lead;
 };
+
+/** His last question, while it waits for its answer: none once they answered it, or he asked none. */
+const openQuestion = (): string | null => {
+  const shown = progressNow().lines.filter(({ removed }) => removed !== true);
+  const last = shown.at(-1);
+  if (last?.from !== "stephen") {
+    return null;
+  }
+  return questionOf(last.text)?.question ?? null;
+};
+
+/** The conversation that opens next is told to sum up at once: it was left once its minutes were over. */
+let sumUpOnJoin = false;
+/** Whether he was told the minutes are over, in this conversation: once. */
+let toldTimeUp = false;
 
 /**
  * What the agent's first line and prompt are filled in with (its dynamic
@@ -553,9 +378,21 @@ const openingFor = (
   };
   if (back) {
     // His first line is the agent's own, `{{opening}}`: back, it asks only whether they're ready.
+    // Back to one whose minutes were over, he goes straight on to sum it up.
+    const summing = sumUpOnJoin;
+    sumUpOnJoin = false;
+    // The question that was open, asked again as he comes back: it stood on the stage before, and
+    // "Ready to continue?" took its place (a simulated run, 2026-11-28).
+    const open = summing ? null : openQuestion();
+    if (open !== null) {
+      return {
+        variables: { opening: told.welcomeBackTo(open), ...known },
+        note: told.backAskedNote,
+      };
+    }
     return {
       variables: { opening: told.welcomeBack, ...known },
-      note: told.backNote,
+      note: summing ? told.timeUpNote : told.backNote,
     };
   }
   return {
@@ -565,29 +402,6 @@ const openingFor = (
         : { opening: told.opening(firstName, leads), ...known },
     note: null,
   };
-};
-
-/**
- * They agreed to the summary: what they left in counts from now, and he
- * says goodbye, warmly and by name, while the thanks comes on screen.
- */
-const finish = (): void => {
-  unstuck();
-  rest();
-  show("idle", { line: "", said: null, sign: null });
-  const goodbye = words?.farewell(firstName);
-  if (goodbye !== undefined && progressNow().mode === "talk") {
-    farewell = true;
-    void (async () => {
-      try {
-        await say(goodbye, voiceOf("warm, grateful"));
-      } finally {
-        farewell = false;
-      }
-    })();
-  }
-  update(approved);
-  approveWhenKept();
 };
 
 /** Where the interview stands, as core is told it with each call. */
@@ -613,587 +427,6 @@ const standingOf = (told: LoopWords) => {
   };
 };
 
-/** Something they put right in the read-back, until core has written it down. */
-interface Correction {
-  /** Their line, as it stands in the conversation at `answered`. */
-  said: InterviewLine;
-  answered: number;
-  /** The lines that were read back to them, by id, and the part they are of. */
-  reading: string[];
-  part: number;
-  /** They changed this line on their screen themselves, to these words. */
-  edit?: { id: string; text: string };
-}
-
-/** What they put right that core hasn't written down yet, oldest first. */
-const corrections: Correction[] = [];
-let correcting: Promise<boolean> | null = null;
-
-/** What core's notes made of a correction: kept, pinned to the part it was said to. */
-const tookCorrection = (
-  { facts, changes }: NonNullable<VoiceAnswered["turn"]>,
-  { answered, part }: Correction
-): void => {
-  update((progress) =>
-    afterTurn(
-      progress,
-      {
-        facts,
-        changes,
-        // It stays the read-back, where it stands.
-        phase: progress.phase,
-        wants: progress.wants,
-      },
-      { answered, kind: kindNow(), pin: part }
-    )
-  );
-  if (on && facts.length + changes.length > 0) {
-    wroteDown();
-  }
-};
-
-/** One correction written down by core's notes, as any answer is, with the lines read back; false when it couldn't be. */
-const correctOnce = async (correction: Correction): Promise<boolean> => {
-  const standing = words === null ? null : standingOf(words);
-  if (standing === null) {
-    return false;
-  }
-  const { said, answered, reading, edit } = correction;
-  const written = await answerVoice({
-    action: "answer",
-    ...standing,
-    // The conversation it came after, which the notes read it with.
-    before: progressNow()
-      .lines.slice(0, answered)
-      .filter(({ removed }) => removed !== true)
-      .map(({ from, text }) => ({ from, text }))
-      .slice(-interviewLimits.lines),
-    noted: 0,
-    said: [
-      {
-        from: "person",
-        text: said.text,
-        ...(said.typed === true ? { typed: true as const } : {}),
-      },
-    ],
-    reading,
-    ...(edit === undefined ? {} : { edit }),
-  });
-  if (isRefused(written)) {
-    return false;
-  }
-  if (written.turn !== null) {
-    tookCorrection(written.turn, correction);
-  }
-  return true;
-};
-
-/** Every correction still owed, written down one at a time, oldest first; false when one couldn't be, and it stays owed. */
-const writeOwed = async (): Promise<boolean> => {
-  let [next] = corrections;
-  while (next !== undefined) {
-    // oxlint-disable-next-line no-await-in-loop -- one at a time: each is read with the facts the one before left
-    if (!(await correctOnce(next))) {
-      return false;
-    }
-    corrections.shift();
-    [next] = corrections;
-  }
-  return true;
-};
-
-/** What is owed is written down (`writeOwed`): one run at a time, which whoever asks meanwhile waits for too. */
-const writeCorrections = async (): Promise<boolean> => {
-  correcting ??= writeOwed();
-  const run = correcting;
-  try {
-    return await run;
-  } finally {
-    if (correcting === run) {
-      correcting = null;
-    }
-  }
-};
-
-/**
- * The end, once everything they put right is written down: they never
- * agree to a summary that misses what they changed in it.
- */
-const finishWhenWritten = async (): Promise<void> => {
-  const done = await writeCorrections();
-  if (!on) {
-    return;
-  }
-  if (done) {
-    finish();
-    return;
-  }
-  if (words !== null) {
-    stuck(words.notNoted, () => {
-      void finishWhenWritten();
-    });
-  }
-  // Their turn again: they can try again, or put more right.
-  listen(true);
-};
-
-/** He tells the lines of a part, each lighting up as he gets to it; false when something else happened meanwhile. */
-const tell = async (
-  sentences: StorySentence[],
-  mine: number
-): Promise<boolean> => {
-  const told: string[] = [];
-  for (const sentence of sentences) {
-    set({ telling: { now: sentence.ids, told: [...told] } });
-    // oxlint-disable-next-line no-await-in-loop -- one sentence after another, as he says them
-    await say(sentence.say, voiceOf(tone));
-    if (speaking !== mine || !on) {
-      return false;
-    }
-    told.push(...sentence.ids);
-  }
-  set({ telling: null });
-  return true;
-};
-
-/**
- * The part of the read-back they are at: he says which part it is, tells
- * its lines back as a short story, each lighting up as he gets to it, and
- * asks whether it is right. Without a story he reads the lines as they
- * stand. They answer once he has asked.
- */
-const readPart = async (): Promise<void> => {
-  if (words === null) {
-    return;
-  }
-  const told = words;
-  const now = progressNow();
-  const parts = readBackParts(now.facts);
-  const part = parts[now.confirmed];
-  if (part === undefined) {
-    void finishWhenWritten();
-    return;
-  }
-  speaking += 1;
-  const mine = speaking;
-  rest();
-  // oxlint-disable-next-line no-use-before-define -- he doesn't listen until he asks whether it is right
-  happen({ type: "speak", at: performance.now(), readsBack: true });
-  tone = "easy, light";
-  asked = true;
-  // On screen the summary's heading; out loud he brings it in, in his own words.
-  const intro = now.adding ? told.added : told.summary;
-  const telling = storyFor(part);
-  show("speaking", { said: null });
-  if (
-    !(await sayThrough(
-      intro,
-      mine,
-      0,
-      now.adding ? undefined : told.summaryIntro
-    ))
-  ) {
-    return;
-  }
-  const story = await within(telling, storyWaitMs);
-  if (speaking !== mine || !on) {
-    return;
-  }
-  const ahead = parts[now.confirmed + 1];
-  if (ahead !== undefined) {
-    void storyFor(ahead);
-  }
-  const sentences =
-    story ??
-    part.facts
-      .filter(({ out }) => out !== true)
-      .map(({ id, text }) => ({ say: text, ids: [id] }));
-  // Each sentence, and the question after them, is fetched ahead, so it follows the one before without a gap.
-  for (const sentence of sentences) {
-    prepare(sentence.say, voiceOf(tone));
-  }
-  const ask = now.adding ? told.addedAsk : told.summaryAsk;
-  prepare(ask, voiceOf(tone));
-  if (!(await tell(sentences, mine))) {
-    return;
-  }
-  // The screen asks "Is that correct?"; he asks it as one asks it out loud.
-  if (
-    !(await sayThrough(
-      `${intro} ${told.question}`,
-      mine,
-      intro.length + 1,
-      ask
-    ))
-  ) {
-    return;
-  }
-  listen(true);
-};
-
-/** They say yes to the part of the read-back on screen: with the button, or in words. */
-export const agreeToPart = (inWords?: string): void => {
-  if (!on || words === null || !isReading(progressNow())) {
-    return;
-  }
-  speaking += 1;
-  rest();
-  const at = performance.now();
-  // oxlint-disable-next-line no-use-before-define -- what they said is answered, and he doesn't listen meanwhile
-  happen({ type: "answered", at });
-  // oxlint-disable-next-line no-use-before-define -- as above
-  happen({ type: "wait", at });
-  window.clearTimeout(noting);
-  state = { ...state, doing: "idle", telling: null };
-  set({
-    said: { text: inWords ?? words.yes, marks: [], waiting: false },
-    sign: "check",
-  });
-  const now = progressNow();
-  const last = now.confirmed >= readBackParts(now.facts).length - 1;
-  window.setTimeout(() => {
-    if (!on) {
-      return;
-    }
-    set({ said: null });
-    if (last) {
-      void finishWhenWritten();
-      return;
-    }
-    update(partConfirmed);
-    void readPart();
-  }, agreedMs);
-};
-
-/** Their line goes in the conversation, and where it stands there: the line his marks go on. */
-const conversed = (said: InterviewLine): number => {
-  update((progress) => withLine(progress, said));
-  return progressNow().lines.length - 1;
-};
-
-/**
- * They put something right in the read-back: typed, said, or changed on
- * their screen (`edit`). Their line goes in the conversation, core's
- * notes write it down, and he asks nothing more: the summary on screen
- * changes, and it is their turn again. One that couldn't be written down
- * stays owed, said so in the bar at the top, and is tried again with the
- * next, with the button there, and before they agree.
- */
-const putRight = (said: InterviewLine, edit?: Correction["edit"]): void => {
-  const now = progressNow();
-  // He stops reading: what he read is what they answer.
-  speaking += 1;
-  rest();
-  const at = performance.now();
-  // oxlint-disable-next-line no-use-before-define -- what they said is his now, and he doesn't listen meanwhile
-  happen({ type: "answered", at });
-  // oxlint-disable-next-line no-use-before-define -- as above
-  happen({ type: "wait", at });
-  corrections.push({
-    said,
-    answered: conversed(said),
-    reading: readingIds(now.facts, now.confirmed),
-    part: now.confirmed,
-    ...(edit === undefined ? {} : { edit }),
-  });
-  window.clearTimeout(noting);
-  set({ said: theirs(said) });
-  show("thinking");
-  // oxlint-disable-next-line no-use-before-define -- written down, then their turn again
-  void settleCorrections();
-};
-
-/** What they put right is written down; then it is their turn again, with what couldn't be said in the bar at the top. */
-const settleCorrections = async (): Promise<void> => {
-  const done = await writeCorrections();
-  if (!on || !isReading(progressNow()) || state.doing !== "thinking") {
-    return;
-  }
-  if (done) {
-    unstuck();
-  } else if (words !== null) {
-    stuck(words.notNoted, () => {
-      show("thinking");
-      void settleCorrections();
-    });
-  }
-  fade();
-  listen(true);
-};
-
-/** What they said in the read-back goes to him: a plain yes agrees, anything else puts something right. */
-const askedFor = ({ text, typed }: Extract<Act, { type: "ask" }>): void => {
-  if (words === null) {
-    return;
-  }
-  if (words.agrees.test(text)) {
-    agreeToPart(text);
-    return;
-  }
-  putRight({
-    from: "person",
-    text,
-    ...(typed ? { typed } : {}),
-    at: Date.now(),
-  });
-};
-
-/** Stephen's own ears in the read-back, for whoever chose to talk. */
-let ear: Ear | null = null;
-let earOpening = false;
-/** The ear numbers its stretches from 1; the floor's are counted on across ears. */
-let stretchesBefore = 0;
-/** Whether the stretch being said comes in live: then a breath ends it. */
-let swift = false;
-
-/** What the ear hears, as it happens to the floor. */
-const heardBy =
-  (opened: Ear, from: number) =>
-  (event: EarEvent): void => {
-    if (!on || ear !== opened) {
-      return;
-    }
-    const at = performance.now();
-    const stretch = from + ("stretch" in event ? event.stretch : 0);
-    stretchesBefore = Math.max(stretchesBefore, stretch);
-    switch (event.type) {
-      case "stretch-start": {
-        ({ live: swift } = event);
-        // oxlint-disable-next-line no-use-before-define -- what is heard happens to the floor
-        happen({ type: "stretch-start", at: event.at, stretch });
-        break;
-      }
-      case "partial": {
-        // oxlint-disable-next-line no-use-before-define -- as above
-        happen({ type: "partial", at, stretch, text: event.text });
-        break;
-      }
-      case "stretch-end": {
-        // oxlint-disable-next-line no-use-before-define -- as above
-        happen({ type: "stretch-end", at: lastHeard(), stretch });
-        break;
-      }
-      case "final": {
-        // What cut him off may be his own voice, where the microphone hears the speaker: never theirs to answer.
-        const own = floor.cut && echoes(event.text, state.line);
-        // oxlint-disable-next-line no-use-before-define -- as above
-        happen(
-          own
-            ? { type: "echo", at, stretch }
-            : { type: "final", at, stretch, text: event.text }
-        );
-        break;
-      }
-      case "unheard": {
-        if (event.reason === "limited") {
-          // Their voice for today is used up: said at the top, and they type from here.
-          // oxlint-disable-next-line no-use-before-define -- as above
-          voiceSpent();
-          break;
-        }
-        // oxlint-disable-next-line no-use-before-define -- as above
-        happen({ type: "unheard", at, stretch });
-        break;
-      }
-      case "line": {
-        // The ear falls back to recordings by itself: nothing changes here.
-        break;
-      }
-      case "words": {
-        // The floor goes by stretches: their partials and finals above.
-        break;
-      }
-      default: {
-        event satisfies never;
-      }
-    }
-  };
-
-/**
- * Their listening for today is used up, in the read-back: the bar at the
- * top says so, and from then on they type there, as without a microphone;
- * listening would only be refused again.
- */
-const voiceSpent = (): void => {
-  if (words !== null) {
-    stuck(words.voiceSpent, null);
-  }
-  update((progress) => ({ ...progress, mode: "type" }));
-  // oxlint-disable-next-line no-use-before-define -- the floor stops listening by ear
-  happen({ type: "voice", at: performance.now(), on: false });
-};
-
-/** No microphone for his ears in the read-back: from then on they type; the box to type in is there anyway. */
-const noMicrophone = (): void => {
-  update((progress) => ({ ...progress, mode: "type" }));
-  // oxlint-disable-next-line no-use-before-define -- the floor stops listening by ear
-  happen({ type: "voice", at: performance.now(), on: false });
-  listen();
-};
-
-/** Opens his ears, once, for whoever chose to talk; it hears from now on. */
-const hearken = async (): Promise<void> => {
-  if (ear !== null) {
-    ear.setDeaf(false);
-    return;
-  }
-  const link = linkNow();
-  if (earOpening || words === null || link === null) {
-    return;
-  }
-  earOpening = true;
-  const opened = await openEar({
-    locale: words.locale,
-    link,
-    pause: () => pauseFor(swift, pauseMs),
-    wary: () => floor.doing === "speaking",
-  });
-  earOpening = false;
-  if (opened === null) {
-    if (on) {
-      noMicrophone();
-    }
-    return;
-  }
-  if (!on) {
-    opened.close();
-    return;
-  }
-  ear = opened;
-  opened.on(heardBy(opened, stretchesBefore));
-  // The floor may have stopped listening while the microphone was asked for.
-  opened.setDeaf(!floor.hearing);
-};
-
-/** His ears hear nothing for now: what is being said counts for nothing. */
-const unhear = (): void => {
-  ear?.setDeaf(true);
-};
-
-/** Lets go of his ears and of the microphone. */
-const hangUpEar = (): void => {
-  ear?.close();
-  ear = null;
-  swift = false;
-  hangUp();
-  // A new conversation never starts muted.
-  muteMic(false);
-};
-
-/** One of the floor's waits is set, in place of one of the same name. */
-const waitFor = (wait: Wait, ms: number): void => {
-  window.clearTimeout(waits.get(wait));
-  waits.set(
-    wait,
-    window.setTimeout(() => {
-      waits.delete(wait);
-      // oxlint-disable-next-line no-use-before-define -- a wait over is something that happens
-      happen({ type: "waited", at: performance.now(), wait });
-    }, ms)
-  );
-};
-
-/** Does what the floor says. */
-const perform = (act: Act): void => {
-  switch (act.type) {
-    case "hear": {
-      void hearken();
-      return;
-    }
-    case "deaf": {
-      unhear();
-      return;
-    }
-    case "ask": {
-      askedFor(act);
-      return;
-    }
-    case "hush": {
-      speaking += 1;
-      rest();
-      return;
-    }
-    case "resume": {
-      if (lastSaid !== null && state.line !== "") {
-        speak(state.line, lastSaid.how, lastSaid.after);
-      }
-      return;
-    }
-    case "after": {
-      waitFor(act.wait, act.ms);
-      return;
-    }
-    case "clear": {
-      window.clearTimeout(waits.get(act.wait));
-      waits.delete(act.wait);
-      return;
-    }
-    case "quiet": {
-      meter.quiet(act.at);
-      return;
-    }
-    case "unheard": {
-      // He couldn't hear them: he says so, and listens for it again; what he did hear is answered if no more comes.
-      if (words !== null) {
-        notice(words.unheard, () => {
-          listen(false, true);
-        });
-      }
-      return;
-    }
-    default: {
-      act satisfies never;
-    }
-  }
-};
-
-/** What is on screen follows the floor: what they said, whether they talk, and whether he thinks yet. */
-const follow = (happening: Happening): void => {
-  if (happening.type === "waited" && happening.wait === "thinking") {
-    if (floor.doing === "thinking" && state.doing === "listening") {
-      show("thinking");
-    }
-    return;
-  }
-  // They talk on while he thinks, or over him while he speaks: he listens.
-  const interrupted =
-    happening.type === "stretch-start" &&
-    state.doing === "speaking" &&
-    floor.doing === "listening";
-  if (
-    (happening.type === "stretch-start" && state.doing === "thinking") ||
-    interrupted
-  ) {
-    show("listening");
-  }
-  if (happening.type === "final") {
-    meter.words(happening.at);
-  }
-  const heard =
-    happening.type === "stretch-start" ||
-    happening.type === "partial" ||
-    happening.type === "stretch-end" ||
-    happening.type === "final" ||
-    happening.type === "unheard" ||
-    happening.type === "echo" ||
-    happening.type === "typed";
-  if (heard) {
-    bubble();
-  }
-};
-
-/** Something happens: the floor decides what to do, and it is done. */
-const happen = (happening: Happening): void => {
-  const { floor: now, acts } = step(floor, happening);
-  floor = now;
-  announce({ happened: happening });
-  follow(happening);
-  for (const act of acts) {
-    announce({ did: act });
-    perform(act);
-  }
-};
-
 /** The live conversation they are in, while there is one (live.ts). */
 let live: Live | null = null;
 /** The one being opened or held is without sound: they type, and his answers come as text. */
@@ -1214,13 +447,53 @@ let liveEar: Ear | null = null;
 let liveNoted = 0;
 /** Their stretches still being heard, by ID: the words over the box. */
 const liveHeard = new Map<string, string>();
+/** What they typed before the conversation began (in the guide): said to him after his first line. */
+let early: string[] = [];
+
+/** What they typed in the guide stands over the box until it goes to him (it vanished, 2026-11-28). */
+const showEarly = (): void => {
+  if (early.length > 0) {
+    set({ said: { text: early.join(" "), marks: [], waiting: true } });
+  }
+};
+
+/** What they typed in the guide goes to him now, as their turn, once his first line is said. */
+const flushEarly = (): void => {
+  const session = live;
+  if (early.length === 0 || session === null) {
+    return;
+  }
+  const typed = early.join("\n");
+  early = [];
+  set({ said: null });
+  update((progress) =>
+    withLine(progress, {
+      from: "person",
+      text: typed,
+      typed: true,
+      at: Date.now(),
+    })
+  );
+  // Told to him as what they typed before his question, never as its answer: "ok ready" was taken
+  // for their job (a simulated run, 2026-11-29). He answers it if it asks something, then asks again.
+  session.nudge(
+    `While you showed them around, before your first question, they typed: "${typed.slice(0, 500)}". This is not the answer to your question. If it asks or tells you something, answer it in one short sentence, then ask your first question again. If it only says they are ready, just wait for their answer.`
+  );
+};
+
+/** Where the conversation being joined began, in the interview's lines and facts: what a stranger said is from there on. */
+let sessionFrom = { lines: 0, facts: 0 };
+/** His next line is his first in this conversation: a transcript line of its own. */
+let hisFirst = false;
 /** The stretch of his being said now. */
 let hisStretch: string | null = null;
 /** Its words so far. */
 let hisWords = "";
-/** He said he will read back: the session is left once his line is said. */
-let liveReadsBack = false;
-/** A line of his this long, once he goes to the read-back, is the summary itself, not the words before it. */
+/** He said he sums it up (the agent's `part("readback")`): his next long line is the summary. */
+let liveSumsUp = false;
+/** A line of his this long that names itself a summary is one, also when he never said he goes to sum up. */
+const unannouncedSummaryChars = 300;
+/** A line of his this long, once he goes to sum it up, is the summary itself, not the words before it. */
 const summaryChars = 160;
 
 let liveMuting: (() => void) | null = null;
@@ -1242,7 +515,8 @@ const restMs = 900;
  * on in the breath between two sentences, so they neither run ahead of
  * him nor fall behind (the owner's ask, 2026-11-27).
  */
-const spokenCharsPerSecond = 17;
+// 17 fell behind his voice by the end of a long line (Ruben, 2026-11-28: "a bit too slow").
+const spokenCharsPerSecond = 20;
 /** How much of that pace goes on while his voice is quiet, in a breath between words or sentences. */
 const quietPace = 0.25;
 /** How loud his voice must be to count as heard, 0 to 1, and how long it counts as heard after, in ms. */
@@ -1324,6 +598,10 @@ const muteQuietly = async (session: Live, muted: boolean): Promise<void> => {
  * talk around them never reaches him or the transcript.
  */
 let summaryHeld = false;
+/** They asked to change something in his summary: his next line answers it. */
+let summaryChanging = false;
+/** They agreed to his summary: nothing he says after it takes its place. */
+let summaryAgreed = false;
 
 /** Their microphone in the session: muted while they mute it, or while his summary waits for its answer. */
 const micHeld = (): boolean => micMuted() || summaryHeld;
@@ -1348,8 +626,7 @@ const tookLive = (answered: VoiceAnswered): void => {
         {
           facts,
           changes,
-          // The read-back, once he said he goes there, stays where it is.
-          phase: isReading(progress) ? progress.phase : phase,
+          phase,
           wants: progress.wants,
         },
         { answered: lastAnswer(), kind: kindNow() }
@@ -1441,8 +718,8 @@ const noteAgainMs = [800, 2000];
 
 /**
  * Whether everything said in the conversation is written down. What
- * wasn't is asked for again, a moment apart: before the read-back, the
- * end and a new conversation, none of which may miss it.
+ * wasn't is asked for again, a moment apart: before the end and a new
+ * conversation, neither of which may miss it.
  */
 const written = async (): Promise<boolean> => {
   for (const wait of noteAgainMs) {
@@ -1465,7 +742,6 @@ const showHeard = (): void => {
   const heard = [...liveResting, liveWords()]
     .filter((part) => part !== "")
     .join(" ");
-  window.clearTimeout(noting);
   set({
     said: heard === "" ? null : { text: heard, marks: [], waiting: true },
     talking: liveWords() !== "",
@@ -1485,6 +761,60 @@ const keepResting = (): void => {
   }
   if (resting.length > 0) {
     void noteLive();
+  }
+};
+
+/** His line, as far as his summary goes: the summary itself, anew, or his answer to a change in it. */
+const takeSummary = (heardText: string, final: boolean): void => {
+  const was = state.summary;
+  // His summary without `part("readback")` first: a long line that names itself a summary and
+  // ends asking whether it is right. Without this it stood cut off, with no buttons (2026-11-29).
+  if (
+    !liveSumsUp &&
+    final &&
+    heardText.length >= unannouncedSummaryChars &&
+    heardText.endsWith("?") &&
+    leadsIn.test(heardText)
+  ) {
+    liveSumsUp = true;
+  }
+  // Agreed to: what he says after it (his goodbye) is no summary, however long.
+  if (summaryAgreed) {
+    return;
+  }
+  // After a change, only the summary said again takes its place: his short answer to the change
+  // ("Sure, I'll add it: …") is no summary, however long (it replaced the summary, 2026-11-28).
+  const restated =
+    was === null || !summaryChanging
+      ? heardText.length >= summaryChars
+      : heardText.length >= Math.max(summaryChars, was.line.length * 0.7);
+  if (liveSumsUp && restated) {
+    // His summary: it stands big on the stage as he says it, in his place; anew after a change.
+    // From now, reading it and answering it is no interview time: the clock stands still.
+    if (was === null) {
+      heldSince ??= Date.now();
+    }
+    summaryChanging = false;
+    set({
+      summary: {
+        line: heardText,
+        asked: false,
+        round: (was?.round ?? 0) + 1,
+        update: null,
+      },
+    });
+  } else if (was !== null && summaryChanging && final) {
+    // His answer to the change, without the summary again: under it, and they answer once more
+    // (four of four simulated people were left without the buttons, 2026-11-28).
+    summaryChanging = false;
+    set({
+      summary: {
+        ...was,
+        asked: false,
+        round: was.round + 1,
+        update: heardText,
+      },
+    });
   }
 };
 
@@ -1537,10 +867,7 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
   }
   asked = heardText.endsWith("?");
   hisWords = heardText;
-  if (liveReadsBack && heardText.length >= summaryChars) {
-    // His summary: it stands big on the stage as he says it, in his place.
-    set({ summary: { line: heardText, asked: false } });
-  }
+  takeSummary(heardText, final);
   if (liveTextOnly || (hisVoiced && liveSpokeAt === null)) {
     // Without sound his line stands whole at once, to be read.
     set({ line: heardText, from: heardText.length });
@@ -1555,15 +882,26 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
   if (final) {
     hisStretch = null;
     hisWords = "";
+    const apart = hisFirst;
+    hisFirst = false;
     update((progress) =>
-      withSpoken(progress, { from: "stephen", text: heardText, at: Date.now() })
+      withSpoken(
+        progress,
+        { from: "stephen", text: heardText, at: Date.now() },
+        apart
+      )
     );
+    if (apart) {
+      flushEarly();
+    }
   }
 };
 
 /** What he does, as the session says it. */
 const liveDoing = (doing: LiveDoing): void => {
   if (doing === "speaking") {
+    // His line as they pressed "I'm ready" gives way the moment the conversation speaks.
+    rest();
     if (liveResting.length > 0) {
       // His voice answers what they said: it goes to the transcript first.
       keepResting();
@@ -1595,14 +933,15 @@ const liveDoing = (doing: LiveDoing): void => {
   show("listening");
 };
 
-/** He goes to another part: the screen follows, and the read-back waits for his line. */
+/** He goes to another part: the screen follows; at the end, his summary takes the stage. */
 const livePart = (part: InterviewPhase): void => {
   if (part === "readback") {
     // He sums it up himself, in the conversation: what he says is the one summary, shown on
     // the stage as he says it, and their yes or change goes back to him (the owner's ask,
     // 2026-11-27). He says goodbye and hangs up once they agree (`finished`).
-    liveReadsBack = true;
-    foretell();
+    liveSumsUp = true;
+    // Kept: back on the link before it was agreed to, they find it summed up (page.tsx `atEnd`).
+    update((progress) => steered(progress, { phase: part, wants: "answer" }));
     return;
   }
   update((progress) => steered(progress, { phase: part, wants: "answer" }));
@@ -1641,8 +980,19 @@ const left = async (quick: boolean): Promise<void> => {
   hisVoiced = false;
   hisUnseen = null;
   summaryHeld = false;
-  set({ ahead: null, summary: null });
-  liveReadsBack = false;
+  summaryChanging = false;
+  summaryAgreed = false;
+  set({ ahead: null, summary: null, joined: false });
+  if (on) {
+    // Left while on screen (it dropped, or another opens): not interview time until one is open.
+    heldSince ??= Date.now();
+  }
+  liveSumsUp = false;
+  // Told its minutes are over: the next conversation, after a drop, a pause or a switch of
+  // language, sums it up at once too.
+  if (toldTimeUp) {
+    sumUpOnJoin = true;
+  }
   if (session === null) {
     return;
   }
@@ -1682,6 +1032,59 @@ export const useNotThem = (): boolean =>
     () => notThemNow,
     () => false
   );
+
+/** They stopped for now in the conversation (`stopFunction`): kept for this page, until they carry on. */
+let stoppedNow = false;
+const stoppedListeners = new Set<() => void>();
+const setStoppedNow = (value: boolean): void => {
+  stoppedNow = value;
+  for (const listener of stoppedListeners) {
+    listener();
+  }
+};
+const onStopped = (listener: () => void): (() => void) => {
+  stoppedListeners.add(listener);
+  return () => {
+    stoppedListeners.delete(listener);
+  };
+};
+/** Whether they told Stephen they want to stop for now, said yes when he asked, and he let them go. */
+export const useStoppedForNow = (): boolean =>
+  useSyncExternalStore(
+    onStopped,
+    () => stoppedNow,
+    () => false
+  );
+/**
+ * Paused with something written down, they say they are done: what was said is written down, then
+ * it is agreed as it stands, as when he hangs up after his summary. A way out when he said goodbye
+ * but the page couldn't tell it was the end. False when it couldn't be written down yet.
+ */
+export const doneNow = async (): Promise<boolean> => {
+  await leaving;
+  // What was said, written down first.
+  if (!(await written())) {
+    return false;
+  }
+  toldTimeUp = false;
+  sumUpOnJoin = false;
+  update(approved);
+  approveWhenKept();
+  return true;
+};
+
+/**
+ * Back on the link after he summed it up, before it was agreed to (it broke off at his goodbye):
+ * it opens paused, with the way to say they are done, not as a live conversation.
+ */
+export const pausedAtEnd = (): void => {
+  setStoppedNow(true);
+};
+
+/** They carry on after stopping for now: the conversation opens again where it was. */
+export const carryOnAfterStop = (): void => {
+  setStoppedNow(false);
+};
 
 /** Leaves the session (`left`), and has whoever opens the next one wait until it is left. */
 const leaveLive = async ({ quick = false } = {}): Promise<void> => {
@@ -1725,6 +1128,9 @@ const endWritten = async (count: number): Promise<void> => {
   }
   rest();
   show("idle", { line: "", said: null, sign: null });
+  // Agreed: back to add something later is a conversation of its own.
+  toldTimeUp = false;
+  sumUpOnJoin = false;
   update(approved);
   approveWhenKept();
 };
@@ -1807,12 +1213,58 @@ const worthAgain = ({ status, code }: Refused): boolean =>
   status === 0 || status >= 500 || code === "interview.limited";
 
 /** No conversation could be had: why stands in the bar at the top, with a way to try again where that can help. */
+/** What stops the page from opening the conversation again by itself; none while it isn't waiting to. */
+let stopRejoining: (() => void) | null = null;
+
+/**
+ * The conversation dropped (a lost connection, mostly): it opens again by
+ * itself, the moment the browser is back online, or a few seconds on while
+ * it seems online, at most a few times; the bar's button does it at once.
+ * What was said is kept all along, and he goes on where it was.
+ */
+const rejoinBySelf = (): void => {
+  stopRejoining?.();
+  let tries = 0;
+  let timer: number | undefined;
+  const again = (): void => {
+    stopRejoining?.();
+    if (on) {
+      // oxlint-disable-next-line no-use-before-define -- opened once more
+      void converse();
+    }
+  };
+  const later = (): void => {
+    if (tries >= 3) {
+      return;
+    }
+    tries += 1;
+    timer = window.setTimeout(
+      () => {
+        if (navigator.onLine) {
+          again();
+        } else {
+          later();
+        }
+      },
+      3000 * 2 ** (tries - 1)
+    );
+  };
+  window.addEventListener("online", again);
+  later();
+  stopRejoining = () => {
+    window.removeEventListener("online", again);
+    window.clearTimeout(timer);
+    stopRejoining = null;
+  };
+};
+
 const notOpened = (message: string, again: boolean): void => {
   show("idle", { sign: null });
   stuck(
     message,
     again
       ? () => {
+          stopRejoining?.();
           // oxlint-disable-next-line no-use-before-define -- opened once more
           void converse();
         }
@@ -1841,18 +1293,33 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     ended: () => {
       if (mine() && words !== null) {
-        // It dropped: what was said is kept and written down, and they are told, with a way to go on.
+        // It dropped: what was said is kept and written down, and they are told, with a way to go
+        // on; it opens again by itself once the connection is back.
         void leaveLive();
-        notOpened(words.dropped, true);
+        notOpened(navigator.onLine ? words.dropped : words.offline, true);
+        rejoinBySelf();
       }
     },
     notThem: () => {
       if (mine()) {
         // Not the person the link is for: it ends here, said on a screen of its own (page.tsx).
         void leaveLive({ quick: true });
+        // What whoever it was said here is taken out, and kept so: none of it is the person's.
+        const from = sessionFrom;
+        update((progress) => withoutStranger(progress, from));
+        keepNow();
         rest();
         show("idle", { line: "", said: null, sign: null });
         setNotThem(true);
+      }
+    },
+    stopped: () => {
+      if (mine()) {
+        // They stop for now: what was said is kept, and the interview waits for them, paused (page.tsx).
+        void leaveLive();
+        rest();
+        show("idle", { line: "", said: null, sign: null });
+        setStoppedNow(true);
       }
     },
     finished: () => {
@@ -1863,9 +1330,15 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
     },
     failed: () => {
       if (mine() && words !== null) {
-        // It began, but his first line never came: no conversation, said as one that could not start.
+        // It began, but his first line never came: no conversation. Spoken, it goes on typed;
+        // typed, it is said as one that could not start.
         void leaveLive({ quick: true });
-        notOpened(words.notStarted, true);
+        if (liveTextOnly) {
+          notOpened(words.notStarted, true);
+        } else {
+          // oxlint-disable-next-line no-use-before-define -- typed, opened anew
+          fallBackToText();
+        }
       }
     },
   };
@@ -1874,6 +1347,9 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
 /** The conversation is the page's now: muted as the box says, and overheard for their words as they talk. */
 const joinedLive = (joined: Live, count: number): void => {
   live = joined;
+  // Open: the clock goes on from here, what went before it isn't interview time.
+  unheld();
+  set({ joined: true });
   livePass = joined.pass;
   liveSaid = joined.said;
   liveNoted = 0;
@@ -1898,6 +1374,49 @@ const joinedLive = (joined: Live, count: number): void => {
 };
 
 /**
+ * Their voice conversation couldn't be had: it goes on typed, by itself, opened anew where it
+ * stood, and the box says why (`fellBack`) until they choose to talk again.
+ */
+const fallBackToText = (): void => {
+  update((progress) => ({ ...progress, mode: "type" }));
+  setSound(false);
+  set({ fellBack: true });
+  // oxlint-disable-next-line no-use-before-define -- opened anew, typed
+  void converse();
+};
+
+/** The next conversation is spoken, or typed (`textOnly`): what the page holds for it is readied. */
+const readyToJoin = (textOnly: boolean): void => {
+  liveTextOnly = textOnly;
+  if (textOnly) {
+    return;
+  }
+  if (state.fellBack) {
+    // They chose to talk again: the box no longer says it went on typed.
+    set({ fellBack: false });
+  }
+  // The level of their voice, for the hill in the box: the session holds a microphone of its own.
+  liveLevel ??= watchLevel(() => {
+    // Only the level: the session hears them.
+  });
+};
+
+/** No conversation came of it: why, or, spoken, on typed by itself. */
+const notJoined = (told: LoopWords, joined: Refused | null): void => {
+  if (joined !== null) {
+    // Why core opened none, as core said it: a budget spent for today, not set up, withdrawn, a link that doesn't work.
+    notOpened(joined.message, worthAgain(joined));
+    return;
+  }
+  // Spoken, the browser couldn't join it (no WebRTC, or it broke): it goes on typed.
+  if (liveTextOnly) {
+    notOpened(told.notStarted, true);
+  } else {
+    fallBackToText();
+  }
+};
+
+/**
  * The conversation is opened, at the start or again where it stood: with
  * their voice, or without sound for whoever types or has no microphone
  * here. When none can be had the bar at the top says why; nothing goes on
@@ -1909,6 +1428,9 @@ const converse = async (): Promise<void> => {
     return;
   }
   show("thinking");
+  // Until it is open, none of this is interview time (people lost 10 to 15 of their 20 minutes to
+  // failures, 2026-11-28).
+  heldSince ??= Date.now();
   const count = liveCount;
   // The one before is left first, and what was said in it written down: a new one's notes start at its own answers.
   await leaving;
@@ -1935,14 +1457,10 @@ const converse = async (): Promise<void> => {
     return;
   }
   const now = progressNow();
-  liveTextOnly = now.mode !== "talk";
-  if (!liveTextOnly && liveLevel === null) {
-    // The level of their voice, for the hill in the box: the session holds a microphone of its own.
-    liveLevel = watchLevel(() => {
-      // Only the level: the session hears them.
-    });
-  }
+  readyToJoin(now.mode !== "talk");
   const before = now.lines.filter(({ removed }) => removed !== true);
+  sessionFrom = { lines: now.lines.length, facts: now.facts.length };
+  hisFirst = true;
   const joined = await joinLive(
     {
       action: "open",
@@ -1964,17 +1482,29 @@ const converse = async (): Promise<void> => {
     }
     return;
   }
-  if (joined === null) {
-    notOpened(told.notStarted, true);
-    return;
-  }
-  if (isRefused(joined)) {
-    // Why core opened none, as core said it: a budget spent for today, not set up, withdrawn, a link that doesn't work.
-    notOpened(joined.message, worthAgain(joined));
+  if (joined === null || isRefused(joined)) {
+    notJoined(told, joined);
     return;
   }
   unstuck();
   joinedLive(joined, count);
+};
+
+/**
+ * The minutes are over (the owner's ask, 2026-11-28: one summary, never a second read-back of
+ * its own): he is told so in the conversation, finishes his point and sums up as he always does
+ * at the end, on the stage, and they answer it there. Said to him once.
+ */
+export const timeIsUp = (): void => {
+  if (toldTimeUp || words === null) {
+    return;
+  }
+  toldTimeUp = true;
+  if (live === null) {
+    sumUpOnJoin = true;
+    return;
+  }
+  live.nudge(words.timeUpNote);
 };
 
 /** How loud he and they are in the session now, 0 to 1: nothing outside one. */
@@ -1988,22 +1518,23 @@ export const typingNow = (): void => {
 
 /**
  * What they typed is their answer. In the conversation it goes to him
- * there, as their turn, with their voice or without sound; in the
- * read-back it is their answer to what he read, and stops him at once.
- * Typed while no conversation is open, it stands in the transcript and
+ * there, as their turn, with their voice or without sound. Typed while no conversation is open, it stands in the transcript and
  * goes to him once one is, which trying again opens.
  */
 export const sendTyped = (text: string): void => {
   const typed = text.trim();
-  if (!on || typed === "") {
+  if (typed === "") {
+    return;
+  }
+  if (!on) {
+    // Typed during the guide, before the conversation: kept, and his once he has said his first
+    // line (30 simulated people lost such a message, 2026-11-28).
+    early.push(typed);
+    showEarly();
     return;
   }
   const at = performance.now();
   meter.sent(at);
-  if (isReading(progressNow())) {
-    happen({ type: "typed", at, text: typed });
-    return;
-  }
   update((progress) =>
     withLine(progress, {
       from: "person",
@@ -2027,120 +1558,149 @@ export const agreeToSummary = (): void => {
     return;
   }
   set({ sign: "check" });
+  summaryAgreed = true;
   sendTyped(words.yes);
 };
 
 /** They want to change something in his summary: he listens again, and they say or type it. */
 export const changeSummary = (): void => {
+  summaryChanging = true;
+  summaryAgreed = false;
   holdForSummary(false);
 };
 
-/** A line as it is quoted in a sentence: without its own full stop. */
-const quoted = (line: string): string => line.replace(/\.$/u, "");
+/** This tab, among the tabs with the same interview open (`claimTab`). */
+const tabId = crypto.randomUUID();
+let tabs: BroadcastChannel | null = null;
 
 /**
- * They put a line of the read-back right themselves: it says their words
- * at once, and core's notes hear of it as if they had typed it, told
- * which line and its new words, so the change is exactly theirs and what
- * is kept for the record follows.
+ * The conversation goes on in this tab: any other tab with the same interview stops and says so,
+ * with the way to take it back. In a stale tab what was sent vanished unsaid (2026-11-29).
  */
-export const changeLine = (id: string, was: string, now: string): void => {
-  const text = now.trim().slice(0, interviewLimits.fact);
-  update((progress) => withFactText(progress, id, text));
-  if (on && words !== null) {
-    putRight(
-      {
-        from: "person",
-        text: words.changed(quoted(was), quoted(text)),
-        typed: true,
-        at: Date.now(),
-      },
-      { id, text }
-    );
+const claimTab = (): void => {
+  const link = linkNow();
+  if (link === null || typeof BroadcastChannel === "undefined") {
+    return;
+  }
+  if (tabs === null) {
+    tabs = new BroadcastChannel(`grasp-interview-${link.secret.slice(0, 12)}`);
+    tabs.addEventListener("message", (event: MessageEvent<unknown>) => {
+      const from =
+        typeof event.data === "object" &&
+        event.data !== null &&
+        "tab" in event.data
+          ? event.data.tab
+          : null;
+      if (from !== tabId && on) {
+        // oxlint-disable-next-line no-use-before-define -- the two call each other
+        elsewhereNow();
+      }
+    });
+  }
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no origin to name
+  tabs.postMessage({ tab: tabId });
+};
+
+/** Another tab took the conversation: this one leaves it, and offers to take it back. */
+const elsewhereNow = (): void => {
+  void leaveLive();
+  show("idle", { line: "", said: null, sign: null });
+  if (words !== null) {
+    stuck(words.elsewhere, () => {
+      claimTab();
+      void converse();
+    });
   }
 };
 
+/** Stops watching whether the browser is online (`watchConnection`). */
+let unwatchConnection: (() => void) | null = null;
+
 /**
- * The read-back, once the conversation before is left and everything said
- * in it is written down: the summary misses none of their last answer.
+ * Offline, the bar at the top says so at once and the clock stands still (it ran on with nothing
+ * on screen, 2026-11-28); back online, the bar goes, and a conversation that dropped meanwhile
+ * opens again by itself (`rejoinBySelf`). What they type meanwhile is kept.
  */
-const readBackWhenWritten = async (): Promise<void> => {
-  show("thinking");
-  const count = liveCount;
-  await leaving;
-  const done = await written();
-  if (!on || liveCount !== count) {
-    return;
+const watchConnection = (): void => {
+  unwatchConnection?.();
+  const offline = (): void => {
+    if (on && words !== null && state.trouble === null) {
+      stuck(words.offline, null);
+    }
+  };
+  const online = (): void => {
+    if (on && words !== null && state.trouble?.message === words.offline) {
+      unstuck();
+    }
+  };
+  window.addEventListener("offline", offline);
+  window.addEventListener("online", online);
+  if (!navigator.onLine) {
+    offline();
   }
-  if (!done) {
-    notWritten(() => {
-      void readBackWhenWritten();
-    });
-    return;
-  }
-  void readPart();
+  unwatchConnection = () => {
+    window.removeEventListener("offline", offline);
+    window.removeEventListener("online", online);
+    unwatchConnection = null;
+  };
 };
 
 /**
  * The conversation begins, or goes on where it was: with nothing said, his
- * first line; back on the link, where they were; in the read-back, the part
- * they are at.
+ * first line; back on the link, where they were.
  */
 export const startLoop = (): void => {
   if (on || words === null) {
     return;
   }
   on = true;
-  floor = quietFloor;
+  watchConnection();
+  claimTab();
   owed = null;
   state = idle;
+  showEarly();
   unmeasure = onFirstSound((at) => {
     meter.voice(at);
   });
-  readyToTell(words);
   const now = progressNow();
   // Whoever chose to type isn't surprised by a voice, back on the link too.
   if (now.mode === "type") {
     setSound(false);
   }
   if (isReading(now)) {
-    // He reads back here, and hears their answer with his own ears.
-    happen({ type: "voice", at: performance.now(), on: now.mode === "talk" });
-    void readBackWhenWritten();
-    return;
+    // Kept from before there was one summary only, at the old read-back: back in the
+    // conversation, where he sums it up at once.
+    update((progress) =>
+      steered(progress, { phase: progress.phase, wants: "answer" })
+    );
+    sumUpOnJoin = true;
   }
   void converse();
 };
 
 /**
- * The conversation is left: what they typed in the read-back and he
- * didn't take yet is kept with it, unless the copy kept elsewhere took
- * this one's place; then nothing of this one is owed any more either.
+ * The conversation is left, and what was said in it written down, unless
+ * the copy kept elsewhere took this one's place: then nothing of this one
+ * is owed any more either.
  */
 export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
-  const unsaid = saidNow();
-  if (on && keep && unsaid !== undefined) {
-    update((progress) => withLine(progress, unsaid));
-  }
+  stopRejoining?.();
+  unwatchConnection?.();
   on = false;
   void leaveLive({ quick: !keep });
   if (!keep) {
-    corrections.length = 0;
     unsent = [];
+    early = [];
   }
-  speaking += 1;
   owed = null;
-  happen({ type: "stop", at: performance.now() });
-  floor = quietFloor;
-  hangUpEar();
+  unheld();
+  // The microphone is let go of; a new conversation never starts muted.
+  hangUp();
+  muteMic(false);
   meter.stop();
   unmeasure?.();
   unmeasure = null;
-  // His goodbye is said to its end, as the thanks comes on screen.
-  if (!farewell) {
-    rest();
-  }
-  window.clearTimeout(noting);
+  rest();
   state = idle;
   for (const listener of listeners) {
     listener();
@@ -2156,9 +1716,6 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
  */
 export const setLoopWords = (next: LoopWords): void => {
   const was = words;
-  if (on && next.unheard !== was?.unheard) {
-    readyToTell(next);
-  }
   words = next;
   if (on && was !== null && was.locale !== next.locale) {
     stopLoop();

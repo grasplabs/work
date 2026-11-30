@@ -3,15 +3,20 @@
 // never catches a press. Square dots of the system's pixel, evenly spaced
 // along the control's own rounded shape a little apart from it, so its
 // corners are as clean as its sides. No glow, no fill: the control stays as
-// it is. Aimed at the next control, the outline there fades in where it is
+// it is. The outline aimed at now blinks, slowly, so it is seen while the
+// eye is on him. Aimed at the next control, the outline there fades in where it is
 // while the one before fades out: it never travels across the screen (the
 // owner's ask, 2026-11-27). With reduced motion it simply shows. Read from
 // the page at each frame (where the control is, in what colour), never
 // through React.
 
 /** A dot, and the distance from one dot to the next along the outline, in px. */
-const DOT = 2;
-const SPACING = 6;
+const DOT = 3;
+const SPACING = 7;
+/** One blink of the outline aimed at now, in ms: it pulses, so it is seen from the corner of an eye on him (Ruben). */
+const BLINK_MS = 1100;
+/** How faint it gets at the low of a blink. */
+const BLINK_LOW = 0.3;
 /** The clear gap kept round the control, in px. */
 const GAP = 5;
 /** How quickly an outline fades in or out: a time constant, in ms. */
@@ -83,10 +88,14 @@ const pointOn = (box: Box, radius: number, at: number): [number, number] => {
 };
 
 /** A control's corner radius as it is drawn, in px. */
-const radiusOf = (element: Element): number =>
-  Number(
-    /^[\d.]+/u.exec(getComputedStyle(element).borderTopLeftRadius)?.[0] ?? 0
-  );
+const radiusOf = (element: Element): number => {
+  const given = getComputedStyle(element).borderTopLeftRadius;
+  const amount = Number(/^[\d.]+/u.exec(given)?.[0] ?? 0);
+  // A share of its width (his round orb, 50%): the outline goes round it as a circle.
+  return given.endsWith("%")
+    ? (amount / 100) * element.getBoundingClientRect().width
+    : amount;
+};
 
 /** An outline: round which control, how its corner is drawn, how much it shows. */
 interface Mark {
@@ -134,8 +143,11 @@ export const startLight = (
     return ratio;
   };
 
-  /** Its dots, evenly along the control's shape, `GAP` out from it. */
-  const paintMark = (mark: Mark, ratio: number): void => {
+  /** When it was last aimed: each blink counts from there, so a new outline starts bright. */
+  let aimedAt = performance.now();
+
+  /** Its dots, evenly along the control's shape, `GAP` out from it, `shown` as bright. */
+  const paintMark = (mark: Mark, ratio: number, shown: number): void => {
     if (context === null || mark.box === null || mark.alpha < 0.01) {
       return;
     }
@@ -151,7 +163,7 @@ export const startLight = (
       2 * (box.h - 2 * radius) +
       2 * Math.PI * radius;
     const count = Math.max(4, Math.round(length / SPACING));
-    context.globalAlpha = mark.alpha;
+    context.globalAlpha = mark.alpha * shown;
     context.fillStyle = paint;
     for (let dot = 0; dot < count; dot += 1) {
       const [x, y] = pointOn(box, radius, (dot * length) / count);
@@ -188,7 +200,13 @@ export const startLight = (
       paintAt = now;
     }
     const marks = [...leaving, ...(current === null ? [] : [current])];
-    const key = `${paint}|${marks
+    // The one aimed at blinks; those fading out only fade.
+    const blink = still
+      ? 1
+      : BLINK_LOW +
+        (1 - BLINK_LOW) *
+          (0.5 + 0.5 * Math.cos((2 * Math.PI * (now - aimedAt)) / BLINK_MS));
+    const key = `${paint}|${blink.toFixed(2)}|${marks
       .map(({ box, alpha }) =>
         box === null
           ? "-"
@@ -203,7 +221,7 @@ export const startLight = (
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, window.innerWidth, window.innerHeight);
     for (const mark of marks) {
-      paintMark(mark, ratio);
+      paintMark(mark, ratio, mark === current ? blink : 1);
     }
   };
 
@@ -216,6 +234,7 @@ export const startLight = (
       if (current !== null) {
         leaving = [...leaving, current];
       }
+      aimedAt = performance.now();
       current =
         next === null
           ? null

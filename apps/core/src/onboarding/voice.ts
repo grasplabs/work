@@ -59,11 +59,6 @@ import { heardBudgets } from "./transcription.ts";
 //   said; every fact is checked against their last three answers in it
 //   (`checkedTurn`), a typed one's words as they stand. A pass from
 //   another link or account writes nothing down.
-// - Answer, in the read-back (`reading`): what they put right after the
-//   conversation, typed, said, or changed on their screen (`edit`), is
-//   written down the same way, with the lines read back told to the notes'
-//   model. No conversation is open then, so it takes no pass: the link and
-//   its account are checked, as for every request here.
 // - Close: the page left the conversation, which it ends at ElevenLabs
 //   itself. Core has nothing open there to close.
 //
@@ -176,6 +171,12 @@ const heardOf = (said: readonly VoiceLine[]): VoiceLine[] =>
 
 /** What ElevenLabs answers for a conversation token. */
 const agentTokenSchema = z.object({ token: z.string().min(1).max(8192) });
+/** What ElevenLabs answers for a typed conversation's signed address: a WebSocket of its own. */
+const agentSignedUrlSchema = z.object({
+  signed_url: z
+    .url({ protocol: /^wss$/u, hostname: /(?:^|\.)elevenlabs\.io$/u })
+    .max(4096),
+});
 
 /**
  * Their answers in `lines` as the notes are checked against them: what
@@ -300,12 +301,32 @@ const agentVariablesOf = (
     interview_kind_phrase: lead
       ? "an interview with a team lead about the work of their whole team"
       : "an interview with an employee about their own work",
+    // Asked as a question, never as something known: the work is theirs by the team's map, which
+    // also spreads people over work the lead never tied to them ("I understand you handle the
+    // container tracker", said to road planners in a simulated run, 2026-11-29).
     work_phrase:
-      work !== "" && context.lead !== null && context.lead.trim() !== ""
-        ? `${context.lead.trim()} told you they handle ${work}: check that first.`
-        : "Take the piece that repeats most and costs them most time.",
+      work === ""
+        ? "Take the piece that repeats most and costs them most time."
+        : `Their team's map has them on ${work}, but nobody checked that with them. Ask whether they do it; if not, ask who does, and take the piece of theirs that repeats most.`,
     language: NAMED[asked.locale],
   };
+};
+
+/**
+ * A typed conversation's signed address, at the host it was asked at: ElevenLabs answers its usual
+ * host even when asked at its EU residency one, and the conversation is held where it is joined,
+ * so one asked in the EU is joined there too.
+ */
+const signedUrlAt = (
+  signedUrl: string,
+  route: ReturnType<typeof platformRouteOf>
+): string => {
+  if (route === undefined) {
+    return signedUrl;
+  }
+  const url = new URL(signedUrl);
+  url.host = route.host;
+  return url.href;
 };
 
 /**
@@ -369,18 +390,27 @@ const open = async (
         work: { onboarding: true },
         requestId,
         seconds,
+        textOnly: asked.textOnly,
       },
       AbortSignal.timeout(10_000)
     );
   } catch (error) {
     return await notOpened({ code: modelErrors.codeOf(error) ?? "unknown" });
   }
-  // ElevenLabs's answer is read for its token alone: a refusal's status is
-  // all the log keeps of it.
-  const token = agentTokenSchema.safeParse(await jsonOrNothing(answered));
+  // ElevenLabs's answer is read for its token, or a typed conversation's
+  // signed address, alone: a refusal's status is all the log keeps of it.
+  const body = await jsonOrNothing(answered);
+  const token = asked.textOnly
+    ? agentSignedUrlSchema.safeParse(body)
+    : agentTokenSchema.safeParse(body);
   if (!token.success) {
     return await notOpened({ status: answered.status });
   }
+  const route = platformRouteOf(agent.provider, usualHostsOf(env));
+  const joinWith =
+    "signed_url" in token.data
+      ? { signedUrl: signedUrlAt(token.data.signed_url, route) }
+      : { conversationToken: token.data.token };
   // In the onboarding's use, as a line said is.
   await onboardingStore(env).meter({
     purpose: "interviews",
@@ -396,11 +426,8 @@ const open = async (
     version: agentVersion,
   });
   const join: VoiceSessionJoin = {
-    conversationToken: token.data.token,
-    location:
-      platformRouteOf(agent.provider, usualHostsOf(env))?.region === "eu"
-        ? "eu-residency"
-        : "us",
+    ...joinWith,
+    location: route?.region === "eu" ? "eu-residency" : "us",
     context: agentContextOf(
       context,
       company,
@@ -452,17 +479,15 @@ const answer = async (
   const lastAnswer = lines.findLastIndex(({ from }) => from === "person");
   const turn: TurnAsked = {
     // An answer, also when they came back to add something: `adding` says
-    // that, and "add" is only the event that opens it. In the read-back,
-    // their answer to the lines read back.
-    event: asked.reading === undefined ? "answer" : "readback",
+    // that, and "add" is only the event that opens it.
+    event: "answer",
     locale: asked.locale,
-    // The whole conversation: before this one too, on a resume and in the
-    // read-back. Quotes are checked in this one's alone.
+    // The whole conversation: before this one too, on a resume. Quotes are
+    // checked in this one's alone.
     lines: [...asked.before, ...lines.slice(0, lastAnswer + 1)],
     facts: asked.facts,
     phase: asked.phase,
     minutes: asked.minutes,
-    ...(asked.reading === undefined ? {} : { reading: asked.reading }),
     adding: asked.adding,
   };
   const counting: Promise<void>[] = [];
@@ -510,18 +535,6 @@ const answer = async (
   );
   if (dropped.unknownTag + dropped.noText + dropped.notSaid > 0) {
     log.info("interview.notes_dropped", { requestId, ...dropped });
-  }
-  const { edit } = asked;
-  if (edit !== undefined) {
-    // They changed the line on their screen themselves: exactly that
-    // change, their words as they stand, whatever the notes' model made of
-    // it. Only the line for the record is the model's, in English.
-    const record = checked.changes.find(({ id }) => id === edit.id)?.record;
-    return answeredNow({
-      facts: [],
-      changes: [{ id: edit.id, text: edit.text, record: record ?? edit.text }],
-      phase: asked.phase,
-    });
   }
   return answeredNow({
     facts: checked.facts,
@@ -602,19 +615,9 @@ export const interviewVoiceResponse = async (
   if (asked.action === "open") {
     return await open(held, asked);
   }
-  const { edit, reading } = asked;
-  // A line changed on screen is one of the lines read back to them.
-  const editFits =
-    edit === undefined ||
-    (reading !== undefined && asked.facts.some(({ id }) => id === edit.id));
-  if (!editFits) {
-    return linkRefusal("interview.invalid", requestId);
-  }
-  // An answer of a conversation comes with the pass core opened it with.
+  // An answer comes with the pass core opened its conversation with.
   if (
-    reading === undefined &&
-    (asked.pass === undefined ||
-      (await heldByPass(env, asked.pass, secretMark, caller.account)) === null)
+    (await heldByPass(env, asked.pass, secretMark, caller.account)) === null
   ) {
     log.warn("interview.voice_pass_refused", { requestId });
     return linkRefusal("interview.invalid", requestId);

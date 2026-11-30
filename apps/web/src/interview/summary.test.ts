@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { summaryIn } from "./summary.tsx";
+import { summaryIn, summaryPoints } from "./summary.tsx";
 
 describe(summaryIn, () => {
   it("leaves out the short lead-in and the question he ends on", () => {
@@ -16,5 +16,32 @@ describe(summaryIn, () => {
     const line =
       "You plan the routes for the drivers and check the orders that come in overnight.";
     expect(summaryIn(line)).toStrictEqual({ from: 0, to: line.length });
+  });
+});
+
+describe(summaryPoints, () => {
+  const text =
+    "Op basis van ons gesprek heb ik een samenvatting voor je gemaakt. Je doet de crediteurenadministratie. Ze komen als pdf binnen. Eén op de tien klopt niet.";
+  const shown = (from: { start: number; end: number }) =>
+    text.slice(from.start, from.end).trim();
+
+  it("stands a lead-in apart, and makes a point of each sentence after it", () => {
+    const { lead, points } = summaryPoints(text);
+    expect(lead === null ? null : shown(lead)).toBe(
+      "Op basis van ons gesprek heb ik een samenvatting voor je gemaakt."
+    );
+    expect(points.map(shown)).toStrictEqual([
+      "Je doet de crediteurenadministratie.",
+      "Ze komen als pdf binnen.",
+      "Eén op de tien klopt niet.",
+    ]);
+  });
+
+  it("makes every sentence a point when none only leads in", () => {
+    const { lead, points } = summaryPoints(
+      "You plan the routes. You check the orders."
+    );
+    expect(lead).toBeNull();
+    expect(points).toHaveLength(2);
   });
 });

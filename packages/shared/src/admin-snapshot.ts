@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import { METER_PURPOSES } from "./admin/org-record.ts";
 import { identifierMaxLength } from "./identifier.ts";
-import { interviewPhases, personStates } from "./interview-links.ts";
+import {
+  interviewFeedbackLimit,
+  interviewPhases,
+  personStates,
+} from "./interview-links.ts";
 import { onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
@@ -122,6 +126,12 @@ export const adminInterviewSchema = z.object({
   shared: count.optional(),
   /** From 1 to 5, when they gave one: it is theirs to give or not. */
   rating: z.int().min(1).max(5).nullable(),
+  /**
+   * What they wrote with their rating, about talking to Stephen: words for Grasp, to measure and
+   * improve the interview by, never what they said about their work. Missing from a core older
+   * than this field (expand, then contract).
+   */
+  feedback: z.string().max(interviewFeedbackLimit).nullable().optional(),
   typed: z.boolean(),
   interviewer: interviewerSchema.nullable(),
   /**

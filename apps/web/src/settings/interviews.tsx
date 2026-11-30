@@ -172,11 +172,16 @@ const Glance = ({ campaign }: { campaign: Campaign }) => {
   return (
     <StatGroup aria-label={t`The interviews at a glance`} columns={2}>
       <Stat
-        change={plural(waiting, {
-          0: "Everyone has talked",
-          one: "# still to talk",
-          other: "# still to talk",
-        })}
+        change={
+          // The numbers stand as of the start of today: 0 of 0 is nobody counted yet, not done.
+          asked === 0
+            ? t`Nobody counted yet`
+            : plural(waiting, {
+                0: "Everyone has talked",
+                one: "# still to talk",
+                other: "# still to talk",
+              })
+        }
         chart={
           <Progress
             aria-label={names.colleagues}
@@ -191,11 +196,15 @@ const Glance = ({ campaign }: { campaign: Campaign }) => {
         value={t`${talked} of ${asked}`}
       />
       <Stat
-        change={plural(leadsWaiting, {
-          0: "Every lead has talked",
-          one: "# still to talk",
-          other: "# still to talk",
-        })}
+        change={
+          leads === 0
+            ? t`Nobody counted yet`
+            : plural(leadsWaiting, {
+                0: "Every lead has talked",
+                one: "# still to talk",
+                other: "# still to talk",
+              })
+        }
         label={names.leads}
         value={t`${leadsTalked} of ${leads}`}
       />
@@ -476,7 +485,12 @@ const Interviews = ({
         rows={rows}
       />
       <div id={teamsPlace} tabIndex={-1} {...stylex.props(styles.place)}>
-        <InterviewTeams campaign={campaign} onChanged={onChanged} view={view} />
+        <InterviewTeams
+          campaign={campaign}
+          links={links}
+          onChanged={onChanged}
+          view={view}
+        />
       </div>
       <div id={linksPlace} tabIndex={-1} {...stylex.props(styles.place)}>
         <InterviewLinks

@@ -98,6 +98,8 @@ export interface LinkFacts {
   interviews: ReadonlyMap<string, InterviewState>;
   /** Teams whose lead's map of the work is drawn. */
   mapped: ReadonlySet<string>;
+  /** Teams whose links the admin sent without waiting for their lead (`openTeamLinks`). */
+  opened?: ReadonlySet<string>;
   /**
    * The teams and people new on a list the admin saved while the plan was
    * set, until they confirm the organization again: no link of theirs goes
@@ -148,7 +150,10 @@ const isDue = (
     return true;
   }
   const leadDone = facts.interviews.get(lead.id)?.completedAt ?? null;
-  if (leadDone !== null && facts.mapped.has(person.team)) {
+  if (
+    (leadDone !== null && facts.mapped.has(person.team)) ||
+    facts.opened?.has(person.team) === true
+  ) {
     return true;
   }
   const first = dayOf(from) > plan.start ? dayOf(from) : plan.start;

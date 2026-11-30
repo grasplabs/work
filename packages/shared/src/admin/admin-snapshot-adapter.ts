@@ -140,6 +140,9 @@ const interviewOf = (
       startedAt: started ? Date.parse(interview.startedAt ?? "") : null,
       confirmed: interview.confirmed,
       ...(interview.rating === null ? {} : { rating: interview.rating }),
+      ...((interview.feedback ?? null) === null
+        ? {}
+        : { feedback: interview.feedback ?? "" }),
     },
     version: 0,
     updated: interview.updatedAt,

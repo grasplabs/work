@@ -9,7 +9,6 @@ import {
 } from "@grasp-os/shared/http";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewApiPath } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath } from "@grasp-os/shared/interview-story";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -245,8 +244,7 @@ const rateLimited = (url: URL, host: string): Response => {
 
 /**
  * An interview link's endpoints: core's src/onboarding/links.ts, its
- * live conversation (src/onboarding/voice.ts), its read-back
- * (src/onboarding/story.ts), where its lines are said
+ * live conversation (src/onboarding/voice.ts), where its lines are said
  * (src/onboarding/speech.ts), and where what is said is written down
  * (src/onboarding/transcription.ts, once per socket opened, or from a
  * recording, src/onboarding/hear.ts).
@@ -254,7 +252,6 @@ const rateLimited = (url: URL, host: string): Response => {
 const interviewLinkPaths: ReadonlySet<string> = new Set([
   interviewApiPath,
   interviewVoicePath,
-  interviewStoryPath,
   speechPath,
   transcriptionPath,
   interviewHearPath,

@@ -33,14 +33,15 @@ import { begun, freshProgress } from "./progress.ts";
 // whoever works on it, so every part can be seen without talking through
 // the ones before it. A menu in the interview's header jumps to the start,
 // to any phase of the conversation (with what was said before it filled
-// in), to the read-back, or to the end, his thanks; the same as an
+// in), to his summary (the conversation opens and he sums it up at once,
+// loop.ts `startLoop`), or to the end, his thanks; the same as an
 // address, `/interview?jump=steps#<secret>`, read once as the page opens.
 // What it sets is kept in core as any change is, so a reload stays where
 // it jumped. A build for anywhere else has none of it: Vite leaves the
 // menu and everything here out. Its words are a developer's, in English,
 // and not in the catalogs.
 
-/** Where the menu jumps: the start, the guide, a phase, the read-back, or done. */
+/** Where the menu jumps: the start, the guide, a phase, his summary, or done. */
 export const jumps = [
   "start",
   "guide",
@@ -66,7 +67,7 @@ const jumpNames: Record<Jump, string> = {
   exceptions: "Exceptions",
   numbers: "Numbers",
   result: "Result",
-  readback: "Read-back",
+  readback: "Summary: he sums it up",
   done: "Done: his thanks",
 };
 
@@ -247,7 +248,7 @@ const phasesBefore = (phase: InterviewPhase): Set<InterviewPhase> => {
 /** About two minutes a phase: the countdown shows what is left of twenty. */
 const minutesPerPhase = 2;
 
-/** What he waits for at the end: the read-back read, then nothing more. */
+/** What he waits for at the end: his summary, then nothing more. */
 const wantsAt: Partial<Record<Jump, InterviewWants>> = {
   readback: "readback",
   done: "end",

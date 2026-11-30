@@ -453,7 +453,7 @@ test("the company's admin goes through their onboarding: the staff list, the org
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Share documents that explain how you work",
+      name: "Upload documents about how you work",
     })
   ).toBeVisible();
   await readOn(page, page.getByRole("button", { name: "Skip for now" }));
@@ -489,7 +489,7 @@ test("the company's admin goes through their onboarding: the staff list, the org
   // The message to send, the day the first links go out, and Ops held back.
   await expect(
     page.getByRole("heading", {
-      name: "Before I reach out, let your team know",
+      name: "Schedule the interviews",
     })
   ).toBeVisible();
   // The second of the day's tiles, then its date in the field "Other day" shows.

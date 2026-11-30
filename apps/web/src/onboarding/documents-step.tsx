@@ -23,7 +23,7 @@ import { DocumentVisitors } from "./document-visitors.tsx";
 import { kindsOf, useContextWords } from "./sources-step.tsx";
 import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
-import { useAnswer, useLeaving } from "./step-voice.tsx";
+import { useLeaving } from "./step-voice.tsx";
 
 // Documents that explain how they work, on Damsko's File upload, the kinds
 // of file Grasp reads lying over its drop zone as pages (document-pages.tsx):
@@ -40,8 +40,8 @@ import { useAnswer, useLeaving } from "./step-voice.tsx";
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space[4] },
-  // The drop zone, tall: the step's one place to act.
-  zone: { minHeight: { default: "18rem", [media.maxSm]: "12rem" } },
+  // The drop zone: the step's one place to act, no taller than its pictures need (Ruben: cards a bit too big).
+  zone: { minHeight: { default: "12rem", [media.maxSm]: "9rem" } },
 });
 
 /** Every kind of file core reads, as the upload takes them. */
@@ -83,10 +83,6 @@ const documentsLeft = {
  * What Stephen answers as files are dropped in. One he couldn't read shows in the bar at the top,
  * and he answers that as he does every error (step-voice.tsx).
  */
-const documentAnswers = {
-  one: msg`Got it, I’ll read through that.`,
-  some: msg`Got them, I’ll read through those.`,
-};
 
 export const DocumentsStep = ({ data, onward }: StepProps) => {
   const { t, i18n } = useLingui();
@@ -100,7 +96,6 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
   // The files on their way: each sent the moment it is added, and once read, one of the documents shared.
   const [coming, setComing] = useState<Sending[]>([]);
   const [removeProblem, setRemoveProblem] = useState<string>();
-  const answer = useAnswer([documentAnswers.one, documentAnswers.some]);
   let left = documentsLeft.some;
   if (kept.length === 0) {
     left = documentsLeft.none;
@@ -137,9 +132,6 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     }
   };
   const send = (files: File[]) => {
-    if (files.length > 0) {
-      answer(files.length === 1 ? documentAnswers.one : documentAnswers.some);
-    }
     setComing((now) => [
       ...now,
       ...files.map((file) => ({ file, done: false, problem: null })),
@@ -166,7 +158,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
     <CalmStep
       body={
         kinds === null
-          ? t`Policies, procedures, work instructions—anything that gives context helps.`
+          ? t`Policies, procedures, work instructions.`
           : t`${kinds}, and whatever explains how you work.`
       }
       end={
@@ -181,7 +173,7 @@ export const DocumentsStep = ({ data, onward }: StepProps) => {
         </Button>
       }
       spoken={t`This is a great moment to give me some context. A process doc, onboarding guide, or price list helps me understand your day-to-day. The more context I have upfront, the sharper my questions to your team will be.`}
-      title={t`Share documents that explain how you work`}
+      title={t`Upload documents about how you work`}
     >
       <div {...stylex.props(styles.stack)}>
         <TopError>{removeProblem}</TopError>

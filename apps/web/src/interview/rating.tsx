@@ -179,10 +179,11 @@ const styles = stylex.create({
   },
   // The box for their words, opened under the faces once they pick one,
   // over the room below them, so nothing above it moves when it opens.
+  // In the page's flow, under the faces: what stands under it (the way to add something) makes
+  // room for it, never lies under it.
   card: {
-    position: "absolute",
-    insetBlockStart: `calc(100% + ${space["3"]})`,
-    insetInline: 0,
+    position: "relative",
+    marginBlockStart: space["3"],
     marginInline: "auto",
     display: "flex",
     flexDirection: "column",
@@ -394,11 +395,14 @@ export const Rating = ({
   feedback,
   onRate,
   onFeedback,
+  onLean,
 }: {
   value: number | undefined;
   feedback: string | undefined;
   onRate: (rating: number) => void;
   onFeedback: (feedback: string) => void;
+  /** The face under the pointer or the keyboard's focus, or none: for what answers it before a press (his orb). */
+  onLean?: (rating: number | null) => void;
 }) => {
   const { t } = useLingui();
   const who = interviewerNames[useInterviewer()];
@@ -512,6 +516,7 @@ export const Rating = ({
                   key={mood}
                   onBlur={() => {
                     setOver(null);
+                    onLean?.(null);
                   }}
                   onClick={() => {
                     onRate(rating);
@@ -519,12 +524,15 @@ export const Rating = ({
                   }}
                   onFocus={() => {
                     setOver(rating);
+                    onLean?.(rating);
                   }}
                   onPointerEnter={() => {
                     setOver(rating);
+                    onLean?.(rating);
                   }}
                   onPointerLeave={() => {
                     setOver(null);
+                    onLean?.(null);
                   }}
                   type="button"
                   {...stylex.props(

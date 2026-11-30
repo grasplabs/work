@@ -387,7 +387,7 @@ const OPENED_PLANNING = [
   "P: Yesterday afternoon, for today.",
 ];
 const OPENED_CLAIMS = [
-  "S: Bas told me you handle warranty claims. Is that right?",
+  "S: I understand you handle warranty claims. Is that right?",
   "P: Yes.",
   "S: Think of the last claim you handled. When was that?",
   "P: This morning, a broken frame.",

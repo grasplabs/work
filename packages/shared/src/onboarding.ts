@@ -551,6 +551,11 @@ export interface OnboardingApi
   /** The admin took these people's links to send: they are new no more. */
   linksTaken: (people: string[]) => Promise<void>;
   /**
+   * Sends a team's links now, without waiting for its lead's interview and map (it never comes,
+   * or its map failed): how many went out.
+   */
+  openTeamLinks: (team: string) => Promise<number>;
+  /**
    * How the interviews are going, for the page the admin watches them on:
    * numbers per team and per day, what needs them, and how much Grasp
    * knows against its go. Null before who works where and the plan are in.

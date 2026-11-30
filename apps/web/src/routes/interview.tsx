@@ -52,6 +52,8 @@ type Page =
       signedIn: boolean;
     }
   | { state: "sign_in"; secret: string; options: SignInOption[] }
+  /** Grasp couldn't be reached (offline, or core down): tried again by itself, and on a press. */
+  | { state: "offline"; secret: string }
   | { state: "open"; secret: string; session: OpenSession };
 
 /**
@@ -107,7 +109,16 @@ const fallsBackToDev = (secret: string): boolean =>
   secret !== devGiven;
 
 const openDevAlias = async (core: CoreConnection): Promise<Page> => {
-  const response = await fetch(devInterviewLinkPath, { method: "POST" });
+  let response: Response;
+  try {
+    response = await fetch(devInterviewLinkPath, {
+      method: "POST",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // Unreachable: the page waited for this without end before.
+    return { state: "offline", secret: devAlias };
+  }
   if (response.status === 401) {
     return await askToSignIn(devAlias, core);
   }
@@ -133,7 +144,12 @@ const openDevAlias = async (core: CoreConnection): Promise<Page> => {
 };
 
 /** Opens the link for whoever is signed in, or asks them to sign in. */
-const opened = async (secret: string, core: CoreConnection): Promise<Page> => {
+const opened = async (
+  secret: string,
+  core: CoreConnection,
+  // Which try this is, after no connection: each opens it afresh.
+  _attempt = 0
+): Promise<Page> => {
   if (import.meta.env.DEV && secret === devAlias) {
     return await openDevAlias(core);
   }
@@ -149,6 +165,10 @@ const opened = async (secret: string, core: CoreConnection): Promise<Page> => {
     };
   }
   const answer = await openSession(secret);
+  if (isRefused(answer) && answer.status === 0) {
+    // Nothing answered: no connection, never a link that doesn't work.
+    return { state: "offline", secret };
+  }
   if (isRefused(answer)) {
     if (answer.code !== "interview.sign_in" && fallsBackToDev(secret)) {
       return await openDevAlias(core);
@@ -299,6 +319,16 @@ const SignIn = ({
   );
 };
 
+/** Calls `again` the moment the browser is back online, and every little while; returns what stops it. */
+const tryAgainWhenOnline = (again: () => void): (() => void) => {
+  window.addEventListener("online", again);
+  const every = window.setInterval(again, 10_000);
+  return () => {
+    window.removeEventListener("online", again);
+    window.clearInterval(every);
+  };
+};
+
 const Interview = () => {
   const { t } = useLingui();
   const { core } = Route.useRouteContext();
@@ -308,6 +338,8 @@ const Interview = () => {
   // interview this opened.
   const [secret, setSecret] = useState(linkSecret);
   const [page, setPage] = useState<Page>({ state: "loading", secret });
+  // Each try to open it again after no connection.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const changed = (): void => {
       setSecret(linkSecret());
@@ -320,7 +352,8 @@ const Interview = () => {
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
-      const next = await opened(secret, core);
+      // Opened again on each try after no connection (`attempt`).
+      const next = await opened(secret, core, attempt);
       if (current) {
         setPage(next);
       }
@@ -330,7 +363,18 @@ const Interview = () => {
       current = false;
       releaseInterview();
     };
-  }, [secret, core]);
+  }, [secret, core, attempt]);
+  // No connection: tried again the moment the browser is back online, and every little while.
+  const offline = page.state === "offline";
+  useEffect(
+    () =>
+      offline
+        ? tryAgainWhenOnline(() => {
+            setAttempt((was) => was + 1);
+          })
+        : undefined,
+    [offline]
+  );
   // What was opened with another secret is never shown for this one.
   const shown: Page =
     page.secret === secret ? page : { state: "loading", secret };
@@ -358,6 +402,23 @@ const Interview = () => {
     }
     case "sign_in": {
       return <SignIn error={error} options={shown.options} />;
+    }
+    case "offline": {
+      return (
+        <Notice
+          message={t`Grasp can't be reached right now. Your conversation opens by itself once you're back online.`}
+          title={t`No connection`}
+        >
+          <Button
+            onClick={() => {
+              setAttempt((was) => was + 1);
+            }}
+            variant="outline"
+          >
+            {t`Try again`}
+          </Button>
+        </Notice>
+      );
     }
     case "open": {
       return <InterviewPage key={shown.secret} session={shown.session} />;

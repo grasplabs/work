@@ -1,3 +1,4 @@
+import { interviewFeedbackLimit } from "../interview-links.ts";
 import { interviewLocales } from "../onboarding.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
 import type { DocumentReading } from "./document-reading.ts";
@@ -313,6 +314,8 @@ export interface InterviewProgress {
   addedAt: number;
   /** How they found talking to Stephen, from 1 to 5, when they said so at the end: it is theirs to give or not. */
   rating?: number;
+  /** What they wrote with their rating, about talking to Stephen, when they wrote something. */
+  feedback?: string;
 }
 
 export const NOTHING_SAID: InterviewProgress = {
@@ -461,6 +464,9 @@ export const parseProgress = (value: unknown): InterviewProgress | null => {
         : 0,
     ...(typeof raw.rating === "number" && raw.rating >= 1 && raw.rating <= 5
       ? { rating: Math.round(raw.rating) }
+      : {}),
+    ...(typeof raw.feedback === "string" && raw.feedback.trim() !== ""
+      ? { feedback: raw.feedback.slice(0, interviewFeedbackLimit) }
       : {}),
   };
 };

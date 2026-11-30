@@ -21,12 +21,6 @@ import type {
   ApprovedFact,
   InterviewRequest,
 } from "@grasp-os/shared/interview-links";
-import { interviewStoryPath, storyOf } from "@grasp-os/shared/interview-story";
-import type {
-  InterviewStoryRequest,
-  StoryLine,
-  StorySentence,
-} from "@grasp-os/shared/interview-story";
 import { interviewVoicePath } from "@grasp-os/shared/interview-voice";
 import type {
   InterviewVoiceRequest,
@@ -363,30 +357,6 @@ export const withdrawInterview = async (
     withdrawnSchema
   );
 
-/** How long a story of a part is waited for at all. */
-const storyTimeoutMs = 8000;
-
-/**
- * A part of the read-back as Stephen tells it: its lines as a short story,
- * held to the same rules here as in core; none when it can't be had, and
- * then he reads the lines as they stand.
- */
-export const askStory = async (
-  request: Omit<InterviewStoryRequest, "lines"> & { lines: StoryLine[] }
-): Promise<StorySentence[] | null> => {
-  try {
-    const response = await fetch(interviewStoryPath, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(storyTimeoutMs),
-    });
-    return response.ok ? storyOf(await response.json(), request.lines) : null;
-  } catch {
-    return null;
-  }
-};
-
 /** Where this tab keeps a link's secret while it is away signing in. */
 const signingInSecret = "grasp.interview.signing-in";
 /** The address's query while it is away signing in (`?jump=`, `?readback=`), kept beside the secret. */
@@ -479,14 +449,23 @@ export const hearRecording = async ({
   }
 };
 
-const voiceJoinSchema = z.object({
-  conversationToken: z.string().min(1),
+const voiceJoiningShape = {
   location: z.enum(["eu-residency", "us"]),
   context: z.string(),
   // An older core sends none: the agent's placeholders stand.
   variables: z.record(z.string(), z.string()).default({}),
   pass: z.string().min(1),
-}) satisfies z.ZodType<VoiceSessionJoin>;
+};
+const voiceJoinSchema = z.union([
+  z.object({ ...voiceJoiningShape, conversationToken: z.string().min(1) }),
+  // A typed conversation, over a WebSocket: only a secure address of ElevenLabs's own.
+  z.object({
+    ...voiceJoiningShape,
+    signedUrl: z
+      .url({ protocol: /^wss$/u, hostname: /(?:^|\.)elevenlabs\.io$/u })
+      .max(4096),
+  }),
+]) satisfies z.ZodType<VoiceSessionJoin>;
 
 const voiceAnsweredSchema = z.object({
   noted: z.int().min(0),

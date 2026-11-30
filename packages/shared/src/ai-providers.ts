@@ -100,6 +100,13 @@ export interface AiProviderSpec {
    * never leaves connect. None for a provider without.
    */
   agentTokens: string | undefined;
+  /**
+   * Beside `agentTokens`, where a signed address for one of those agents'
+   * conversations is asked, with the same one query: a conversation
+   * without sound (typed) is held over a WebSocket, which joins with a
+   * signed address, not a token. None for a provider without.
+   */
+  agentSignedUrls: string | undefined;
   /** Where its key goes: `x-api-key: <key>`, `xi-api-key: <key>` or `authorization: Bearer <key>`. */
   keyHeader: AiKeyHeader;
   /** Where it runs, in plain words, for the admin. */
@@ -152,6 +159,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     queries: ["", "?beta=true"],
     realtime: [],
     agentTokens: undefined,
+    agentSignedUrls: undefined,
     keyHeader: "x-api-key",
     whereItRuns: "Anthropic, United States",
     region: "us",
@@ -176,6 +184,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     queries: [""],
     realtime: [{ path: "/v1/realtime", query: "?intent=transcription" }],
     agentTokens: undefined,
+    agentSignedUrls: undefined,
     keyHeader: "authorization",
     whereItRuns: "OpenAI, United States",
     region: "us",
@@ -199,6 +208,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
       },
     ],
     agentTokens: undefined,
+    agentSignedUrls: undefined,
     keyHeader: "authorization",
     whereItRuns: "Mistral AI, European Union (France)",
     region: "eu",
@@ -217,6 +227,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     queries: [""],
     realtime: [],
     agentTokens: undefined,
+    agentSignedUrls: undefined,
     keyHeader: "authorization",
     whereItRuns:
       "OpenRouter, United States, passing each call on to the model's provider",
@@ -233,6 +244,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     queries: [""],
     realtime: [],
     agentTokens: undefined,
+    agentSignedUrls: undefined,
     keyHeader: "authorization",
     whereItRuns: "Wherever your endpoint runs",
     region: "custom",
@@ -252,6 +264,8 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     realtime: [],
     // Its agents' conversation tokens, for Grasp's interviews.
     agentTokens: "/v1/convai/conversation/token",
+    // A typed conversation's signed address (`agentSignedUrls`).
+    agentSignedUrls: "/v1/convai/conversation/get-signed-url",
     keyHeader: "xi-api-key",
     whereItRuns: "ElevenLabs, United States",
     region: "us",

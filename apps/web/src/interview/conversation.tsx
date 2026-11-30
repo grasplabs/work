@@ -16,16 +16,15 @@ import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
-import { Countdown, budgetMinutes } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
-import { keepNow, update, useInterviewer, useProgress } from "./kept.ts";
+import { keepNow, update, useProgress } from "./kept.ts";
 import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
+import type { LoopState } from "./loop.ts";
 import { micProblem } from "./mic.ts";
-import { StephenOrb } from "./orb.tsx";
-import { partAt, withLineText, withoutLine } from "./progress.ts";
-import { ReadBack, ReadBackFoot } from "./read-back-story.tsx";
-import { say, stopSpeaking, useSaidOf } from "./speech.ts";
-import { questionOf, shownAs, wordsOf } from "./spoken.tsx";
+import { OrbPress, StephenOrb } from "./orb.tsx";
+import { withLineText, withoutLine } from "./progress.ts";
+import { useSaidOf } from "./speech.ts";
+import { questionOf, wordsOf } from "./spoken.tsx";
 import { SpokenSummary } from "./summary.tsx";
 import { Transcript } from "./transcript.tsx";
 import { useInterviewWords } from "./words.ts";
@@ -43,8 +42,8 @@ import { useInterviewWords } from "./words.ts";
 // said to it once, when it rests. The engine (loop.ts, speech.ts, mic.ts) says, hears
 // and decides whose turn it is; this only draws it. What was said before is
 // in the transcript, beside the stage on a wide window, in its place on a
-// narrow one. At the end of the minutes Stephen stops, says nothing is
-// lost, and hands over to the read-back.
+// narrow one. At the end he sums it up in the same place (summary.tsx):
+// the one summary, also when the minutes are over.
 
 /** From this wide the transcript has room beside the stage. */
 export const besideQuery = "(min-width: 80rem)";
@@ -61,13 +60,16 @@ const stream = stylex.create({
       default: "opacity, filter",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "460ms",
+    // Quick, so each word lands on his word, not drifting in after it ("too smooth").
+    transitionDuration: "200ms",
     transitionTimingFunction: duration.ease,
   },
-  unseen: { opacity: 0, filter: "blur(4px)" },
+  unseen: { opacity: 0, filter: "blur(2px)" },
 });
 
 const styles = stylex.create({
+  // Typed: what he says around his question, then the question, one under the other.
+  asked: { display: "flex", flexDirection: "column", gap: space["3"] },
   // The stage takes the window; the transcript, when open, a column at its end.
   room: {
     display: "grid",
@@ -121,10 +123,22 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    paddingBlock: space["6"],
+    paddingBlock: {
+      default: space["6"],
+      "@media (max-height: 760px)": space["2"],
+    },
   },
   // The room over the line: a share of the stage, given up first when the line needs it.
-  lead: { flexGrow: 0, flexShrink: 1, flexBasis: "28%", minHeight: 0 },
+  lead: {
+    flexGrow: 0,
+    flexShrink: 1,
+    // Less on a short window (1280x640): the line and the box need the room.
+    flexBasis: { default: "28%", "@media (max-height: 760px)": "6%" },
+    minHeight: 0,
+  },
+  // His summary: on the stage's middle, top to bottom, with no room kept over it (Ruben).
+  stageCentred: { justifyContent: "safe center" },
+  leadGone: { flexBasis: 0 },
   question: {
     display: "flex",
     flexDirection: "column",
@@ -171,11 +185,6 @@ const styles = stylex.create({
     insetInline: 0,
     insetBlockStart: "100%",
     paddingBlockStart: space["3"],
-  },
-  next: {
-    display: "flex",
-    justifyContent: "center",
-    paddingBlockStart: space["4"],
   },
   composer: { flexShrink: 0, paddingBlockStart: space["2"] },
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
@@ -245,14 +254,48 @@ const SaidLine = ({ line, said }: { line: string; said: number }) => (
   </Heading>
 );
 
-/** His question alone, as the screen shows it while he talks around it: whole at once, fading in. */
-const AskedLine = ({ question }: { question: string }) => (
-  <div {...stylex.props(fadeIn)}>
-    <Heading level={1} size="xl">
+/**
+ * His question, as the screen shows it: whole at once, fading in. Typed, nobody hears what he says
+ * around it, so that stands over it, smaller, to be read (77 of 100 simulated people missed it
+ * with only the question there): the question stays what the eye lands on.
+ */
+const AskedLine = ({
+  question,
+  before = "",
+}: {
+  question: string;
+  before?: string;
+}) => (
+  <div {...stylex.props(fadeIn, styles.asked)}>
+    {before === "" ? null : <Text color="muted">{before}</Text>}
+    {/* A size down under a lead-in, so both fit a short window (1280x640) with the box. */}
+    <Heading level={1} size={before === "" ? "xl" : "lg"}>
       <Streamed said={-1} text={question} />
     </Heading>
   </div>
 );
+
+/** What stands on the stage of his line: his question (typed, with what he says round it), or his line. */
+const shownOf = (
+  loop: Pick<LoopState, "line" | "doing">,
+  talking: boolean,
+  said: number
+): ReactNode => {
+  const asked = questionOf(loop.line);
+  if (asked !== null) {
+    return (
+      <AskedLine
+        key={asked.question}
+        question={asked.question}
+        // Typed, the rest of his turn too: without sound it is nowhere else on the stage.
+        {...(talking ? {} : { before: loop.line.slice(0, asked.at).trim() })}
+      />
+    );
+  }
+  return !talking || loop.doing !== "speaking" ? (
+    <SaidLine line={loop.line} said={said} />
+  ) : null;
+};
 
 /**
  * The stage while they talk; the minutes left stand in the header
@@ -269,7 +312,13 @@ const Asking = ({
   paused = false,
   changing,
   onChange,
+  onPause,
+  onResume,
 }: {
+  /** They press his orb: it pauses. */
+  onPause?: (() => void) | undefined;
+  /** They press his sleeping orb: it goes on. */
+  onResume?: (() => void) | undefined;
   paused?: boolean;
   /** They chose to change something in his summary. */
   changing: boolean;
@@ -277,17 +326,14 @@ const Asking = ({
 }) => {
   const { t } = useLingui();
   const loop = useLoop();
-  const { mode } = useProgress();
+  const { mode, lines } = useProgress();
+  // Before his first line, as the conversation opens just after "let's get started": his orb
+  // rests, never a thinking spin, so the start reads as him, not as something loading.
+  const opening = lines.length === 0 && loop.doing === "thinking";
   const saidOf = useSaidOf(loop.line);
   // While he says it, its words come one by one; once said, or waiting, they all stand.
   const said = loop.doing === "speaking" ? Math.max(loop.from, saidOf, 0) : -1;
-  const asked = questionOf(loop.line);
-  let shown: ReactNode = null;
-  if (asked !== null) {
-    shown = <AskedLine key={asked.question} question={asked.question} />;
-  } else if (mode !== "talk" || loop.doing !== "speaking") {
-    shown = <SaidLine line={loop.line} said={said} />;
-  }
+  const shown = shownOf(loop, mode === "talk", said);
   // Talking, his orb alone stands in the middle, alive to the conversation, and what was said
   // is in the transcript beside it (the owner's ask, 2026-11-26). Typing, nobody hears him: his
   // question stands under it, to be read.
@@ -296,7 +342,9 @@ const Asking = ({
     // Paused where it stood: the same orb falls asleep, and one word under it says so.
     return (
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
-        <StephenOrb asleep />
+        <OrbPress label={t`Resume`} onPress={onResume}>
+          <StephenOrb asleep />
+        </OrbPress>
         <div {...stylex.props(styles.pausedNote, fadeIn)}>
           <Text color="muted" size="sm">{t`Paused`}</Text>
         </div>
@@ -311,7 +359,9 @@ const Asking = ({
         aria-hidden={summing}
         {...stylex.props(styles.layer, summing && styles.stepsBack)}
       >
-        <StephenOrb />
+        <OrbPress label={t`Pause`} onPress={summing ? undefined : onPause}>
+          <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
+        </OrbPress>
         {talking || summing || loop.line === "" || shown === null ? null : (
           <div
             aria-live="polite"
@@ -366,11 +416,9 @@ const chooseTalk = (): void => {
 
 /** The box at the bottom, with what they must know about saving over it. */
 const AnswerBox = ({
-  reading,
   guiding,
   onTalk,
 }: {
-  reading: boolean;
   /**
    * While the guide tells about it: drawn as it will be, and its switch to
    * typing already works (what they type waits for the conversation).
@@ -387,6 +435,7 @@ const AnswerBox = ({
       <SaveTrouble />
       <Composer
         micTrouble={mode === "type" ? micProblem() : null}
+        fellBack={mode === "type" && loop.fellBack}
         // In the guide it is drawn as it will be while he talks: spoken, at rest.
         doing={guiding ? "speaking" : loop.doing}
         line={loop.saying}
@@ -397,9 +446,7 @@ const AnswerBox = ({
         onTalk={guiding ? chooseTalk : onTalk}
         {...(guiding ? { onType: chooseType } : {})}
         onTyping={typingNow}
-        placeholder={
-          reading ? t`Type what is missing, or yes` : t`Type your answer…`
-        }
+        placeholder={t`Type your answer…`}
         said={loop.said}
         talking={mode === "talk"}
       />
@@ -465,30 +512,41 @@ const Room = ({
  */
 const useSummaryAnswer = (onStage: boolean) => {
   const { summary } = useLoop();
-  const [changingOf, setChangingOf] = useState<string | null>(null);
-  const line = summary?.line ?? null;
-  const changing = line !== null && changingOf === line;
+  // The saying of his summary they chose to change: its answer comes back once he answers that.
+  const [changingOf, setChangingOf] = useState<number | null>(null);
+  const round = summary?.round ?? null;
+  const changing = round !== null && changingOf === round;
   return {
-    answered: onStage && line !== null && !changing,
+    answered: onStage && round !== null && !changing,
     changing,
     change: () => {
-      setChangingOf(line);
+      setChangingOf(round);
       changeSummary();
     },
   };
 };
 
-/** The conversation, or its read-back: the stage, and the card at its foot. */
+/** Where the stage puts what is on it: his summary, once he begins it, on its middle, with no room kept over it. */
+const useSummaryPlace = (paused: boolean) => {
+  const summing = useLoop().summary !== null && !paused;
+  return summing
+    ? {
+        stage: stylex.props(styles.stage, styles.stageCentred),
+        lead: stylex.props(styles.lead, styles.leadGone),
+      }
+    : { stage: stylex.props(styles.stage), lead: stylex.props(styles.lead) };
+};
+
+/** The conversation: the stage, and the box at its foot. */
 export const Conversation = ({
-  reading,
   guiding = false,
   transcript,
   alone,
   onTalk,
   paused = false,
   onResume,
+  onPause,
 }: {
-  reading: boolean;
   /** The quick look round before the first question, in the questions' place (guide.tsx). */
   guiding?: boolean;
   transcript: boolean;
@@ -502,14 +560,10 @@ export const Conversation = ({
    */
   paused?: boolean;
   onResume?: () => void;
+  /** They press his orb: it pauses (Ruben: the orb is the pause). */
+  onPause?: () => void;
 }) => {
   const { t } = useLingui();
-  const progress = useProgress();
-  // The foot again for each part, and once what they changed is sent.
-  const sent = progress.lines.filter(({ from }) => from === "person").length;
-  const answer = reading ? `reading-${partAt(progress).at}-${sent}` : "asking";
-  // The box comes back in the read-back once they want to change something there.
-  const [changingAt, setChangingAt] = useState<string | null>(null);
   const slot = useRef<HTMLDivElement>(null);
   /** How tall the box stood before the pause, so the Resume button holds its place. */
   const [boxHeight, setBoxHeight] = useState(0);
@@ -519,32 +573,28 @@ export const Conversation = ({
       ? undefined
       : watchHeight(element, setBoxHeight);
   }, [paused]);
-  const footed = reading && !paused && changingAt !== answer;
+  const placed = useSummaryPlace(paused);
   // Over his summary the box gives way to its answer, unless they change something in it.
-  const { answered, changing, change } = useSummaryAnswer(
-    !reading && !guiding && !paused
-  );
+  const { answered, changing, change } = useSummaryAnswer(!guiding && !paused);
   return (
     <>
       <TurnTrouble />
       <Room alone={alone} transcript={transcript}>
-        <div {...stylex.props(styles.stage)}>
-          {reading && !paused ? (
-            <ReadBack />
+        <div {...placed.stage}>
+          <div aria-hidden="true" {...placed.lead} />
+          {guiding && !paused ? (
+            <Guide onPause={onPause} />
           ) : (
-            <>
-              <div aria-hidden="true" {...stylex.props(styles.lead)} />
-              {guiding && !paused ? (
-                <Guide />
-              ) : (
-                <Asking changing={changing} onChange={change} paused={paused} />
-              )}
-            </>
+            <Asking
+              changing={changing}
+              onChange={change}
+              onPause={onPause}
+              onResume={onResume}
+              paused={paused}
+            />
           )}
         </div>
-        {reading ? null : (
-          <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
-        )}
+        <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
         <div
           ref={slot}
           {...stylex.props(styles.slot, paused && styles.slotHeld(boxHeight))}
@@ -561,72 +611,16 @@ export const Conversation = ({
               </Button>
             </div>
           ) : null}
-          {footed || paused || answered ? null : (
+          {paused || answered ? null : (
             <AnswerBox
               guiding={guiding}
               // Afresh once the guide is done, with the cursor in the box for whoever types.
-              key={guiding ? "guide" : answer}
+              key={guiding ? "guide" : "asking"}
               onTalk={onTalk}
-              reading={reading}
             />
           )}
         </div>
       </Room>
-      {/* The setup's own foot, across the window, as the admin's onboarding has it. */}
-      {footed ? (
-        <ReadBackFoot
-          onChange={() => {
-            setChangingAt(answer);
-          }}
-        />
-      ) : null}
     </>
-  );
-};
-
-/**
- * The minutes are over: Stephen stops, says so out loud, and that nothing
- * is lost; the one way on is the read-back.
- */
-export const TimeUp = ({
-  name,
-  onReadBack,
-}: {
-  name: string;
-  onReadBack: () => void;
-}) => {
-  const { t } = useLingui();
-  const speaker = useInterviewer();
-  const minutes = budgetMinutes;
-  const line = t`That’s our ${minutes} minutes—thank you, ${name}. Everything you shared is safely saved.`;
-  const saidOf = useSaidOf(line);
-  // Said once, as the screen comes, and again in another language.
-  useEffect(() => {
-    void say(line, { speaker, tone: "warm, grateful" });
-    return () => {
-      stopSpeaking();
-    };
-  }, [line, speaker]);
-  const { title, rest, restAt } = shownAs(line);
-  return (
-    <Room alone={false} transcript={false}>
-      <div {...stylex.props(styles.stage)}>
-        <div aria-hidden="true" {...stylex.props(styles.lead)} />
-        <div aria-live="polite" {...stylex.props(styles.question)}>
-          <Countdown left={0} />
-          <Heading level={1} size="xl">
-            <Streamed said={saidOf} text={title} />
-          </Heading>
-          <Text size="lg">
-            <Streamed from={restAt} said={saidOf} text={rest} />
-          </Text>
-          <div {...stylex.props(styles.next)}>
-            <Button onClick={onReadBack} size="lg">
-              {t`Review what I wrote down`}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </Room>
   );
 };

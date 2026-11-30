@@ -12,7 +12,6 @@ import type {
   InterviewLine,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
-import { readBackParts } from "@grasp-os/shared/interview-story";
 import { spanOf } from "@grasp-os/shared/interview-turn";
 import type {
   FactTag,
@@ -153,14 +152,32 @@ export const withLine = (
  * of the same speaker is the same line, its words after the others; after
  * the other's, it is a line of its own.
  */
+/** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
+const repeatMin = 12;
+
 export const withSpoken = (
   progress: InterviewProgress,
-  line: InterviewLine
+  line: InterviewLine,
+  /** A line of its own, whoever spoke last: his first in a new conversation, never glued to his goodbye in the one before. */
+  apart = false
 ): InterviewProgress => {
   const last = progress.lines.at(-1);
+  const said = line.text.trim();
+  // The same line again right after itself ("Welcome back. Ready to continue?" after each pause,
+  // a goodbye said twice): it stands once (Ruben: not five times over).
+  if (
+    last !== undefined &&
+    last.from === line.from &&
+    last.removed !== true &&
+    said.length >= repeatMin &&
+    last.text.trim().endsWith(said)
+  ) {
+    return progress;
+  }
   const joined = `${last?.text ?? ""} ${line.text}`.trim();
   if (
     last === undefined ||
+    apart ||
     joined.length > interviewLimits.line ||
     last.from !== line.from ||
     last.removed === true ||
@@ -176,6 +193,24 @@ export const withSpoken = (
     ),
   };
 };
+
+/**
+ * It wasn't the person the link is for: what was said in the conversation since `from` by whoever
+ * it was is taken out, their lines and what was written down from them, so none of it stands in
+ * the interview as the person's own (a simulated interview, 2026-11-28).
+ */
+export const withoutStranger = (
+  progress: InterviewProgress,
+  from: { lines: number; facts: number }
+): InterviewProgress => ({
+  ...progress,
+  lines: progress.lines.map((line, at) =>
+    at >= from.lines && line.from === "person" ? removedLine(line) : line
+  ),
+  facts: progress.facts.map((fact, at) =>
+    at >= from.facts ? { ...fact, out: true } : fact
+  ),
+});
 
 /** Where the interview goes, known with his line, before what he wrote down. */
 export const steered = (
@@ -325,78 +360,6 @@ export const withLineText = (
   }),
 });
 
-/** A line of the read-back, put right by them: their words, at once, also for the record until Stephen has heard of it. */
-export const withFactText = (
-  progress: InterviewProgress,
-  id: string,
-  text: string
-): InterviewProgress => ({
-  ...progress,
-  facts: progress.facts.map((fact) => {
-    if (fact.id !== id) {
-      return fact;
-    }
-    const { agreed: _agreed, ...rest } = fact;
-    return { ...rest, text, record: text };
-  }),
-});
-
-/**
- * Where the lines in `shares` go, as they chose: shared in their company
- * as how their team works (`team`), or only counted anonymously (none). Approving
- * binds where a line goes (`factRevision`), so a line moved after they
- * agreed counts again only once it is approved where it goes now.
- */
-export const withShares = (
-  progress: InterviewProgress,
-  shares: ReadonlyMap<string, InterviewFact["share"]>
-): InterviewProgress => ({
-  ...progress,
-  facts: progress.facts.map((fact) => {
-    if (!shares.has(fact.id)) {
-      return fact;
-    }
-    const { share: _was, ...rest } = fact;
-    const share = shares.get(fact.id);
-    return share === undefined ? rest : { ...rest, share };
-  }),
-});
-
-/** A line of the read-back taken out, or put back. */
-export const withFactToggled = (
-  progress: InterviewProgress,
-  id: string
-): InterviewProgress => ({
-  ...progress,
-  facts: progress.facts.map((fact) => {
-    if (fact.id !== id) {
-      return fact;
-    }
-    const { out, ...rest } = fact;
-    return out === true ? rest : { ...rest, out: true };
-  }),
-});
-
-/** Lines of the read-back that were taken out, put back. */
-export const withFactsBack = (
-  progress: InterviewProgress,
-  ids: string[]
-): InterviewProgress => ({
-  ...progress,
-  facts: progress.facts.map((fact) => {
-    if (!ids.includes(fact.id)) {
-      return fact;
-    }
-    const { out: _out, ...rest } = fact;
-    return rest;
-  }),
-});
-
-/** They said yes to a part of the read-back. */
-export const partConfirmed = (
-  progress: InterviewProgress
-): InterviewProgress => ({ ...progress, confirmed: progress.confirmed + 1 });
-
 /** They said yes to the last part: what is left in counts from now, and is not read back again. */
 export const approved = (progress: InterviewProgress): InterviewProgress => ({
   ...progress,
@@ -458,13 +421,6 @@ export const openingEvent = (progress: InterviewProgress): InterviewEvent => {
     return "add";
   }
   return progress.lines.at(-1)?.from === "person" ? "answer" : "resume";
-};
-
-/** The part of the read-back they are at, and how many there are. */
-export const partAt = (progress: InterviewProgress) => {
-  const parts = readBackParts(progress.facts);
-  const at = Math.min(progress.confirmed, Math.max(parts.length - 1, 0));
-  return { parts, at, part: parts[at] };
 };
 
 /** A piece of what someone said: plain words, or words Stephen marked, with what they are. */

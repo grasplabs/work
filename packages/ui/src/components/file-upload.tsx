@@ -194,12 +194,25 @@ const styles = stylex.create({
     paddingInline: space[4],
     borderRadius: radius.xl,
     cornerShape: radius.shape,
-    backgroundColor: {
-      default: colors.muted,
-      ":is([data-dragging])": colors.accentActive,
+    // The whole zone opens the picker: under a pointer it answers as anything pressable does.
+    cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
+    // Always solid: the hover and drag tints are see-through, so they lie over the muted ground
+    // instead of taking its place, and nothing drawn behind the page ever shows through the zone.
+    backgroundColor: colors.muted,
+    backgroundImage: {
+      default: "none",
+      [media.hover]: {
+        default: "none",
+        ":hover:not([data-disabled])": `linear-gradient(${colors.accent}, ${colors.accent})`,
+      },
+      ":is([data-dragging])": `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
     },
     boxShadow: {
       default: size.borderStrong,
+      [media.hover]: {
+        default: size.borderStrong,
+        ":hover:not([data-disabled])": `inset 0 0 0 1px ${colors.inputBorderHover}`,
+      },
       ":is([data-dragging])": `inset 0 0 0 1px ${colors.inputBorderHover}`,
       ":is([data-drag-reject])": shadow.smDestructive,
     },
@@ -214,7 +227,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    transitionProperty: "background-color, box-shadow",
+    transitionProperty: "background-color, background-image, box-shadow",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -832,7 +845,21 @@ export const FileUpload = ({
             ) : null}
           </span>
         ) : (
-          <FileInputDropzone className={className(styles.zone)}>
+          <FileInputDropzone
+            className={className(styles.zone)}
+            // A press anywhere on the zone opens the picker, as its words do; a press on
+            // something of its own (Choose files, a link) does only that.
+            onClick={(event: MouseEvent<HTMLElement>) => {
+              if (
+                disabled !== true &&
+                mounted &&
+                event.target instanceof Element &&
+                event.target.closest("button, a, input, label") === null
+              ) {
+                files.open();
+              }
+            }}
+          >
             {fallback}
             <span aria-hidden="true" {...stylex.props(styles.zoneIcon)}>
               <Icon icon={UploadIcon} />

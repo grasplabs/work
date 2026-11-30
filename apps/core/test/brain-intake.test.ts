@@ -181,7 +181,10 @@ describe(
           minutes: { quickest: 4, normal: 4, longest: 4, basis: "estimated" },
           counted: false,
           // Each gave a count of their own: never shown.
-          volumes: [],
+          // Five gave their own counts: the middle of them, never one person's (no one's own).
+          volumes: [
+            { of: "me", per: "week", low: 32, high: 52, basis: "estimated" },
+          ],
           takes: {
             unit: "minutes",
             quickest: 3,

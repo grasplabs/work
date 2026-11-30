@@ -3461,6 +3461,11 @@ const conversingSchema = z.strictObject({
   requestId: sessionShape.requestId,
   /** How long the conversation is expected to last: what its cost is estimated at. */
   seconds: z.int().positive().max(maxConversationSeconds),
+  /**
+   * Without sound, typed: held over a WebSocket, so the provider is asked
+   * for a signed address to join it with (`agentSignedUrls`), not a token.
+   */
+  textOnly: z.boolean().default(false),
 });
 type ConversingSession = z.output<typeof conversingSchema>;
 
@@ -3604,8 +3609,8 @@ const openConversation = async (
 ): Promise<Response> => {
   const call = parseCall(conversingSchema, fields);
   const ref = parseAgentRef(call.model);
-  const tokens =
-    ref === undefined ? undefined : aiProviders[ref.provider].agentTokens;
+  const spec = ref === undefined ? undefined : aiProviders[ref.provider];
+  const tokens = call.textOnly ? spec?.agentSignedUrls : spec?.agentTokens;
   const query =
     ref === undefined ? "" : `?agent_id=${encodeURIComponent(ref.id)}`;
   if (
@@ -3882,7 +3887,8 @@ export const models = (env: Env) => ({
   /**
    * Opens a conversation with one of Grasp's own voice agents
    * (`openConversation`): judged, refused and audited like a listening;
-   * answers the provider's response, which holds the token to join it with.
+   * answers the provider's response, which holds the token to join it with,
+   * or for a typed one (`textOnly`) its signed address.
    */
   converse: async (
     call: ConversingCall,

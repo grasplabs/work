@@ -28,6 +28,7 @@ import {
   UserPlusIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -38,7 +39,6 @@ import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { WaitingNote } from "./company-step.tsx";
-import { ForgetTeams } from "./forget-teams.tsx";
 import { LeadStar } from "./lead-star.tsx";
 import { PeopleAdd } from "./people-add.tsx";
 import { personRowMarker } from "./people-list.stylex.ts";
@@ -517,17 +517,14 @@ const useWords = (from: "directory" | "list" | "nobody", signIn: string) => {
   const { t } = useLingui();
   if (from === "nobody") {
     return {
-      title: t`Who should I talk to?`,
-      body: t`Add the people I’ll talk to, by email or with a staff list. Then mark who leads each team: I talk to the leads first.`,
+      title: t`Choose who to interview`,
+      body: t`Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first.`,
       spoken: t`Now for the people I’ll be talking to. I don’t have anyone yet, so add them here by email, or drop in a staff list if you have one. Then mark who leads each team. I always start with the leads, so they hear about this before their team does.`,
     };
   }
   return {
-    title: t`Who should I talk to?`,
-    body:
-      from === "directory"
-        ? t`Everyone from ${signIn} is listed below. Untick anyone who isn’t taking part, and mark each team’s leads—I’ll talk to them first.`
-        : t`Everyone from your staff list is here. Untick who isn’t taking part, and mark who leads each team: I talk to the leads first.`,
+    title: t`Choose who to interview`,
+    body: t`Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first.`,
     spoken:
       from === "directory"
         ? t`Now let’s decide who I’ll be talking to. Everyone from ${signIn} is already here—just untick anyone who shouldn’t be included, and mark each team’s leads, as many as it has. I always speak with leads first so they know what’s coming before their team does. Missing someone? Add them by email.`
@@ -536,19 +533,15 @@ const useWords = (from: "directory" | "list" | "nobody", signIn: string) => {
 };
 
 /** What Stephen says of who he'll talk to, as the next step arrives. */
+// Only what the screen doesn't say (Ruben: no fluff): who was added or left out shows in the list,
+// so he says nothing of it; that he talks to a lead first, he does.
 const leadsLeft = {
   leads: msg`Good, I’ll start with the leads you selected.`,
-  people: msg`Got it, now I know who I’ll talk to.`,
   nobody: msg`Nobody on the list yet, that’s fine. We’ll add them together later.`,
 };
 
-/** What Stephen answers as the list changes: a lead marked, someone left out, people added, a list shared. */
-const peopleAnswers = {
-  lead: msg`Got it, I’ll start with them.`,
-  out: msg`Understood, I’ll leave them out.`,
-  added: msg`Got it, they’ve been added.`,
-  list: msg`Got the list—everyone’s in.`,
-};
+/** What Stephen answers as a lead is marked. */
+const leadAnswer = msg`Got it, I’ll start with them.`;
 
 export const LeadsStep = ({ data, onward }: StepProps) => {
   const { t } = useLingui();
@@ -591,18 +584,19 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
     setPicks(next);
   };
   const { taking, leads: marked } = countsOf(picks);
-  const answer = useAnswer(Object.values(peopleAnswers));
+  const answer = useAnswer([leadAnswer]);
   // A lead marked, or someone left out, as they do it in the list.
   const pick = (next: Picks) => {
     const now = countsOf(next);
     if (now.leads > marked) {
-      answer(peopleAnswers.lead);
-    } else if (now.taking < taking) {
-      answer(peopleAnswers.out);
+      answer(leadAnswer);
+    } else if (now.leads < marked) {
+      // A lead unmarked before he answered: nothing to answer.
+      answer(null);
     }
     change(next);
   };
-  let left = leadsLeft.people;
+  let left: MessageDescriptor | null = null;
   if (picks.people.length === 0) {
     left = leadsLeft.nobody;
   } else if (marked > 0) {
@@ -638,9 +632,6 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
   const nobody = picks.people.length === 0;
   return (
     <CalmStep
-      also={
-        <ForgetTeams onErased={refresh} teamsInBrain={data.view.teamsInBrain} />
-      }
       body={words.body}
       end={
         nobody ? (
@@ -707,7 +698,6 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
         onAdd={(typed, to) => {
           try {
             change(withAdded(picks, typed, to).picks);
-            answer(peopleAnswers.added);
             return true;
           } catch (error) {
             if (error instanceof TooManyPeopleError) {
@@ -719,7 +709,6 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
         }}
         onList={(next) => {
           change(next);
-          answer(peopleAnswers.list);
         }}
         onOpenChange={setAdding}
         open={adding}

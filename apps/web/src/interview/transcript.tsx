@@ -17,7 +17,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
@@ -82,7 +81,7 @@ const RemoveLine = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Remove this message?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`The message is deleted now, and so is what I marked in it. What I wrote down from it is in what I read back to you at the end: take it out there, and it is deleted for good when our conversation is finished. This can’t be undone.`}
+            {t`The message is deleted now, and so is what I marked in it. If something from it is still in my summary at the end, tell me then and I’ll take it out. This can’t be undone.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -144,7 +143,7 @@ const saidOf = (text: string, count: number): string => {
  */
 const saidSoFar = (
   lines: InterviewLine[],
-  loop: Pick<LoopState, "doing" | "line" | "from" | "ahead" | "telling">
+  loop: Pick<LoopState, "doing" | "line" | "from" | "ahead">
 ): { lines: InterviewLine[]; saying: number | null } => {
   const last = lines.at(-1);
   const his = last?.from === "stephen" && last.removed !== true ? last : null;
@@ -163,7 +162,6 @@ const saidSoFar = (
   }
   if (
     loop.doing !== "speaking" ||
-    loop.telling !== null ||
     loop.line === "" ||
     loop.from >= loop.line.length
   ) {
@@ -294,9 +292,8 @@ export const Transcript = ({
       id={transcriptId}
       {...stylex.props(styles.aside, fadeIn)}
     >
-      {shown.lines.length === 0 ? (
-        <Text color="muted">{t`Nothing said yet.`}</Text>
-      ) : (
+      {/* Nothing said yet: empty, as the first words are about to roll in (Ruben). */}
+      {shown.lines.length === 0 ? null : (
         <div {...stylex.props(styles.thread)}>
           <MessageScrollerProvider autoScroll>
             <MessageScroller>

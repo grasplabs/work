@@ -122,6 +122,7 @@ const interviewOf = (facts: AdminInterviewFacts): AdminInterview => {
     confirmed: facts.confirmed,
     shared: facts.shared,
     rating: facts.rating,
+    feedback: facts.feedback,
     typed: facts.typed,
     interviewer: facts.interviewer,
     version: facts.version,

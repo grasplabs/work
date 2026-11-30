@@ -649,8 +649,18 @@ const agreementsKey = (agreements: Agreements | null): string =>
 const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
+/** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
+const teamOpenedEvent = "links.opened";
+
 /** How long a drawing that failed waits before it's tried again, each time; then it's given up. */
 const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
+/**
+ * A team's map or a piece of work, past those: tried again this often, this many times more (two
+ * days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
+ * with no map at all (a simulated run, 2026-11-28).
+ */
+const mapRetryLaterMs = 6 * 60 * 60_000;
+const mapRetriesLater = 8;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
@@ -1143,6 +1153,8 @@ export interface AdminInterviewFacts {
   out: number;
   confirmed: number;
   rating: number | null;
+  /** What they wrote with their rating, about talking to Stephen; null when they wrote nothing. */
+  feedback: string | null;
   typed: boolean;
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they chose to share with their team (GRA-1987). */
@@ -1204,6 +1216,8 @@ interface InterviewCounts {
   out: number;
   confirmed: number;
   rating: number | null;
+  /** What they wrote with their rating, about talking to Stephen; null when they wrote nothing. */
+  feedback: string | null;
   typed: boolean;
   interviewer: NonNullable<InterviewProgress["interviewer"]> | null;
   /** Of the facts kept in, those they marked as shared as how their team works (GRA-1987). */
@@ -1217,6 +1231,7 @@ const noCounts: InterviewCounts = {
   out: 0,
   confirmed: 0,
   rating: null,
+  feedback: null,
   typed: false,
   interviewer: null,
   shared: 0,
@@ -1317,6 +1332,10 @@ const countsOf = (
   out: takenOut(progress).length,
   confirmed: progress.confirmed,
   rating: progress.rating ?? null,
+  feedback:
+    progress.feedback === undefined || progress.feedback.trim() === ""
+      ? null
+      : progress.feedback,
   typed: progress.mode === "type",
   interviewer: progress.interviewer ?? null,
 });
@@ -3222,7 +3241,21 @@ export class Onboarding extends DurableObject<Env> {
         tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      const wait = drawRetryMs[tries - 1];
+      let wait: number | undefined = drawRetryMs[tries - 1];
+      const map = due.work === undefined && due.referral !== true;
+      // A map or a piece of work is tried again later too, not given up after half an hour:
+      // 11 of 33 pieces of work stood undrawn after an outage (a simulated run, 2026-11-29).
+      if (
+        wait === undefined &&
+        due.referral !== true &&
+        tries <= drawRetryMs.length + mapRetriesLater
+      ) {
+        wait = mapRetryLaterMs;
+        // A map's team gets its links now, as a team's without a lead does.
+        if (map && tries === drawRetryMs.length + 1) {
+          this.#openUnmapped(due.id, about, at);
+        }
+      }
       if (wait === undefined) {
         if (due.referral === true) {
           // Who does what stays as it was: the work is drawn all the same.
@@ -4310,29 +4343,53 @@ export class Onboarding extends DurableObject<Env> {
     email: string,
     by: AuditActor
   ): Promise<"sent" | "not_found" | "none_failed" | "kept_out"> {
-    // Hashed first: a transaction can't wait on one.
+    // Hashed first: a transaction can't wait on one; and what a link mail says.
     const hashes = await this.#hashesOf([email]);
+    const said = await this.#mailContext();
     const done = this.ctx.storage.transactionSync(() => {
       if (!this.#onRoster(person) || this.#erased(person)) {
         return "not_found";
       }
-      if (!this.#linkMailFailed(person)) {
+      const before = this.#roster();
+      const { plan } = this.#row();
+      // Someone on the list without an address (none, or one that wasn't one) gets theirs too:
+      // their link otherwise only ever reached them by hand (a simulated run, 2026-11-28).
+      const missing =
+        before?.people.find(({ id }) => id === person)?.email === "";
+      const failed = this.#linkMailFailed(person);
+      if (!failed && !missing) {
         return "none_failed";
       }
       if (this.#keptOff([{ id: person, email }], hashes).has(person)) {
         return "kept_out";
       }
       this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
-      const owed = this.#reminderOwed(person);
-      this.#queueFailedAgain(
-        person,
-        mailAbout(this.ctx.storage.sql, person).filter(
-          ({ key, state }) =>
-            state === "failed" && (owed || !key.startsWith("reminder/"))
-        ),
-        email,
-        by
-      );
+      if (failed) {
+        const owed = this.#reminderOwed(person);
+        this.#queueFailedAgain(
+          person,
+          mailAbout(this.ctx.storage.sql, person).filter(
+            ({ key, state }) =>
+              state === "failed" && (owed || !key.startsWith("reminder/"))
+          ),
+          email,
+          by
+        );
+      } else {
+        // Their link, if it is out already, goes to the address now.
+        const [out] = this.#db
+          .select({ sentAt: links.sentAt })
+          .from(links)
+          .where(eq(links.person, person))
+          .all();
+        const roster = this.#roster();
+        if (out !== undefined && roster !== null && plan !== null) {
+          this.#queuePersonMail(
+            { roster, plan, said, person, sentAt: out.sentAt },
+            "link"
+          );
+        }
+      }
       this.#changed(by, "onboarding.address.corrected", { person }, person);
       return "sent";
     });
@@ -7433,7 +7490,43 @@ export class Onboarding extends DurableObject<Env> {
           .map(({ id }) => id)
       ),
       unconfirmed: this.#unconfirmed(),
+      // Opened by the admin without waiting for the lead: noted as an event of the team's.
+      opened: new Set(
+        this.#db
+          .select({ about: events.about })
+          .from(events)
+          .where(eq(events.what, teamOpenedEvent))
+          .all()
+          .flatMap(({ about }) => (about === null ? [] : [about]))
+      ),
     };
+  }
+
+  /**
+   * The admin sends a team's links now, without waiting for its lead's interview and map: its
+   * lead never talks, or its map failed, and the team would wait days with nothing shown (a
+   * simulated run, 2026-11-28). Stephen then asks each what work they do, as for a team without a
+   * lead. Returns whose links went out, or why none could.
+   */
+  async openTeamLinks(
+    team: string,
+    by: AuditActor,
+    now: string = new Date().toISOString()
+  ): Promise<string[] | "no_team" | "not_now"> {
+    const roster = this.#roster();
+    const { plan } = this.#row();
+    if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
+      return "no_team";
+    }
+    if (plan === null || !this.isOpen() || dayOf(now) > closesOn(plan)) {
+      return "not_now";
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.#noted(team, teamOpenedEvent, now, "admin");
+      this.#changed(by, "onboarding.team.opened", { team });
+    });
+    this.#deliverAudit();
+    return await this.releaseDue(now);
   }
 
   /**
@@ -9433,6 +9526,36 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
+   * map has it: what an opportunity counted from people's own counts is sized by. A count of
+   * whoever does it, never of who told it.
+   */
+  async doersOfWorkflows(): Promise<Record<string, number>> {
+    const rows = this.#db
+      .select({ id: works.id, team: works.team, doers: works.doers })
+      .from(works)
+      .all();
+    // Whoever is asked about a piece of work does it too, also when the map named nobody for it
+    // (customs declarations showed 0 doers, described by five, 2026-11-29).
+    const asked = this.#db.select().from(askedAbout).all();
+    const out: Record<string, number> = {};
+    for (const row of rows) {
+      const doers = z.array(z.string()).safeParse(JSON.parse(row.doers));
+      const all = new Set([
+        ...(doers.success ? doers.data : []),
+        ...asked
+          .filter(({ work }) => work === row.id)
+          .map(({ person }) => person),
+      ]);
+      if (all.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- a hash each
+        out[await intakeIds.workflow(row.team, row.id)] = all.size;
+      }
+    }
+    return out;
+  }
+
+  /**
    * The drawing `source` as the hand-over adds it now: what it holds, for
    * its team, only while it stands (`standingDrawing`). Null otherwise.
    */
@@ -10800,6 +10923,19 @@ export class Onboarding extends DurableObject<Env> {
       this.#dropOrphanDrawings();
       this.#noted(input.person, "map.drawn", at, "grasp");
     });
+  }
+
+  /**
+   * A team's map keeps failing: its people get their links all the same, and Stephen asks each
+   * what work they do, while the map is tried again later (`mapRetryLaterMs`).
+   */
+  #openUnmapped(teamId: string, lead: string, at: string): void {
+    this.#db
+      .update(teams)
+      .set({ mappedAt: sql`coalesce(${teams.mappedAt}, ${at})` })
+      .where(eq(teams.id, teamId))
+      .run();
+    this.#noted(lead, "map.links_opened", at, "grasp");
   }
 
   /**

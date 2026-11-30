@@ -72,6 +72,9 @@ export type LinksFilter = "attention" | "all";
 /** How many links a page of the table holds. */
 const pageSize = 25;
 
+/** A whole email address, as far as the page checks it: something, an @, and a domain with a dot. */
+const wholeAddress = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u;
+
 /** The address to correct, in a small dialog: core's refusal is said at the field. */
 const AddressDialog = ({
   row,
@@ -89,7 +92,15 @@ const AddressDialog = ({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string>();
   const { name } = row;
+  // Someone without an address gets one; someone whose mail failed has theirs put right.
+  const adding = row.email === "";
   const send = async (): Promise<void> => {
+    // A whole address: a name, an @ and a domain with a dot (the browser's own check takes
+    // "name@acme"). Core checks it again.
+    if (!wholeAddress.test(address.trim())) {
+      setRefused(t`Enter a whole email address.`);
+      return;
+    }
     setBusy(true);
     setRefused(undefined);
     try {
@@ -103,9 +114,22 @@ const AddressDialog = ({
     }
     // Sent: the mail is no longer one that failed, so the row leaves what needs the admin.
     onClose();
+    toast.success(
+      row.path === null && row.status !== "failed"
+        ? t`Address saved.`
+        : t`Address saved. Their link is on its way.`
+    );
     await onChanged();
   };
-  const title = t`Correct the address of ${name}`;
+  let explanation = t`Grasp puts it on the staff list and emails their link to it.`;
+  if (row.status === "failed") {
+    explanation = t`Grasp puts it on the staff list and emails their link again.`;
+  } else if (row.path === null) {
+    explanation = t`Grasp puts it on the staff list and emails their link once it goes out.`;
+  }
+  const title = adding
+    ? t`Add the address of ${name}`
+    : t`Correct the address of ${name}`;
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -118,9 +142,7 @@ const AddressDialog = ({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {t`Grasp puts it on the staff list and emails their link again.`}
-          </DialogDescription>
+          <DialogDescription>{explanation}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <Form
@@ -155,7 +177,7 @@ const AddressDialog = ({
         <DialogFooter>
           <DialogClose>{t`Cancel`}</DialogClose>
           <Button disabled={busy} form={formId} type="submit">
-            {t`Send again`}
+            {row.status === "failed" ? t`Send again` : t`Save`}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -164,11 +186,22 @@ const AddressDialog = ({
 };
 
 /** Where the links stand, in one line at the card's foot. */
-const useLinksLine = (links: readonly LinkToSend[]): string => {
+const useLinksLine = (
+  links: readonly LinkToSend[],
+  rows: readonly LinkRow[]
+): string => {
   const { t } = useLingui();
   const all = links.length;
   const out = links.filter((link) => link.path !== null).length;
   const waiting = all - out;
+  const owed = rows.filter(needsAdmin).length;
+  if (waiting === 0 && owed > 0) {
+    // Out, but not every one reached its person: those wait for the admin (an address, or by hand).
+    return plural(owed, {
+      one: "Every link is out. # still needs you.",
+      other: "Every link is out. # still need you.",
+    });
+  }
   if (waiting === 0) {
     return plural(all, {
       one: "The one link is out.",
@@ -234,11 +267,13 @@ const useColumns = (): DataTableColumn<LinkRow>[] => {
     failed: t`Didn’t arrive`,
     send: t`To send`,
     sent: t`Sent`,
+    waiting: t`Not out yet`,
   };
   const variants = {
     failed: "destructive",
     send: "warning",
     sent: "secondary",
+    waiting: "outline",
   } as const;
   return [
     { id: "name", header: t`Name`, value: (row) => row.name, sortable: true },
@@ -279,8 +314,8 @@ const NoRows = ({
   mailSends: boolean;
 }) => {
   const { t } = useLingui();
-  let title = t`No link is out yet`;
-  let words = t`A link shows here once it is out: on its person’s day, or once their team’s lead has talked.`;
+  let title = t`No one takes part yet`;
+  let words = t`Everyone who takes part shows here, with their link once it is out.`;
   if (filter === "attention") {
     title = mailSends
       ? t`Every invitation was delivered.`
@@ -323,8 +358,12 @@ export const InterviewLinks = ({
   const [selection, setSelection] = useState<string[]>([]);
   const [correcting, setCorrecting] = useState<LinkRow>();
   const columns = useColumns();
-  const line = useLinksLine(links);
-  const shown = filter === "attention" ? rows.filter(needsAdmin) : rows;
+  const line = useLinksLine(links, rows);
+  // A search looks through everyone, whichever filter is on.
+  const shown =
+    filter === "attention" && query.trim() === ""
+      ? rows.filter(needsAdmin)
+      : rows;
   const toSend = rows.filter((row) => row.status === "send");
   const selectedToSend = toSend.filter((row) => selection.includes(row.person));
   const markSent = async (people: string[]): Promise<void> => {
@@ -337,10 +376,11 @@ export const InterviewLinks = ({
   const actionsOf = (row: LinkRow): DataTableRowAction[] => {
     const { path, person } = row;
     return [
-      ...(row.status === "failed"
+      ...(row.status === "failed" || row.email === ""
         ? [
             {
-              label: t`Correct the address`,
+              label:
+                row.email === "" ? t`Add an address` : t`Correct the address`,
               onSelect: () => {
                 setCorrecting(row);
               },

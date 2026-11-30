@@ -47,7 +47,7 @@ const reminderOpening = "Reminder — ";
  * Finance is two people. Ids are the test's own: the store counts
  * everyone it ever asked.
  */
-const seeded = async () => {
+const seeded = async ({ noAddress }: { noAddress?: string } = {}) => {
   const id = unique();
   const start = addDays(new Date().toISOString().slice(0, 10), -began);
   const day = (index: number): string => morning(addDays(start, index));
@@ -59,7 +59,8 @@ const seeded = async () => {
   const one = (key: string, team: string) => ({
     id: `${key}-${id}`,
     name: key,
-    email: `${key}-${id}@acme.test`,
+    // Someone listed without an address, when the test says so.
+    email: key === noAddress ? "" : `${key}-${id}@acme.test`,
     team,
     title: "",
     away: false,
@@ -334,6 +335,21 @@ describe("the campaign the admin watches", () => {
       notListed: "onboarding.not_found",
       notAnAddress: "onboarding.invalid",
     });
+  });
+
+  it("gives someone listed without an address theirs, and sends their link that went out to it", async () => {
+    const { id, store, mail } = await seeded({ noAddress: "f2" });
+    const { api } = await signedInApi(idp, "admin");
+    const address = `f2-later-${id}@acme.test`;
+    const before = mail.sent.length;
+    const linksBefore = await api.onboarding.links();
+    await api.onboarding.correctAddress(`f2-${id}`, address);
+    await store.deliverMail();
+    expect({
+      out:
+        linksBefore.find(({ person }) => person === `f2-${id}`)?.path !== null,
+      sent: mail.sent.slice(before).map(({ to }) => to),
+    }).toStrictEqual({ out: true, sent: [address] });
   });
 
   it("is the admins' alone", async () => {

@@ -14,6 +14,7 @@ import type { Roster, RosterInput } from "@grasp-os/shared/onboarding";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
+import { Input } from "@grasp-os/ui/components/input";
 import {
   Item,
   ItemActions,
@@ -72,6 +73,13 @@ import { XlsxError, xlsxMost, xlsxRows } from "./xlsx.ts";
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space[4] },
+  // The company's name, on one line: the field and its Save.
+  name: {
+    display: "grid",
+    gridTemplateColumns: "1fr auto",
+    gap: space[2],
+    paddingBlockEnd: space[4],
+  },
   // The ways in, kept mounted (the upload is still settling) but out of sight while the list comes in.
   gone: { display: "none" },
   // Microsoft and Google side by side where they fit, one above the other where not.
@@ -228,24 +236,25 @@ const useWords = (
 ): { title: string; body: string | null; spoken: string } => {
   const { t } = useLingui();
   // Just the ask, no line under it (Ruben: what matters is that they connect their account).
+  // Both sign-ins are always on the screen, so the title names neither.
   if (suites.length > 1) {
     return {
-      title: t`Connect your work account`,
-      body: null,
+      title: t`Import your staff`,
+      body: t`Connect your work account, or upload a staff list.`,
       spoken: t`Next, let’s bring in your company directory. Connect your work account so I can see who works where—that way I’ll know who to reach out to later.`,
     };
   }
   if (suites[0] !== undefined) {
     const signIn = suiteNames[suites[0]];
     return {
-      title: t`Connect your ${signIn} account`,
-      body: null,
+      title: t`Import your staff`,
+      body: t`Connect your work account, or upload a staff list.`,
       spoken: t`Next, let’s bring in your company directory. Connect your ${signIn} account so I can see who works where—that way I’ll know who to reach out to later.`,
     };
   }
   return {
-    title: t`Share your staff list`,
-    body: t`Share a staff list as a CSV or Excel file, a row per person. No list at hand? Skip this, and we’ll sort it out with you.`,
+    title: t`Upload your staff list`,
+    body: t`A CSV or Excel file, one row per person. No list? Skip this.`,
     spoken: t`Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together.`,
   };
 };
@@ -294,7 +303,7 @@ const StaffListDrop = ({
         accept={[".csv", ".tsv", ".txt", ".xlsx"]}
         description={
           known
-            ? t`Another list adds its people to the ones I have.`
+            ? t`Adds to the people I have.`
             : t`A CSV or Excel file, one row per person`
         }
         disabled={disabled}
@@ -612,6 +621,49 @@ const companyLeft = {
   later: msg`No staff list for now—that’s fine. We’ll add it together later.`,
 };
 
+/** The company's name, when it has none of its own yet: saved as the organization's name. */
+const CompanyName = ({ onSaved }: { onSaved: () => Promise<void> }) => {
+  const { t } = useLingui();
+  const { busy, failure, run } = useCoreAction();
+  const [name, setName] = useState("");
+  const save = async (): Promise<void> => {
+    const next = name.trim();
+    if (next === "") {
+      return;
+    }
+    const saved = await run(
+      async (session) => await session.organization.update({ name: next })
+    );
+    if (saved !== undefined) {
+      await onSaved();
+    }
+  };
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+      {...stylex.props(styles.name)}
+    >
+      <Input
+        aria-label={t`Your company’s name`}
+        onValueChange={setName}
+        placeholder={t`Your company’s name`}
+        value={name}
+      />
+      <Button
+        disabled={busy || name.trim() === ""}
+        type="submit"
+        variant="outline"
+      >
+        {t`Save`}
+      </Button>
+      {failure === undefined ? null : <TopError>{failure}</TopError>}
+    </form>
+  );
+};
+
 export const CompanyStep = (props: StepProps) => {
   const { t, i18n } = useLingui();
   const core = useCore();
@@ -754,6 +806,11 @@ export const CompanyStep = (props: StepProps) => {
       title={title}
     >
       {kept === null ? null : <ReadRow kept={kept} />}
+      {/* No name of its own yet (only the one core made it with): asked first, as the team's
+          message and Stephen use it (a simulated setup never named the company). */}
+      {props.data.company === null && kept === null ? (
+        <CompanyName onSaved={refresh} />
+      ) : null}
       <div {...stylex.props(kept === null ? styles.stack : styles.gone)}>
         {suites.length > 0 || accounts.length > 0 ? (
           <SignIns

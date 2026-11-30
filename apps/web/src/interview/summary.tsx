@@ -1,25 +1,25 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
 
 import { agreeToSummary, useLoop } from "./loop.ts";
 import { wordsOf } from "./spoken.tsx";
+import { leadsIn } from "./summary-words.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
 // sums the conversation up, and nothing else. As he begins it his orb
-// steps back and the summary takes the middle of the stage, large, in the
-// serif of what Grasp says, its words coming in as he says them. What he
+// steps back and the summary takes the middle of the stage, a sentence a
+// point (Ruben, 2026-11-28: easier to take in than one block), its words
+// coming in as he says them. A first sentence that only says a summary
+// follows ("Here's what I wrote down") stands over the points, quieter. What he
 // says around it (that he gathers his notes, and his question at the end)
 // stays out: those are his words to them, not the summary. Once he asked,
 // the answer stands right under it: yes, or something to change, which
 // they then say or type to him as anything else.
-
-/** A summary longer than this stands a size smaller, so it still reads at a glance. */
-const longChars = 260;
 
 /** A sentence that leads in before the summary itself is short; one this long is the summary. */
 const leadInChars = 45;
@@ -31,6 +31,32 @@ const sentenceStarts = (text: string): number[] => {
     starts.push(match.index + match[0].length);
   }
   return starts;
+};
+
+/**
+ * The summary as he says it, cut where it shows: a lead-in sentence that only says a summary
+ * follows, and a point for each sentence after it, each with where it starts in `text`.
+ */
+export const summaryPoints = (
+  text: string
+): {
+  lead: { start: number; end: number } | null;
+  points: { start: number; end: number }[];
+} => {
+  const starts = sentenceStarts(text);
+  const sentences = starts.map((start, at) => ({
+    start,
+    end: starts[at + 1] ?? text.length,
+  }));
+  const [first, ...rest] = sentences;
+  if (
+    first !== undefined &&
+    rest.length > 0 &&
+    leadsIn.test(text.slice(first.start, first.end))
+  ) {
+    return { lead: first, points: rest };
+  }
+  return { lead: null, points: sentences };
 };
 
 /**
@@ -56,15 +82,45 @@ export const summaryIn = (line: string): { from: number; to: number } => {
 };
 
 const styles = stylex.create({
+  // As tall as the window leaves under the header, at most: the bullets take what the title, his
+  // note and the answer leave, and scroll there, so the answer is always in view.
   summary: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["5"],
+    gap: { default: space["5"], "@media (max-height: 760px)": space["3"] },
     width: "100%",
-    maxWidth: "40rem",
+    maxWidth: "38rem",
+    // Checked at 1280x640, 1440x820 and on a phone (2026-11-29): less leaves the answer out of view.
+    maxHeight: "calc(100dvh - 17rem)",
+    minHeight: 0,
     textAlign: "center",
-    textWrap: "balance",
+  },
+  // The points: read down the left, as a list, under the centred title; a calm line height.
+  points: {
+    display: "grid",
+    alignContent: "start",
+    gap: space["3"],
+    width: "100%",
+    // What is left, and scrolls there.
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: "4rem",
+    overflowY: "auto",
+    margin: 0,
+    paddingInlineStart: space["6"],
+    textAlign: "start",
+    textWrap: "pretty",
+    listStyleType: "disc",
+  },
+  // More under the edge: the last lines fade out into it.
+  more: {
+    maskImage:
+      "linear-gradient(to bottom, black calc(100% - 3rem), transparent)",
+  },
+  point: {
+    paddingInlineStart: space["1"],
+    "::marker": { color: colors.mint },
   },
   word: {
     opacity: 1,
@@ -73,16 +129,31 @@ const styles = stylex.create({
       default: "opacity, filter",
       [media.reducedMotion]: "none",
     },
-    transitionDuration: "460ms",
+    transitionDuration: "200ms",
     transitionTimingFunction: duration.ease,
   },
-  unseen: { opacity: 0, filter: "blur(4px)" },
+  unseen: { opacity: 0, filter: "blur(2px)" },
+  // Under the summary, always in view: the summary scrolls in its own room above it (`points`),
+  // so the answer neither falls below the fold nor covers its last lines.
   answer: {
+    flexShrink: 0,
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "center",
     gap: space["3"],
-    paddingBlockStart: space["2"],
+    width: "100%",
+    paddingBlock: space["3"],
+    backgroundColor: colors.background,
+  },
+  update: {
+    flexShrink: 0,
+    width: "100%",
+    paddingInline: space["4"],
+    paddingBlock: space["3"],
+    borderInlineStartWidth: "2px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colors.mint,
+    textAlign: "start",
   },
 });
 
@@ -98,36 +169,87 @@ export const SpokenSummary = ({
   const { t } = useLingui();
   const loop = useLoop();
   const { summary } = loop;
+  // Whether more of the list lies under its edge: then its last line fades, so it reads as one
+  // that scrolls (2 to 4 bullets showed on a short laptop with no sign of more, 2026-11-29).
+  const list = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = (): void => {
+    const element = list.current;
+    setMore(
+      element !== null &&
+        element.scrollTop + element.clientHeight < element.scrollHeight - 4
+    );
+  };
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+    };
+  });
   if (summary === null) {
     return null;
   }
-  const { line, asked } = summary;
+  const { line, asked, update } = summary;
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
   // As far as he said it: while he says this line, its words come as he says them.
   const saying = loop.line === line && loop.doing === "speaking";
   const reached = saying ? loop.from - from : text.length;
+  const { lead, points } = summaryPoints(text);
+  const words = wordsOf(text);
+  /** The words of `text` from `start` to `end`, each seen once he has said it. */
+  const wordsIn = (start: number, end: number) =>
+    words
+      .filter((each) => each.start >= start && each.start < end)
+      .map(({ word, start: at }) => (
+        <span
+          key={at}
+          {...stylex.props(styles.word, at >= reached && styles.unseen)}
+        >
+          {word}
+        </span>
+      ));
   return (
     <section
       aria-labelledby="interview-summary"
+      // Kept clear of his dots as a whole: its list is hidden from a screen reader, which the
+      // field's own reading skips, and dots showed between its lines (2026-11-29).
+      data-field-keep=""
       {...stylex.props(styles.summary, fadeIn)}
     >
       <Text color="muted" size="sm">
         <span id="interview-summary">{t`Summary`}</span>
       </Text>
-      <Heading level={2} size={text.length > longChars ? "default" : "lg"}>
-        <span aria-hidden="true">
-          {wordsOf(text).map(({ word, start }) => (
-            <span
-              key={start}
-              {...stylex.props(styles.word, start >= reached && styles.unseen)}
-            >
-              {word}
-            </span>
-          ))}
-        </span>
-        <span {...stylex.props(visuallyHidden)}>{saying ? "" : text}</span>
-      </Heading>
+      {/* His answer to their change, first, where it is read before the summary it changes:
+          he didn't say the whole summary again, and below it, it went unseen. */}
+      {update === null ? null : (
+        <div aria-live="polite" {...stylex.props(styles.update, fadeIn)}>
+          <Text size="lg">{update}</Text>
+        </div>
+      )}
+      {lead === null ? null : (
+        <Text color="muted">
+          <span aria-hidden="true">{wordsIn(lead.start, lead.end)}</span>
+        </Text>
+      )}
+      {/* Anew for each saying: back at its top after a change, not where it was scrolled. */}
+      <ul
+        aria-hidden="true"
+        key={summary.round}
+        onScroll={measure}
+        ref={list}
+        {...stylex.props(styles.points, more && styles.more)}
+      >
+        {points.map(({ start, end }) => (
+          <li key={start} {...stylex.props(styles.point)}>
+            <Text as="span" size="lg">
+              {wordsIn(start, end)}
+            </Text>
+          </li>
+        ))}
+      </ul>
+      <span {...stylex.props(visuallyHidden)}>{saying ? "" : text}</span>
       {asked && !changing && !saying ? (
         <div {...stylex.props(styles.answer, fadeIn)}>
           <Button

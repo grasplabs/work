@@ -16,14 +16,19 @@
     "since": "2026-11-26"
   },
   {
+    "path": "src/components/data-table/data-table.tsx",
+    "reason": "A row with no actions shows no actions button: its menu would open empty (Settings › Interviews lists people whose link isn't out yet, with nothing to do on them).",
+    "since": "2026-11-29"
+  },
+  {
     "path": "src/components/file-upload.tsx",
-    "reason": "In the dropzone, Choose files is underlined words in its line, as a link in a sentence, not an outline button: the dropzone is already the place to act. Made taller by a minHeight on the upload, its icon and line stay together in its middle.",
-    "since": "2026-11-25"
+    "reason": "In the dropzone, Choose files is underlined words in its line, as a link in a sentence, not an outline button: the dropzone is already the place to act. Made taller by a minHeight on the upload, its icon and line stay together in its middle. The whole dropzone opens the picker on a press, and answers a hover with the deeper tint and edge, as anything pressable does. Its ground stays solid under those tints, laid over it.",
+    "since": "2026-11-28"
   },
   {
     "path": "src/components/item.tsx",
-    "reason": "A one-line description is cut at the row's edge: in Connect API key a long region ran out of its tile. And ItemGrid's columns, so many tiles a row from a small window up: seven places stand three, three and one.",
-    "since": "2026-11-24"
+    "reason": "A one-line description is cut at the row's edge: in Connect API key a long region ran out of its tile. And ItemGrid's columns, so many tiles a row from a small window up: seven places stand three, three and one. And a pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
+    "since": "2026-11-28"
   },
   {
     "path": "src/components/prompt-input-heard.tsx",

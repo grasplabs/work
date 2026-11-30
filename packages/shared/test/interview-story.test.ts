@@ -1,23 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { InterviewFact } from "../src/interview-links.ts";
-import {
-  interviewStoryRequestSchema,
-  readBackParts,
-  storyKey,
-  storyOf,
-} from "../src/interview-story.ts";
+import { readBackParts } from "../src/interview-story.ts";
 
-// The read-back's rules (src/interview-story.ts): pure logic, so tested on
-// its own. Ported with the rules from the prototype (grasplabs/prototype,
-// packages/grasp: src/lib/interview-story.test.ts, and the read-back in
+// The order what was written down is summed up in (src/interview-story.ts):
+// pure logic, so tested on its own. Ported with the rules from the
+// prototype (grasplabs/prototype, packages/grasp: the read-back in
 // src/lib/interview-turn.test.ts).
-
-const lines = [
-  { id: "f1", text: "You weigh the parcel." },
-  { id: "f2", text: "You write the weight on the label." },
-  { id: "f3", text: "You put the parcel on the belt." },
-];
 
 const fact = (
   id: string,
@@ -30,130 +19,6 @@ const ids = (prefix: string, count: number) =>
 
 const idsOf = (parts: ReturnType<typeof readBackParts>) =>
   parts.map((part) => part.facts.map(({ id }) => id));
-
-describe("a part of the read-back, told as a story", () => {
-  it("keeps the sentences with the lines each tells, in the order they are said", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel and write its weight on the label.",
-            ids: ["f1", "f2"],
-          },
-          { say: "Then it goes on the belt.", ids: ["f3"] },
-        ],
-      },
-      lines
-    );
-    expect(story).toStrictEqual([
-      {
-        say: "You weigh the parcel and write its weight on the label.",
-        ids: ["f1", "f2"],
-      },
-      { say: "Then it goes on the belt.", ids: ["f3"] },
-    ]);
-  });
-
-  it("says a line that no sentence tells as it stands, so nothing they agree to goes unsaid", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel and write its weight on the label.",
-            ids: ["f1", "f2"],
-          },
-        ],
-      },
-      lines
-    );
-    expect(story?.at(-1)).toStrictEqual({
-      say: "You put the parcel on the belt.",
-      ids: ["f3"],
-    });
-  });
-
-  it("leaves out a sentence that tells no line, and lights a line up only once", () => {
-    const story = storyOf(
-      {
-        sentences: [
-          { say: "Okay, let me sum up.", ids: [] },
-          { say: "You weigh the parcel.", ids: ["f1", "f9"] },
-          {
-            say: "You write the weight on the label and put it on the belt.",
-            ids: ["f1", "f2", "f3"],
-          },
-        ],
-      },
-      lines
-    );
-    expect(story).toStrictEqual([
-      { say: "You weigh the parcel.", ids: ["f1"] },
-      {
-        say: "You write the weight on the label and put it on the belt.",
-        ids: ["f2", "f3"],
-      },
-    ]);
-  });
-
-  it.each([
-    [
-      "longer than the lines",
-      {
-        sentences: [
-          {
-            say: "You weigh the parcel on the scale by the door, which is the grey one, and you take your time for it because it matters a lot to everyone.",
-            ids: ["f1", "f2", "f3"],
-          },
-        ],
-      },
-    ],
-    [
-      "a sentence that runs on",
-      { sentences: [{ say: "word ".repeat(80), ids: ["f1"] }] },
-    ],
-    ["no sentences", { sentences: [] }],
-    [
-      "only lines that aren't there",
-      { sentences: [{ say: "Something else.", ids: ["f9"] }] },
-    ],
-    ["not a story at all", "no"],
-  ])("is no story when it is %s", (_, told) => {
-    expect(storyOf(told, lines)).toBeNull();
-  });
-
-  it("is asked for with lines that are lines, and refused without any", () => {
-    const link = { secret: "s".repeat(43) };
-    const asked = (more: object) =>
-      interviewStoryRequestSchema.safeParse({ ...link, locale: "nl", ...more });
-    expect({
-      claire: asked({ interviewer: "claire", lines }).data?.interviewer,
-      stephen: asked({ lines }).data?.interviewer,
-      none: asked({ lines: [] }).success,
-      unnamed: asked({ lines: [...lines, { id: "", text: "x" }] }).success,
-      twice: asked({ lines: [...lines, lines[0]] }).success,
-      more: asked({ lines, name: "Anna" }).success,
-    }).toStrictEqual({
-      claire: "claire",
-      stephen: "stephen",
-      none: false,
-      unnamed: false,
-      twice: false,
-      more: false,
-    });
-  });
-
-  it("is of exactly the lines it was told from: a changed line is another story", () => {
-    const [first, ...rest] = lines;
-    expect({
-      same: storyKey(lines) === storyKey(lines.map((line) => ({ ...line }))),
-      changed:
-        storyKey(lines) ===
-        storyKey([{ id: "f1", text: "You weigh the box." }, ...rest]),
-      fewer: storyKey(lines) === storyKey(rest),
-      first: first?.id,
-    }).toStrictEqual({ same: true, changed: false, fewer: false, first: "f1" });
-  });
-});
 
 describe("the read-back", () => {
   it("is one summary, in the order of the interview: their week, the steps, what goes differently, the numbers, then AI", () => {

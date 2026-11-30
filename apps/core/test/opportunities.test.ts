@@ -325,6 +325,32 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("size a routine people counted only for themselves by the middle of their counts times how many do it, with the range of a quiet and a busy week", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    await agree(ids.sam, [fact("s1", "step", "Answers the phone.")]);
+    // Each of the five gave their own count, never the team's: 30 to 34 quiet, 50 to 54 busy.
+    await answering(
+      [fiveToldReply(ids)],
+      async () => await onboardingStore(env).drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const doers = await onboardingStore(env).doersOfWorkflows();
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    const doing = doers[tickets?.routine ?? ""] ?? 0;
+    expect({
+      doing: doing > 1,
+      casesPerWeek: tickets?.casesPerWeek,
+      casesRange: tickets?.casesRange,
+    }).toStrictEqual({
+      doing: true,
+      casesPerWeek: 42 * doing,
+      casesRange: { low: 32 * doing, high: 52 * doing },
+    });
+  });
+
   it("list a routine at once with no form proposed yet, two lists at once asking nothing", async () => {
     const { ids } = await drawnTeam();
     const [one, other] = await Promise.all([

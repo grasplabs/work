@@ -33,6 +33,7 @@ import { smoothly } from "../onboarding/smoothly.ts";
 import { Actions, Page, Quiet, Words } from "./calm.tsx";
 import { budgetMinutes } from "./countdown.tsx";
 import { DitherOver } from "./frame.tsx";
+import { usePromise } from "./words.ts";
 
 // The start of the interview as someone meets it on their link: one
 // screen, one decision, agree and start. The title on two lines, one short
@@ -112,9 +113,14 @@ const styles = stylex.create({
     textWrap: "pretty",
   },
   // The language screen: higher, so its five cards fit a laptop's window whole, as in the setup.
+  // The language screen: the title and its cards together on the page's middle, at every height
+  // (Ruben: "centered in the middle, always").
   columnCards: {
+    justifyContent: "center",
     gap: space["6"],
-    paddingBlockStart: { default: "3vh", [media.sm]: "4vh", [media.lg]: "6vh" },
+    paddingBlockStart: 0,
+    // As much again below as the header takes above, so the block stands on the window's middle.
+    paddingBlockEnd: { default: space["8"], [media.sm]: space["10"] },
   },
   // The setup's language cards, as wide as its column (onboarding/calm-frame.tsx).
   cards: { width: "100%", maxWidth: "40rem" },
@@ -265,11 +271,9 @@ const Answers = ({
  * welcome in it; the header keeps the picker for later.
  */
 export const PickLanguage = ({
-  name,
   onPicked,
   onChosen,
 }: {
-  name: string;
   /** Called before the language changes, which can remount the page. */
   onPicked: () => void;
   /** Called once the language is in place, when the page is still the same one. */
@@ -277,13 +281,8 @@ export const PickLanguage = ({
 }) => {
   const { t } = useLingui();
   const title = useTitleSize();
-  const lines = (
-    name === ""
-      ? t`Hi, which language
-would you like to talk in?`
-      : t`Hi ${name}, which language
-would you like to talk in?`
-  ).split("\n");
+  // Only what to do, as in the setup (Ruben: "pick your language, nothing more").
+  const lines = [t`Pick your language`];
   return (
     <div {...stylex.props(styles.page)}>
       <div {...stylex.props(styles.column, styles.columnCards)}>
@@ -346,7 +345,9 @@ export const Consent = ({
   // One sentence for translators; it stands on two lines where the window has room for both.
   const lines = t`Hi ${name}, got a few minutes
 to talk about your work?`.split("\n");
+  const promise = usePromise();
   const promises = [
+    promise,
     t`Your voice isn’t saved, only your words.`,
     t`Nothing is shared until you review and approve it.`,
     t`You can change or delete everything up to 7 days afterwards.`,
@@ -382,6 +383,11 @@ to talk about your work?`.split("\n");
               </Answers>
               .
             </Trans>
+          </Text>
+          {/* Who reads it, said here: the first thing unsure people asked, and two left over it
+              (a simulated run, 2026-11-28). As the notice says (`participationNotice`). */}
+          <Text color="muted">
+            {t`${company} sees how your team works, never who said what. What you think is only counted anonymously.`}
           </Text>
         </div>
         <div {...stylex.props(styles.agreeRoom)}>
@@ -547,10 +553,13 @@ export const Paused = ({
   minutesLeft,
   closes,
   onCarryOn,
+  onDone,
 }: {
   minutesLeft: number;
   closes: string;
   onCarryOn: () => void;
+  /** Something was written down: they can also say they are done, and it ends as agreed. */
+  onDone?: () => void;
 }) => {
   const { t } = useLingui();
   return (
@@ -567,6 +576,11 @@ export const Paused = ({
         <Button onClick={onCarryOn} size="lg">
           {t`Continue`}
         </Button>
+        {onDone === undefined ? null : (
+          <Button onClick={onDone} size="lg" variant="outline">
+            {t`I’m done`}
+          </Button>
+        )}
       </Actions>
     </Page>
   );

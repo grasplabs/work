@@ -17,18 +17,18 @@ export const labMarks: Record<
   Record<InterviewLocale, string>
 > = {
   own: {
-    en: "7f1d7d0430c88c9673900ce8b272ee267f1762c4d2c0f85601777721be525486",
-    nl: "a40a1589a3801560139382f64607d097180262deb8bd793253ceb7804b53ab7b",
-    de: "5e42a604d0755cd34668776763d7a7507bafc2ab1e75332e16e7db0a73910ac0",
-    fr: "ef02280b849fce1c95099f89967436e0e27c7eb0ae643a0f0ade6078d4cbc7b8",
-    es: "739a4b5662710a2ac1b0328b739cb234e6b1e81d6c3c6c3245884d8088147b59",
+    en: "6e14547cfb19ae58d81e748a41fd5c6a03dd6cb913cf35053926cc7ea03788bf",
+    nl: "6c4a5fe272b987536227b9f50e6208a3eb33e93b7dfd2f187d74334e5acd9122",
+    de: "b9df33aaef29c91c0cfa30b37dc51976c0abd2e8361ff987674e8d9aa0aafbd1",
+    fr: "c5a77075643045ec9521bea2fe8db72490fee1503eb07d2d741656c3caa2d394",
+    es: "f4bbb7f79f5058374fb84b9d5c166e517ca415c6678db29f6dc5aea7a8e07296",
   },
   lead: {
-    en: "a7b3fc29df6aa73dd2ad8c915368da1bce3cfd4fdcd6160964b54a5602a802f2",
-    nl: "94f105be5d83558ef3981baf633fcae2e484a8348256423e1e99377ca675428c",
-    de: "50ccf3d6a616db8bde5b3c3ceba045a709e77636802d87cec4e3219e4bc82b5b",
-    fr: "51b722722cc6e9a222b497b4966fcc8c15398212f5d938c9d923b1ce3402df48",
-    es: "1c4c8c4054dd290cca468674aecb34e3c44bfbc00fcda6caae4fa8f186355013",
+    en: "9f65000ed2f4bce3a64a41db5a35f31d11b0afc8f8d9ebc81f6c55ab65e4243a",
+    nl: "9aaddf6773f32f726ead4489e9cc3eae58b79f493fdac316d08b700a68e71cdc",
+    de: "d23331fb8b7af756db91d8f68983945c97a7e77d3bc2bdd298295beac3a11165",
+    fr: "4279c30fea0426329d0d408bf09ae3f54de835d9e4c687cc97884748053eca3e",
+    es: "972c3f3e6554f75734383f6b5b627679aa324f2173439238692fbbb566061c17",
   },
 };
 
@@ -36,7 +36,7 @@ export const labMarks: Record<
 // every mark, in the order they stand here, one to a line. A test holds it
 // to the marks, so no text changes under a version's name: whoever changes
 // a mark changes this.
-export const marksDigest = "97d081995c13";
+export const marksDigest = "64597cae447b";
 
 // Which Stephen this is, as one name for all of the marks above: an
 // interview that keeps it says which texts held it, in whatever language

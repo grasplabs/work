@@ -4,11 +4,22 @@ import {
   minTalkedShown,
   minTeamShown,
 } from "@grasp-os/shared/onboarding";
-import type { OnboardingView } from "@grasp-os/shared/onboarding";
+import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type {
   Campaign,
   CampaignTeam,
 } from "@grasp-os/shared/onboarding-campaign";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
@@ -23,6 +34,7 @@ import {
 } from "@grasp-os/ui/components/table";
 import type { TableSortDirection } from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
+import { toast } from "@grasp-os/ui/components/toast";
 import {
   Tooltip,
   TooltipContent,
@@ -62,6 +74,8 @@ interface TeamRow {
   /** Its leads' names, as the staff list has them; none for an erased lead. */
   leads: string[];
   waiting: number | null;
+  /** Someone in it whose link isn't out yet. */
+  waitingLinks: boolean;
   remindedToday: boolean;
   /** Why it can't be reminded now; undefined where it can. */
   refused: string | undefined;
@@ -225,8 +239,100 @@ const TeamTick = ({
   );
 };
 
-/** A team's lead by name, and that they haven't talked yet where they haven't. */
-const LeadCell = ({ row }: { row: TeamRow }) => {
+/** Sends a team's links now: how many went, or why none could, as the admin is told it. */
+const openTeamQuietly = async (
+  core: ReturnType<typeof useCore>,
+  team: string
+): Promise<number | string> => {
+  try {
+    return await core.withSession(
+      async (session) => await session.onboarding.openTeamLinks(team)
+    );
+  } catch (error) {
+    return failureText(error);
+  }
+};
+
+/**
+ * Sends a team's links now, without waiting for its lead (`onboarding.openTeamLinks`): its people
+ * otherwise wait until the lead has talked and the team's work is mapped, or a few working days.
+ */
+const OpenTeam = ({
+  team,
+  name,
+  onChanged,
+}: {
+  team: string;
+  /** The team's name, as the table shows it. */
+  name: string;
+  onChanged: () => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const [busy, setBusy] = useState(false);
+  // Sent from this page: the row says so, as the campaign's numbers don't until tomorrow.
+  const [sent, setSent] = useState(false);
+  if (sent) {
+    return <Text as="span" color="muted" size="xs">{t`Links sent`}</Text>;
+  }
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button disabled={busy} size="xs" variant="outline">
+          {t`Send their links now`}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t`Send ${name}’s links now?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t`Everyone in the team gets their link now, without waiting for their lead. Stephen then asks each of them what work they do. This can’t be undone.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              setBusy(true);
+              void (async () => {
+                const went = await openTeamQuietly(core, team);
+                if (typeof went === "string") {
+                  toast.error(went);
+                } else {
+                  setSent(true);
+                  toast.success(
+                    went === 0
+                      ? t`Nobody in this team was still waiting.`
+                      : plural(went, {
+                          one: "# link sent.",
+                          other: "# links sent.",
+                        })
+                  );
+                  await onChanged();
+                }
+                setBusy(false);
+              })();
+            }}
+          >
+            {t`Send links`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};
+
+/**
+ * A team's lead by name, and that they haven't talked yet where they haven't: its people's links
+ * wait for the lead, so the admin can send them now.
+ */
+const LeadCell = ({
+  row,
+  onChanged,
+}: {
+  row: TeamRow;
+  onChanged: () => Promise<void>;
+}) => {
   const { t } = useLingui();
   const { team, leads } = row;
   if (!team.led) {
@@ -236,9 +342,14 @@ const LeadCell = ({ row }: { row: TeamRow }) => {
     <span {...stylex.props(styles.lead)}>
       {leads.length === 0 ? null : <span>{formatList(leads)}</span>}
       {team.leadTalked ? null : (
-        <Text as="span" color="muted" size="xs">
-          {t`Hasn’t talked yet`}
-        </Text>
+        <>
+          <Text as="span" color="muted" size="xs">
+            {t`Hasn’t talked yet`}
+          </Text>
+          {row.waitingLinks ? (
+            <OpenTeam name={row.name} onChanged={onChanged} team={team.id} />
+          ) : null}
+        </>
       )}
     </span>
   );
@@ -336,10 +447,13 @@ const OutcomeLines = ({ outcome }: { outcome: Outcome }) => {
 export const InterviewTeams = ({
   campaign,
   view,
+  links,
   onChanged,
 }: {
   campaign: Campaign;
   view: OnboardingView;
+  /** Everyone's link, to tell which teams still have someone waiting for theirs. */
+  links: readonly LinkToSend[];
   onChanged: () => Promise<void>;
 }) => {
   const { t, i18n } = useLingui();
@@ -366,7 +480,8 @@ export const InterviewTeams = ({
     if (!runs) {
       refused = t`A reminder goes only on the days the interviews run.`;
     } else if (team.asked === null) {
-      refused = t`Fewer than ${leastAsked} people were asked in this team, so no reminder goes to it.`;
+      // Counted as of the start of today: a team asked today shows no numbers yet.
+      refused = t`Fewer than ${leastAsked} people in this team are counted so far, so no reminder goes to it yet.`;
     } else if (everyoneTalked(team)) {
       refused = t`Everyone in this team has talked.`;
     } else if (remindedToday) {
@@ -376,6 +491,13 @@ export const InterviewTeams = ({
       team,
       name: say(i18n, rowName(team, grouped)),
       leads: leadNames(view, team.id),
+      // Someone in it whose link isn't out yet: only then can the admin send the team's links.
+      // Not while the interviews are paused or Grasp's agreements aren't in: no link goes out then
+      // (said over the page, `Notices`).
+      waitingLinks:
+        view.agreed &&
+        !view.paused &&
+        links.some((link) => link.team === team.name && link.path === null),
       waiting: stillToTalk(team),
       remindedToday,
       refused,
@@ -495,7 +617,7 @@ export const InterviewTeams = ({
                 </TableCell>
                 <TableCell rowHeader>{row.name}</TableCell>
                 <TableCell>
-                  <LeadCell row={row} />
+                  <LeadCell onChanged={onChanged} row={row} />
                 </TableCell>
                 <NumberCells row={row} />
                 <TableCell>

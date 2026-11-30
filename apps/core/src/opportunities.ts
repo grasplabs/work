@@ -44,7 +44,10 @@ import { teamsWithMembers } from "./organization-teams.ts";
 // list is built for its reader when asked, from what is kept, at once.
 //
 // - Size: cases a week (the whole team's count; a month's in weeks) times
-//   how long one takes (the middle of the quickest and the longest).
+//   how long one takes (the middle of the quickest and the longest). Where
+//   nobody gave the team's count, the middle of three or more people's own
+//   counts times how many do the work by the team's map, with the range of a
+//   quiet and a busy week (Grasp's owner, 2026-11-29).
 // - Fit: the systems its steps name; one not connected for the company is
 //   a setup step, never a lower rank.
 // - Risk: a step that touches money, legal matters or customers keeps a
@@ -95,14 +98,35 @@ const middleOf = (low: number, high: number): number => (low + high) / 2;
 /** One decimal: what a figure is shown with. */
 const roundedOf = (value: number): number => Math.round(value * 10) / 10;
 
-/** How many come in a week, as the whole team counts them: none when nobody gave the team's count. */
-const casesPerWeekOf = ({ volumes }: WorkflowVersionRecord): number | null => {
+/**
+ * How many come in a week for the whole team: its own count; or, without one, the middle of
+ * people's own counts times how many do it (`doers`), with the quiet-to-busy range. None when
+ * neither is there.
+ */
+const casesPerWeekOf = (
+  { volumes }: WorkflowVersionRecord,
+  doers: number | null
+): { cases: number; range: { low: number; high: number } | null } | null => {
+  const weekly = (value: number, per: "week" | "month") =>
+    per === "week" ? value : value / weeksPerMonth;
   const team = volumes.find(({ of }) => of === "team");
-  if (team === undefined) {
+  if (team !== undefined) {
+    return {
+      cases: weekly(middleOf(team.low, team.high), team.per),
+      range: null,
+    };
+  }
+  const mine = volumes.find(({ of }) => of === "me");
+  if (mine === undefined || doers === null) {
     return null;
   }
-  const cases = middleOf(team.low, team.high);
-  return team.per === "week" ? cases : cases / weeksPerMonth;
+  return {
+    cases: weekly(middleOf(mine.low, mine.high) * doers, mine.per),
+    range: {
+      low: roundedOf(weekly(mine.low * doers, mine.per)),
+      high: roundedOf(weekly(mine.high * doers, mine.per)),
+    },
+  };
 };
 
 /** How many minutes one whole one takes: none when nobody said. */
@@ -113,6 +137,16 @@ const minutesOf = ({ takes }: WorkflowVersionRecord): number | null => {
   const middle = middleOf(takes.quickest, takes.longest);
   return takes.unit === "hours" ? middle * minutesPerHour : middle;
 };
+
+/**
+ * A drawing with nothing to go on yet: fewer than three steps and no number of how often or how
+ * long. Not an opportunity until someone told more ("booking shipments" stood as an empty card
+ * from one interview, 2026-11-29).
+ */
+const isShell = ({ drawing }: StandingDrawing): boolean =>
+  drawing.steps.length < 3 &&
+  drawing.volumes.length === 0 &&
+  drawing.takes === null;
 
 /** A text's own characters, escaped for a pattern. */
 const escaped = (text: string): string =>
@@ -528,9 +562,14 @@ const opportunityOf = (
   drawing: StandingDrawing,
   proposal: Proposal | null,
   appNames: ReadonlyMap<string, string>,
-  connected: readonly string[]
+  connected: readonly string[],
+  doers: Readonly<Record<string, number>>
 ): Omit<Opportunity, "dismissed"> => {
-  const cases = casesPerWeekOf(drawing.drawing);
+  const sized = casesPerWeekOf(
+    drawing.drawing,
+    doers[drawing.workflow] ?? null
+  );
+  const cases = sized?.cases ?? null;
   const minutes = minutesOf(drawing.drawing);
   return {
     routine: drawing.workflow,
@@ -540,6 +579,7 @@ const opportunityOf = (
     team: drawing.team,
     steps: drawing.drawing.steps.map(({ text }) => text),
     casesPerWeek: cases === null ? null : roundedOf(cases),
+    casesRange: sized?.range ?? null,
     hoursPerWeek:
       cases === null || minutes === null
         ? null
@@ -625,7 +665,10 @@ export const listOpportunities = async (
   // An admin looking makes every proposal given up owed again: the
   // onboarding's alarm asks it once more, as before, never this request.
   await store.proposalsWanted();
-  const drawings = await store.standingDrawings();
+  const [drawings, doers] = await Promise.all([
+    store.standingDrawings(),
+    store.doersOfWorkflows(),
+  ]);
   const kept = await keptOf(env);
   const listed = await listApps(env, admin);
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
@@ -691,7 +734,7 @@ export const listOpportunities = async (
       ),
     });
   }
-  for (const drawing of drawings) {
+  for (const drawing of drawings.filter((each) => !isShell(each))) {
     const key = keyOf(drawing.workflow, drawing.source);
     // Only what is kept: the proposal is asked apart (`proposerOf`), never
     // here. One pointing at an App removed since proposes nothing any
@@ -706,7 +749,7 @@ export const listOpportunities = async (
     const pair = pairs.get(drawing);
     if (pair === undefined) {
       opportunities.push({
-        ...opportunityOf(drawing, proposal, appNames, connected),
+        ...opportunityOf(drawing, proposal, appNames, connected, doers),
         dismissed: kept.dismissed.has(key),
       });
       continue;
@@ -718,7 +761,7 @@ export const listOpportunities = async (
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
-      ...opportunityOf(drawing, proposal, appNames, connected),
+      ...opportunityOf(drawing, proposal, appNames, connected, doers),
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

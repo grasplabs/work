@@ -53,7 +53,7 @@ test("the admin drops three documents and goes on to the HR platform", async ({
   await page.goto("/setup?step=documents");
   await expect(
     page.getByRole("heading", {
-      name: "Share documents that explain how you work",
+      name: "Upload documents about how you work",
     })
   ).toBeVisible();
 

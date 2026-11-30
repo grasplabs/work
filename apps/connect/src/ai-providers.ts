@@ -103,9 +103,10 @@ import { resealBatchSize, vaultFor } from "./vault.ts";
 //   none; when either end closes, so does the other, and both close at the
 //   grant's deadline.
 // - An agent's conversation token (`agentTokens`, ElevenLabs's agents for
-//   Grasp's interviews): a GET its grant names, at that one path with the
+//   Grasp's interviews), or a typed conversation's signed address
+//   (`agentSignedUrls`): a GET its grant names, at that one path with the
 //   agent's ID as its one query, and only on Grasp's own key. The browser
-//   joins the conversation with the token alone.
+//   joins the conversation with the token or address alone.
 // - A relay that sends the keys somewhere else (`AI_PROVIDER_ORIGIN`, where
 //   an on-prem deployment's fixed-provider requests go instead of the
 //   provider's own host): taken only on-prem, only at a private host the
@@ -564,7 +565,7 @@ const isAgentTokenEndpoint = (
   claims: Pick<ModelGrantClaims, "provider" | "credential">,
   method: string
 ): boolean => {
-  const { agentTokens } = aiProviders[claims.provider];
+  const { agentTokens, agentSignedUrls } = aiProviders[claims.provider];
   if (
     agentTokens === undefined ||
     claims.credential !== "platform" ||
@@ -572,9 +573,11 @@ const isAgentTokenEndpoint = (
   ) {
     return false;
   }
-  // Its conversation token, or how the agent is set up (its voice): one path each, nothing more.
+  // Its conversation token or, for a typed one, signed address, or how the agent is set up (its
+  // voice): one path each, nothing more.
   return (
-    (url.pathname === agentTokens && agentTokenQuery.test(url.search)) ||
+    ((url.pathname === agentTokens || url.pathname === agentSignedUrls) &&
+      agentTokenQuery.test(url.search)) ||
     (agentConfigPath.test(url.pathname) && url.search === "")
   );
 };

@@ -445,6 +445,8 @@ describe("the admin snapshot", () => {
           // Of the three kept in, one shared as how the team works: no word of any.
           shared: 1,
           rating: 4,
+          // They wrote nothing with their rating: none.
+          feedback: null,
           typed: true,
           interviewer: null,
           // No turn of Stephen's ran in it yet.

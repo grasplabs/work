@@ -121,6 +121,7 @@ export const Composer = ({
   placeholder,
   talking,
   micTrouble,
+  fellBack = false,
   doing,
   line,
   said,
@@ -135,6 +136,8 @@ export const Composer = ({
   talking: boolean;
   /** Why there is no microphone while they type, if there isn't: the top bar says so. */
   micTrouble: MicProblem | null;
+  /** Their voice conversation couldn't be had, so it went on typed by itself (loop.ts `fellBack`). */
+  fellBack?: boolean;
   doing: LoopState["doing"];
   /** Which of his lines is on screen. */
   line: number;
@@ -215,6 +218,11 @@ export const Composer = ({
               : t`The microphone is not available here. Type your answer.`}
           </TopError>
         )}
+        {micTrouble === null && fellBack ? (
+          <TopError>
+            {t`Talking isn’t working right now, so we switched to typing. Press Talk to try again.`}
+          </TopError>
+        ) : null}
         {spoken ? (
           <Spoken
             doing={doing}

@@ -29,7 +29,7 @@ const HOVER = "@media (hover: hover)";
 const styles = stylex.create({
   list: {
     display: "grid",
-    gap: space[3],
+    gap: space[2],
     margin: 0,
     padding: 0,
     listStyle: "none",
@@ -40,23 +40,32 @@ const styles = stylex.create({
     alignItems: "center",
     boxSizing: "border-box",
     width: "100%",
-    minHeight: "6rem",
+    // Smaller than the first cut (Ruben: "a bit too big"): five fit with room to spare.
+    minHeight: "3.5rem",
     margin: 0,
-    paddingInline: space[6],
+    paddingInline: space[5],
     borderWidth: 0,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     overflow: "hidden",
     cursor: "pointer",
     textAlign: "start",
-    backgroundColor: {
-      default: colors.card,
-      ":hover": { default: null, [HOVER]: colors.controlHover },
-      ":active": colors.controlActive,
+    // Solid under a pointer too: the hover tint (see-through in the dark) lies over the card's
+    // own fill, so Stephen's field never shows through it.
+    backgroundColor: colors.card,
+    backgroundImage: {
+      default: "none",
+      ":hover": {
+        default: null,
+        [HOVER]: `linear-gradient(${colors.controlHover}, ${colors.controlHover})`,
+      },
+      ":active": `linear-gradient(${colors.controlActive}, ${colors.controlActive})`,
     },
     boxShadow: size.borderStrong,
   },
-  current: { backgroundColor: colors.accentActive },
+  current: {
+    backgroundImage: `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
+  },
   name: {
     position: "relative",
     display: "flex",
@@ -117,7 +126,7 @@ export const LanguageCards = ({
               {chosen === code ? (
                 <Icon icon={CheckIcon} label={t`Chosen`} />
               ) : null}
-              <Text as="span" color="default" size="lg">
+              <Text as="span" color="default">
                 <span lang={code}>{name}</span>
               </Text>
             </span>

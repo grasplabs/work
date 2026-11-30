@@ -77,14 +77,16 @@ const Welcome = ({ data, onward }: StepProps) => {
   useLeaving(talkingIn);
   return (
     <CalmStep
-      body={t`I’ll guide you through setting up Grasp, step by step. Which language do you speak?`}
+      body={null}
       centred
       spoken={
         admin === ""
           ? t`Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?`
           : t`Hi ${admin}, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?`
       }
-      title={admin === "" ? t`Hi, I’m Stephen` : t`Hi ${admin}, I’m Stephen`}
+      // The screen says only what to do; Stephen does the greeting (Ruben:
+      // "pick your language, nothing more").
+      title={t`Pick your language`}
     >
       <div {...stylex.props(styles.stack)}>
         <LanguageCards
@@ -151,8 +153,8 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
     }
     onReady();
   };
-  const why = t`Everything Grasp does runs on AI—from reading documents to running interviews.`;
-  let body = `${why} ${t`Paste an API key from your provider to connect. You pay them directly.`}`;
+  // On screen only what to do; Stephen says why (Ruben: no fluff with the sound off).
+  let body = t`Paste an API key from your provider. You pay them directly.`;
   // What Stephen tells about it, as a tutor would: why it's asked, then the
   // choice as it stands on the screen, neither way pressed on them (Ruben:
   // "je moet mensen wel gewoon de keuze altijd geven").
@@ -160,14 +162,14 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
   const because = t`Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI.`;
   let spoken = `${because} ${t`Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works.`}`;
   if (graspOffered) {
-    body = `${why} ${t`Use our built-in setup, or connect your own API key.`}`;
+    body = t`Use our built-in system, or your own API key.`;
     spoken = `${because} ${t`The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead.`}`;
   } else if (ready && ai !== null) {
-    body = `${why} ${t`Your API key is connected and ready.`}`;
+    body = t`Your API key is connected.`;
     spoken = `${because} ${t`Your own key is connected and works. You can keep it, or change it here.`}`;
   } else if (ai === null) {
     // Core couldn't say: no providers are shown, so nothing is asked of them here.
-    body = `${why} ${t`You can also set this up later in Settings.`}`;
+    body = t`You can also set this up later in Settings.`;
     spoken = `${because} ${t`Don’t let it hold you up, you can set it up later in Settings.`}`;
   }
   const canContinue = ready || way === "own" || graspOffered;
@@ -190,7 +192,7 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
         ) : null
       }
       spoken={spoken}
-      title={t`Choose your AI`}
+      title={t`Choose the AI Grasp runs on`}
     >
       <AiChoice
         ai={ai}
@@ -199,6 +201,9 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
         onWay={(next) => {
           if (next === "own" && way !== "own") {
             answer(ownKey);
+          } else if (next !== "own") {
+            // Clicked back before he answered: nothing to answer.
+            answer(null);
           }
           setWay(next);
         }}

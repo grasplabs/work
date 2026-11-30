@@ -70,25 +70,24 @@ export const interviewVoiceRequestSchema = z.discriminatedUnion("action", [
     action: z.literal("open"),
     event: z.enum(["start", "resume", "add", "language"]),
     ...standing,
+    /**
+     * Without sound: they type. Held over a WebSocket, which ElevenLabs's
+     * text-only conversations need, so core answers a signed address to
+     * join it with (`signedUrl`), not a token.
+     */
+    textOnly: z.boolean().default(false),
   }),
   /**
    * Write down what was said since `noted` of their answers: once one more
    * of theirs was heard. One at a time: the page sends the next once this
    * one answered, with the `noted` it answered, or the same answers are
    * written down twice.
-   *
-   * With `reading`, what they put right in the read-back: `said` is their
-   * answer to the lines read back, `noted` 0, and `before` the
-   * conversation it came after.
    */
   z.strictObject({
     action: z.literal("answer"),
     ...standing,
-    /**
-     * The conversation's pass. None with `reading`: the read-back is no
-     * conversation, and the link and its account are checked as always.
-     */
-    pass: voicePassSchema.optional(),
+    /** The conversation's pass: only an answer of a conversation core opened is written down. */
+    pass: voicePassSchema,
     /**
      * How many of their answers in this conversation were written down
      * already: 0 for each one opened, a resume's too, whatever came before.
@@ -103,23 +102,10 @@ export const interviewVoiceRequestSchema = z.discriminatedUnion("action", [
     said: z
       .array(interviewLineSchema.pick({ from: true, text: true, typed: true }))
       .max(interviewLimits.lines),
-    /** In the read-back: the lines read back, by id, which `said` answers. */
-    reading: z.array(interviewFactSchema.shape.id).max(60).optional(),
-    /**
-     * With `reading`: they changed this line on their screen themselves,
-     * to these words. Core answers exactly that change, whatever the
-     * notes' model makes of it: its text is theirs, word for word.
-     */
-    edit: z
-      .strictObject({
-        id: interviewFactSchema.shape.id,
-        text: z.string().trim().min(1).max(interviewLimits.fact),
-      })
-      .optional(),
   }),
   /**
    * The page left the conversation, which it ended at ElevenLabs itself:
-   * the interview is at the read-back, or they withdrew. Taken on the pass
+   * it is over, paused, or they withdrew. Taken on the pass
    * alone, whatever the link's state.
    */
   z.strictObject({
@@ -137,9 +123,20 @@ export type InterviewVoiceRequest = z.output<
  * through ElevenLabs's own client SDK: a token core asked for with
  * Grasp's key, never the key, and who it talks with.
  */
-export interface VoiceSessionJoin {
-  /** What the page starts the conversation with: it holds a few minutes. */
-  conversationToken: string;
+export type VoiceSessionJoin = VoiceJoining &
+  (
+    | {
+        /** What the page starts a spoken conversation with, over WebRTC: it holds a few minutes. */
+        conversationToken: string;
+      }
+    | {
+        /** What the page starts a typed one with (`textOnly`), over a WebSocket: it holds a few minutes. */
+        signedUrl: string;
+      }
+  );
+
+/** What every conversation is joined with, spoken or typed. */
+export interface VoiceJoining {
   /**
    * Where ElevenLabs holds the conversation, as its SDK names it: where
    * core asked the token, which is joined only there. Its EU data

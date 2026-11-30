@@ -302,7 +302,7 @@ describe("a team's map", { timeout: 60_000 }, () => {
     });
   });
 
-  it("is tried again after a minute, five and thirty, then given up and logged, opening the team", async () => {
+  it("is tried again after a minute, five and thirty, then opens the team and keeps trying every six hours, and draws it once it can", async () => {
     const store = onboardingStore(env);
     const ids = await team(isoDay(Date.now() - dayMs));
     await store.releaseDue();
@@ -310,6 +310,7 @@ describe("a team's map", { timeout: 60_000 }, () => {
     await agree(lea, 0, [agreed("f1", "Max and Mia handle new tickets.")]);
     const now = Date.now();
     const minute = 60_000;
+    const hour = 60 * minute;
     const { requests, result } = await answering(
       [refused, refused, refused, refused],
       async () => [
@@ -319,6 +320,8 @@ describe("a team's map", { timeout: 60_000 }, () => {
         await store.drawNext(now + minute + 1),
         await store.drawNext(now + 7 * minute),
         await store.drawNext(now + 38 * minute),
+        // Opened, and not tried again until six hours on.
+        await store.drawNext(now + 2 * hour),
       ]
     );
     const opened = await store.releaseDue();
@@ -338,12 +341,27 @@ describe("a team's map", { timeout: 60_000 }, () => {
         `team:${ids.team}`,
         `team:${ids.team}`,
         `team:${ids.team}`,
+        null,
       ],
       calls: 4,
       opened: [ids.max, ids.mia],
-      log: ["map.gave_up", "map.failed", "map.failed", "map.failed"],
-      due: false,
+      log: [
+        "map.failed",
+        "map.links_opened",
+        "map.failed",
+        "map.failed",
+        "map.failed",
+      ],
+      // Still to draw: it is tried again later.
+      due: true,
     });
+    // Six hours on it can be drawn: the team has its map after all.
+    const later = await answering([mapReply(ids)], async () => {
+      const drew = await store.drawNext(now + 38 * minute + 6 * hour + 1);
+      const still = await store.drawsDue();
+      return [drew, still.includes(ids.lea)];
+    });
+    expect(later.result).toStrictEqual([`team:${ids.team}`, false]);
   });
 
   it("opens a team whose lead never talks on the fourth working day", async () => {
@@ -360,13 +378,41 @@ describe("a team's map", { timeout: 60_000 }, () => {
       thursday: [ids.max, ids.mia],
     });
   });
+
+  it("sends a team's links when the admin asks, without waiting for its lead, and refuses a team that isn't there", async () => {
+    const store = onboardingStore(env);
+    const ids = await team("2030-01-07");
+    const admin = { type: "person", userId: "admin" } as const;
+    const monday = await store.releaseDue("2030-01-07T12:00:00.000Z");
+    const opened = await store.openTeamLinks(
+      ids.team,
+      admin,
+      "2030-01-08T09:00:00.000Z"
+    );
+    const again = await store.openTeamLinks(
+      ids.team,
+      admin,
+      "2030-01-08T09:05:00.000Z"
+    );
+    const nobody = await store.openTeamLinks(
+      "no-such-team",
+      admin,
+      "2030-01-08T09:05:00.000Z"
+    );
+    expect({ monday, opened, again, nobody }).toStrictEqual({
+      monday: [ids.lea],
+      opened: [ids.max, ids.mia],
+      again: [],
+      nobody: "no_team",
+    });
+  });
 });
 
 /** Someone in a team, by id, with their job. */
 const person = (id: string, title = "") => ({ id, name: id, title });
 
 describe("who is asked about which piece of work", () => {
-  it("asks whoever the lead named about their work, and the rest by share, so every piece is heard", () => {
+  it("asks whoever the lead named about their work, and nobody about work nothing ties them to", () => {
     const assigned = assignWork(
       [person("a"), person("b"), person("c"), person("d")],
       [
@@ -374,12 +420,12 @@ describe("who is asked about which piece of work", () => {
         { id: "rota", doers: [], share: 0.4 },
       ]
     );
-    // Those the lead didn't name go first, to the least heard by share.
+    // Those the lead didn't name, with no job like anyone's named: asked what they do instead.
     expect(Object.fromEntries(assigned)).toStrictEqual({
       a: "tickets",
-      b: "tickets",
-      c: "rota",
-      d: "tickets",
+      b: null,
+      c: null,
+      d: null,
     });
   });
 

@@ -485,6 +485,25 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     });
   }
 
+  async openTeamLinks(team: string): Promise<number> {
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const parsed = onboardingErrors.parse(
+        "onboarding.invalid",
+        nudgeSchema,
+        team
+      );
+      const opened = await onboardingStore(this.#env).openTeamLinks(
+        parsed,
+        actorOf(person)
+      );
+      if (typeof opened === "string") {
+        throw onboardingErrors.create(nudgeRefusals[opened]);
+      }
+      return opened.length;
+    });
+  }
+
   async correctAddress(person: string, email: string): Promise<void> {
     await withPerson(this.#check, async (admin) => {
       requireAdmin(admin);

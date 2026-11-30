@@ -64,6 +64,9 @@ const styles = stylex.create({
     position: "absolute",
     insetBlockStart: 26,
     insetInlineStart: 16,
+    // As wide as what is typed: the visitor it hangs from is only the arrow's width, which
+    // squeezed the label to it, and its stepped corners clipped all but the first letter.
+    width: "max-content",
     filter: "drop-shadow(2px 2px 0 rgb(0 0 0 / 0.14))",
   },
   bubble: {

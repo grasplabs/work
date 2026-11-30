@@ -221,16 +221,16 @@ describe("a setup without a staff list", () => {
   it("never holds the admin at the company step: they share a list, or skip it for Grasp's staff to sort out", () => {
     const company = said("company", {});
     expect({
-      share: company.includes("Share a staff list"),
+      share: company.includes("Upload your staff list"),
       skip: company.includes("Skip for now"),
-      sortedOut: company.includes("we’ll sort it out with you"),
+      sortedOut: company.includes("No list? Skip this."),
     }).toStrictEqual({ share: true, skip: true, sortedOut: true });
   });
 
   it("asks for the message alone on the team step: Grasp's staff plan the day", () => {
     const team = said("team", {});
     expect({
-      plans: team.includes("Grasp’s staff plan the day I start with you."),
+      plans: team.includes("Grasp’s staff pick the interview day with you."),
       day: team.includes("Tomorrow"),
       sent: team.includes("Continue"),
     }).toStrictEqual({ plans: true, day: false, sent: true });

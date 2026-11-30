@@ -1,7 +1,7 @@
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
-import { Icon, MessageSquareIcon, PauseIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import {
   isValidElement,
@@ -26,7 +26,7 @@ import {
 import type { OpenSession } from "./api.ts";
 import { Page, Words } from "./calm.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
-import { besideQuery, Conversation, TimeUp } from "./conversation.tsx";
+import { besideQuery, Conversation } from "./conversation.tsx";
 import {
   Countdown,
   secondsLeft,
@@ -46,30 +46,35 @@ import {
   useProgress,
 } from "./kept.ts";
 import {
+  setLoopCompany,
   setLoopName,
   setLoopWords,
   startLoop,
+  carryOnAfterStop,
+  doneNow,
+  pausedAtEnd,
   stopLoop,
+  timeIsUp,
+  useLoop,
   useNotThem,
+  useStoppedForNow,
 } from "./loop.ts";
 import { reachMic } from "./mic.ts";
 import {
   begun,
   feedbackGiven,
-  isReading,
   isTalking,
   leftFor,
   rated,
   reopened,
   resumed,
-  steered,
   ticked,
 } from "./progress.ts";
-import { readingPose } from "./read-back-story.tsx";
 import { setSound } from "./speech.ts";
 import {
   Consent,
   NotNow,
+  Paused,
   PickLanguage,
   remindTimes,
   Reminded,
@@ -234,49 +239,35 @@ const talkAgain = async (): Promise<void> => {
   startLoop();
 };
 
-/** The header while they talk: the transcript, and the pause. */
+/** The header while they talk: the transcript. The pause is his orb itself: press him (Ruben). */
 const TalkActions = ({
   transcript,
   onTranscript,
-  onPause,
 }: {
   transcript: boolean;
   onTranscript: () => void;
-  onPause: () => void;
 }) => {
   const { t } = useLingui();
   return (
-    <>
-      <Button
-        aria-expanded={transcript}
-        aria-label={t`Transcript`}
-        // Where what they said is seen going while the transcript is closed (heard.tsx).
-        data-transcript-button=""
-        onClick={(event) => {
-          onTranscript();
-          // Pressed with a pointer, it lets go of focus: a key pressed later (Escape, to close it)
-          // would otherwise turn the press into keyboard focus and draw the ring round it.
-          if (event.detail > 0) {
-            event.currentTarget.blur();
-          }
-        }}
-        size={tool.button}
-        tooltip={t`Transcript`}
-        variant={transcript ? "secondary" : "ghost"}
-      >
-        <Icon icon={MessageSquareIcon} />
-      </Button>
-      <Button
-        aria-label={t`Pause`}
-        data-guide="pause"
-        onClick={onPause}
-        size={tool.button}
-        tooltip={t`Pause`}
-        variant="ghost"
-      >
-        <Icon icon={PauseIcon} />
-      </Button>
-    </>
+    <Button
+      aria-expanded={transcript}
+      aria-label={t`Transcript`}
+      // Where what they said is seen going while the transcript is closed (heard.tsx).
+      data-transcript-button=""
+      onClick={(event) => {
+        onTranscript();
+        // Pressed with a pointer, it lets go of focus: a key pressed later (Escape, to close it)
+        // would otherwise turn the press into keyboard focus and draw the ring round it.
+        if (event.detail > 0) {
+          event.currentTarget.blur();
+        }
+      }}
+      size={tool.button}
+      tooltip={t`Transcript`}
+      variant={transcript ? "secondary" : "ghost"}
+    >
+      <Icon icon={MessageSquareIcon} />
+    </Button>
   );
 };
 
@@ -353,9 +344,12 @@ let languagePicked = false;
 const BeforeTalk = ({
   session,
   closes,
+  onLanguage,
 }: {
   session: OpenSession;
   closes: string;
+  /** The language is chosen: from now on the header offers to change it. */
+  onLanguage: () => void;
 }) => {
   const who = interviewerNames[useInterviewer()];
   // First the language they talk in, then the welcome in it.
@@ -411,12 +405,12 @@ const BeforeTalk = ({
     case "language": {
       return (
         <PickLanguage
-          name={session.name}
           onPicked={() => {
             languagePicked = true;
           }}
           onChosen={() => {
             setBefore({ at: "start" });
+            onLanguage();
           }}
         />
       );
@@ -485,12 +479,6 @@ const carryOn = (): void => {
   }));
 };
 
-/** The minutes are over: on to the read-back. */
-const readBackNow = (): void => {
-  update((was) => steered(was, { phase: "readback", wants: "readback" }));
-  keepNow();
-};
-
 /** His thanks, once they agreed to the read-back; only that once the link's 7 days are over. */
 const Thanks = ({ name, readOnly }: { name: string; readOnly: boolean }) => {
   const { rating, feedback } = useProgress();
@@ -527,11 +515,82 @@ const NotThem = ({ name }: { name: string }) => {
   return (
     <Page>
       <Words
-        line={t`Stephen stopped, because this conversation is meant for ${name}. Are you ${name}? Then open the link again to carry on.`}
+        line={t`Stephen stopped, because this conversation is meant for ${name}. What you typed or said here was removed. Are you ${name}? Then open the link again to carry on.`}
         live
         title={t`This conversation is for ${name}.`}
       />
     </Page>
+  );
+};
+
+/**
+ * How Stephen let them go in the conversation, when he did: it isn't the
+ * person the link is for, or they stop for now (Ruben: "are you sure?",
+ * then paused, to carry on whenever they like). Stopping for now stops
+ * the clock as a pause does.
+ */
+const useGone = (): "notThem" | "stopped" | null => {
+  const notThem = useNotThem();
+  const stoppedForNow = useStoppedForNow();
+  useEffect(() => {
+    if (stoppedForNow) {
+      pauseNow();
+    }
+  }, [stoppedForNow]);
+  if (notThem) {
+    return "notThem";
+  }
+  return stoppedForNow ? "stopped" : null;
+};
+
+/** He summed it up, and it wasn't agreed to yet: not back to add something, nor completed. */
+const atEnd = (progress: InterviewProgress): boolean =>
+  progress.told &&
+  progress.phase === "readback" &&
+  !progress.adding &&
+  (progress.person === "progress" || progress.person === "incomplete");
+
+/** The screen once Stephen let them go: not them, or stopped for now with the way to carry on. */
+const Gone = ({
+  how,
+  name,
+  closes,
+}: {
+  how: "notThem" | "stopped";
+  name: string;
+  closes: string;
+}) => {
+  const progress = useProgress();
+  // The minutes left as they stopped: the clock stands still while they are away.
+  // oxlint-disable-next-line react/hook-use-state -- read once, as they stopped
+  const [minutesLeft] = useState(() =>
+    Math.max(0, Math.ceil(secondsLeft(progress, Date.now()) / 60))
+  );
+  if (how === "notThem") {
+    return <NotThem name={name} />;
+  }
+  // Something written down: they can end it here too, as agreed (a goodbye the page missed).
+  const wrote = progress.facts.some(({ out }) => out !== true);
+  return (
+    <Paused
+      closes={closes}
+      minutesLeft={minutesLeft}
+      onCarryOn={() => {
+        carryOn();
+        carryOnAfterStop();
+      }}
+      {...(wrote
+        ? {
+            onDone: () => {
+              void (async () => {
+                if (await doneNow()) {
+                  carryOnAfterStop();
+                }
+              })();
+            },
+          }
+        : {})}
+    />
   );
 };
 
@@ -569,8 +628,13 @@ const endedAs = ({
   return readOnly ? <Thanks name={name} readOnly /> : null;
 };
 
-/** The minutes left, counted while they are `asking`; the read-back is never cut short. */
-const useClock = (progress: InterviewProgress, asking: boolean) => {
+/** The minutes left, counted while they are in the conversation and it can go on. */
+const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
+  // Only while a conversation is open and can go on: the rest isn't interview time (loop.ts
+  // counts it as time away), and the minutes left stand still meanwhile.
+  const { trouble, joined, summary } = useLoop();
+  // Nor while his summary is on screen to read and answer.
+  const asking = talkingNow && trouble === null && joined && summary === null;
   const now = useNow(asking);
   const left = secondsLeft(progress, now);
   useCountdownMarks(left, asking);
@@ -607,55 +671,45 @@ const useTranscript = (running: boolean) => {
   };
 };
 
-/** The conversation, its read-back, or the end of its minutes. */
+/** The conversation; once its minutes are over he sums it up there too (`timeIsUp`). */
 const Talking = ({
-  name,
-  reading,
   guiding,
-  timeUp,
   transcript,
   alone,
   paused = false,
   onResume,
+  onPause,
 }: {
-  name: string;
-  reading: boolean;
   /** The quick look round before the first question (guide.tsx). */
   guiding: boolean;
-  timeUp: boolean;
   transcript: boolean;
   alone: boolean;
   /** Paused where they were: his orb falls asleep in place, and the box is a button to go on. */
   paused?: boolean;
   onResume?: () => void;
-}) =>
-  timeUp && !paused ? (
-    <TimeUp name={name} onReadBack={readBackNow} />
-  ) : (
-    <Conversation
-      alone={alone}
-      guiding={guiding}
-      onTalk={() => {
-        void talkAgain();
-      }}
-      {...(onResume === undefined ? {} : { onResume })}
-      paused={paused}
-      reading={reading}
-      transcript={transcript}
-    />
-  );
+  /** They press his orb: the conversation pauses where it is. */
+  onPause?: () => void;
+}) => (
+  <Conversation
+    alone={alone}
+    guiding={guiding}
+    onTalk={() => {
+      void talkAgain();
+    }}
+    {...(onResume === undefined ? {} : { onResume })}
+    {...(onPause === undefined ? {} : { onPause })}
+    paused={paused}
+    transcript={transcript}
+  />
+);
 
-/**
- * Every screen but the conversation stands on Stephen's field; the
- * conversation keeps its own room. The read-back told as a story stands
- * in his light, softly from the top.
- */
-const poseOf = (stage: ReactNode, story: boolean): Pose | undefined => {
-  if (story) {
-    return readingPose;
-  }
-  return isValidElement(stage) && stage.type === Talking ? undefined : beside;
-};
+/** Every screen but the conversation stands on Stephen's field; the conversation keeps its own room. */
+const poseOf = (stage: ReactNode): Pose | undefined =>
+  isValidElement(stage) && stage.type === Talking ? undefined : beside;
+
+/** The language is still to be picked, on the start: the header offers none yet. */
+const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
+  picking && isValidElement(stage) && stage.type === BeforeTalk;
 
 /**
  * The header's end: on a local stack the jump menu, then the page's own
@@ -665,34 +719,31 @@ const HeaderEnd = ({
   actions,
   left,
   running,
-  reading,
   onJumped,
 }: {
   actions: ReactNode;
   /** Seconds left. */
   left: number;
-  /** The conversation runs, and the read-back isn't on screen: the minutes count. */
+  /** The conversation runs: the minutes count. */
   running: boolean;
-  reading: boolean;
   onJumped: () => void;
 }) => (
   <>
     <DevJump onJumped={onJumped} />
     {actions}
-    {running && !reading ? <Countdown left={left} /> : null}
+    {running ? <Countdown left={left} /> : null}
   </>
 );
 
 /**
- * Where the conversation stands: read back, or, once, before anything is
- * said, the quick look round first (guide.tsx), which the minutes and the
- * conversation wait for.
+ * Where the conversation stands: once, before anything is said, the quick
+ * look round first (guide.tsx), which the minutes and the conversation
+ * wait for.
  */
 const useTalkingAt = (progress: InterviewProgress, talking: boolean) => {
   const guided = useGuided();
-  const reading = talking && isReading(progress);
-  const guiding = talking && !reading && !guided && progress.lines.length === 0;
-  return { reading, guiding, asking: talking && !reading && !guiding };
+  const guiding = talking && !guided && progress.lines.length === 0;
+  return { guiding, asking: talking && !guiding };
 };
 
 /**
@@ -713,8 +764,10 @@ const inTalkNow = (
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const progress = useProgress();
-  const notThem = useNotThem();
+  const gone = useGone();
   const [stopped, setStopped] = useState(false);
+  // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
+  const [picking, setPicking] = useState(() => !languagePicked);
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
   const { withdrawn, removing, withdrawFailed, withdraw } =
     useWithdrawing(session);
@@ -722,19 +775,38 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const { readOnly } = session;
   const talking = inTalkNow(
     progress,
-    stopped || notThem,
+    stopped || gone !== null,
     stillTakes(session, withdrawn) && deleted === "no"
   );
-  const { reading, guiding, asking } = useTalkingAt(progress, talking);
+  const { guiding, asking } = useTalkingAt(progress, talking);
   const { left, timeUp } = useClock(progress, asking);
 
   useWordsOnScreen();
   // He says goodbye by the name they are greeted by.
+  // Known before the first screen draws, so the guide greets them by name from its first word
+  // (it said "Hey," without one, as this ran only after the screen was drawn).
+  // oxlint-disable-next-line react/hook-use-state -- set once, before anything under it draws
+  useState(() => {
+    setLoopName(session.name, session.kind === "lead");
+    setLoopCompany(session.company);
+    // Summed up but never agreed to (it broke off at his goodbye): it opens paused, with "I'm done".
+    if (atEnd(progress)) {
+      pausedAtEnd();
+    }
+    return true;
+  });
   useEffect(() => {
     setLoopName(session.name, session.kind === "lead");
-  }, [session.name, session.kind]);
+    setLoopCompany(session.company);
+  }, [session.name, session.kind, session.company]);
   // The conversation runs while it is on screen; a moment after, so a screen that only flashes by asks nothing.
-  const running = talking && !timeUp && !guiding;
+  const running = talking && !guiding;
+  // The minutes are over: he finishes his point and sums it up, in the conversation.
+  useEffect(() => {
+    if (timeUp) {
+      timeIsUp();
+    }
+  }, [timeUp]);
   useEffect(() => (running ? runLoop() : undefined), [running]);
   // The header's tools for talking are there from the guide on, which tells about them.
   const talkTools = running || guiding;
@@ -750,11 +822,6 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   if (talkTools) {
     actions = (
       <TalkActions
-        onPause={() => {
-          // The transcript stays as it was: it is there again once they carry on.
-          pauseNow();
-          setStopped(true);
-        }}
         onTranscript={() => {
           setTranscript(!transcript);
         }}
@@ -785,22 +852,19 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   let stage: ReactNode;
   if (ended !== null) {
     stage = ended;
-  } else if (notThem) {
-    stage = <NotThem name={session.name} />;
+  } else if (gone !== null) {
+    stage = <Gone closes={closes} how={gone} name={session.name} />;
   } else if (stopped) {
     // Paused where they were, on the same stage: his orb falls asleep, and the box is a button to go on.
     stage = (
       <Talking
         alone={alone}
         guiding={false}
-        name={session.name}
         onResume={() => {
           carryOn();
           setStopped(false);
         }}
         paused
-        reading={false}
-        timeUp={false}
         transcript={floating}
       />
     );
@@ -811,33 +875,44 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
       <Talking
         alone={alone}
         guiding={guiding}
-        name={session.name}
-        reading={reading}
-        timeUp={timeUp}
+        onPause={() => {
+          // The transcript stays as it was: it is there again once they carry on.
+          pauseNow();
+          setStopped(true);
+        }}
         transcript={floating}
       />
     );
   } else {
     // Not started, or core doesn't hold that they agreed to take part, to
     // what this is as it says now: they read it, and agree, first.
-    stage = <BeforeTalk closes={closes} session={session} />;
+    stage = (
+      <BeforeTalk
+        closes={closes}
+        onLanguage={() => {
+          setPicking(false);
+        }}
+        session={session}
+      />
+    );
   }
+  // On the screen where the language is picked, the header doesn't offer one yet (Ruben).
+  const choosing = onLanguageScreen(stage, picking);
 
   return (
     <Frame
+      language={!choosing}
       actions={
         <HeaderEnd
           actions={actions}
           left={left}
-          reading={reading}
           running={running}
           onJumped={() => {
             setStopped(false);
           }}
         />
       }
-      pose={poseOf(stage, reading)}
-      strip={!reading}
+      pose={poseOf(stage)}
     >
       {stage}
       <Failed message={deleteFailed ?? withdrawFailed} />

@@ -14,7 +14,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
-import { choiceHolds, choiceShown, dayTiles, replanOf } from "./send-plan.ts";
+import { choiceHolds, choiceShown, replanOf } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
 import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
@@ -66,7 +66,7 @@ export const TeamStep = ({
   onMessage,
   onward,
 }: StepProps) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const { admin, company, view } = data;
   const { run, busy, failure } = useCoreAction();
   const refresh = useRefresh();
@@ -98,35 +98,9 @@ export const TeamStep = ({
         teams.map((team) => team.id)
       )
   );
-  // What he says as a day is picked, as the tiles show it: today, a tile's weekday, or another day's date.
-  const tiles = dayTiles(today);
-  const weekday = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "long",
-    timeZone: "UTC",
-  });
-  const longDate = new Intl.DateTimeFormat(i18n.locale, {
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  });
-  const dayLine = (day: string) => {
-    const date = new Date(`${day}T12:00:00Z`);
-    if (day === today) {
-      return msg`Today it is.`;
-    }
-    if (tiles.includes(day)) {
-      const name = weekday.format(date);
-      return msg`${name} it is.`;
-    }
-    const named = longDate.format(date);
-    return msg`On ${named}, then.`;
-  };
-  const answer = useAnswer([copied, ...tiles.map(dayLine)]);
+  // A day picked shows as picked: he says nothing of it (Ruben: no fluff).
+  const answer = useAnswer([copied]);
   const choose = (next: SendChoice) => {
-    // Another day picked: he says it back.
-    if (next.day !== choice.day) {
-      answer(dayLine(next.day));
-    }
     planDraft.keep(from, next);
     setChoice(next);
   };
@@ -195,8 +169,8 @@ export const TeamStep = ({
     <CalmStep
       body={
         planned
-          ? t`People respond better when they know why I’m reaching out. Send them this message yourself, then pick the day I start.`
-          : t`People respond better when they know why I’m reaching out. Send them this message yourself. Grasp’s staff plan the day I start with you.`
+          ? t`Pick the day the interview links go out. Send your team this message first.`
+          : t`Send your team this message first. Grasp’s staff pick the interview day with you.`
       }
       end={
         <Button
@@ -219,7 +193,7 @@ export const TeamStep = ({
           ? t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`
           : t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`
       }
-      title={t`Before I reach out, let your team know`}
+      title={t`Schedule the interviews`}
     >
       <div {...stylex.props(styles.stack)}>
         <MessageCompose
@@ -246,6 +220,12 @@ export const TeamStep = ({
           }
           value={message}
         />
+        {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
+        {view.agreed ? null : (
+          <Text color="muted" size="sm">
+            {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
+          </Text>
+        )}
         {planned ? (
           <SendPlanForm
             choice={choice}

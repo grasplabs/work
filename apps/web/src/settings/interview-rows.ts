@@ -12,9 +12,10 @@ import { todayIndex } from "../onboarding/campaign/campaign-words.ts";
 /**
  * Where someone's link stands, as far as core tells the admin: its mail
  * failed for good (`failed`), it is out and the admin still has to send it
- * (`send`, only where the deployment sends no mail), or it went (`sent`).
+ * (`send`, only where the deployment sends no mail), it went (`sent`), or it
+ * isn't out yet (`waiting`: for their team's moment, or for their lead).
  */
-export type LinkStatus = "failed" | "send" | "sent";
+export type LinkStatus = "failed" | "send" | "sent" | "waiting";
 
 /** One row of the links' table: a person core names, and their link. */
 export interface LinkRow {
@@ -30,19 +31,26 @@ export interface LinkRow {
 }
 
 /** The statuses in the order the table starts in: what needs the admin first. */
-const statusOrder: readonly LinkStatus[] = ["failed", "send", "sent"];
+const statusOrder: readonly LinkStatus[] = [
+  "failed",
+  "send",
+  "sent",
+  "waiting",
+];
 
 /** Where a status stands in that order. */
 export const statusRank = (status: LinkStatus): number =>
   statusOrder.indexOf(status);
 
 /** Whether a row needs the admin: an address to correct, or a link to send. */
-export const needsAdmin = (row: LinkRow): boolean => row.status !== "sent";
+export const needsAdmin = (row: LinkRow): boolean =>
+  row.status === "failed" || row.status === "send";
 
 /**
- * Everyone whose link is out, and everyone whose link mail failed (the
- * campaign's `mail` asks, with the address as the staff list has it), each
- * once. A link that isn't out yet is no row: nothing can be done with it.
+ * Everyone who takes part, each once: whose link is out, whose link mail
+ * failed (the campaign's `mail` asks, with the address as the staff list has
+ * it), and whose link isn't out yet, so the admin can find everyone, not only
+ * the leads (a simulated run, 2026-11-28).
  */
 export const linkRows = (
   campaign: Campaign,
@@ -60,11 +68,21 @@ export const linkRows = (
     status: "failed",
   }));
   for (const link of links) {
-    if (link.path !== null && !failedPeople.has(link.person)) {
+    if (link.path === null && !failedPeople.has(link.person)) {
+      rows.push({
+        person: link.person,
+        name: link.name,
+        team: link.team,
+        email: link.email,
+        path: null,
+        status: "waiting",
+      });
+    } else if (link.path !== null && !failedPeople.has(link.person)) {
       let status: LinkStatus = "sent";
       if (link.mailFailed) {
         status = "failed";
-      } else if (!mailSends && link.fresh) {
+      } else if ((!mailSends && link.fresh) || link.email === "") {
+        // No address: no mail reached them, whatever the deployment sends: theirs to hand over.
         status = "send";
       }
       rows.push({

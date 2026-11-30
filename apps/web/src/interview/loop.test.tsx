@@ -16,16 +16,7 @@ import {
 import { z } from "zod";
 
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
-import {
-  agreeToPart,
-  changeLine,
-  goOn,
-  sendTyped,
-  setLoopWords,
-  startLoop,
-  stopLoop,
-  useLoop,
-} from "./loop.ts";
+import { goOn, setLoopWords, startLoop, stopLoop, useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import type { LoopWords } from "./words.ts";
 
@@ -33,34 +24,26 @@ import type { LoopWords } from "./words.ts";
 // answers it. No conversation with the agent is joined here: what is
 // tried is what the page does around one. When core opens none, the page
 // says why, as core said it, offers to try again only where that can
-// help, and asks for nothing else in its place. In the read-back, what
-// they put right goes to core's notes as an answer with the lines read
-// back; a line changed on screen names that line and its new words; and
-// one core couldn't write down is said, kept, and written down before
-// they can agree.
+// help, and asks for nothing else in its place. One kept at the old
+// read-back, from before there was one summary only, opens the
+// conversation again, where he sums it up.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const words: LoopWords = {
   locale: "en",
-  question: "Is that correct?",
   yes: "Yes, that’s correct.",
-  summary: "Summary",
-  summaryIntro: "I’ve put together a summary.",
-  summaryAsk: "Does that capture it well?",
-  addedAsk: "Does this new part look right?",
-  added: "This is what is new.",
   opening: () => "Hi.",
   welcomeBack: "Welcome back.",
+  welcomeBackTo: (question) => `Welcome back. ${question}`,
   backNote: "Back.",
-  farewell: () => "Thanks so much.",
-  agrees: /^(?:yes|correct)[\s.!]*$/iu,
-  changed: (was, now) => `Change “${was}” to “${now}”.`,
-  unheard: "I could not hear that.",
+  backAskedNote: "Back, asked.",
+  timeUpNote: "Time is up.",
   notStarted: "The interview could not start. Try again.",
   dropped: "The conversation with Stephen was cut off.",
+  offline: "No connection.",
   notNoted: "What you said could not be written down yet.",
-  voiceSpent: "You have talked as long as you can today.",
+  elsewhere: "Open in another tab.",
 };
 
 /** Someone who types, about to start. */
@@ -78,7 +61,7 @@ const starting: InterviewProgress = {
   addedAt: 0,
 };
 
-/** Someone who types, at the read-back of two lines. */
+/** Someone who types, kept at the old read-back of two lines. */
 const reading: InterviewProgress = {
   ...starting,
   lines: [
@@ -199,13 +182,6 @@ const running = async (
 const refusal = (error: string, status: number): Response =>
   Response.json({ error, status }, { status });
 
-/** What core's notes wrote down from a correction. */
-const noted = (changes: unknown[]): Response =>
-  Response.json({
-    noted: 1,
-    turn: { facts: [], changes, phase: "readback" },
-  });
-
 describe("the interview as it runs", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -273,121 +249,18 @@ describe("the interview as it runs", () => {
     });
   });
 
-  it("sends what they type in the read-back to core's notes as an answer to the lines read back, and keeps what comes back", async () => {
-    const { asked } = await running(reading, () =>
-      noted([
-        {
-          id: "f2",
-          text: "It waits three days.",
-          record: "The invoice waits 3 days.",
-        },
-      ])
+  it("opens the conversation again for one kept at the old read-back, to sum it up there, with no second summary of its own", async () => {
+    const { asked, others } = await running(reading, () =>
+      refusal("The interview could not start. Try again.", 503)
     );
-    await doing(() => {
-      sendTyped("No, it waits three days.");
-    });
-    const now = progressNow();
     expect({
-      asked,
-      line: now.lines.at(-1),
-      fact: now.facts.find(({ id }) => id === "f2"),
-      trouble: seen().trouble,
-      doing: seen().doing,
-    }).toMatchObject({
-      asked: [
-        {
-          action: "answer",
-          phase: "readback",
-          noted: 0,
-          reading: ["f1", "f2"],
-          before: [
-            { from: "stephen", text: "What do you do with an invoice?" },
-            { from: "person", text: "I check it, then it waits two days." },
-          ],
-          said: [
-            { from: "person", text: "No, it waits three days.", typed: true },
-          ],
-        },
-      ],
-      line: { from: "person", text: "No, it waits three days.", typed: true },
-      fact: {
-        text: "It waits three days.",
-        record: "The invoice waits 3 days.",
-      },
-      trouble: null,
-      // Their turn again: he says nothing more about it.
-      doing: "listening",
-    });
-    // No conversation is open in the read-back: nothing is opened, and no pass is sent.
-    expect(asked[0]).not.toHaveProperty("pass");
-  });
-
-  it("agrees to a part on a plain yes without asking core anything", async () => {
-    const { asked } = await running(reading, () => noted([]));
-    await doing(() => {
-      sendTyped("Yes.");
-    }, 2000);
-    expect({ asked, person: progressNow().person }).toStrictEqual({
-      asked: [],
-      person: "completed",
-    });
-  });
-
-  it("tells core which line they changed on screen and its new words, says so when that can't be written down, and has them agree only once it is", async () => {
-    let works = false;
-    const { asked } = await running(reading, () =>
-      works
-        ? noted([
-            {
-              id: "f1",
-              text: "You check the invoice in Exact.",
-              record: "Check the invoice in Exact.",
-            },
-          ])
-        : refusal("Stephen could not be reached. Try again.", 502)
-    );
-    await doing(() => {
-      changeLine(
-        "f1",
-        "You check the invoice.",
-        "You check the invoice in Exact."
-      );
-    });
-    const failed = {
-      edit: asked[0]?.edit,
-      said: asked[0]?.said,
-      // Their words stand at once, whatever becomes of the request.
-      text: progressNow().facts.find(({ id }) => id === "f1")?.text,
-      trouble: seen().trouble,
-    };
-    // They agree while it is still owed: it is asked for again, and nothing is agreed to.
-    await doing(agreeToPart, 2000);
-    const owed = { person: progressNow().person, asked: asked.length };
-    works = true;
-    await doing(goOn, 2000);
-    expect({
-      failed,
-      owed,
-      written: progressNow().facts.find(({ id }) => id === "f1")?.record,
-      person: progressNow().person,
-      trouble: seen().trouble,
+      asked: asked.map(({ action, event }) => ({ action, event })),
+      wants: progressNow().wants,
+      others,
     }).toStrictEqual({
-      failed: {
-        edit: { id: "f1", text: "You check the invoice in Exact." },
-        said: [
-          {
-            from: "person",
-            text: "Change “You check the invoice” to “You check the invoice in Exact”.",
-            typed: true,
-          },
-        ],
-        text: "You check the invoice in Exact.",
-        trouble: { message: words.notNoted, again: true },
-      },
-      owed: { person: "progress", asked: 2 },
-      written: "Check the invoice in Exact.",
-      person: "completed",
-      trouble: null,
+      asked: [{ action: "open", event: "resume" }],
+      wants: "answer",
+      others: [],
     });
   });
 });

@@ -11,6 +11,7 @@ import {
 import { FileIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -134,17 +135,16 @@ export const kindsOf = (words: ContextWords | undefined): string | null => {
 };
 
 /** What Stephen says of the places pointed to, as the next step arrives. */
+// Stephen speaks only when it tells the admin something the screen doesn't (Ruben: "noted" is
+// fluff): a place picked shows as picked, so he says nothing of it; one to connect now opens its
+// sign-in, and he says why.
 const sourcesLeft = {
   shared: msg`Thanks. I’ll only read what you’ve shared with me there.`,
-  noted: msg`Good to know where everything lives—that already helps.`,
   none: msg`No tools for now, that’s fine. You can always connect them later.`,
 };
 
-/** What Stephen answers as a place is pointed to: one to connect now, or one noted. */
-const sourceAnswers = {
-  connect: msg`Good, let’s connect it.`,
-  noted: msg`Noted.`,
-};
+/** What Stephen answers as a place is pointed to that connects now. */
+const connectAnswer = msg`Good, let’s connect it.`;
 
 export const SourcesStep = ({ data, onward }: StepProps) => {
   const { t } = useLingui();
@@ -186,7 +186,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     }
     return integration;
   };
-  const answer = useAnswer([sourceAnswers.connect, sourceAnswers.noted]);
+  const answer = useAnswer([connectAnswer]);
   const press = async (source: DocumentSource) => {
     if (busy) {
       return;
@@ -196,19 +196,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       (await save({ ...choices, sources: [...noted, source.id] }));
     if (kept) {
       const toConnect = connectable(source) ?? null;
-      answer(toConnect === null ? sourceAnswers.noted : sourceAnswers.connect);
+      if (toConnect !== null) {
+        answer(connectAnswer);
+      }
       setConnecting(toConnect);
     }
   };
   const isAsked = (name: string): boolean =>
     wanted.some((each) => each.toLowerCase() === name.toLowerCase());
-  // Asked for by name, noted; `quietly` when it is about to be connected, and that is what he answers.
-  const ask = async (name: string, quietly = false) => {
+  // Asked for by name, noted.
+  const ask = async (name: string) => {
     if (!isAsked(name)) {
       await save({ ...choices, sourcesWanted: [...wanted, name] });
-      if (!quietly) {
-        answer(sourceAnswers.noted);
-      }
     }
   };
   // A named place pressed again is no longer asked for.
@@ -223,6 +222,8 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           (each) => each.toLowerCase() !== name.toLowerCase()
         ),
       });
+      // Pressed away again before he answered it: nothing to answer.
+      answer(null);
       return;
     }
     await ask(name);
@@ -257,11 +258,11 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           stateOf(integration) === "personal")
       );
     });
-  let left = sourcesLeft.none;
+  let left: MessageDescriptor | null = sourcesLeft.none;
   if (sharedSomewhere) {
     left = sourcesLeft.shared;
   } else if (noted.length > 0 || wanted.length > 0) {
-    left = sourcesLeft.noted;
+    left = null;
   }
   useLeaving(left);
   // What became of a place, said to a screen reader after its name; its tile glows with it.
@@ -277,8 +278,8 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     <CalmStep
       body={
         kinds === null
-          ? t`Connect the tools where your team keeps files, notes, and internal docs. I’ll only read what you explicitly share.`
-          : t`${kinds}. Connect where they live, and I’ll only read what you share with me.`
+          ? t`Pick the drives, wikis and chats your company uses. I only read what you share.`
+          : t`${kinds}. Pick where your company keeps them. I only read what you share.`
       }
       also={
         <SupportLink page="documents">{t`More about these connections`}</SupportLink>
@@ -294,7 +295,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
         </Button>
       }
       spoken={t`Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me.`}
-      title={t`Where does your team store its work?`}
+      title={t`Where does your company’s knowledge live?`}
     >
       <div {...stylex.props(styles.stack)}>
         <ItemGrid aria-label={t`Where your documents live`} columns={3}>
@@ -304,6 +305,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             const logo = sourceLogo(source);
             return (
               <Item
+                size="sm"
                 done={state !== null}
                 key={source.id}
                 {...(done
@@ -331,6 +333,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             const asked = isAsked(name);
             return (
               <Item
+                size="sm"
                 done={asked}
                 key={name}
                 onClick={() => {
@@ -357,6 +360,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             const toConnect = connectableNamed(name);
             return (
               <Item
+                size="sm"
                 done
                 key={name}
                 {...(toConnect === undefined
@@ -388,6 +392,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             );
           })}
           <Item
+            size="sm"
             onClick={() => {
               setSearching(true);
             }}
@@ -414,9 +419,9 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             stateOf(integration) !== "shared" &&
             stateOf(integration) !== "personal" &&
             canConnect(integration, identity);
-          await ask(integration.name, toConnect);
+          await ask(integration.name);
           if (toConnect) {
-            answer(sourceAnswers.connect);
+            answer(connectAnswer);
             setConnecting(integration);
           }
         }}

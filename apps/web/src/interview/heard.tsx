@@ -1,24 +1,22 @@
 import {
   colors,
   font,
-  media,
   radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { flightMs, landsAt, startFlight } from "@grasp-os/ui/lib/word-flight";
-import type { Flight, Place } from "@grasp-os/ui/lib/word-flight";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { transcriptId } from "./transcript.tsx";
 
 // What they say, written over the composer as they say it. The composer
 // stays one slim row; their words stand above it, the newest line at its
 // foot, at most three lines, the oldest fading out at the top. Each word
-// that is heard leaves the composer's field as a few small squares
-// (word-flight.ts), and its letters fade in where they land: opacity and a
-// breath of blur, nothing else moves. When a line fills, the lines above
+// that comes fades in where it stands, a breath after the one before:
+// opacity and a breath of blur, nothing else moves. No squares fly any more
+// (Ruben, 2026-11-28: they swarmed over a long answer; quiet and clean
+// beats clever here). When a line fills, the lines above
 // glide up by one; they never jump. With reduced motion nothing flies and a
 // word fades in where it stands. A screen reader is not read the words one
 // by one: what they said is theirs, and it is in the transcript once sent.
@@ -31,28 +29,34 @@ import { transcriptId } from "./transcript.tsx";
 // that are dropped just fade where they stand. With reduced motion they
 // fade, and the line is there.
 
+// Measured with a fast talker (Ruben: "janky" when talking quickly): a word stood readable only
+// 600 to 860 ms after it was heard, its letters waiting for its squares to land and fading in
+// slowly, one after another. Now its letters come as its squares leave, quickly, and words heard
+// together follow each other closely: readable in about a quarter of a second.
 /** How far apart words that come together leave, in ms. */
-const apartMs = 80;
+const apartMs = 40;
 /** How far apart they leave at the least, when words are waiting to leave already. */
-const hurriedMs = 28;
+const hurriedMs = 14;
 /** Words waiting longer than this to leave: those that come next leave hurried. */
-const behindMs = 240;
+const behindMs = 100;
 /** How long a word's letters take to come, in ms. */
-const fadeMs = 460;
+const fadeMs = 180;
+/** More words than this at once (their whole turn arriving): they follow each other closest. */
+const burstMost = 5;
+/** How long their line takes to come in the transcript, in ms. */
+const lineMs = 420;
 /** How long the lines take to glide up by one, in ms. */
 const glideMs = 280;
 /** How long the words take to become the transcript's bubble, in ms. */
 const bubbleMs = 320;
 /** How long the bubble stays before it goes, in ms. */
-const restMs = 900;
+const restMs = 550;
 /** How long the bubble takes to fade, in ms. */
 const fadeOutMs = 420;
 /** How long words that are only dropped take to go, in ms. */
 const goneMs = 260;
 /** The house curve: quick to start, long to settle. */
 const settle = "cubic-bezier(0.22, 1, 0.36, 1)";
-
-const REDUCED = media.reducedMotion;
 
 const styles = stylex.create({
   // Over the composer, as wide as it is; the words start where the composer's own would.
@@ -84,51 +88,11 @@ const styles = stylex.create({
   },
   // A word keeps to itself as it comes, so its neighbours never move.
   word: { display: "inline-block" },
-  // The air the squares fly through: over the words and the composer, and it takes no press.
-  air: {
-    position: "absolute",
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 2,
-    display: { default: "block", [REDUCED]: "none" },
-    width: "100%",
-    // The composer's row and the words' room over it.
-    height: `calc(100% + 4.5 * ${font.textBaseLine} + ${space["4"]})`,
-    pointerEvents: "none",
-  },
 });
-
-const nothing = () => {
-  // Nothing to undo.
-};
 
 /** The words in a text, in order. */
 const wordsIn = (text: string): string[] =>
   text.split(/\s+/u).filter((word) => word !== "");
-
-/** A place in `within`, in its own pixels. */
-const placeIn = (element: Element, within: Element): Place => {
-  const box = element.getBoundingClientRect();
-  const frame = within.getBoundingClientRect();
-  return {
-    x: box.left - frame.left,
-    y: box.top - frame.top,
-    width: box.width,
-    height: box.height,
-  };
-};
-
-/** Where the squares leave from: the composer's field of sound, or the middle of the air's foot. */
-const fieldIn = (air: HTMLCanvasElement): Place => {
-  const field = air.parentElement?.querySelector(
-    '[data-slot="prompt-input-voice"] canvas'
-  );
-  if (field !== null && field !== undefined) {
-    return placeIn(field, air);
-  }
-  const { width, height } = air.getBoundingClientRect();
-  return { x: width * 0.25, y: height - 28, width: width * 0.5, height: 12 };
-};
 
 /** A word's letters come: out of nothing and a breath of blur, once its squares land. */
 const fadeIn = (word: HTMLElement, delay: number, still: boolean) => {
@@ -136,7 +100,7 @@ const fadeIn = (word: HTMLElement, delay: number, still: boolean) => {
     still
       ? [{ opacity: 0 }, { opacity: 1 }]
       : [
-          { opacity: 0, filter: "blur(4px)" },
+          { opacity: 0, filter: "blur(2px)" },
           { opacity: 1, filter: "blur(0)" },
         ],
     { duration: still ? 200 : fadeMs, delay, easing: settle, fill: "backwards" }
@@ -144,37 +108,31 @@ const fadeIn = (word: HTMLElement, delay: number, still: boolean) => {
 };
 
 /**
- * Words `from` to `count` of `room` arrive: their squares leave the field,
- * and each fades in as they land. They leave in the order they were said,
- * after any still waiting to (`queue` holds when the last leaves, on the
- * page's clock): never a later word before an earlier one. Far behind, as
- * when a fast talker's words come in a burst, they leave closer together,
- * so the words keep up with the voice.
+ * Words `from` to `count` of `room` arrive: each fades in where it stands, in
+ * the order they were said, after any still waiting to (`queue` holds when
+ * the last starts, on the page's clock): never a later word before an
+ * earlier one. Far behind, as when many come at once, they follow closer,
+ * so the words keep up with the voice; a burst (their whole turn at once)
+ * is there within a moment.
  */
 const arrive = (
   room: HTMLElement,
-  air: HTMLCanvasElement | null,
-  flight: Flight | null,
   from: number,
   count: number,
   queue: { current: number }
 ) => {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const flies = !still && air !== null && flight !== null;
-  const field = flies ? fieldIn(air) : null;
   const arrived = room.querySelectorAll<HTMLElement>("[data-word]");
   const now = performance.now();
   const waiting = Math.max(0, queue.current - now);
-  const apart = waiting > behindMs ? hurriedMs : apartMs;
+  const many = count - from > burstMost;
+  const apart = many || waiting > behindMs ? hurriedMs : apartMs;
   for (let index = from; index < count; index += 1) {
     const word = arrived[index];
     if (word !== undefined) {
-      const leaves = waiting + (index - from) * apart;
-      queue.current = now + leaves + apart;
-      if (flies && field !== null) {
-        flight.fly(field, placeIn(word, air), leaves);
-      }
-      fadeIn(word, leaves + (flies ? flightMs * landsAt : 0), still);
+      const starts = waiting + (index - from) * apart;
+      queue.current = now + starts + apart;
+      fadeIn(word, starts, still);
     }
   }
 };
@@ -277,14 +235,15 @@ const leave = (stood: Stood, kept: boolean) => {
   }
   const { to, line } = taken;
   const goesAt = bubbleMs + restMs;
-  // Their line comes as the bubble goes, never before.
+  // Their line comes in the transcript at once, while the bubble rests: before his answer
+  // there, never after it (it came only as the bubble went, and his next line beat it).
   if (line) {
     to.animate(
       [
         { opacity: 0, transform: "translateY(6px)" },
         { opacity: 1, transform: "none" },
       ],
-      { duration: fadeMs, delay: goesAt, easing: settle, fill: "backwards" }
+      { duration: lineMs, easing: settle, fill: "backwards" }
     );
   } else {
     to.animate(
@@ -296,48 +255,49 @@ const leave = (stood: Stood, kept: boolean) => {
       { duration: 420, delay: goesAt, easing: "ease-in-out" }
     );
   }
-  // The same words as the transcript's bubble of theirs, at the end of the room.
-  const bubble = stood.copy.cloneNode(true);
-  const words =
-    bubble instanceof HTMLElement ? bubble.querySelector("p") : null;
-  if (!(bubble instanceof HTMLElement) || words === null) {
+  // The words stay exactly as they stood, in their lines and their colour; only a grey ground,
+  // the transcript bubble's, comes in behind them (Ruben: "the text can stay as is, the background
+  // just appears"). The ground is grown round them by its padding, given back as margin, so not a
+  // word moves; the room is grown at its foot by as much, so the ground's lower edge isn't cut off.
+  // Lines that had scrolled out at the top stay out, under the room's fade.
+  const words = stood.copy.querySelector("p");
+  if (words === null) {
     over();
     return;
   }
-  Object.assign(bubble.style, {
-    position: "absolute",
-    inset: "0",
-    maskImage: "none",
-    alignItems: "flex-end",
+  holder.style.height = `calc(${String(stood.box.height)}px + ${space["2"]})`;
+  Object.assign(stood.copy.style, {
+    height: "100%",
+    paddingBlockEnd: space["2"],
   });
   Object.assign(words.style, {
-    alignSelf: "flex-end",
+    position: "relative",
+    isolation: "isolate",
+    alignSelf: "flex-start",
     width: "fit-content",
-    maxWidth: "85%",
     paddingBlock: space["2"],
     paddingInline: space["4"],
+    marginBlock: `calc(-1 * ${space["2"]})`,
+    marginInline: `calc(-1 * ${space["4"]})`,
+  });
+  const ground = document.createElement("span");
+  Object.assign(ground.style, {
+    position: "absolute",
+    inset: "0",
+    zIndex: "-1",
     borderRadius: radius.xl,
-    borderEndEndRadius: radius.sm,
+    borderEndStartRadius: radius.sm,
     // The transcript bubble's own ground: its veil of ink on the page's colour, so
     // Stephen's dither never shows through it.
     backgroundColor: colors.background,
     backgroundImage: `linear-gradient(${colors.secondary}, ${colors.secondary})`,
-    color: colors.bodyForeground,
   });
-  Object.assign(stood.copy.style, { position: "absolute", inset: "0" });
-  holder.append(bubble);
-  stood.copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+  words.prepend(ground);
+  ground.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: bubbleMs,
     easing: settle,
-    fill: "forwards",
+    fill: "backwards",
   });
-  bubble.animate(
-    [
-      { opacity: 0, transform: "scale(0.98)" },
-      { opacity: 1, transform: "none" },
-    ],
-    { duration: bubbleMs, easing: settle, fill: "backwards" }
-  );
   const going = holder.animate(
     [
       { opacity: 1, transform: "none" },
@@ -365,8 +325,6 @@ export const Heard = ({ text, sent }: { text: string; sent: number }) => {
   const words = wordsIn(text);
   const count = words.length;
   const room = useRef<HTMLParagraphElement>(null);
-  const air = useRef<HTMLCanvasElement>(null);
-  const flight = useRef<Flight | null>(null);
   // The words that stood there as it came: they never fly.
   const seen = useRef(count);
   const tall = useRef(0);
@@ -374,18 +332,6 @@ export const Heard = ({ text, sent }: { text: string; sent: number }) => {
   const queue = useRef(0);
   // What stood there at the last draw with words in it, and how many lines of theirs were kept then.
   const stood = useRef<{ was: Stood; sent: number } | null>(null);
-  useEffect(() => {
-    const canvas = air.current;
-    if (canvas === null) {
-      return nothing;
-    }
-    const started = startFlight(canvas);
-    flight.current = started;
-    return () => {
-      started.stop();
-      flight.current = null;
-    };
-  }, []);
   // After every render: a word heard again differently can fill a line too.
   useLayoutEffect(() => {
     const paragraph = room.current;
@@ -406,27 +352,24 @@ export const Heard = ({ text, sent }: { text: string; sent: number }) => {
       return;
     }
     if (from < count) {
-      arrive(paragraph, air.current, flight.current, from, count, queue);
+      arrive(paragraph, from, count, queue);
     }
     glide(paragraph, grew);
     const was = stoodIn(paragraph);
     stood.current = was === null ? null : { was, sent };
   });
   return (
-    <>
-      <div aria-hidden="true" {...stylex.props(styles.room)}>
-        <p ref={room} {...stylex.props(styles.words)}>
-          {words.map((word, index) => (
-            // A word is its place in the turn: one heard again differently stays where it is.
-            <span key={index}>
-              <span data-word="" {...stylex.props(styles.word)}>
-                {word}
-              </span>{" "}
-            </span>
-          ))}
-        </p>
-      </div>
-      <canvas ref={air} aria-hidden="true" {...stylex.props(styles.air)} />
-    </>
+    <div aria-hidden="true" {...stylex.props(styles.room)}>
+      <p ref={room} {...stylex.props(styles.words)}>
+        {words.map((word, index) => (
+          // A word is its place in the turn: one heard again differently stays where it is.
+          <span key={index}>
+            <span data-word="" {...stylex.props(styles.word)}>
+              {word}
+            </span>{" "}
+          </span>
+        ))}
+      </p>
+    </div>
   );
 };

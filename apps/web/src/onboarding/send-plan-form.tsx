@@ -8,6 +8,7 @@ import {
 import { DatePicker } from "@grasp-os/ui/components/date-picker";
 import { Field } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
+import { Text } from "@grasp-os/ui/components/text";
 import { CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -323,6 +324,10 @@ const DayField = ({
 };
 
 /** An ISO day as a Date at its noon, in UTC. */
+/** This device's time zone, by its name: the one a time on this screen is read in. */
+const deviceZone = (): string =>
+  new Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const dateOf = (day: string) => new Date(`${day}T12:00:00Z`);
 
 export const SendPlanForm = ({
@@ -344,6 +349,8 @@ export const SendPlanForm = ({
 }) => {
   const { t, i18n } = useLingui();
   const timeField = useId();
+  // The time zone the time is read in: this device's (people asked whether it was UTC).
+  const zone = deviceZone();
   const dayLabel = useId();
   const teamsLabel = useId();
   const strip = dayTiles(today);
@@ -370,7 +377,7 @@ export const SendPlanForm = ({
     <Card asChild>
       <section>
         <CardHeader>
-          <CardTitle level={2}>{t`When the links go out`}</CardTitle>
+          <CardTitle level={2}>{t`When the interview links go out`}</CardTitle>
         </CardHeader>
         <CardContent>
           <div {...stylex.props(styles.frame)}>
@@ -457,6 +464,10 @@ export const SendPlanForm = ({
                   type="time"
                   value={choice.time}
                 />
+                {/* Which clock it is: this device's, as the time is read (send-plan.ts). */}
+                <Text as="span" color="muted" size="sm">
+                  {t`Your time (${zone})`}
+                </Text>
               </div>
               {teams.length > 1 ? (
                 <>

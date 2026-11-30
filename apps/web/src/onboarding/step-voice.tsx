@@ -112,6 +112,16 @@ let answeredWrong = false;
 /** The steps Stephen told as they arrived, in this visit: back on one, he doesn't tell it again. */
 const told = new Set<string>();
 
+/** The step open now: an answer held for one that has since closed is dropped. */
+let openStep = "";
+/** What he answered on the open step, in this stay: each answer once, however often it is done again. */
+const saidHere = new Set<string>();
+/** The answer waiting for the admin's choice to settle, and its timer. */
+let held: { line: string; step: string; timer: number } | null = null;
+
+/** How long a choice has to stand before he answers it: clicked back and forth, only where it lands counts. */
+const settleMs = 700;
+
 /** An answer this soon after the last is left out: one at a time, never a pile. */
 const answerGapMs = 2500;
 /** The same answer twice, this soon, is said once: an error put up again, a click twice. */
@@ -123,12 +133,20 @@ const leaveAheadMs = 300;
 /** What a step may answer is fetched once its own line is on its way. */
 const aheadMs = 900;
 
+/** Drops the answer waiting for a choice to settle: the choice was undone, or its step closed. */
+const dropHeld = (): void => {
+  if (held !== null) {
+    window.clearTimeout(held.timer);
+    held = null;
+  }
+};
+
 /**
  * Stephen answers something just done, at the next natural break in what
  * he is saying. Left out when he answered a moment ago, unless `always`
  * (something went wrong): never two answers on top of each other.
  */
-const answer = (line: string, step: string, always: boolean): void => {
+const sayAnswer = (line: string, step: string, always: boolean): void => {
   const now = performance.now();
   if (line === answered && now - answeredAt < sameAnswerGapMs) {
     return;
@@ -142,6 +160,36 @@ const answer = (line: string, step: string, always: boolean): void => {
   answeredOn = step;
   answeredWrong = always;
   speak(line, { soon: true });
+};
+
+/**
+ * Stephen answers what the admin just did on `step`, as a person beside them would (Ruben: clicked
+ * back and forth, he shouldn't start again each time). What went wrong (`always`) he says at once.
+ * Anything else waits until the choice has stood a moment, a newer one taking its place, so a
+ * choice clicked away and back is answered once, where it lands, or not at all when it is undone;
+ * and each answer is said once in the step's stay, however often the same thing is done again.
+ */
+const answer = (line: string, step: string, always: boolean): void => {
+  if (always) {
+    sayAnswer(line, step, true);
+    return;
+  }
+  dropHeld();
+  if (saidHere.has(line)) {
+    return;
+  }
+  held = {
+    line,
+    step,
+    timer: window.setTimeout(() => {
+      held = null;
+      if (step !== openStep || saidHere.has(line)) {
+        return;
+      }
+      saidHere.add(line);
+      sayAnswer(line, step, false);
+    }, settleMs),
+  };
 };
 
 /**
@@ -216,7 +264,7 @@ export const useLeaving = (line: MessageDescriptor | null): void => {
  */
 export const useAnswer = (
   ahead: readonly MessageDescriptor[] = []
-): ((line: MessageDescriptor, always?: boolean) => void) => {
+): ((line: MessageDescriptor | null, always?: boolean) => void) => {
   const { i18n } = useLingui();
   const step = useStepTalk()?.step ?? "";
   // The lines in the page's language, one per row: fetched again only when those change.
@@ -231,8 +279,13 @@ export const useAnswer = (
       window.clearTimeout(id);
     };
   }, [texts]);
+  // `null`: what was done is undone (a choice clicked back), so an answer waiting for it is dropped.
   return useCallback(
-    (line: MessageDescriptor, always = false) => {
+    (line: MessageDescriptor | null, always = false) => {
+      if (line === null) {
+        dropHeld();
+        return;
+      }
       answer(i18n._(line), step, always);
     },
     [i18n, step]
@@ -298,7 +351,17 @@ export const StepVoice = ({
   const openedAt = useRef(Number.POSITIVE_INFINITY);
   useEffect(() => {
     openedAt.current = performance.now();
-  }, []);
+    // A new stay on this step: what he answered on another is forgotten, and one held for it dropped.
+    openStep = step;
+    saidHere.clear();
+    dropHeld();
+    return () => {
+      if (openStep === step) {
+        openStep = "";
+        dropHeld();
+      }
+    };
+  }, [step]);
   const talk = useMemo<Talk>(
     () => ({
       step,

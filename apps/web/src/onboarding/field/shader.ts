@@ -39,6 +39,9 @@ uniform vec2 u_motion;
 // how much of it there is, whether it paints its own ground (1) or not (0), and its corner.
 uniform vec4 u_holds[4];
 uniform vec3 u_holdLooks[4];
+// What stands on the page that his dots never cross (Ruben: never through a component): up to 24
+// boxes, each x, y, width, height in CSS pixels; an empty one is none.
+uniform vec4 u_keep[24];
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -116,6 +119,20 @@ float haloAt(vec2 p, float round_) {
   }
   return level;
 }
+// None of him over what stands on the page: nothing inside a box or a few pixels round it, then he
+// comes back softly, so a box stands clear without a hard edge of cut dots round it.
+float keepAt(vec2 p) {
+  float keep = 1.0;
+  for (int i = 0; i < 24; i++) {
+    vec4 box = u_keep[i];
+    if (box.z < 1.0 || box.w < 1.0) continue;
+    vec2 half_ = box.zw * 0.5;
+    vec2 q = abs(p - (box.xy + half_)) - half_;
+    float away = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    keep = min(keep, smoothstep(6.0, 20.0, away));
+  }
+  return keep;
+}
 // Where he rests on this screen: 1 at its middle, falling away softly.
 float restAt(vec2 p) {
   vec2 away = (p - u_rest.xy) / u_rest.zw;
@@ -162,7 +179,7 @@ float levelAt(vec2 p, vec2 window, float seed, float t) {
   level *= smoothstep(64.0, 132.0, p.y);
   level *= clearAt(p);
   level += haloAt(p, fbm(p / 190.0 + vec2(t * 0.35, -t * 0.28) + seed));
-  return level;
+  return level * keepAt(p);
 }
 
 void main() {
