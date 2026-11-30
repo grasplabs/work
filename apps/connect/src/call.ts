@@ -453,15 +453,12 @@ const visitsOf = (
  * (`interactive`) waits for them to confirm it on a view of the exact
  * input (R7), a read that visits a web address too (`visitsOf`). A
  * workflow run's side effects come from reviewed code or pass a decision,
- * and run. The held action a person just confirmed (`held`) runs. Every
- * side effect of a turn nobody was there for (`unattended`) is held,
- * whoever makes it.
+ * and run. The held action a person just confirmed (`held`) runs.
  */
 const mustHold = (
-  { unattended, authority }: CapabilityClaims,
+  { authority }: CapabilityClaims,
   held: HeldAction | undefined
-): boolean =>
-  held === undefined && (unattended || authority.mode === "interactive");
+): boolean => held === undefined && authority.mode === "interactive";
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -672,21 +669,14 @@ const requireRecoverable = (
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
  * because it would visit a web address (`visitsOf`) is still a read, and
- * waits for its person. Refuses a side effect of a turn nobody was there for
- * (`unattended`) that carries no end for what is held.
+ * waits for its person.
  */
 const requireAllowedEffect = (
-  { readOnly, unattended, heldUntil }: CapabilityClaims,
-  tool: McpTool,
-  sideEffect: boolean
+  { readOnly }: CapabilityClaims,
+  tool: McpTool
 ): void => {
   if (readOnly && !tool.readOnly) {
     throw connectErrors.create("connect.read_only");
-  }
-  // What nobody was there to ask for ends with the company's day: one
-  // signed without an end is refused, never held for good.
-  if (sideEffect && unattended && heldUntil === undefined) {
-    throw connectErrors.create("connect.invalid");
   }
 };
 
@@ -1128,7 +1118,7 @@ export const carryOut = async (
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
-  requireAllowedEffect(claims, tool, sideEffect);
+  requireAllowedEffect(claims, tool);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, connection, tool, input);
   requirePointedResource(claims, connection, call.action, input);

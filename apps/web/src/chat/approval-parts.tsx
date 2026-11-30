@@ -173,7 +173,7 @@ const daysTo = (at: Date): number => {
 
 /**
  * When an unanswered call ends, said plainly: at midnight (the start of
- * tomorrow, as a chat app's and an unattended turn's holds end), today or
+ * tomorrow, as a chat app's holds end), today or
  * tomorrow at a time, or on a day.
  */
 export const EndsAt = ({ at }: { at: string }) => {

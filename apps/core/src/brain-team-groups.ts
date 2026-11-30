@@ -45,8 +45,6 @@ import { modelForRole, modelSettings, models } from "./models.ts";
 //   before and after (`brain_team_group_saves`), never changed, so an
 //   earlier set can be put back; its audit event names that save. The
 //   names stay out of the audit log, which holds identifiers only.
-//
-// Every group counts: `confirmed` is always true.
 
 const storedIdsSchema = z.array(z.string());
 
@@ -60,9 +58,6 @@ const idsOf = (stored: string): string[] => {
   }
 };
 
-/** A group as it is kept: every one counts. */
-type Group = Omit<TeamGroup, "confirmed">;
-
 /** The groups as kept, in the company's order. */
 export const teamGroupsOf = async (env: Env): Promise<TeamGroup[]> => {
   const rows = await drizzle(env.DB)
@@ -73,7 +68,6 @@ export const teamGroupsOf = async (env: Env): Promise<TeamGroup[]> => {
     id,
     name,
     teamIds: idsOf(teamIds),
-    confirmed: true,
   }));
 };
 
@@ -91,7 +85,7 @@ const keepGroups = async (
     detail,
   }: {
     before: readonly TeamGroup[];
-    groups: readonly Group[];
+    groups: readonly TeamGroup[];
     detail: Record<string, number>;
   }
 ): Promise<void> => {
@@ -128,9 +122,7 @@ const keepGroups = async (
     db
       .insert(brainTeamGroupSaves)
       .select(
-        sql`SELECT ${save}, ${savedAt}, ${JSON.stringify(before)}, ${JSON.stringify(
-          groups.map((group) => ({ ...group, confirmed: true }))
-        )}`
+        sql`SELECT ${save}, ${savedAt}, ${JSON.stringify(before)}, ${JSON.stringify(groups)}`
       ),
   ]);
 };
@@ -201,7 +193,7 @@ const idFor = (name: string, taken: Set<string>): string => {
 /** Of `teams`, those in none of `groups`, and never placed (`ever`). */
 const inNoRegion = (
   teams: readonly Team[],
-  groups: readonly Group[],
+  groups: readonly TeamGroup[],
   ever: ReadonlySet<string> = new Set()
 ): Team[] => {
   const placed = new Set(groups.flatMap(({ teamIds }) => teamIds));
@@ -215,7 +207,10 @@ const nameKey = (name: string): string => name.trim().toLocaleLowerCase();
  * Of `groups`, the regions the map shows: those naming a team the brain
  * has (`known`). One whose teams are all gone takes no lobe.
  */
-const shown = (groups: readonly Group[], known: ReadonlySet<string>): Group[] =>
+const shown = (
+  groups: readonly TeamGroup[],
+  known: ReadonlySet<string>
+): TeamGroup[] =>
   groups.filter(({ teamIds }) => teamIds.some((id) => known.has(id)));
 
 /**
@@ -229,9 +224,9 @@ const shown = (groups: readonly Group[], known: ReadonlySet<string>): Group[] =>
 const arranged = (
   answer: Answer,
   unplaced: readonly Team[],
-  held: readonly Group[],
+  held: readonly TeamGroup[],
   known: ReadonlySet<string>
-): Group[] => {
+): TeamGroup[] => {
   const left = new Set(unplaced.map(({ id }) => id));
   const groups = held.map(({ id, name, teamIds }) => ({
     id,
@@ -268,7 +263,7 @@ const arranged = (
 const modelAnswer = async (
   env: Env,
   unplaced: readonly Team[],
-  held: readonly Group[]
+  held: readonly TeamGroup[]
 ): Promise<Answer> => {
   const settings = await modelSettings(env);
   if (settings.models.length === 0) {

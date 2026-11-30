@@ -121,8 +121,6 @@ export interface TeamGroup {
   name: string;
   /** Its teams, by the brain's team ids, in the company's order. */
   teamIds: string[];
-  /** Always true as core keeps it: every group counts, none waits to be confirmed. */
-  confirmed: boolean;
 }
 
 /**

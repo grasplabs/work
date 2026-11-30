@@ -25,7 +25,6 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import { subjectSchema } from "@grasp-os/shared/subject";
 import type { Subject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -1246,16 +1245,10 @@ export class AgentConversation {
     runId: string,
     subject: Subject
   ): Promise<{ turnId: string | null; callId: string | null }> {
-    // Refused as no request, not thrown at, when a release before names none.
-    const named = agentErrors.parse(
-      "agent.invalid_request",
-      subjectSchema,
-      subject
-    );
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
     if (this.runs.admit(runId).call === "open") {
-      this.#worked.keep(named, run);
+      this.#worked.keep(subject, run);
     }
     return run;
   }

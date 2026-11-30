@@ -58,7 +58,6 @@ import {
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { chatAgentId } from "./agent-scope.ts";
 import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { chatTurnSource, eraseChat } from "./brain-next-origins.ts";
@@ -1916,21 +1915,18 @@ export class Workspace extends DurableObject<Env> {
   /**
    * What chat `ref` is, for its own object, which asks once and keeps it
    * (chat-session.ts `#factsOrNone`): whose it is, where it came through,
-   * and its thread, with the platform's assistant as its agent.
-   * `undefined` for a chat this object isn't, doesn't hold or is deleting,
+   * and its thread. `undefined` for a chat this object isn't, doesn't hold or is deleting,
    * and while its person is being erased.
    */
   chatFacts(
     ref: ChatRef
-  ):
-    | (Pick<Chat, "personId" | "via" | "thread"> & { agentId: string })
-    | undefined {
+  ): Pick<Chat, "personId" | "via" | "thread"> | undefined {
     const chat = this.#heldChat(ref);
     if (chat === undefined) {
       return undefined;
     }
     const { personId, via, thread } = chat;
-    return { personId, via, agentId: chatAgentId, thread };
+    return { personId, via, thread };
   }
 
   /** Whether chat `chatId` is being deleted (`chatDeletes`). */

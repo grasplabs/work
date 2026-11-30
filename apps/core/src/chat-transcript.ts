@@ -45,12 +45,6 @@ import { inList } from "./db/d1.ts";
 export const chatFactsSchema = z.strictObject({
   personId: z.string().min(1),
   via: z.string().min(1),
-  /**
-   * Always the platform's assistant (`chatAgentId`): read by nothing, and
-   * written only so the release before this one reads the facts this one
-   * keeps. Goes in a later release (expand, then contract).
-   */
-  agentId: z.string().min(1),
   /** The thread of a chat app it is the person's chat for; null for none. */
   thread: z.string().nullable(),
   /** Whether it handed over something only its person may read (private-reads.ts): for good. */
@@ -305,10 +299,16 @@ export class ChatTranscript {
     return kept.success ? kept.data : null;
   }
 
-  /** Keeps what the chat is, as its person's object said, unless kept already. */
+  /**
+   * Keeps what the chat is, as its person's object said, unless kept
+   * already. What it kept in a format this code doesn't read is taken
+   * again marked as a private read: whether it was can't be read back, so
+   * nothing is let through for want of the mark (private-reads.ts).
+   */
   keepFacts(facts: ChatFacts): void {
     if (this.facts === undefined) {
-      this.#kv.put(factsKey, facts);
+      const unread = this.#kv.get(factsKey) !== undefined;
+      this.#kv.put(factsKey, unread ? { ...facts, privateRead: true } : facts);
     }
   }
 

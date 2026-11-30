@@ -547,11 +547,6 @@ export const pendingActions = sqliteTable(
      */
     endsAt: timestamp("ends_at"),
     /**
-     * Asked for by a turn nobody was there for
-     * (`CapabilityClaims.unattended`): its person is told so when shown it.
-     */
-    unattended: integer({ mode: "boolean" }).notNull().default(false),
-    /**
      * Held in a chat app's conversation (`CapabilityClaims.chatApp`), which
      * Grasp never shows as a chat: decided on its card there, and left out
      * of Grasp's own list (`listPendingActions`).

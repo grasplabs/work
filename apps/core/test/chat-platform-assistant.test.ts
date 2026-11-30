@@ -1,4 +1,3 @@
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -6,8 +5,7 @@ import { docsSection } from "../src/agent-docs.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { chatObjectOf, says } from "./agent-chat.ts";
-import { allEvents } from "./audit-events.ts";
+import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { fakeProviderFor } from "./model-provider.ts";
@@ -272,68 +270,6 @@ describe("a chat's assistant", setUpTime, () => {
     await admin.api.connections.setAgentPaused(chatAgentId, true);
 
     expect({ web: await web(), teams: await teams() }).toStrictEqual(before);
-  });
-
-  it("is the platform's in a chat whose stored agent is one of the company's, which nothing of that agent reaches", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const member = await signedInApi(idp, "user");
-    const claire = await admin.api.connections.makeAgent({
-      name: "Claire",
-      face: "pen",
-      job: "Chases unpaid invoices.",
-      modelRole: null,
-      model: otherModel,
-    });
-    await saveInstructions(
-      admin.api,
-      { scope: "agent", agentId: claire.id },
-      `Answer as Claire ${unique()}.`
-    );
-    const provider = await fakeProviderFor(
-      models,
-      says("Fine."),
-      says("Fine.")
-    );
-    const stub = workspace(env, personalWorkspaceId(member.userId));
-    const ask = async () => {
-      const chat = await stub.createChat("Questions", member.userId);
-      return {
-        chat,
-        told: await nextTurn(
-          provider,
-          async () => await stub.ask(chat.id, { text: "Hello there", model })
-        ),
-      };
-    };
-    const plain = await ask();
-    // A chat the release before kept as Claire's, in its facts.
-    const claires = await stub.createChat("Questions", member.userId);
-    const told = await nextTurn(provider, async () => {
-      // Its facts, as its object kept them before this release.
-      await runInDurableObject(
-        chatObjectOf(stub, claires.id),
-        (_instance, state) => {
-          state.storage.kv.put("chat", {
-            personId: member.userId,
-            via: "web",
-            agentId: claire.id,
-            thread: null,
-            privateRead: false,
-          });
-        }
-      );
-      await stub.ask(claires.id, { text: "Hello there", model });
-    });
-    const events = await allEvents();
-    // Nothing done as Claire: every call of the chat's is the platform's.
-    const asClaire = events.some(
-      ({ actor }) => actor.type === "agent" && actor.agentId === claire.id
-    );
-
-    expect({ told, asClaire }).toStrictEqual({
-      told: plain.told,
-      asClaire: false,
-    });
   });
 
   it("tells the model Grasp's own instructions and tools, the same for everyone: a builder's and a member's chat in Grasp, and a member's direct message in Teams", async () => {

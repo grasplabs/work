@@ -169,7 +169,6 @@ export type Signed = Partial<
   Pick<
     CapabilityScope,
     | "readOnly"
-    | "unattended"
     | "toolClass"
     | "origin"
     | "decision"
