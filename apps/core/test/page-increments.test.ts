@@ -85,6 +85,21 @@ const gated = async (app: AppId, files: Record<string, string>) =>
     return await compiled.check();
   });
 
+/**
+ * `files`' pages compiled for App `app`'s preview as its gate compiles
+ * them, with the records its object keeps, not type-checked.
+ */
+const compiled = async (app: AppId, files: Record<string, string>) =>
+  await runInDurableObject(appPreview(env, app), async (_object, state) => {
+    const { built } = await compiledPreview(
+      env,
+      app,
+      files,
+      new GateStore(state).previewRecords()
+    );
+    return built;
+  });
+
 /** A build of `files` from nothing: an App whose object keeps no record. */
 const fromNothing = async (files: Record<string, string>) =>
   await gated(newApp(), files);
@@ -204,6 +219,123 @@ describe("a pages build reusing earlier ones", () => {
     expect({ metrics, same: built }).toStrictEqual({
       metrics: [{ compiled: 1, reused: 3 }],
       same: await fromNothing(files),
+    });
+  });
+
+  it("compiles again only the modules whose imports a file added, removed or renamed resolves otherwise", async () => {
+    const app = newApp();
+    const tag = crypto.randomUUID();
+    const plain = appFiles("New", tag);
+    const files: Record<string, string> = {
+      ...plain,
+      "src/routes/index.tsx": (plain["src/routes/index.tsx"] ?? "")
+        .replace(
+          'import { Card } from "../components/card";',
+          'import { Card } from "../components/card";\nimport { label } from "../lib/format";'
+        )
+        .replace(`title="${tag}"`, `title={label("${tag}")}`),
+      "src/lib/format/index.ts": `// ${tag}
+export const label = (text: string): string => text.trim();
+`,
+    };
+    const { "src/components/badge.tsx": badge = "", ...withoutBadge } = files;
+    const { "src/components/card.tsx": card = "", ...withoutCard } = files;
+    const steps: Record<string, Record<string, string>> = {
+      first: files,
+      // Nothing imports it.
+      unrelated: {
+        ...files,
+        "src/components/note.tsx": "export const Note = 1;\n",
+      },
+      // `format.ts` before `format/index.ts`: the page's import resolves
+      // to it now.
+      shadowing: {
+        ...files,
+        "src/components/note.tsx": "export const Note = 1;\n",
+        "src/lib/format.ts": `// ${tag}
+export const label = (text: string): string => text.toUpperCase();
+`,
+      },
+      removed: {
+        ...withoutBadge,
+        "src/components/note.tsx": "export const Note = 1;\n",
+        "src/lib/format.ts": `// ${tag}
+export const label = (text: string): string => text.toUpperCase();
+`,
+      },
+      // The page's own transform, made while the badge was there, stands
+      // again; the badge's went with the build that had none.
+      restored: {
+        ...files,
+        "src/components/badge.tsx": badge,
+        "src/components/note.tsx": "export const Note = 1;\n",
+        "src/lib/format.ts": `// ${tag}
+export const label = (text: string): string => text.toUpperCase();
+`,
+      },
+      renamed: {
+        ...withoutCard,
+        "src/components/card-view.tsx": card,
+        "src/components/note.tsx": "export const Note = 1;\n",
+        "src/lib/format.ts": `// ${tag}
+export const label = (text: string): string => text.toUpperCase();
+`,
+      },
+    };
+    const metrics: Record<string, unknown> = {};
+    const builds: Record<string, Awaited<ReturnType<typeof compiled>>> = {};
+    const scratch: Record<string, unknown> = {};
+    for (const [step, stepFiles] of Object.entries(steps)) {
+      // oxlint-disable-next-line no-await-in-loop -- each build reuses what the one before kept
+      metrics[step] = await metricsOf(async () => {
+        builds[step] = await compiled(app, stepFiles);
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one build at a time
+      scratch[step] = await compiled(newApp(), stepFiles);
+    }
+
+    expect({
+      metrics,
+      broken: Object.fromEntries(
+        Object.entries(builds).map(([step, { diagnostics }]) => [
+          step,
+          diagnostics
+            .filter(({ severity }) => severity === "error")
+            .map(({ file, message }) => `${file ?? ""}: ${message}`),
+        ])
+      ),
+      same: builds,
+    }).toStrictEqual({
+      metrics: {
+        // The page, the card, the badge, `format/index.ts` and the
+        // default root.
+        first: [{ compiled: 5, reused: 0 }],
+        // The note alone.
+        unrelated: [{ compiled: 1, reused: 5 }],
+        // `format.ts`, and the page, whose import names it now.
+        shadowing: [{ compiled: 2, reused: 5 }],
+        // Everything but the page, whose import of the badge names
+        // nothing now: compiled again, it fails (`broken`), and a module
+        // that fails counts as neither.
+        removed: [{ compiled: 0, reused: 5 }],
+        restored: [{ compiled: 1, reused: 6 }],
+        // `card-view.tsx`; the page, whose import of the card names
+        // nothing now, compiled again and failed.
+        renamed: [{ compiled: 1, reused: 5 }],
+      },
+      broken: {
+        first: [],
+        unrelated: [],
+        shadowing: [],
+        removed: [
+          'src/routes/index.tsx: "../components/badge" is not a file in this App.',
+        ],
+        restored: [],
+        renamed: [
+          'src/routes/index.tsx: "../components/card" is not a file in this App.',
+        ],
+      },
+      same: scratch,
     });
   });
 

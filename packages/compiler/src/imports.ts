@@ -371,7 +371,7 @@ export const iconsModuleCode = (names: Iterable<string>, kit: Kit): string => {
 /** How an import may name an App file: as written, or without its extension. */
 const importSuffixes = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
-const isRelative = (specifier: string): boolean =>
+export const isRelative = (specifier: string): boolean =>
   specifier.startsWith("./") || specifier.startsWith("../");
 
 /** The App file a relative import names, if there is one. */
@@ -432,7 +432,7 @@ const scriptExtension = /\.(?:js|jsx)$/u;
  * `./x.js` for `x.ts`), but only ever among `files`, the build's own, so
  * no path, folder or extension reaches anything else.
  */
-const resolveTypeFile = (
+export const resolveTypeFile = (
   file: string,
   specifier: string,
   files: ReadonlySet<string>
