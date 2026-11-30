@@ -60,7 +60,6 @@ import {
   clientRuns,
   clients,
   clientWatch,
-  clientWorkers,
   rollouts,
 } from "../db/schema.ts";
 import { clientDomain } from "../deploy/context.ts";
@@ -93,7 +92,7 @@ import type {
   RolloutCounts,
 } from "./plan.ts";
 import { desiredShared } from "./shared-secrets.ts";
-import { channelReleases, deliveredShared } from "./targets.ts";
+import { channelReleases, deliveredShared, runningSql } from "./targets.ts";
 
 /** How many clients a pass reads at once. */
 const pageSize = 200;
@@ -103,14 +102,6 @@ const pageSize = 200;
  * one cut off by the admin's own redeploy holds the next back little.
  */
 const passLeaseMs = 2 * 60 * 1000;
-
-/**
- * The one release every Worker of the client runs, as SQL: null when it
- * has none, or they run different ones (a deploy stopped between them).
- */
-const runningSql = sql<
-  string | null
->`(SELECT CASE WHEN COUNT(*) > 0 AND COUNT(${clientWorkers.releaseId}) = COUNT(*) AND COUNT(DISTINCT ${clientWorkers.releaseId}) = 1 THEN MIN(${clientWorkers.releaseId}) END FROM ${clientWorkers} WHERE ${clientWorkers.clientId} = ${clients.id})`;
 
 /** The people on the client's roster, as the hourly watch last read them (src/clients/watch.ts); 0 while unknown. */
 const sizeSql = sql<number>`COALESCE((SELECT CASE WHEN json_valid(${clientWatch.signals}) THEN json_extract(${clientWatch.signals}, '$.people') END FROM ${clientWatch} WHERE ${clientWatch.clientId} = ${clients.id}), 0)`;

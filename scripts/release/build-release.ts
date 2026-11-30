@@ -26,6 +26,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
+import { MAX_RELEASE_COMMITS, shortSubject } from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { parseJsonc } from "../wrangler-config-rules.ts";
@@ -93,6 +94,28 @@ if (args.out === undefined) {
 const out = path.resolve(args.out);
 
 const commit = process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]);
+
+/**
+ * The commits on main up to `head`, newest first, each with its subject:
+ * the release's own and the merges before it, as many as
+ * `MAX_RELEASE_COMMITS` (first parents: each a squash merge of one pull
+ * request). As many as the checkout holds: CI fetches enough history
+ * (ci.yml, `release`).
+ */
+const commitsUpTo = (head: string) =>
+  run("git", [
+    "log",
+    "--first-parent",
+    `--max-count=${MAX_RELEASE_COMMITS}`,
+    "--format=%H%x1f%s",
+    head,
+  ])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [sha = "", subject = ""] = line.split("\u001F");
+      return { commit: sha, subject: shortSubject(subject) };
+    });
 
 // A build's id until it's published: a timestamp, so every build is a
 // release of its own. CI's publish gives it its id (`YY.MM.N`) from the
@@ -247,6 +270,7 @@ const manifest = generateManifest(
     commit,
     createdAt: new Date().toISOString(),
     notes: run("git", ["log", "-1", "--format=%s", commit]),
+    commits: commitsUpTo(commit),
     wranglerVersion,
     packages: packageVersions([...RELEASED_APPS, FRONTEND]),
     modelFiles,

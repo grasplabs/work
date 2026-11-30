@@ -1,7 +1,8 @@
 /**
  * What a release build ships, and its digest: its manifest without the two
  * fields each build gives itself (`releaseId`, a build's own until publish
- * stamps the real one, and `createdAt`), and the SHA-256 of that, keys
+ * stamps the real one, and `createdAt`) and the commits it names
+ * (`commits`, a description: `ownFields`), and the SHA-256 of that, keys
  * sorted. Every blob is in the manifest by its hash, the Workers' settings
  * and bindings by value, the commit and its subject too, so two builds of
  * one commit that ship the same bytes have the same digest, and any byte
@@ -27,8 +28,16 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-/** The fields a build gives itself, which two builds of one commit never share. */
-const ownFields = new Set(["releaseId", "createdAt"]);
+/**
+ * The fields the digest leaves out: those a build gives itself, which two
+ * builds of one commit never share (`releaseId`, `createdAt`), and the
+ * commits it names (`commits`), read from however much git history the
+ * checkout holds. Those are a description of the release, not what it
+ * ships: unsigned text the admin only shows (its confirmation before a
+ * change to Stable, a release's page), never decides anything from. Its
+ * "goes back to an older release" warning compares release ids.
+ */
+const ownFields = new Set(["releaseId", "createdAt", "commits"]);
 
 /**
  * The largest file `compare` reads as the tested release: a manifest the

@@ -2,8 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   assetContentKey,
+  commitsSince,
   encodeAsset,
   mapConcurrently,
+  MAX_COMMIT_SUBJECT_LENGTH,
+  releaseManifestSchema,
+  shortSubject,
 } from "../src/release.ts";
 
 /** The platform's base64 of `bytes`, to compare with. */
@@ -86,5 +90,70 @@ describe("bounded concurrency", () => {
 
     await expect(run).rejects.toThrow("two failed");
     expect(started).toStrictEqual([1, 2, 3]);
+  });
+});
+
+/** A commit's SHA, all `digit`. */
+const sha = (digit: string): string => digit.repeat(40);
+
+describe("the commits a release holds beyond another", () => {
+  const commits = [
+    { commit: sha("c"), subject: "fix(core): its own" },
+    {
+      commit: sha("b"),
+      subject: "feat(web): a merge with no release of its own",
+    },
+    { commit: sha("a"), subject: "feat(core): the release before" },
+  ];
+
+  it("names those after the other's commit, and all it names, maybe not every one, when that's out of its reach", () => {
+    expect({
+      since: commitsSince({ commits }, sha("a")),
+      itself: commitsSince({ commits }, sha("c")),
+      beyond: commitsSince({ commits }, sha("9")),
+      none: commitsSince({ commits: [] }, sha("a")),
+    }).toStrictEqual({
+      since: { commits: commits.slice(0, 2), complete: true },
+      itself: { commits: [], complete: true },
+      beyond: { commits, complete: false },
+      none: { commits: [], complete: false },
+    });
+  });
+});
+
+describe("a commit's subject as a release names it", () => {
+  it("keeps one that fits, and cuts a longer one between characters as people see them, within the schema's limit", () => {
+    const fits = "feat(chat): search every conversation";
+    // Flags are two code units each: a cut by code units would split one.
+    const long = `fix(web): ${"🇳🇱".repeat(150)}`;
+    const cut = shortSubject(long);
+
+    expect({
+      fits: shortSubject(fits),
+      within: cut.length <= MAX_COMMIT_SUBJECT_LENGTH,
+      ellipsis: cut.endsWith("…"),
+      // Each flag kept whole: four code units apiece.
+      whole: cut.slice("fix(web): ".length, -1).length % 4 === 0,
+      parsed: releaseManifestSchema.shape.commits.safeParse([
+        { commit: "a".repeat(40), subject: cut },
+      ]).success,
+      tooLong: releaseManifestSchema.shape.commits.safeParse([
+        { commit: "a".repeat(40), subject: "x".repeat(201) },
+      ]).success,
+      tooMany: releaseManifestSchema.shape.commits.safeParse(
+        Array.from({ length: 51 }, () => ({
+          commit: "a".repeat(40),
+          subject: "x",
+        }))
+      ).success,
+    }).toStrictEqual({
+      fits,
+      within: true,
+      ellipsis: true,
+      whole: true,
+      parsed: true,
+      tooLong: false,
+      tooMany: false,
+    });
   });
 });

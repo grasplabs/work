@@ -49,11 +49,20 @@ const promote = async (
   const panel = channel(page, name);
   await panel.getByLabel(`Release for ${name}`).selectOption(releaseId);
   await panel.getByRole("button", { name: "Promote" }).click();
-  // Every company on the channel moves: it asks first, naming the move.
-  const asked = page.getByRole("alertdialog", {
-    name: `Promote ${releaseId} to ${name}?`,
-  });
-  await asked.getByRole("button", { name: "Promote" }).click();
+  if (name === "Stable") {
+    // A move of Stable says first what it does and what is in it.
+    const confirming = page.getByRole("dialog", {
+      name: /^Move Stable from /u,
+    });
+    await expect(confirming).toContainText("What it does");
+    await confirming.getByRole("button", { name: "Move Stable" }).click();
+  } else {
+    // Every organization on the channel moves: it asks first, naming the move.
+    const asked = page.getByRole("alertdialog", {
+      name: `Promote ${releaseId} to ${name}?`,
+    });
+    await asked.getByRole("button", { name: "Promote" }).click();
+  }
   await expect(panel.getByRole("link", { name: releaseId })).toBeVisible();
 };
 

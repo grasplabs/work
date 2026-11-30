@@ -1,8 +1,8 @@
 /** Reading imported releases from the admin's database. */
 import "@tanstack/react-start/server-only";
-import { releaseManifestSchema } from "@grasp-os/shared/release";
-import type { ReleaseManifest } from "@grasp-os/shared/release";
-import { desc, eq, isNull, sql } from "drizzle-orm";
+import { commitsSince, releaseManifestSchema } from "@grasp-os/shared/release";
+import type { ReleaseCommit, ReleaseManifest } from "@grasp-os/shared/release";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
@@ -41,11 +41,28 @@ export interface WorkerView {
   durableObjectMigrations: string[];
 }
 
+/**
+ * What a release holds beyond another, newest first: the commits on main
+ * after `since`'s (`commitsSince`), and whether that's all of them;
+ * `since` null for one with none before it. For a move of a channel,
+ * `direction` says which way: the commits it `adds` beyond the channel's
+ * release `since`; those the channel's release holds beyond `since`, the
+ * release it moves to, which it `removes`; or `unknown`, with none.
+ */
+export interface ReleaseChanges {
+  direction: "adds" | "removes" | "unknown";
+  since: string | null;
+  commits: ReleaseCommit[];
+  complete: boolean;
+}
+
 /** A release as its page shows it. */
 export interface ReleaseView extends ReleaseSummary {
   manifestSha256: string;
   compatibilityDate: string;
   workers: WorkerView[];
+  /** What it holds beyond the release built before it. */
+  changes: ReleaseChanges;
 }
 
 const summaryColumns = {
@@ -113,6 +130,25 @@ const getStoredRelease = async (
   };
 };
 
+/** The release imported that was built right before `release`, in the list's order; null for none. */
+const releaseBefore = async (
+  db: AdminDatabase,
+  release: Pick<ReleaseSummary, "id" | "builtAt">
+): Promise<{ id: string; commitSha: string } | null> => {
+  const [row] = await db
+    .select({ id: releases.id, commitSha: releases.commitSha })
+    .from(releases)
+    .where(
+      or(
+        lt(releases.builtAt, release.builtAt),
+        and(eq(releases.builtAt, release.builtAt), lt(releases.id, release.id))
+      )
+    )
+    .orderBy(desc(releases.builtAt), desc(releases.id))
+    .limit(1);
+  return row ?? null;
+};
+
 /** Release `id` as its page shows it, or null when it isn't imported. */
 export const getRelease = async (
   db: AdminDatabase,
@@ -123,8 +159,22 @@ export const getRelease = async (
     return null;
   }
   const { manifest, ...release } = stored;
+  const before = await releaseBefore(db, release);
   return {
     ...release,
+    changes:
+      before === null
+        ? {
+            direction: "adds",
+            since: null,
+            commits: manifest.commits,
+            complete: false,
+          }
+        : {
+            direction: "adds",
+            since: before.id,
+            ...commitsSince(manifest, before.commitSha),
+          },
     compatibilityDate: manifest.compatibilityDate,
     workers: Object.entries(manifest.workers).map(([app, worker]) => ({
       app,

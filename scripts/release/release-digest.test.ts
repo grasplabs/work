@@ -47,6 +47,12 @@ const golden = manifestSchema.parse(
 const run = (...args: string[]) =>
   spawnSync(process.execPath, [script, ...args], { encoding: "utf-8" });
 
+/** Commit `n` as a release names it. */
+const commit = (n: number) => ({
+  commit: String(n).repeat(40).slice(0, 40),
+  subject: `fix(web): merge ${String(n)}`,
+});
+
 /** `golden` with its core changed by `change`. */
 const withCore = (change: (core: Manifest["workers"]["core"]) => void) => {
   const manifest = manifestSchema.parse(structuredClone(golden));
@@ -108,6 +114,25 @@ describe("a release build compared with the one its tests ran on", () => {
     const result = run("compare", published, tested);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("is the one its tests ran on");
+  });
+
+  it("agrees with a build of the commit that names other commits: the queue's shallower history, or another first-parent line", () => {
+    // The merge queue's checkout held one commit; main's fifty.
+    const tested = kept(release("tested", { ...golden, commits: [commit(1)] }));
+    const published = release("published", {
+      ...golden,
+      commits: Array.from({ length: 50 }, (_, index) => commit(index + 1)),
+    });
+    const keptKeys = Object.keys(
+      z
+        .record(z.string(), z.unknown())
+        .parse(JSON.parse(readFileSync(tested, "utf-8")))
+    );
+
+    expect({
+      kept: keptKeys.includes("commits"),
+      status: run("compare", published, tested).status,
+    }).toStrictEqual({ kept: false, status: 0 });
   });
 
   it("refuses a build that ships a module, a migration, a static file, a setting or a commit apart, naming what differs and what to do", () => {

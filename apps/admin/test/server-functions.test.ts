@@ -134,7 +134,7 @@ const changes: {
         make: async () =>
           await callServerFn(
             promoteReleaseFn,
-            { channel: "beta", releaseId },
+            { channel: "beta", releaseId, fromReleaseId: null },
             { email: caller }
           ),
         audited: {
@@ -154,7 +154,12 @@ const changes: {
         make: async () =>
           await callServerFn(
             pinClientFn,
-            { clientId, releaseId },
+            {
+              clientId,
+              releaseId,
+              fromChannel: "stable",
+              fromPinnedReleaseId: null,
+            },
             { email: caller }
           ),
         audited: { action: "client.pin", clientId, target: releaseId },
@@ -169,7 +174,12 @@ const changes: {
         make: async () =>
           await callServerFn(
             setChannelFn,
-            { clientId, channel: "edge" },
+            {
+              clientId,
+              channel: "edge",
+              fromChannel: "stable",
+              fromPinnedReleaseId: null,
+            },
             { email: caller }
           ),
         audited: { action: "client.channel", clientId, target: null },
@@ -298,7 +308,12 @@ describe("the admin's changes, through its entry", () => {
 
   it("refuses a change sent from another site's page, or by no one Access vouches for, changing and auditing nothing", async () => {
     const clientId = await recordClient();
-    const change = { clientId, channel: "edge" as const };
+    const change = {
+      clientId,
+      channel: "edge" as const,
+      fromChannel: "stable" as const,
+      fromPinnedReleaseId: null,
+    };
 
     await expect(
       callServerFn(setChannelFn, change, {

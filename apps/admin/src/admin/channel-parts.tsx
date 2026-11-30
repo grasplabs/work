@@ -59,6 +59,7 @@ import { promoteReleaseFn, resumeRolloutFn } from "../rollout/functions.ts";
 import type { ChannelProgress, ClientProgress } from "../rollout/progress.ts";
 import { useRolloutAction } from "../rollout/use-action.ts";
 import { thenRefresh } from "../use-action.ts";
+import { ChangeDialog } from "./change-dialog.tsx";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { fetchChannels } from "./platform-data.ts";
 import { clientStateWords } from "./platform-parts.tsx";
@@ -134,9 +135,9 @@ const ClientLine = ({ client }: { client: ClientProgress }) => (
   </Item>
 );
 
-/** How many companies, in words: "1 company", "3 companies". */
-const companies = (count: number): string =>
-  `${count} ${plural(count, "company", "companies")}`;
+/** How many organizations, in words: "1 organization", "3 organizations". */
+const organizations = (count: number): string =>
+  `${count} ${plural(count, "organization", "organizations")}`;
 
 /**
  * The question before a move that changes what a channel's companies run:
@@ -183,13 +184,16 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
   }
   const name = channelWords[channel.channel];
   const back = channel.channel === "edge";
-  const promote = (releaseId: string) => {
+  const stable = channel.channel === "stable";
+  // Made only from the release this page shows: one someone else moved
+  // since is refused, to be looked at again.
+  const promote = (releaseId: string, fromReleaseId: string | null) => {
     void run(
       async () =>
         await thenRefresh(
           async () =>
             await promoteReleaseFn({
-              data: { channel: channel.channel, releaseId },
+              data: { channel: channel.channel, releaseId, fromReleaseId },
             }),
           async () => {
             await router.invalidate({ sync: true });
@@ -225,29 +229,52 @@ const Promote = ({ channel }: { channel: ChannelProgress }) => {
       <Button disabled={busy} size="sm" type="submit" variant="outline">
         {back ? "Set back" : "Promote"}
       </Button>
-      <AlertDialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setAsking(null);
+      {stable ? (
+        <ChangeDialog
+          change={
+            asking === null
+              ? null
+              : {
+                  action: "channel.promote",
+                  channel: channel.channel,
+                  releaseId: asking,
+                }
           }
-        }}
-        open={asking !== null}
-      >
-        <ConfirmMove
-          action={back ? "Set back" : "Promote"}
-          description={`${companies(channel.following)} on ${name} ${channel.following === 1 ? "moves" : "move"} to ${asking ?? ""}, in stages. Companies pinned to a release of their own stay on it.`}
-          onConfirm={() => {
-            if (asking !== null) {
-              promote(asking);
+          onClose={() => {
+            setAsking(null);
+          }}
+          onConfirm={(preview) => {
+            setAsking(null);
+            if (preview.change.action === "channel.promote") {
+              promote(preview.change.releaseId, preview.fromReleaseId);
             }
           }}
-          title={
-            back
-              ? `Set ${name} back to ${asking ?? ""}?`
-              : `Promote ${asking ?? ""} to ${name}?`
-          }
         />
-      </AlertDialog>
+      ) : (
+        <AlertDialog
+          onOpenChange={(open) => {
+            if (!open) {
+              setAsking(null);
+            }
+          }}
+          open={asking !== null}
+        >
+          <ConfirmMove
+            action={back ? "Set back" : "Promote"}
+            description={`${organizations(channel.following)} on ${name} ${channel.following === 1 ? "moves" : "move"} to ${asking ?? ""}, in stages. Organizations pinned to a release of their own stay on it.`}
+            onConfirm={() => {
+              if (asking !== null) {
+                promote(asking, channel.releaseId);
+              }
+            }}
+            title={
+              back
+                ? `Set ${name} back to ${asking ?? ""}?`
+                : `Promote ${asking ?? ""} to ${name}?`
+            }
+          />
+        </AlertDialog>
+      )}
       <Failure failure={failure} />
     </form>
   );
@@ -274,7 +301,7 @@ const Resume = ({ channel }: { channel: ChannelProgress }) => {
         </AlertDialogTrigger>
         <ConfirmMove
           action="Resume"
-          description={`${companies(failed)} on ${name} whose deploy failed ${failed === 1 ? "tries" : "try"} again, each with the release it was being given, and new deploys start again.`}
+          description={`${organizations(failed)} on ${name} whose deploy failed ${failed === 1 ? "tries" : "try"} again, each with the release it was being given, and new deploys start again.`}
           onConfirm={() => {
             void run(
               async () =>

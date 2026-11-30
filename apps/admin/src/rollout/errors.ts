@@ -20,7 +20,10 @@ export const rolloutErrorCodes = [
    * across.
    */
   "channel_behind_chat_storage",
-  /** The channel's release changed as it was set: read it again. */
+  /**
+   * The channel isn't on the release the page showed, or changed as it was
+   * set: someone else moved it. Read it again.
+   */
   "channel_changed",
   /**
    * The release's rollout on the channel before (Edge for Beta, Beta for
@@ -31,6 +34,8 @@ export const rolloutErrorCodes = [
   "not_halted",
   /** No such client. */
   "unknown_client",
+  /** The client changed as it was changed, twice: read it again. */
+  "client_changed",
 ] as const;
 export type RolloutErrorCode = (typeof rolloutErrorCodes)[number];
 

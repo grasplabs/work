@@ -167,3 +167,11 @@ export const runningRelease = (client: TargetClient): string | null => {
   const [release = null] = onReleases.size === 1 ? onReleases : [];
   return release;
 };
+
+/**
+ * The one release every Worker of the client runs, as SQL: null when it
+ * has none, or they run different ones (a deploy stopped between them).
+ */
+export const runningSql = sql<
+  string | null
+>`(SELECT CASE WHEN COUNT(*) > 0 AND COUNT(${clientWorkers.releaseId}) = COUNT(*) AND COUNT(DISTINCT ${clientWorkers.releaseId}) = 1 THEN MIN(${clientWorkers.releaseId}) END FROM ${clientWorkers} WHERE ${clientWorkers.clientId} = ${clients.id})`;

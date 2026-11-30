@@ -132,7 +132,12 @@ describe("cross-site requests", () => {
   // with a staff member's Access cookie, and a call nobody vouches for.
   it("refuses a read and a change called from another site, from nowhere it can tell, or by no one Access vouches for", async () => {
     const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-    const change = { clientId, channel: "edge" as const };
+    const change = {
+      clientId,
+      channel: "edge" as const,
+      fromChannel: "stable" as const,
+      fromPinnedReleaseId: null,
+    };
     const callers = [
       { from: "https://attacker.test" },
       { from: "https://attacker.test", fetchSite: "cross-site" },
@@ -166,7 +171,12 @@ describe("cross-site requests", () => {
       callServerFn(fetchClientGrid),
       callServerFn(
         setChannelFn,
-        { clientId: "client-none", channel: "edge" },
+        {
+          clientId: "client-none",
+          channel: "edge",
+          fromChannel: "stable",
+          fromPinnedReleaseId: null,
+        },
         { fetchSite: "same-origin", from: null }
       ),
     ]);

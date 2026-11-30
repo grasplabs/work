@@ -1,10 +1,18 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
-import { act, gridRow, openAdmin, settle, until } from "../../test/app.tsx";
+import {
+  act,
+  FailedError,
+  gridRow,
+  openAdmin,
+  settle,
+  until,
+} from "../../test/app.tsx";
 import type { Answers } from "../../test/app.tsx";
 import type { LiveStatus } from "../clients/grid.ts";
 import type { OffboardedClient } from "../hosting/offboarding.ts";
+import type { ChangePreview } from "../rollout/change-preview.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
 import type { PlatformSpend } from "./platform-spend-sums.ts";
 import type { Readiness } from "./readiness.ts";
@@ -506,8 +514,8 @@ const escape = async () => {
   await settle();
 };
 
-describe("moving a channel's companies", () => {
-  it("promotes a release only once staff confirm, naming the channel, the release and how many companies move", async () => {
+describe("moving a channel's organizations", () => {
+  it("promotes a release only once staff confirm, naming the channel, the release and how many organizations move", async () => {
     const page = await openPlatform();
     await press(() => betaPanel(page.container), "Promote");
     const asked = {
@@ -519,18 +527,21 @@ describe("moving a channel's companies", () => {
 
     expect({
       title: asked.words.includes("Promote 39.01.10 to Beta?"),
-      reach: asked.words.includes("3 companies on Beta move to 39.01.10"),
+      reach: asked.words.includes("3 organizations on Beta move to 39.01.10"),
       focus: asked.focus,
       sent: page.sent("promoteReleaseFn"),
     }).toStrictEqual({
       title: true,
       reach: true,
       focus: "Cancel",
-      sent: [{ channel: "beta", releaseId: "39.01.10" }],
+      // Made only from the release the page showed.
+      sent: [
+        { channel: "beta", releaseId: "39.01.10", fromReleaseId: "39.01.09" },
+      ],
     });
   });
 
-  it("resumes a channel's halted rollout only once staff confirm, naming how many companies try again", async () => {
+  it("resumes a channel's halted rollout only once staff confirm, naming how many organizations try again", async () => {
     const page = await openPlatform();
     await press(() => betaPanel(page.container), "Resume");
     const words = question()?.textContent ?? "";
@@ -540,7 +551,7 @@ describe("moving a channel's companies", () => {
     expect({
       title: words.includes("Resume Beta’s rollout?"),
       reach: words.includes(
-        "2 companies on Beta whose deploy failed try again, each with the release it was being given"
+        "2 organizations on Beta whose deploy failed try again, each with the release it was being given"
       ),
       sent: page.sent("resumeRolloutFn"),
     }).toStrictEqual({ title: true, reach: true, sent: [{ channel: "beta" }] });
@@ -615,5 +626,205 @@ describe("Platform's figure of who is up to date", () => {
     expect(figureOf(container, "Up to date")).toBe(
       "Up to date1 of 1On their channel’s release"
     );
+  });
+});
+
+/** The dialog open now. */
+const dialog = () => document.querySelector('[role="dialog"]');
+
+/** Stable: on 39.01.09, 39.01.10 to promote, as Platform reads it. */
+const stable: ChannelProgress = {
+  ...beta,
+  channel: "stable",
+  halted: false,
+  promotable: [{ releaseId: "39.01.10", back: false }],
+};
+
+/** What a move of Stable to 39.01.10 does, as the dialog reads it. */
+const stableMove: ChangePreview = {
+  change: {
+    action: "channel.promote",
+    channel: "stable",
+    releaseId: "39.01.10",
+  },
+  channel: "stable",
+  organization: null,
+  pinnedReleaseId: null,
+  fromReleaseId: "39.01.09",
+  reach: 40,
+  releaseId: "39.01.10",
+  changes: {
+    direction: "adds",
+    since: "39.01.09",
+    commits: [
+      { commit: "a".repeat(40), subject: "feat(workflows): run on a schedule" },
+      {
+        commit: "b".repeat(40),
+        subject: "fix(connect): Outlook invites keep their time zone",
+      },
+      { commit: "c".repeat(40), subject: "chore(deps): a newer zod" },
+    ],
+    complete: true,
+  },
+  cautions: [
+    { kind: "fresh_on_beta", since: new Date(Date.now() - 2 * 3_600_000) },
+  ],
+};
+
+describe("a change to Stable", () => {
+  it("says first what a move of Stable does, what is in it compared with what runs now, and why to stop; then moves it from the release it showed", async () => {
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchChannels: [stable],
+      previewChangeFn: stableMove,
+      promoteReleaseFn: { done: true, refused: null },
+    });
+    const sent = (fn: string) =>
+      page.calls.filter((call) => call.fn === fn).map((call) => call.data);
+    const panel = () =>
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    await press(panel, "Promote");
+    await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+    const words = dialog()?.textContent ?? "";
+    await press(() => dialog() ?? document, "Move Stable");
+    await until(() => sent("promoteReleaseFn").length > 0);
+
+    expect({
+      title: words.includes("Move Stable from 39.01.09 to 39.01.10?"),
+      recorded: words.includes(
+        "Recorded with your name, and told to Grasp’s alert channels."
+      ),
+      does: words.includes(
+        "40 organizations on Stable get 39.01.10, a few at a time"
+      ),
+      inIt: words.includes(
+        "Compared with 39.01.09, which Stable runs now:NewRun on a scheduleFixesOutlook invites keep their time zoneOtherA newer zod"
+      ),
+      link: words.includes("See everything in 39.01.10"),
+      // What staff must not miss comes first.
+      stopFirst:
+        words.indexOf("Before you go ahead") < words.indexOf("What it does"),
+      stop: words.includes(
+        "Before you go ahead39.01.10 reached Beta only 2 hours ago."
+      ),
+      asked: sent("previewChangeFn"),
+      moved: sent("promoteReleaseFn"),
+    }).toStrictEqual({
+      title: true,
+      recorded: true,
+      does: true,
+      inIt: true,
+      link: true,
+      stopFirst: true,
+      stop: true,
+      asked: [
+        { action: "channel.promote", channel: "stable", releaseId: "39.01.10" },
+      ],
+      moved: [
+        { channel: "stable", releaseId: "39.01.10", fromReleaseId: "39.01.09" },
+      ],
+    });
+  });
+});
+
+describe("a long list of changes in the confirmation", () => {
+  it("lists the first five changes and how many more, then the link to the release's page", async () => {
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [stable],
+      previewChangeFn: {
+        ...stableMove,
+        changes: {
+          direction: "adds",
+          since: "39.01.09",
+          commits: Array.from({ length: 12 }, (_, index) => ({
+            commit: String(index).padStart(40, "0"),
+            subject: `fix(web): change ${String(index + 1)}`,
+          })),
+          complete: true,
+        },
+      },
+    });
+    const panel = () =>
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    await press(panel, "Promote");
+    await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+    const words = dialog()?.textContent ?? "";
+
+    expect({
+      fifth: words.includes("change 5"),
+      sixth: words.includes("change 6"),
+      more: words.includes("and 7 moreSee everything in 39.01.10"),
+    }).toStrictEqual({ fifth: true, sixth: false, more: true });
+  });
+});
+
+describe("reading what a change to Stable does", () => {
+  it("says a failed read with Try again, and reads afresh on each opening, never offering the change on an earlier reading", async () => {
+    let reads = 0;
+    // The first read fails; the next ones answer, each a release later.
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchChannels: [stable],
+      previewChangeFn: () => {
+        reads += 1;
+        if (reads === 1) {
+          throw new FailedError();
+        }
+        return { ...stableMove, fromReleaseId: `39.01.0${String(reads)}` };
+      },
+      promoteReleaseFn: { done: true, refused: null },
+    });
+    const panel = () =>
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    await press(panel, "Promote");
+    await until(() =>
+      (dialog()?.textContent ?? "").includes("couldn’t be read")
+    );
+    const failedWords = dialog()?.textContent ?? "";
+    const offeredWhileFailed = buttonIn(
+      dialog() ?? document,
+      "Go ahead"
+    )?.disabled;
+    await press(() => dialog() ?? document, "Try again");
+    await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+    const second = dialog()?.textContent ?? "";
+    await press(() => dialog() ?? document, "Cancel");
+    // Opened again: a new reading, not the last one's.
+    await press(panel, "Promote");
+    const reopened = dialog()?.textContent ?? "";
+    await until(() =>
+      (dialog()?.textContent ?? "").includes("from 39.01.03 to")
+    );
+
+    expect({
+      failed: failedWords.includes(
+        "Reading it failed just now. Nothing has changed."
+      ),
+      offeredWhileFailed,
+      second: second.includes("Move Stable from 39.01.02 to 39.01.10?"),
+      reopenedStale: reopened.includes("39.01.02"),
+      reads,
+    }).toStrictEqual({
+      failed: true,
+      offeredWhileFailed: true,
+      second: true,
+      reopenedStale: false,
+      reads: 3,
+    });
   });
 });

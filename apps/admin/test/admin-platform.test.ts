@@ -15,8 +15,7 @@ import {
   clients,
 } from "../src/db/schema.ts";
 import { importReleases } from "../src/releases/import.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { staff } from "./hosting.ts";
 import { publishRelease } from "./releases.ts";
 
@@ -224,7 +223,7 @@ describe("the Platform page's data", () => {
     await importReleases(env.RELEASES, db);
     await db.delete(channels);
     await releaseToEdge(env, [older.id]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: older.id });
+    await promote(env, staff, { channel: "beta", releaseId: older.id });
     await releaseToEdge(env, [newer.id]);
 
     const data = await platformData(env);
