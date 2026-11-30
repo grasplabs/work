@@ -1682,7 +1682,7 @@ export class Workspace extends DurableObject<Env> {
 
   /**
    * `personId`'s chat for `subject`, an App or a workflow: of `drafted`,
-   * the chats that worked on it (`chatsWorkedOn`: whose agent wrote its
+   * the chats that worked on it (its object's `chats`: whose agent wrote its
    * draft, or whose Build it made it), the one active last, as their list
    * shows it, so its page carries on where they left it, with all it
    * knows; `null` while they have none, when the next question there
