@@ -1,7 +1,9 @@
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { ChatSearchIndex } from "../src/chat-search-index.ts";
 import { migrateOnWake } from "../src/db/migrate.ts";
 import type { Migrations } from "../src/db/migrate.ts";
 import migrations from "../src/db/workspace/migrations/migrations.js";
@@ -83,19 +85,23 @@ describe("Workspace schema", () => {
     expect(chat).toMatchObject({ title: "Plans" });
   });
 
-  it("ends the hidden chats the release before kept for a chat app's conversations, with their rows, and leaves a chat in Grasp and a deletion under way", async () => {
+  it("ends the hidden chats the release before kept for a chat app's conversations, keeps their IDs and search entries from any chat in Grasp, and leaves a chat in Grasp and a deletion under way", async () => {
     const { stub, person } = newWorkspace();
     await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
       migrateOnWake(state, previousRelease);
       for (const statement of [
         `INSERT INTO chats (id, title, created_at, person_id, agent_id, via, thread) VALUES ('grasp', 'Plans', 1, '${person}', 'agent-1', 'web', NULL), ('direct', 'Microsoft Teams', 2, '${person}', 'agent-1', 'teams', NULL), ('group', 'Microsoft Teams group chat', 3, '${person}', 'agent-1', 'teams', '19:group@thread.v2'), ('forgetting', 'Microsoft Teams', 4, '${person}', 'agent-1', 'teams', NULL)`,
-        "INSERT INTO chat_search_rows (chat_id, message_id) VALUES ('grasp', 1), ('direct', 1), ('group', 1)",
         "INSERT INTO chat_request_keys (kind, key, chat_id, at) VALUES ('send', 'key-grasp', 'grasp', 1), ('send', 'key-direct', 'direct', 1)",
         `INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES ('forgetting', '{}', '{}', 0, 1)`,
       ]) {
         state.storage.sql.exec(statement);
       }
+      // Each indexed as the release before indexed what was said.
+      const index = new ChatSearchIndex(state.storage.sql, "test");
+      index.add("grasp", 1, "quarterly plans");
+      index.add("direct", 1, "teamsonlyword budget");
+      index.add("group", 1, "teamsonlyword offsite");
     });
 
     await runInDurableObject(stub, (_instance, state) => {
@@ -106,17 +112,49 @@ describe("Workspace schema", () => {
       const all = (query: string) => state.storage.sql.exec(query).toArray();
       return {
         chats: all("SELECT id FROM chats ORDER BY id"),
-        searched: all("SELECT chat_id AS id FROM chat_search_rows"),
         keys: all("SELECT chat_id AS id FROM chat_request_keys"),
         deleting: all("SELECT chat_id AS id FROM chat_deletes"),
+        gone: all("SELECT id FROM deleted_chats ORDER BY id"),
       };
     });
     expect(rows).toStrictEqual({
       chats: [{ id: "grasp" }],
-      searched: [{ id: "grasp" }],
       keys: [{ id: "grasp" }],
       deleting: [{ id: "forgetting" }],
+      gone: [{ id: "direct" }, { id: "forgetting" }, { id: "group" }],
     });
+
+    // A chat in Grasp is never made under a hidden chat's ID.
+    const reused = await stub
+      .createChat("Plans", person, undefined, undefined, {
+        id: chatIdSchema.parse("direct"),
+        key: "start-1",
+      })
+      .then(
+        () => "made",
+        (error: unknown) => error
+      );
+    expect(reused).toMatchObject({ code: "agent.chat_not_found" });
+
+    // What a new chat in Grasp says is found as its own, and none of its
+    // index entries is a hidden chat's.
+    const chat = await stub.createChat("Trip", person);
+    const found = await runInDurableObject(stub, (_instance, state) => {
+      const index = new ChatSearchIndex(state.storage.sql, "test");
+      index.add(chat.id, 1, "trip notes");
+      index.add(chat.id, 2, "more trip notes");
+      return {
+        teams: [...index.saying("teamsonlyword").keys()],
+        trip: [...index.saying("trip").keys()],
+      };
+    });
+    expect(found).toStrictEqual({
+      teams: ["direct", "group"],
+      trip: [chat.id],
+    });
+    await expect(
+      stub.searchChats(person, "teamsonlyword")
+    ).resolves.toStrictEqual([]);
   });
 
   it("keeps chats that have a person and an agent, and drops those without, with their rows, when chats take both for good", async () => {
