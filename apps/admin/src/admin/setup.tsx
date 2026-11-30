@@ -46,6 +46,7 @@ import type { ClientHostingView } from "../hosting/placement.ts";
 import type { ProvisioningProgress } from "../hosting/progress.ts";
 import type { ProvisioningView } from "../provision/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
+import { WhenItTakesReleases } from "./maintenance-window.tsx";
 import {
   ApplySettings,
   ChannelChange,
@@ -685,6 +686,14 @@ export const OrgSetup = ({
             refresh={refresh}
             setup={setup}
           />
+          {setup.provisioning.client?.status === "active" ? (
+            <WhenItTakesReleases
+              clientId={clientId}
+              refresh={refresh}
+              runs={releaseOf(setup)}
+              setup={setup}
+            />
+          ) : null}
           <RecentReleases setup={setup} />
         </div>
       ) : null}

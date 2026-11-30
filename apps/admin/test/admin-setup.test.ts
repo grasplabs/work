@@ -222,7 +222,7 @@ describe("an organization's Setup", () => {
   it("reads itself again every few seconds while a deploy is due or out, and only now and then once it runs what it should or its deploy failed", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const paceOf = async (): Promise<number | null> => {
-      const setup = await getClientSetup(env, acme.clientId);
+      const setup = await getClientSetup(env, acme.clientId, new Date());
       if (setup === null) {
         throw new Error("The client has no Setup");
       }

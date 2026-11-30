@@ -36,6 +36,16 @@ export const rolloutErrorCodes = [
   "unknown_client",
   /** The client changed as it was changed, twice: read it again. */
   "client_changed",
+  /** The client has no maintenance window: it takes deploys at any time already. */
+  "no_window",
+  /** The client has no release to take: its channel has none, and it isn't pinned. */
+  "no_target",
+  /** The client's maintenance window is open: it takes its release in its turn now. */
+  "window_open",
+  /** The client should run another release now than the one confirmed: look again. */
+  "target_changed",
+  /** The client runs that release already. */
+  "up_to_date",
 ] as const;
 export type RolloutErrorCode = (typeof rolloutErrorCodes)[number];
 

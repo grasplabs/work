@@ -445,6 +445,7 @@ const beta: ChannelProgress = {
       name: "Acme",
       state: "failed",
       running: null,
+      windowOpensAt: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
     },
@@ -453,6 +454,7 @@ const beta: ChannelProgress = {
       name: "Bolt",
       state: "failed",
       running: null,
+      windowOpensAt: null,
       pinnedReleaseId: null,
       error: "deploy_failed",
     },
@@ -461,6 +463,7 @@ const beta: ChannelProgress = {
       name: "Cork",
       state: "up_to_date",
       running: "39.01.09",
+      windowOpensAt: null,
       pinnedReleaseId: null,
       error: null,
     },
@@ -590,6 +593,56 @@ describe("moving a channel's organizations", () => {
   });
 });
 
+describe("a company waiting for its maintenance window", () => {
+  it("says it waits for its window and when that opens, in its channel's line and its own", async () => {
+    const stable: ChannelProgress = {
+      ...beta,
+      channel: "stable",
+      halted: false,
+      total: 2,
+      upToDate: 1,
+      following: 2,
+      clients: [
+        {
+          id: "c",
+          name: "Cork",
+          state: "up_to_date",
+          windowOpensAt: null,
+          running: "39.01.10",
+          pinnedReleaseId: null,
+          error: null,
+        },
+        {
+          id: "d",
+          name: "Dune",
+          state: "window",
+          windowOpensAt: new Date(Date.UTC(2039, 0, 10, 21, 0)),
+          running: "39.01.09",
+          pinnedReleaseId: null,
+          error: null,
+        },
+      ],
+    };
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: { channels: [stable], history: [], events: [] },
+      fetchChannels: [stable],
+    });
+    const panel =
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+    const words = panel.textContent ?? "";
+
+    expect({
+      summary: words.includes("2 organizations: 1 waiting for its window"),
+      line: words.includes(
+        "DuneWaiting for its window: opens 10 Jan 2039, 21:00 UTC"
+      ),
+    }).toStrictEqual({ summary: true, line: true });
+  });
+});
+
 describe("Platform's figure of who is up to date", () => {
   it("counts pinned companies apart from those up to date with their channel", async () => {
     const stable: ChannelProgress = {
@@ -605,6 +658,7 @@ describe("Platform's figure of who is up to date", () => {
           name: "Cork",
           state: "up_to_date",
           running: "39.01.09",
+          windowOpensAt: null,
           pinnedReleaseId: null,
           error: null,
         },
@@ -613,6 +667,7 @@ describe("Platform's figure of who is up to date", () => {
           name: "Dock",
           state: "pinned",
           running: "39.01.08",
+          windowOpensAt: null,
           pinnedReleaseId: "39.01.08",
           error: null,
         },

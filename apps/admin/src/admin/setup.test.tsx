@@ -65,6 +65,14 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
   newestReleaseId: null,
   moreReleases: false,
   target: null,
+  maintenance: {
+    window: null,
+    open: true,
+    opensAt: null,
+    closesAt: null,
+    outsideWindowReleaseId: null,
+    secretsBehind: false,
+  },
   deploy: null,
   history: [],
   ...overrides,
@@ -335,5 +343,242 @@ describe("a change to an organization on Stable", () => {
         },
       ],
     });
+  });
+});
+
+/** Weeknights from 22:00 to 02:00 the next day, in Amsterdam. */
+const weeknights = {
+  days: ["mon", "tue", "wed", "thu", "fri"],
+  from: "22:00",
+  to: "02:00",
+  timeZone: "Europe/Amsterdam",
+} satisfies ClientSetup["maintenance"]["window"];
+
+/** Acme's Releases tab, its maintenance window as `maintenance` has it, and what it sent, by function. */
+const openReleases = async (
+  maintenance: ClientSetup["maintenance"],
+  overrides: Partial<ClientSetup> = {}
+) => {
+  const page = await openAdmin("/organizations/acme/setup?tab=releases", {
+    fetchClientGrid: [acme],
+    fetchClientAdmin: answeredAdmin({ client: acme }),
+    fetchClientSetup: setupOf({ maintenance, ...overrides }),
+    fetchPinChoices: { releases: [] },
+    fetchClientHosting: null,
+    fetchProvisioningProgress: null,
+    fetchClientAiStatus: null,
+    setWindowFn: { done: true, refused: null },
+    deployOutsideWindowFn: { done: true, refused: null },
+  });
+  const part = () =>
+    page.container.querySelector('section[aria-labelledby="window"]') ??
+    page.container;
+  const sent = (fn: string) =>
+    page.calls.filter((call) => call.fn === fn).map((call) => call.data);
+  return { ...page, part, sent };
+};
+
+describe("an organization's maintenance window", () => {
+  it("says it takes new releases at any time without one, and sets weeknights with one choice, saying what was chosen", async () => {
+    const page = await openReleases({
+      window: null,
+      open: true,
+      opensAt: null,
+      closesAt: null,
+      outsideWindowReleaseId: null,
+      secretsBehind: false,
+    });
+    const shown = page.part().textContent ?? "";
+    await press(page.part, "Set a window");
+    await act(() => {
+      const [, weeknightsChoice] = page
+        .part()
+        .querySelectorAll<HTMLElement>('[role="radio"]');
+      weeknightsChoice?.click();
+    });
+    await settle();
+    const preview = page.part().textContent ?? "";
+    await press(page.part, "Save");
+    await until(() => page.sent("setWindowFn").length > 0);
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    expect({
+      any: shown.includes("Takes new releases at any time."),
+      remove: buttonIn(page.part(), "Remove") === undefined,
+      preview: preview.includes(
+        "It takes new releases Monday to Friday, from 22:00 to 02:00 the next morning"
+      ),
+      sent: page.sent("setWindowFn"),
+    }).toStrictEqual({
+      any: true,
+      remove: true,
+      preview: true,
+      sent: [{ clientId: "acme", window: { ...weeknights, timeZone: zone } }],
+    });
+  });
+
+  it("says when its closed window next opens by the company's clock, offers the waiting release now anyway once staff confirm, and removes the window", async () => {
+    const page = await openReleases(
+      {
+        window: weeknights,
+        open: false,
+        opensAt: new Date(Date.UTC(2026, 10, 30, 21, 0)),
+        closesAt: new Date(Date.UTC(2026, 11, 1, 1, 0)),
+        outsideWindowReleaseId: null,
+        secretsBehind: false,
+      },
+      { target: "26.11.40" }
+    );
+    const shown = page.part().textContent ?? "";
+    await press(page.part, "Deploy it now anyway");
+    const asked =
+      document.querySelector('[role="alertdialog"]')?.textContent ?? "";
+    await press(
+      () => document.querySelector('[role="alertdialog"]') ?? document,
+      "Deploy now"
+    );
+    await until(() => page.sent("deployOutsideWindowFn").length > 0);
+    await press(page.part, "Remove");
+    await until(() => page.sent("setWindowFn").length > 0);
+
+    expect({
+      sentence: shown.includes(
+        "Takes new releases Monday to Friday, from 22:00 to 02:00 the next morning, Amsterdam time. It next opens Monday at 22:00, in"
+      ),
+      waiting: shown.includes("26.11.40 is waiting for this window."),
+      asked: asked.includes("Deploy 26.11.40 to Acme now?"),
+      recorded: asked.includes("This is recorded with your name."),
+      deployed: page.sent("deployOutsideWindowFn"),
+      removed: page.sent("setWindowFn"),
+    }).toStrictEqual({
+      sentence: true,
+      waiting: true,
+      asked: true,
+      recorded: true,
+      deployed: [{ clientId: "acme", releaseId: "26.11.40" }],
+      removed: [{ clientId: "acme", window: null }],
+    });
+  });
+
+  it("says when staff let the waiting release through, and offers no second time", async () => {
+    const page = await openReleases(
+      {
+        window: weeknights,
+        open: false,
+        opensAt: new Date(Date.UTC(2026, 10, 30, 21, 0)),
+        closesAt: new Date(Date.UTC(2026, 11, 1, 1, 0)),
+        outsideWindowReleaseId: "26.11.40",
+        secretsBehind: false,
+      },
+      { target: "26.11.40" }
+    );
+
+    expect({
+      through: (page.part().textContent ?? "").includes(
+        "26.11.40 may deploy now, outside the window: someone let it through."
+      ),
+      again: buttonIn(page.part(), "Deploy it now anyway") === undefined,
+    }).toStrictEqual({ through: true, again: true });
+  });
+
+  it("offers new shared secrets that wait for the window now anyway, for an organization on its release already", async () => {
+    const page = await openReleases(
+      {
+        window: weeknights,
+        open: false,
+        opensAt: new Date(Date.UTC(2026, 10, 30, 21, 0)),
+        closesAt: new Date(Date.UTC(2026, 11, 1, 1, 0)),
+        outsideWindowReleaseId: null,
+        secretsBehind: true,
+      },
+      {
+        target: "26.11.40",
+        workers: [
+          {
+            worker: "core",
+            scriptName: "acme-core",
+            releaseId: "26.11.40",
+            versionId: "v1",
+            deployedAt: new Date(Date.UTC(2026, 10, 29, 9, 0)),
+          },
+        ],
+      }
+    );
+    const shown = page.part().textContent ?? "";
+    await press(page.part, "Deploy it now anyway");
+    const asked =
+      document.querySelector('[role="alertdialog"]')?.textContent ?? "";
+
+    expect({
+      waiting: shown.includes(
+        "New shared secrets for 26.11.40 are waiting for this window."
+      ),
+      asked: asked.includes(
+        "Deploy 26.11.40's new shared secrets to Acme now?"
+      ),
+    }).toStrictEqual({ waiting: true, asked: true });
+  });
+
+  it("asks for a window of an hour or more, and saves none shorter", async () => {
+    const page = await openReleases({
+      window: null,
+      open: true,
+      opensAt: null,
+      closesAt: null,
+      outsideWindowReleaseId: null,
+      secretsBehind: false,
+    });
+    await press(page.part, "Set a window");
+    await act(() => {
+      const choices = page
+        .part()
+        .querySelectorAll<HTMLElement>('[role="radio"]');
+      choices[3]?.click();
+    });
+    await settle();
+    const [, closes] = page
+      .part()
+      .querySelectorAll<HTMLInputElement>('input[type="time"]');
+    await act(() => {
+      if (closes !== undefined) {
+        // As typing does: React reads the value the input event carries.
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(closes, "22:30");
+        closes.dispatchEvent(new window.Event("input", { bubbles: true }));
+      }
+    });
+    await settle();
+    const save = buttonIn(page.part(), "Save");
+
+    expect({
+      said: (page.part().textContent ?? "").includes(
+        "A window is open at least an hour, so a release gets its chance each week: make it longer."
+      ),
+      saveOff: save?.disabled,
+    }).toStrictEqual({ said: true, saveOff: true });
+  });
+
+  it("says when its window really closes, by its own clock: 04:00 on the night the clocks go back, for a window set to close at 05:00", async () => {
+    const page = await openReleases({
+      window: {
+        days: ["sun"],
+        from: "01:00",
+        to: "05:00",
+        timeZone: "Europe/Amsterdam",
+      },
+      open: true,
+      opensAt: new Date(Date.UTC(2026, 10, 1, 0, 0)),
+      // As the Worker reads it (`windowClosing`), four hours after 01:00
+      // summer time.
+      closesAt: new Date(Date.UTC(2026, 9, 25, 3, 0)),
+      outsideWindowReleaseId: null,
+      secretsBehind: false,
+    });
+
+    expect(page.part().textContent ?? "").toContain(
+      "Its window is open now, until 04:00."
+    );
   });
 });

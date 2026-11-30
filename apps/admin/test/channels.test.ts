@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { getClientSetup } from "../src/clients/setup.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
   alerts,
@@ -18,11 +19,19 @@ import {
 } from "../src/db/schema.ts";
 import { PlacementError, placeAndProvision } from "../src/hosting/placement.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
-import { resumeRollout, retryClient, toEdge } from "../src/rollout/channels.ts";
+import {
+  deployOutsideWindow,
+  resumeRollout,
+  retryClient,
+  setMaintenanceWindow,
+  toEdge,
+} from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
+import { weekdays } from "../src/rollout/weekdays.ts";
+import type { MaintenanceWindow } from "../src/rollout/windows.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
@@ -37,7 +46,7 @@ import {
 import { racingDb } from "./racing-db.ts";
 import { onPi } from "./releases.ts";
 import { ended, followAdminRuns, wrapBindingOf } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 // Release channels, their rollouts and the rollout pass
 // (src/rollout/channels.ts, src/rollout/scheduler.ts): actions set the
@@ -212,7 +221,7 @@ const holdRuns = () => {
  * The admin's runs as the test starts them, retries and sleeps going at
  * once: `tick` is the cron's rollout pass, `settle` waits for every
  * deploy started so far to end, and `converge` runs passes until nothing
- * is left to do.
+ * is left to do, at the time `clock` says (now, unless given).
  */
 const followRuns = () => {
   const runs = followAdminRuns();
@@ -228,11 +237,11 @@ const followRuns = () => {
       await rolloutPass(env);
     },
     settle,
-    converge: async (): Promise<void> => {
+    converge: async (clock?: () => Date): Promise<void> => {
       for (let round = 0; round < 6; round += 1) {
         const before = runs.of(adminWorkflows.orgRollout).length;
         // oxlint-disable-next-line no-await-in-loop -- one pass at a time
-        await rolloutPass(env);
+        await rolloutPass(env, clock);
         // oxlint-disable-next-line no-await-in-loop -- one pass at a time
         await settle();
         if (runs.of(adminWorkflows.orgRollout).length === before) {
@@ -245,6 +254,76 @@ const followRuns = () => {
     },
   };
 };
+
+/**
+ * A minute six hours from now: when a test's maintenance window opens, so
+ * every pass the runs make by themselves meanwhile, at the real time,
+ * finds it closed.
+ */
+const windowAhead = (): Date => {
+  const at = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  at.setUTCSeconds(0, 0);
+  return at;
+};
+
+/** The refusal's code staff's leave for `clientId` to take `releaseId` outside its window answers, or null when given. */
+const leave = async (
+  clientId: string,
+  releaseId: string,
+  now?: Date,
+  through: Env = env
+): Promise<string | null> => {
+  try {
+    await deployOutsideWindow(through, staff, { clientId, releaseId }, now);
+    return null;
+  } catch (error) {
+    if (error instanceof RolloutError) {
+      return error.code;
+    }
+    throw error;
+  }
+};
+
+/** Noon on 30 November 2026, UTC: the clock the tests of a leave read. */
+const noon = new Date(Date.UTC(2026, 10, 30, 12, 0));
+
+/** A window open every day from 18:00 to 19:00 UTC: closed at `noon`. */
+const evenings: MaintenanceWindow = {
+  days: [...weekdays],
+  from: "18:00",
+  to: "19:00",
+  timeZone: "UTC",
+};
+
+/** The database, with `change` made just before a write lands. */
+const landing = (change: string, ...values: string[]) =>
+  racingDb(async (target) => {
+    await target
+      .prepare(change)
+      .bind(...values)
+      .run();
+  });
+
+/** Client `clientId`'s stored leave to deploy outside its window. */
+const leaveOf = async (clientId: string): Promise<string | null> => {
+  const row = await db
+    .select({ release: clients.outsideWindowReleaseId })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
+  return row?.release ?? null;
+};
+
+/** `at`'s time of day in UTC, `HH:MM`. */
+const clockOf = (at: Date): string => at.toISOString().slice(11, 16);
+
+/** A window open every day for an hour from `opensAt`'s time of day, in UTC. */
+const dailyFrom = (opensAt: Date): MaintenanceWindow => ({
+  days: [...weekdays],
+  from: clockOf(opensAt),
+  to: clockOf(new Date(opensAt.getTime() + 60 * 60 * 1000)),
+  timeZone: "UTC",
+});
 
 /** Takes `releaseId` to `channel` as staff would: Edge first, then each channel before it. */
 const promoteTo = async (channel: Channel, releaseId: string) => {
@@ -478,6 +557,268 @@ describe("release channels", () => {
       pinned: on(before),
       beta: on(release),
     });
+  });
+
+  it("deploys a client with a maintenance window only once its window opens, the rest of its channel meanwhile, never failing or halting on it", async () => {
+    const before = await placedRelease("feat(core): before the window");
+    const windowed = await live("stable", before);
+    const other = await live("stable", before);
+    const opensAt = windowAhead();
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed.clientId,
+      window: dailyFrom(opensAt),
+    });
+    const release = await placedRelease("feat(core): deployed in the window");
+    await using runs = followRuns();
+
+    await promoteTo("stable", release);
+    await runs.converge();
+    const waiting = {
+      windowed: await releasesOf(windowed.clientId),
+      other: await releasesOf(other.clientId),
+      deploy: await deployOf(windowed.clientId),
+      rollout: await rolloutOf("stable"),
+    };
+    await runs.converge(() => new Date(opensAt.getTime() + 60_000));
+
+    expect({
+      waiting: {
+        ...waiting,
+        rollout: waiting.rollout && {
+          status: waiting.rollout.status,
+          failed: waiting.rollout.failed,
+        },
+      },
+      inWindow: await releasesOf(windowed.clientId),
+      rollout: await rolloutOf("stable").then((rollout) => rollout?.status),
+    }).toStrictEqual({
+      waiting: {
+        windowed: on(before),
+        other: on(release),
+        // Never started, so never failed.
+        deploy: null,
+        rollout: { status: "running", failed: 0 },
+      },
+      inWindow: on(release),
+      rollout: "done",
+    });
+  });
+
+  it("deploys a client outside its window once staff let the release they confirmed through, audited, takes that leave back once it's done, and refuses it where it makes no sense", async () => {
+    const before = await placedRelease("feat(core): before the urgent one");
+    const windowed = await live("stable", before);
+    const unwindowed = await live("stable", before);
+    const open = await live("stable", before);
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed.clientId,
+      window: dailyFrom(windowAhead()),
+    });
+    // Open now: it opened half an hour ago.
+    await setMaintenanceWindow(env, staff, {
+      clientId: open.clientId,
+      window: dailyFrom(new Date(Date.now() - 30 * 60 * 1000)),
+    });
+    const release = await placedRelease("fix(core): urgent");
+    await using runs = followRuns();
+    await promoteTo("stable", release);
+    await runs.converge();
+    const waited = await releasesOf(windowed.clientId);
+    // The page staff confirmed on was out of date: another release.
+    const stale = await leave(windowed.clientId, before);
+    const granted = await leave(windowed.clientId, release);
+    await runs.converge();
+    const leftOver = await db
+      .select({ release: clients.outsideWindowReleaseId })
+      .from(clients)
+      .where(eq(clients.id, windowed.clientId))
+      .get();
+
+    expect({
+      waited,
+      stale,
+      granted,
+      deployed: await releasesOf(windowed.clientId),
+      // Done: a later deploy of it waits for the window again.
+      leftOver: leftOver?.release,
+      again: await leave(windowed.clientId, release),
+      unwindowed: await leave(unwindowed.clientId, release),
+      openWindow: await leave(open.clientId, release),
+      events: await eventsOf("client.outside_window", release),
+    }).toStrictEqual({
+      waited: on(before),
+      stale: "target_changed",
+      granted: null,
+      deployed: on(release),
+      leftOver: null,
+      again: "up_to_date",
+      unwindowed: "no_window",
+      openWindow: "window_open",
+      events: 1,
+    });
+  });
+
+  it("takes a leave to deploy outside a window back when the window changes, so the client waits for its new window", async () => {
+    const before = await placedRelease("feat(core): before the change");
+    const windowed = await live("stable", before);
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed.clientId,
+      window: dailyFrom(windowAhead()),
+    });
+    const release = await placedRelease("fix(core): let through, then not");
+    await promoteTo("stable", release);
+    await deployOutsideWindow(env, staff, {
+      clientId: windowed.clientId,
+      releaseId: release,
+    });
+
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed.clientId,
+      window: dailyFrom(new Date(windowAhead().getTime() + 60 * 60 * 1000)),
+    });
+    await using runs = followRuns();
+    await runs.converge();
+    const stored = await db
+      .select({ release: clients.outsideWindowReleaseId })
+      .from(clients)
+      .where(eq(clients.id, windowed.clientId))
+      .get();
+
+    expect({
+      leave: stored?.release,
+      runs: await releasesOf(windowed.clientId),
+    }).toStrictEqual({ leave: null, runs: on(before) });
+  });
+
+  it("lets a client on its release take new shared secrets outside its window, refused as up to date only while none are behind", async () => {
+    const release = await placedRelease("feat(core): what it runs");
+    await promoteTo("stable", release);
+    const windowed = await live("stable", release);
+    await setMaintenanceWindow(env, staff, {
+      clientId: windowed.clientId,
+      window: evenings,
+    });
+
+    const upToDate = await leave(windowed.clientId, release, noon);
+    // Deploy platform copied a new Composio key into the store: a leaked
+    // one revoked can't wait for the evening.
+    await setStoreSecret(
+      env.COMPOSIO_API_KEY,
+      "COMPOSIO_API_KEY",
+      "composio-key-rotated"
+    );
+    const setup = await getClientSetup(env, windowed.clientId, noon);
+    const granted = await leave(windowed.clientId, release, noon);
+
+    expect({
+      upToDate,
+      behind: setup?.maintenance.secretsBehind,
+      granted,
+      leave: await leaveOf(windowed.clientId),
+    }).toStrictEqual({
+      upToDate: "up_to_date",
+      behind: true,
+      granted: null,
+      leave: release,
+    });
+  });
+
+  it("takes a leave back once its channel moves to another release, or its pin or channel changes, and gives none for a window changed as it was asked", async () => {
+    const before = await placedRelease("feat(core): before");
+    await promoteTo("stable", before);
+    const clientsOf = await Promise.all(
+      [0, 1, 2, 3].map(async () => await live("stable", before))
+    );
+    const [moved = "", pinned = "", switched = "", rewindowed = ""] =
+      clientsOf.map(({ clientId }) => clientId);
+    const urgent = await placedRelease("fix(core): urgent");
+    await promoteTo("stable", urgent);
+    for (const clientId of [moved, pinned, switched, rewindowed]) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      await setMaintenanceWindow(env, staff, { clientId, window: evenings });
+    }
+    for (const clientId of [moved, pinned, switched]) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      await leave(clientId, urgent, noon);
+    }
+    const given = await leaveOf(moved);
+
+    const later = await placedRelease("fix(core): later still");
+    await promoteTo("stable", later);
+    await pin(env, staff, { clientId: pinned, releaseId: before });
+    await moveTo(env, staff, { clientId: switched, channel: "beta" });
+    // Its window changes just before the leave lands.
+    const changing = racingDb(async (target) => {
+      await target
+        .prepare("UPDATE clients SET maintenance_window = ? WHERE id = ?")
+        .bind(
+          JSON.stringify({ ...evenings, from: "20:00", to: "21:00" }),
+          rewindowed
+        )
+        .run();
+    });
+    await leave(rewindowed, later, noon, { ...env, DB: changing });
+
+    expect({
+      given,
+      moved: await leaveOf(moved),
+      pinned: await leaveOf(pinned),
+      switched: await leaveOf(switched),
+      rewindowed: await leaveOf(rewindowed),
+      events: await eventsOf("client.outside_window", later),
+    }).toStrictEqual({
+      given: urgent,
+      moved: null,
+      pinned: null,
+      switched: null,
+      rewindowed: null,
+      events: 0,
+    });
+  });
+
+  it("stores no leave a promotion or a pin landing just before it made moot, so a return to that release later waits for the window", async () => {
+    const before = await placedRelease("feat(core): before");
+    await promoteTo("stable", before);
+    const clientsOf = await Promise.all(
+      [0, 1].map(async () => await live("stable", before))
+    );
+    const [promoted = "", pinned = ""] = clientsOf.map(
+      ({ clientId }) => clientId
+    );
+    const urgent = await placedRelease("fix(core): urgent");
+    await promoteTo("stable", urgent);
+    const later = await placedRelease("fix(core): later");
+    await releaseToEdge(env, [later]);
+    for (const clientId of [promoted, pinned]) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      await setMaintenanceWindow(env, staff, { clientId, window: evenings });
+    }
+
+    await leave(promoted, urgent, noon, {
+      ...env,
+      DB: landing(
+        "UPDATE channels SET release_id = ? WHERE id = 'stable'",
+        later
+      ),
+    });
+    await leave(pinned, urgent, noon, {
+      ...env,
+      DB: landing(
+        "UPDATE clients SET pinned_release_id = ? WHERE id = ?",
+        before,
+        pinned
+      ),
+    });
+    // Stable set back to the urgent release: nothing lets it through.
+    await db
+      .update(channels)
+      .set({ releaseId: urgent })
+      .where(eq(channels.id, "stable"));
+
+    expect({
+      promoted: await leaveOf(promoted),
+      pinned: await leaveOf(pinned),
+      events: await eventsOf("client.outside_window", urgent),
+    }).toStrictEqual({ promoted: null, pinned: null, events: 0 });
   });
 
   it("refuses a release that skips a channel, and sets a channel back to a release it had", async () => {

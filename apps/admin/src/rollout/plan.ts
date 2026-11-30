@@ -7,6 +7,11 @@
  * - **Order.** A rollout takes its organizations by size, smallest first,
  *   then by id, the `late` ones last. Running rollouts take turns, one
  *   admission each, the one with fewest out first.
+ * - **Windows.** An organization with a maintenance window starts a run
+ *   only while it's open (`isAdmissible`, src/rollout/windows.ts), unless
+ *   staff let its release deploy outside it. Until then it's passed over:
+ *   the rest go on, it never fails or counts toward a halt, and its
+ *   rollout is done only once it took the release in its window.
  * - **Slots.** At most `maxInFlight` runs are out across the fleet, every
  *   channel and every kind of deploy together, as they share one deployer
  *   token. A rollout has at most 1 + its done count out (slow start): its
@@ -39,6 +44,8 @@ import { channelIds } from "./channel-ids.ts";
 import type { Channel } from "./channel-ids.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
+import { isWindowOpen } from "./windows.ts";
+import type { MaintenanceWindow } from "./windows.ts";
 
 /** The fleet's limits, in one place. */
 export const rolloutLimits = {
@@ -102,6 +109,10 @@ export interface Organization extends ClientFacts {
    * none), ended in a platform fault in a row right before its last.
    */
   platformFaults: number;
+  /** When it takes deploys; null for any time. */
+  window: MaintenanceWindow | null;
+  /** The one release staff let deploy outside its window; null for none. */
+  outsideWindowReleaseId: string | null;
 }
 
 /**
@@ -193,15 +204,19 @@ export const isPlatformFault = (code: string | null): boolean =>
     code.startsWith(rateLimitedPrefix));
 
 /**
- * Whether `organization` may start a run at `now`. Always, today: the
- * one place a time an organization takes deploys in (a maintenance
- * window) would say otherwise. One that may not is passed over until it
- * may, never failed, and holds up no one.
+ * Whether `organization` may start a run to `releaseId` at `now`: at any
+ * time without a maintenance window, else while it's open, or when staff
+ * let that release deploy outside it. One that may not is passed over
+ * until it may, never failed, and holds up no one.
  */
 export const isAdmissible = (
-  _organization: Organization,
-  _now: Date
-): boolean => true;
+  organization: Pick<Organization, "window" | "outsideWindowReleaseId">,
+  releaseId: string | null,
+  now: Date
+): boolean =>
+  organization.window === null ||
+  (releaseId !== null && organization.outsideWindowReleaseId === releaseId) ||
+  isWindowOpen(organization.window, now);
 
 /** Whether `organization` follows `channel`: on it, and not pinned. */
 const follows = (organization: Organization, channel: Channel): boolean =>
@@ -307,7 +322,7 @@ const isWaiting = (
       (state === "failed" &&
         isPlatformFault(organization.deploy?.error ?? null) &&
         !isSetAside(organization))) &&
-    isAdmissible(organization, now)
+    isAdmissible(organization, targetOf(organization, releases), now)
   );
 };
 
@@ -331,7 +346,7 @@ const queueOf = (
         !failedOn(organization, rollout) &&
         !isSetAside(organization) &&
         !skip.has(organization.id) &&
-        isAdmissible(organization, now)
+        isAdmissible(organization, rollout.releaseId, now)
     )
     .toSorted(byOrder);
 

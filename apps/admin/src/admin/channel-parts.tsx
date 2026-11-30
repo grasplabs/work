@@ -120,11 +120,16 @@ const ClientLine = ({ client }: { client: ClientProgress }) => (
         <span
           {...stylex.props(
             client.state === "failed" && styles.stateFailed,
-            (client.state === "waiting" || client.state === "pinned") &&
+            (client.state === "waiting" ||
+              client.state === "window" ||
+              client.state === "pinned") &&
               styles.stateQuiet
           )}
         >
           {clientStateWords[client.state]}
+          {client.windowOpensAt === null
+            ? null
+            : `: opens ${formatTime(client.windowOpensAt)} UTC`}
           {client.pinnedReleaseId === null
             ? null
             : ` ${client.pinnedReleaseId}`}
@@ -329,6 +334,7 @@ const openStates = [
   "failed",
   "deploying",
   "waiting",
+  "window",
   "no_release",
   "pinned",
 ] as const satisfies readonly ClientProgress["state"][];
@@ -339,8 +345,13 @@ export const openWords = (
 ): string | null => {
   const parts = openStates.flatMap((state) => {
     const count = clients.filter((client) => client.state === state).length;
-    return count === 0
-      ? []
+    if (count === 0) {
+      return [];
+    }
+    return state === "window"
+      ? [
+          `${count} ${plural(count, "waiting for its window", "waiting for their windows")}`,
+        ]
       : [`${count} ${clientStateWords[state].toLowerCase()}`];
   });
   return parts.length === 0 ? null : formatList(parts);
