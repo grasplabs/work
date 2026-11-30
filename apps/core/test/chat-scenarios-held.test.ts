@@ -159,9 +159,12 @@ describe("a call held for its person", slow, () => {
     // Nothing calls it: its alarm wakes it, and the step runs again.
     await wakeChat(ann, chatId);
 
+    // Read once the resumed turn ended: a send made twice in the recovery
+    // would be in by then.
+    const said = await lastSaid(tab);
     const { calls } = await mail.did();
     expect({
-      said: await lastSaid(tab),
+      said,
       // The server got the send once, never again, however it ended.
       calls,
       inbox: await ann.api.pendingActions.list(),

@@ -25,6 +25,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { backgroundCallsQuiet, quietHookMs } from "./background-calls.ts";
 import { unplannedUrl } from "./connect-providers.ts";
 import { unscriptedRequests } from "./model-provider.ts";
 import { testBinding } from "./test-env.ts";
@@ -106,11 +107,20 @@ export const guardNetwork = (): void => {
       throw failure("in this test", reached);
     }
   });
+  // The file's own hooks run before the setup file's, whose last waits
+  // for the calls its tests left going (start-each-file.ts): that wait
+  // comes here first, so what they reach is checked before the runtime's
+  // fetch is back.
   afterAll(async () => {
-    globalThis.fetch = runtimeFetch;
-    const reached = [...outside, ...(await sinceMarks())];
+    let reached: string[];
+    try {
+      await backgroundCallsQuiet();
+      reached = [...outside, ...(await sinceMarks())];
+    } finally {
+      globalThis.fetch = runtimeFetch;
+    }
     if (reached.length > 0) {
       throw failure("between this file's tests or after its last", reached);
     }
-  });
+  }, quietHookMs);
 };
