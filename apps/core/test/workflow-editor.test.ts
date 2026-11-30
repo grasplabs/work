@@ -22,6 +22,7 @@ import {
   workflowKind,
   createWorkflowResource,
   deleteWorkflowResource,
+  publishedDiagram,
   workflowVersions,
 } from "../src/workflow-resources.ts";
 import { allEvents } from "./audit-events.ts";
@@ -567,6 +568,42 @@ describe("a workflow's draft", () => {
       read: "role.forbidden",
       edit: "role.forbidden",
       publish: "role.forbidden",
+    });
+  });
+
+  it("draws its live version for anyone it is shared with, never their draft, and nothing for anyone else", async () => {
+    const ada = await person("builder");
+    const user = await person("builder");
+    const stranger = await person("builder");
+    const workflow = await workflowOf(ada);
+    await shareWorkflowResource(env, ada, workflow.id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const before = await publishedDiagram(env, user, workflow.id);
+    await editWorkflowDraft(env, ada, workflow.id, {
+      revision: 0,
+      source: definitionOf({ steps: [waitStep("live")] }),
+    });
+    await publishAt(ada, workflow.id, 1);
+    // A change after it went live stays in the draft, its builders' alone.
+    const { revision } = await workflowDraft(env, ada, workflow.id);
+    await editWorkflowDraft(env, ada, workflow.id, {
+      revision,
+      source: definitionOf({ steps: [waitStep("live"), waitStep("later")] }),
+    });
+    const shown = await publishedDiagram(env, user, workflow.id);
+    expect({
+      before,
+      version: shown?.version,
+      tasks: shown?.diagram.tasks.map(({ id }) => id),
+      stranger: await outcome(publishedDiagram(env, stranger, workflow.id)),
+    }).toStrictEqual({
+      before: null,
+      version: 1,
+      tasks: ["live"],
+      stranger: "workflow.resource_unavailable",
     });
   });
 

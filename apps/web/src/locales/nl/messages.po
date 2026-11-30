@@ -913,7 +913,7 @@ msgstr "{more, plural, one {# ander bestand} other {# andere bestanden}}"
 msgid "{more, plural, one {and # more} other {and # more}}"
 msgstr "{more, plural, one {en # meer} other {en # meer}}"
 
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Nog # run tonen} other {Nog # runs tonen}}"
 
@@ -1530,14 +1530,6 @@ msgstr "{status, select, drawn {{workflow} (uitgetekend)} designed {{workflow} (
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Uitgetekend als workflow} designed {Ontworpen als workflow} testing {In test als workflow} other {Live als workflow}}"
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "{steps, plural, one {# step, drawn as a flow. Not published yet.} other {# steps, drawn as a flow. Not published yet.}}"
-msgstr "{steps, plural, one {# stap, getekend als flow. Nog niet gepubliceerd.} other {# stappen, getekend als flow. Nog niet gepubliceerd.}}"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "{steps, plural, one {# step, drawn as a flow. Version {live} is live.} other {# steps, drawn as a flow. Version {live} is live.}}"
-msgstr "{steps, plural, one {# stap, getekend als flow. Versie {live} is live.} other {# stappen, getekend als flow. Versie {live} is live.}}"
-
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} op {object}"
@@ -1683,10 +1675,6 @@ msgstr "{trigger}, {chosen}"
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "{triggers, plural, one {# trigger, and Run by hand.} other {# triggers, and Run by hand.}}"
-msgstr "{triggers, plural, one {# trigger, en met de hand starten.} other {# triggers, en met de hand starten.}}"
-
 #: src/brain/brain-atlas.ts
 msgid "{uninterviewed} of {total} not interviewed yet"
 msgstr "{uninterviewed} van {total} nog niet geïnterviewd"
@@ -1719,10 +1707,6 @@ msgstr "{value} is al toegevoegd."
 #: src/frame/ui-words.tsx
 msgid "{value} is not one of the choices"
 msgstr "{value} is geen van de keuzes"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "{versions, plural, one {# published.} other {# published.}}"
-msgstr "{versions, plural, one {# gepubliceerd.} other {# gepubliceerd.}}"
 
 #: src/brain/sources-page.tsx
 msgid "{versions, plural, one {# version} other {# versions}}"
@@ -2714,6 +2698,11 @@ msgstr "Alle chats"
 #: src/settings/add-connection/words.ts
 msgid "All providers"
 msgstr "Alle aanbieders"
+
+#: src/workflows/runs-panel.tsx
+msgctxt "opens every run of a workflow and its tests"
+msgid "All runs"
+msgstr "Alle runs"
 
 #: src/frame/ui-words.tsx
 msgid "All steps done"
@@ -3973,12 +3962,12 @@ msgstr "Bedrijfsproces"
 msgid "By"
 msgstr "Door"
 
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgctxt "who started a workflow run"
 msgid "By {who}"
 msgstr "Door {who}"
 
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgctxt "who started a workflow run, and when it ended"
 msgid "By {who} · ended {ended}"
 msgstr "Door {who} · klaar {ended}"
@@ -4221,10 +4210,6 @@ msgstr "{name} wijzigen"
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Wijzigen in het concept"
-
-#: src/workflows/workflow-page.tsx
-msgid "Change it in chat"
-msgstr "Wijzig het in de chat"
 
 #: src/frame/ui-words.tsx
 msgid "Change picture"
@@ -7026,10 +7011,6 @@ msgstr "Alle records en alle bestanden erin zijn voorgoed weg en de huidige vers
 msgid "Every row is checked first. If one is wrong, nothing is added."
 msgstr "Elke rij wordt eerst gecontroleerd. Klopt er één niet, dan wordt niets toegevoegd."
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "Every run, a test of your draft on recent items, and what happened lately."
-msgstr "Elke run, een test van je concept op recente items, en wat er laatst gebeurde."
-
 #: src/brain/skills-page.tsx
 msgid "Every team's skills"
 msgstr "Skills van alle teams"
@@ -7460,11 +7441,6 @@ msgstr "Bestanden die {name} leest als een vraag erom vraagt. Wie het iets mag v
 
 #: src/workflows/workflow-settings.tsx
 msgctxt "a workflow's settings section"
-msgid "Files and apps"
-msgstr "Bestanden en apps"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgctxt "what a workflow may reach"
 msgid "Files and apps"
 msgstr "Bestanden en apps"
 
@@ -9244,6 +9220,10 @@ msgctxt "a webhook event: the App was published"
 msgid "It is published"
 msgstr "De app wordt gepubliceerd"
 
+#: src/workflows/workflow-flow.tsx
+msgid "It isn't live yet, so there are no steps to show."
+msgstr "Hij is nog niet live, dus er zijn nog geen stappen om te tonen."
+
 #: src/connections/integration-facts.ts
 msgid "It isn't offered any more, so no one can connect it again."
 msgstr "Het wordt niet meer aangeboden, dus niemand kan het opnieuw koppelen."
@@ -9514,10 +9494,6 @@ msgstr "De berichten worden definitief verwijderd en elke wijziging die de agent
 #: src/settings/add-connection/words.ts
 msgid "Its models are ready to use."
 msgstr "De modellen zijn klaar voor gebruik."
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "Its name, who it's shared with, its parameters and its definition."
-msgstr "De naam, met wie hij gedeeld is, de parameters en de definitie."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Its next start is refused until an admin approves {alias} again, and runs already started fail at their next call through it."
@@ -11573,7 +11549,7 @@ msgstr "Nog niet gedraaid; de eerste keer is {when}."
 
 #: src/agents/agent-overview.tsx
 #: src/workflows/resource-runs.tsx
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgid "No runs yet."
 msgstr "Nog geen runs."
 
@@ -11762,10 +11738,6 @@ msgstr "Hier klopt niets van"
 #: src/projects/project-view.tsx
 msgid "None of your chats are in this project yet."
 msgstr "Nog geen van je chats staat in dit project."
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "None published yet."
-msgstr "Nog geen gepubliceerd."
 
 #: src/agents/setup/review-step.tsx
 #: src/apps/app-settings.tsx
@@ -11983,10 +11955,6 @@ msgstr "Niet aangeboden"
 #: src/onboarding/send-plan-form.tsx
 msgid "Not planned yet"
 msgstr "Nog niet gepland"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "Not published yet."
-msgstr "Nog niet gepubliceerd."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Not read: add it again"
@@ -12637,10 +12605,6 @@ msgstr "Alleen beheerders kunnen teams wijzigen."
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Alleen een beheerder reset de gegevens van een App: alle records zijn voorgoed weg en de huidige versie draait opnieuw zonder records."
 
-#: src/workflows/workflow-page.tsx
-msgid "Only builders see this."
-msgstr "Alleen bouwers zien dit."
-
 #: src/interview/destination.tsx
 msgid "Only counted anonymously"
 msgstr "Telt alleen anoniem mee"
@@ -12687,7 +12651,7 @@ msgid "Only the first way"
 msgstr "Alleen de eerste manier"
 
 #: src/workflows/resource-runs.tsx
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgid "Only the newest {newest} runs show here."
 msgstr "Alleen de nieuwste {newest} runs staan hier."
 
@@ -12814,19 +12778,9 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Openen"
 
-#: src/workflows/workflow-page.tsx
-msgctxt "open a workflow's builder tool"
-msgid "Open"
-msgstr "Openen"
-
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} openen"
-
-#: src/workflows/workflow-page.tsx
-msgctxt "open a workflow's builder tool"
-msgid "Open {tool}"
-msgstr "{tool} openen"
 
 #: src/link-confirmation.tsx
 msgid "Open a link outside Grasp?"
@@ -15040,10 +14994,6 @@ msgstr "Run"
 msgid "Run an action in this App"
 msgstr "Een actie uitvoeren in deze App"
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "Run by hand."
-msgstr "Met de hand gestart."
-
 #: src/agents/agent-overview.tsx
 msgid "Run history"
 msgstr "Geschiedenis"
@@ -15116,7 +15066,8 @@ msgstr "runs"
 msgid "Runs"
 msgstr "Runs"
 
-#: src/workflows/workflow-page.tsx
+#: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/runs-panel.tsx
 msgctxt "a workflow's runs"
 msgid "Runs"
 msgstr "Runs"
@@ -16820,11 +16771,6 @@ msgstr "Stephen buiten Grasp"
 
 #: src/agents/agent-brief.ts
 #: src/connections/connect-dialog.tsx
-msgid "Steps"
-msgstr "Stappen"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgctxt "a workflow's steps, drawn as a flow"
 msgid "Steps"
 msgstr "Stappen"
 
@@ -19430,10 +19376,6 @@ msgstr "Geverifieerd tot en met {entries}"
 msgid "Version"
 msgstr "Versie"
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "Version {live} is live."
-msgstr "Versie {live} is live."
-
 #: src/drafts/draft-history.tsx
 msgid "version {version}"
 msgstr "versie {version}"
@@ -19479,11 +19421,6 @@ msgstr "Te beoordelen versie: {version}"
 
 #: src/brain/sources-page.tsx
 #: src/drafts/draft-history.tsx
-msgid "Versions"
-msgstr "Versies"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgctxt "a workflow's published versions"
 msgid "Versions"
 msgstr "Versies"
 
@@ -19653,6 +19590,10 @@ msgstr "Wacht op een antwoord"
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
 msgstr "Wacht op meer stemmen"
+
+#: src/workflows/runs-panel.tsx
+msgid "Waiting for you"
+msgstr "Wacht op jou"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
@@ -20028,10 +19969,6 @@ msgstr "Waarvoor hij is"
 msgid "What it may do"
 msgstr "Wat hij mag doen"
 
-#: src/routes/_shell.workflows.$workflow.tsx
-msgid "What it may read and change, and who allowed it."
-msgstr "Wat hij mag lezen en wijzigen, en wie dat toestond."
-
 #: src/workflows/run-page.tsx
 msgid "What it returned"
 msgstr "Wat hij opleverde"
@@ -20130,11 +20067,6 @@ msgstr "Waar kijken we vandaag naar?"
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
 msgstr "Waarmee het begint"
-
-#: src/routes/_shell.workflows.$workflow.tsx
-msgctxt "a workflow's triggers"
-msgid "What starts it"
-msgstr "Wat hem start"
 
 #: src/apps/app-access-requests.tsx
 msgid "What the App may do with it"
@@ -20930,7 +20862,6 @@ msgid "Works in your company's Apps."
 msgstr "Werkt in de Apps van je bedrijf."
 
 #: src/workflows/run-page.tsx
-#: src/workflows/workflow-page.tsx
 msgctxt "a workflow's builder tools"
 msgid "Workshop"
 msgstr "Werkplaats"
@@ -21180,7 +21111,7 @@ msgid "You haven't run it yet"
 msgstr "Je hebt hem nog niet gedraaid"
 
 #: src/workflows/resource-runs.tsx
-#: src/workflows/workflow-page.tsx
+#: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "Je hebt hem nog niet gedraaid. Alleen je eigen runs staan hier."
 

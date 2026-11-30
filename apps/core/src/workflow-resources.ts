@@ -27,6 +27,7 @@ import {
 import type {
   CatalogBindingKind,
   WorkflowDefinitionProblem,
+  WorkflowPublishedDiagram,
   WorkflowResource,
   WorkflowResourceVersion,
   WorkflowBinders,
@@ -109,6 +110,7 @@ import {
 import type { CompiledBuild, SealedBuild } from "./workflow-builds.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
+import { workflowDiagram } from "./workflow-diagram.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
@@ -2101,6 +2103,28 @@ export const workflowDefinition = async (
 ): Promise<string> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   return await publishedDefinition(env, workflow.id, version);
+};
+
+/**
+ * The live version of workflow `id` drawn, for `by`, who needs only a
+ * role in it: a person it is shared with to use sees the steps of what
+ * runs (Ruben, 30 November: everyone who opens a workflow lands on its
+ * drawing). Only the diagram leaves, never the definition, which can hold
+ * a sensitive default; the draft stays its builders' (workflow-editor.ts).
+ * Null while nothing is published.
+ */
+export const publishedDiagram = async (
+  env: Env,
+  by: Acting,
+  id: unknown
+): Promise<WorkflowPublishedDiagram | null> => {
+  const workflow = await requireWorkflowRole(env, by, id, "user");
+  const version = workflow.currentVersion;
+  if (version === null) {
+    return null;
+  }
+  const definition = await publishedDefinition(env, workflow.id, version);
+  return { version, diagram: workflowDiagram(definition) };
 };
 
 /**

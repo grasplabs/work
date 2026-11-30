@@ -516,6 +516,7 @@ export const rpcParamNames: ParamNames = {
     "pendingBindings": [],
     "pendingBindingsOf": ["id"],
     "publishContract": ["input"],
+    "published": ["id"],
     "releaseName": ["name"],
     "resetState": ["id"],
     "resume": ["id"],

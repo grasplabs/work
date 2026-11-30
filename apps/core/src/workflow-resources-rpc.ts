@@ -12,6 +12,7 @@ import type {
   WorkflowBindingApproval,
   WorkflowCandidateRun,
   WorkflowDraft,
+  WorkflowPublishedDiagram,
   WorkflowFile,
   WorkflowItemTest,
   WorkflowParams,
@@ -59,6 +60,7 @@ import {
   setWorkflowProcess,
   setWorkflowTitle,
   workflowAskable,
+  publishedDiagram,
   workflowSource,
 } from "./workflow-resources.ts";
 import { workflowStartForm } from "./workflow-start-form.ts";
@@ -167,6 +169,13 @@ export class WorkflowResourcesRpc
     return await withPerson(
       this.#check,
       async (person) => await workflowDraft(this.#env, person, id)
+    );
+  }
+
+  async published(id: string): Promise<WorkflowPublishedDiagram | null> {
+    return await withPerson(
+      this.#check,
+      async (person) => await publishedDiagram(this.#env, person, id)
     );
   }
 

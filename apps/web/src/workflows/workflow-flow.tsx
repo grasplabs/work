@@ -4,7 +4,10 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
-import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowDraft,
+  WorkflowPublishedDiagram,
+} from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -43,6 +46,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -219,7 +223,7 @@ const fitting = (
 };
 
 /** Where it starts, at the head of the drawing: its triggers, or by hand. */
-const Starts = ({ onTriggers }: { onTriggers: () => void }) => {
+const Starts = ({ onTriggers }: { onTriggers?: () => void }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.node, styles.starts)}>
@@ -230,9 +234,12 @@ const Starts = ({ onTriggers }: { onTriggers: () => void }) => {
         <Text as="span" color="muted" size="xs">
           {t({ message: "Starts", context: "where a workflow starts" })}
         </Text>
-        <Button onClick={onTriggers} size="xs" variant="ghost">
-          {t`See what starts it`}
-        </Button>
+        {/* What starts it is its builders' to see and change. */}
+        {onTriggers === undefined ? null : (
+          <Button onClick={onTriggers} size="xs" variant="ghost">
+            {t`See what starts it`}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -545,6 +552,99 @@ const useDrawn = (draft: WorkflowDraft): WorkflowDiagram | null => {
 };
 
 /**
+ * A diagram drawn on the dotted ground, with fit, zoom and layout at its
+ * top left and `corner` at its top right: `empty` says why there is
+ * nothing to draw. A step opens with `onStep`, where one may be changed.
+ */
+const FlowCanvas = ({
+  diagram,
+  empty,
+  corner,
+  onTriggers,
+  onStep,
+}: {
+  diagram: WorkflowDiagram | null;
+  empty: string;
+  corner?: ReactNode;
+  onTriggers?: () => void;
+  onStep?: (task: DiagramTask) => void;
+}) => {
+  const { t } = useLingui();
+  const [zoom, setZoom] = useState(unzoomed);
+  const [layout, setLayout] = useState<Layout>("side");
+  const room = useRef<HTMLDivElement>(null);
+  const drawing = useRef<HTMLDivElement>(null);
+  // Whether it is fitted to its room, until someone zooms by hand.
+  const [fitted, setFitted] = useState(true);
+  const fit = (): void => {
+    setFitted(true);
+    setZoom(fitting(drawing.current, room.current));
+    room.current?.scrollTo({ left: 0, top: 0 });
+  };
+  // As the prototype's canvas opens: the whole of it in view, and again as
+  // its room changes (the runs beside it come or go) while it is fitted.
+  useEffect(() => {
+    const at = room.current;
+    if (!fitted || at === null) {
+      return () => {
+        // Zoomed by hand: it stays as it was set.
+      };
+    }
+    const refit = (): void => {
+      setZoom(fitting(drawing.current, at));
+    };
+    refit();
+    const observer = new ResizeObserver(refit);
+    observer.observe(at);
+    return () => {
+      observer.disconnect();
+    };
+  }, [fitted]);
+  const { style: scale } = zooms[zoom] ?? zooms[unzoomed];
+  return (
+    <div {...stylex.props(styles.flow, styles.over)}>
+      <Controls
+        layout={layout}
+        onFit={fit}
+        onLayout={setLayout}
+        onZoom={(next) => {
+          setFitted(false);
+          setZoom(next);
+        }}
+        zoom={zoom}
+      />
+      {corner === undefined ? null : (
+        <div {...stylex.props(styles.json)}>{corner}</div>
+      )}
+      <div {...stylex.props(styles.ground)} data-ground="" ref={room}>
+        {diagram === null ? (
+          <Empty size="sm" style={styles.empty}>
+            <EmptyHeader>
+              <EmptyDescription>{empty}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          // In the middle of the ground while it fits; from its start
+          // once it is larger, so all of it scrolls into view.
+          <div {...stylex.props(styles.drawing, scale)} ref={drawing}>
+            <WorkflowDiagramView
+              canvas={{
+                layout,
+                start: <Starts onTriggers={onTriggers} />,
+                end: <Done />,
+                onStep,
+              }}
+              diagram={diagram}
+              label={t`Diagram`}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
  * The Flow of a workflow, drawn from its draft, for its builders:
  * `onDraft` takes each draft a change here saves.
  */
@@ -564,71 +664,29 @@ export const WorkflowFlow = ({
   onTriggers: () => void;
 }) => {
   const { t } = useLingui();
-  const [zoom, setZoom] = useState(unzoomed);
-  const [layout, setLayout] = useState<Layout>("side");
   const [step, setStep] = useState<DiagramTask | null>(null);
-  const room = useRef<HTMLDivElement>(null);
-  const drawing = useRef<HTMLDivElement>(null);
   const diagram = useDrawn(draft);
   // A step is changed on the draft it was drawn from: while the draft
   // doesn't pass, the drawing is of an earlier one, and stays as it is.
   const changeable = draft.diagram !== null;
-
-  const fit = (): void => {
-    setZoom(fitting(drawing.current, room.current));
-    room.current?.scrollTo({ left: 0, top: 0 });
-  };
-  // As the prototype's canvas opens: the whole of it in view.
-  useEffect(() => {
-    setZoom(fitting(drawing.current, room.current));
-  }, []);
-
-  const { style: scale } = zooms[zoom] ?? zooms[unzoomed];
   // It fills the room the page gives it, edge to edge, the ground taking
   // what its caption leaves.
   return (
     <div {...stylex.props(styles.flow)}>
-      <div {...stylex.props(styles.flow, styles.over)}>
-        <Controls
-          layout={layout}
-          onFit={fit}
-          onLayout={setLayout}
-          onZoom={setZoom}
-          zoom={zoom}
-        />
-        <div {...stylex.props(styles.json)}>
+      <FlowCanvas
+        corner={
           <Button onClick={onDefinition} size="sm" variant="outline">
             <Icon icon={CodeIcon} />
             {t`Edit JSON`}
           </Button>
-        </div>
-        <div {...stylex.props(styles.ground)} data-ground="" ref={room}>
-          {diagram === null ? (
-            // Nothing passed yet, as a new workflow starts: its builders
-            // tell Grasp how the work runs, in its chat beside the Flow.
-            <Empty size="sm" style={styles.empty}>
-              <EmptyHeader>
-                <EmptyDescription>{t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            // In the middle of the ground while it fits; from its start
-            // once it is larger, so all of it scrolls into view.
-            <div {...stylex.props(styles.drawing, scale)} ref={drawing}>
-              <WorkflowDiagramView
-                canvas={{
-                  layout,
-                  start: <Starts onTriggers={onTriggers} />,
-                  end: <Done />,
-                  onStep: changeable ? setStep : undefined,
-                }}
-                diagram={diagram}
-                label={t`Diagram`}
-              />
-            </div>
-          )}
-        </div>
-      </div>
+        }
+        diagram={diagram}
+        // Nothing passed yet, as a new workflow starts: its builders tell
+        // Grasp how the work runs, in its chat beside the Flow.
+        empty={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
+        onStep={changeable ? setStep : undefined}
+        onTriggers={onTriggers}
+      />
       {changeable ? null : <Caption />}
       <StepSheet
         draft={draft}
@@ -638,6 +696,28 @@ export const WorkflowFlow = ({
         onDraft={onDraft}
         task={step}
         workflow={workflow}
+      />
+    </div>
+  );
+};
+
+/**
+ * The Flow of a workflow as it runs, for anyone it is shared with to use:
+ * its live version drawn, as core draws it for them
+ * (`workflowResources.published`), never its draft; nothing opens a step.
+ */
+export const PublishedFlow = ({
+  published,
+}: {
+  /** Its live version drawn; null while none is published. */
+  published: WorkflowPublishedDiagram | null;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div {...stylex.props(styles.flow)}>
+      <FlowCanvas
+        diagram={published?.diagram ?? null}
+        empty={t`It isn't live yet, so there are no steps to show.`}
       />
     </div>
   );

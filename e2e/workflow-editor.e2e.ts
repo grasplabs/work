@@ -14,9 +14,9 @@ import { goTo } from "./tabs-nav.ts";
 // its JSON Pointer, only a draft that passes is published to the team
 // (Publish, in its bar, as an App's), and of two people saving the
 // same draft, the second is told and keeps their text. The workflow opens
-// on its page, whose Workshop opens its Steps: the Flow, drawn from the
-// draft every builder shares; a step is changed there too, and the JSON is
-// behind it, in its Settings' Definition. A run opens on a page of its
+// on its canvas: the Flow, drawn from the draft every builder shares; a
+// step is changed there too, and the JSON is behind it, in its Settings'
+// Definition, a button away in its bar. A run opens on a page of its
 // own. Its History rolls back to a version. Making one with Grasp's chat is
 // workflow-drawn-decides.e2e.ts.
 
@@ -67,18 +67,24 @@ const create = async (page: Page, person: Person): Promise<string> => {
   }
 };
 
-/**
- * Opens builder tool `name` of the workflow on `page` from the Workshop
- * on its page: Steps, Runs and tests, or Settings.
- */
-const view = async (page: Page, name: string): Promise<void> => {
+/** Opens the workflow on `page` where it opens: its canvas. */
+const canvas = async (page: Page): Promise<void> => {
   await page.goto(new URL(page.url()).pathname);
-  await page.getByRole("button", { name: `Open ${name}` }).click(pageRead);
 };
 
-/** Opens section `name` of the workflow's Settings on `page`. */
+/** Opens Runs and tests on `page`: Runs in its bar, then All runs. */
+const allRuns = async (page: Page): Promise<void> => {
+  await canvas(page);
+  await page.getByRole("button", { name: "Runs", exact: true }).click(pageRead);
+  await page.getByRole("button", { name: "All runs" }).click(pageRead);
+};
+
+/** Opens section `name` of the workflow's Settings on `page`, from its bar. */
 const section = async (page: Page, name: string): Promise<void> => {
-  await view(page, "Settings");
+  await canvas(page);
+  await page
+    .getByRole("link", { name: "Settings", exact: true })
+    .click(pageRead);
   await goTo(page.getByRole("navigation", { name: "Settings sections" }), name);
 };
 
@@ -228,7 +234,7 @@ test("a builder sees every declared branch of the checked definition, a test run
 
   await save(page, routing());
   await expect(page.getByText(passes)).toBeVisible();
-  await view(page, "Steps");
+  await canvas(page);
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   const route = diagram.getByRole("listitem", { name: "route" });
   await expect(route.getByText("When it holds")).toBeVisible();
@@ -259,7 +265,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // Runs: the run of version 1, on its own page, with what it returned to
   // whoever started it, and in its Workshop each step its journal recorded
   // laid over its version's diagram, marking only the tasks it reached.
-  await view(page, "Runs and tests");
+  await allRuns(page);
   await page
     .getByRole("table", { name: "Runs" })
     .getByRole("row")
@@ -337,7 +343,7 @@ test("a builder changes one step on the Flow, saved as the draft's next change, 
   await save(page, routing());
   await expect(page.getByText(passes)).toBeVisible();
 
-  await view(page, "Steps");
+  await canvas(page);
   await page.getByRole("button", { name: "Change step greetAda" }).click();
   const step = page.getByRole("dialog");
   await expect(step.getByLabel("The step, as JSON")).toHaveValue(
