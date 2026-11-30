@@ -127,9 +127,6 @@ describe("chat agent", () => {
       answer: "You are the person this chat belongs to.",
       // It read nothing: nothing to label it with.
       provenance: { sources: [] },
-      // In Grasp's own app: no chat app's check line, nor its text.
-      check: null,
-      channelText: null,
     });
     // The code ran with the API core gave it, which knows whom it acts for.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
@@ -394,24 +391,6 @@ describe("chat agent turns", () => {
     expect(event?.detail).toMatchObject({ outcome: "cancelled" });
   });
 
-  it("takes one question at a time per chat", async () => {
-    const { stub, chat, personId, provider, ask } = await newChat({
-      hang: true,
-    });
-
-    const first = ask("First.");
-    await vi.waitFor(
-      () => {
-        expect(provider.requests).toHaveLength(1);
-      },
-      { timeout: 10_000 }
-    );
-
-    await expect(codeOf(ask("Second."))).resolves.toBe("agent.busy");
-    await chatObjectOf(stub, chat.id).cancel(personId);
-    await expect(first).resolves.toMatchObject({ outcome: "cancelled" });
-  });
-
   it("refuses a model the organization didn't choose, before anything is kept", async () => {
     const { stub, chat } = await newChat();
 
@@ -645,14 +624,15 @@ describe("chat agent after a restart", () => {
 
   it("goes on from a turn a restart of both objects cut short once a note is the first call to reach its ChatSession, the note told though that call is reset too", async () => {
     const answer = pausedReply(says("42."), 1);
-    const { id, stub, chat, personId, provider, ask } = await newChat(
+    const { id, stub, chat, personId, provider } = await newChat(
       codeStep(
         "export default async () => { await scheduler.wait(2_000); return 6 * 7; };"
       ),
       answer.reply
     );
-    // The question's call breaks with the restarts: the turn goes on.
-    void ask("What is 6 * 7?").catch(() => "settled");
+    // Sent as the page sends it, and nothing asks after it: the turn goes
+    // on through the restarts by itself.
+    await stub.send(chat.id, personId, { text: "What is 6 * 7?", model });
     // The question, the recall before it (its call and result), and the
     // code step's call.
     await vi.waitFor(

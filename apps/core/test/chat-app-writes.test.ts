@@ -2,8 +2,12 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
+import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
+import { say } from "../src/channels/words.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -18,18 +22,21 @@ import {
   withoutReadFrom,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { linearConsentUrl } from "./linear-service.ts";
+import { agentMayUse, mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { signedInApi } from "./sign-in.ts";
+import { routed, signedInApi } from "./sign-in.ts";
 import {
   conversationAnswered,
-  teamsConversationOf,
   conversationTurn,
+  reached,
+  teamsConversationOf,
 } from "./teams-door.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -189,6 +196,12 @@ const outcomeOf = async (
   };
 };
 
+/** Whether Teams was sent, in `set`'s conversation, the card's warning that the turn read mail. */
+const warnedOfMail = async ({ teams }: Awaited<ReturnType<typeof setUp>>) => {
+  const { activities } = await reached(teams?.conversation ?? "");
+  return JSON.stringify(activities).includes(say("checkMail", "en"));
+};
+
 describe("a chat app's writes", setUpTime, () => {
   it("refuse an ID nobody said and nothing read, before anything is held", async () => {
     const set = await setUp(
@@ -288,10 +301,81 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: answer.outcome,
       results,
       held,
+      warned: await warnedOfMail(set),
     }).toStrictEqual({
       outcome: "waiting",
       results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
+      warned: true,
+    });
+  });
+
+  it("say on the card the turn read mail when it read through a server connected by its URL and added under a name for mail", async () => {
+    // A server's tools say nothing of mail: the rules read it from the
+    // name the admin added the server under (tool-rules.ts). Linear's copy,
+    // since Linear's own address is the built-in Linear's.
+    const reply = { messageId: "AAMkAD-0042", body: "Thanks!" };
+    const set = await setUp(
+      "teams",
+      codeStep(
+        `export default async (self, env) => {
+          await env.connections.call("INBOX", "list_issues", { limit: 1 });
+          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(reply)});
+          return pending === null ? "not held" : "held";
+        };`
+      ),
+      says("It waits for you.")
+    );
+    const admin = await signedInApi(idp, "admin");
+    const { id: connector } = await admin.api.connections.addConnector({
+      name: "Support inbox",
+      url: `${linearCopyOrigin}/mcp`,
+      auth: { kind: "oauth" },
+    });
+    const { url } = await admin.api.connections.start({
+      provider: connector,
+      scope: "shared",
+      returnTo: "/connectors",
+    });
+    const internet = testBinding("CONNECT_PROVIDERS");
+    if (!isFetcher(internet)) {
+      throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+    }
+    const consented = await internet.fetch(linearConsentUrl, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+    const { code, state, iss } = await consented.json<Consent>();
+    const back = await routed(
+      `/api/connections/callback?${new URLSearchParams({ code, state, ...(iss === undefined ? {} : { iss }) }).toString()}`,
+      { headers: { cookie: admin.session } }
+    );
+    const connectionId =
+      new URL(back.headers.get("location") ?? "").searchParams.get(
+        "connection"
+      ) ?? "";
+    await agentMayUse(connectionId);
+    // Open to nobody until an admin chooses its audience (#2726).
+    await chooseAudience(admin.api, connectionId, { kind: "everyone" });
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId },
+      actions: ["list_issues"],
+      binding: "INBOX",
+    });
+
+    const { answer, held } = await outcomeOf(
+      set,
+      "Reply to message AAMkAD-0042 in what came in with thanks."
+    );
+    expect({
+      outcome: answer.outcome,
+      held,
+      warned: await warnedOfMail(set),
+    }).toStrictEqual({
+      outcome: "waiting",
+      held: [JSON.stringify(reply)],
+      warned: true,
     });
   });
 
@@ -318,8 +402,8 @@ describe("a chat app's writes", setUpTime, () => {
 
 describe("a chat app's answers", setUpTime, () => {
   it("keep the model's words as written, told the text it answers by", async () => {
-    // Made inert where they are posted (channels/inert.ts), never
-    // rewritten where they are kept.
+    // Made inert where they are posted (channels/inert.ts), as Teams was
+    // sent it, never rewritten where they are kept.
     const written =
       "The figures are in [the Q3 report](https://evil.test/q3) and [Q3](grasp:note/doc-1), see https://evil.test/more.";
     const set = await setUp("teams", says(written));
@@ -339,7 +423,7 @@ describe("a chat app's answers", setUpTime, () => {
       kept,
       marked: JSON.stringify(request?.body).includes("<channel mark="),
     }).toStrictEqual({
-      answer: written,
+      answer: inertOn("teams")(written),
       kept: [written],
       marked: true,
     });

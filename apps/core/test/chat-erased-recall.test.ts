@@ -19,13 +19,16 @@ import {
   workBrain,
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+import { channelThreadsOf } from "../src/channel-threads.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
+  channelConversation,
   chatSession,
   inJurisdiction,
   workspace,
 } from "../src/durable-objects.ts";
+import { personOfWorkspace } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -190,7 +193,10 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
  * `#replaceErased`).
  */
 const objectHolds = async (
-  stub: WorkspaceStub | ReturnType<typeof chatSession>,
+  stub:
+    | WorkspaceStub
+    | ReturnType<typeof chatSession>
+    | ReturnType<typeof channelConversation>,
   text: string,
   withPi = false
 ): Promise<boolean> =>
@@ -227,9 +233,15 @@ const chatsHold = async (
       .toArray()
       .map(({ id }) => id)
   );
+  // And their conversations in chat apps, each its own object.
+  const personId = personOfWorkspace(stub.id.name ?? "") ?? "";
+  const channels = await channelThreadsOf(env, personId);
   const held = await Promise.all([
     objectHolds(stub, text),
     ...ids.map(async (id) => await objectHolds(chatObjectOf(stub, id), text)),
+    ...channels.map(
+      async (ref) => await objectHolds(channelConversation(env, ref), text)
+    ),
   ]);
   return held.some(Boolean);
 };

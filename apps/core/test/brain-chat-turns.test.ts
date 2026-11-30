@@ -175,12 +175,13 @@ const endingsFor = async (id: string): Promise<string[]> => {
     );
 };
 
-/** The `chat.turn_noted` events of `personId`'s chats, of chat `chatId` if given. */
+/** The events noting `personId`'s turns for their Brain, of chat `chatId` if given. */
 const notedEvents = async (personId: string, chatId = "") => {
   const logged = await allEvents();
   return logged.filter(
     ({ action, target }) =>
-      action === "chat.turn_noted" &&
+      // A chat app conversation's turns are noted as its own producer's.
+      (action === "chat.turn_noted" || action === "chat.channel_turn_noted") &&
       target?.id.startsWith(`${personId}/${chatId}`) === true
   );
 };

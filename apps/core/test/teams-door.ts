@@ -335,7 +335,9 @@ const stoppedLines = channelLocales.flatMap((locale) => [
  * request settled (stephen-requests.ts, the last thing a turn does), or,
  * while its step waits, the card of what it holds (or a line that it
  * stopped) in what the platform was sent since (`shownSince`). One no
- * conversation took makes no request, and waits for nothing.
+ * conversation took makes no request, and waits for nothing. Bounded by
+ * the calling test's own time, which a load test sets long: many turns at
+ * once take a while on a busy machine.
  */
 export const requestsSettled = async (
   requestIds: readonly string[],
@@ -359,7 +361,7 @@ export const requestsSettled = async (
         throw new Error("A conversation is still answering");
       }
     },
-    { timeout: 30_000, interval: 20 }
+    { timeout: 600_000, interval: 20 }
   );
 };
 
@@ -389,9 +391,13 @@ const textsOf = (value: unknown): string[] => {
   if (typeof value !== "object" || value === null) {
     return [];
   }
-  return Object.entries(value).flatMap(([key, each]) =>
-    key === "text" && typeof each === "string" ? [each] : textsOf(each)
-  );
+  return Object.entries(value).flatMap(([key, each]) => {
+    if (key !== "text" || typeof each !== "string") {
+      return textsOf(each);
+    }
+    // An empty one (a card's activity has no text of its own) shows nothing.
+    return each === "" ? [] : [each];
+  });
 };
 
 /**
@@ -439,13 +445,16 @@ export const turnIn = async (
 
 /**
  * `personId`'s conversation in Teams' `conversation` (their direct message,
- * or at `place` a chat others share), as its first message makes it
- * (channel-threads.ts): its ref, and its object.
+ * the one a person has with the bot, or at `place` a new chat others
+ * share), as its first message makes it (channel-threads.ts): its ref, and
+ * its object.
  */
 export const teamsConversationOf = async (
   personId: string,
   place: ChannelPlace = direct,
-  conversation: string = place.kind === "direct" ? `a:${unique()}` : newGroup()
+  conversation: string = place.kind === "direct"
+    ? `a:direct-${personId}`
+    : newGroup()
 ) => {
   const adapter = await teamsAdapter(env);
   const threadId = adapter.encodeThreadId({

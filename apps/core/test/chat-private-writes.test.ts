@@ -930,12 +930,11 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       const { person, chats, titles } = notes;
       await ownSource(person.userId, `Depot ${depot} opens at seven.`);
-      const { chatId } = await conversationTurn(
+      const { chatId, object: direct } = await conversationTurn(
         person.userId,
         `When does depot ${depot} open? Note it.`,
         { kind: "direct" }
       );
-      const direct = chatObjectOf(chats.stub, chatId);
       const [held] = await direct.heldAppCalls(
         person.userId,
         "teams",

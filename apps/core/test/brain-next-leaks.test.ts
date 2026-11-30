@@ -104,6 +104,7 @@ import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import {
+  conversationTurn,
   member as teamsMember,
   memberAnsweredBy,
   mentionIn,
@@ -646,6 +647,7 @@ describe(
         "the holder's run": markerWord(),
         "a question in the holder's chat": markerWord(),
         "an answer in the holder's chat": markerWord(),
+        "a question in the holder's direct message on Teams": markerWord(),
         "a memory the holder shared with a team the outsider isn't in":
           markerWord(),
         "an event of the holder's team": markerWord(),
@@ -721,6 +723,7 @@ describe(
         "the holder's run": runMarker,
         "a question in the holder's chat": askedMarker,
         "an answer in the holder's chat": answerMarker,
+        "a question in the holder's direct message on Teams": directAskedMarker,
         "a memory the holder shared with a team the outsider isn't in":
           sharedMemoryMarker,
         "an event of the holder's team": eventMarker,
@@ -1580,34 +1583,50 @@ describe(
         chatIdSchema.parse(chat.id),
         { text: `${sharedWord} ${askedMarker}?`, model: testModel }
       );
+      // And a turn of their direct message on Teams (GRA-1821), handed
+      // over as its conversation's own producer's.
+      await conversationTurn(holder, `${sharedWord} ${directAskedMarker}?`);
       await answeringProvider(() => {});
+      /** The turn of `producer` the holder recalls by `marker`'s words. */
+      const turnOf = async (producer: string, marker: string) => {
+        const { items } = await recallAs(env, holder, {
+          personal: true,
+          question: marker,
+          budget: { tokens: recallBudgetMax },
+        });
+        // The turn, by its words: what else they may read comes by meaning.
+        return items.find(
+          ({ source, found: way }) =>
+            source.producer === producer && way !== "meaning"
+        )?.source;
+      };
       // Each reaches the Brain once its outbox drained and its hand-over
       // was relayed and worked.
-      const turn = await vi.waitFor(
+      const [turn, directTurn] = await vi.waitFor(
         async () => {
           await drainAuditOutboxes(env);
           await relayHandOvers(env);
           await workBrain(env, new Date(), producersOf(env));
-          const { items } = await recallAs(env, holder, {
-            personal: true,
-            question: askedMarker,
-            budget: { tokens: recallBudgetMax },
-          });
-          // The turn, by its words: what else they may read comes by meaning.
-          const found = items.find(
-            ({ source, found: way }) =>
-              source.producer === "chat" && way !== "meaning"
-          );
+          const found = await turnOf("chat", askedMarker);
+          const direct = await turnOf("channel", directAskedMarker);
           expect(found, "the chat's turn was never handed over").toBeDefined();
+          expect(
+            direct,
+            "the direct message's turn was never handed over"
+          ).toBeDefined();
           await expect(
             textsFor(holder, runMarker),
             "the run was never handed over"
           ).resolves.toHaveLength(1);
-          return found?.source;
+          return [found, direct];
         },
         { timeout: 15_000, interval: 200 }
       );
       const turnSource: SourceRef = turn ?? { producer: "chat", id: "" };
+      const directSource: SourceRef = directTurn ?? {
+        producer: "channel",
+        id: "",
+      };
       // A memory of the holder's own, which they share with their team
       // (GRA-1815): a new memory in the shared store, its entity's name and
       // its statement marked, readable by that team alone. After the chat's
@@ -1754,6 +1773,7 @@ describe(
           runMarker,
           askedMarker,
           answerMarker,
+          directAskedMarker,
           sharedMemoryMarker,
           // Not the event's: nothing asks for an event, and every pass
           // forbids its marker in what it gets (`markers`).
@@ -1843,6 +1863,11 @@ describe(
         chat: {
           marker: "a question in the holder's chat",
           source: turnSource,
+          reader: holder,
+        },
+        channel: {
+          marker: "a question in the holder's direct message on Teams",
+          source: directSource,
           reader: holder,
         },
         interview: {

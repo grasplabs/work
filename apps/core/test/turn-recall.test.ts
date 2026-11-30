@@ -35,6 +35,7 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
+import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analysisPurpose,
   recallTimeoutReason,
@@ -67,7 +68,7 @@ import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
@@ -1831,8 +1832,10 @@ describe("what the recall before a question may reach", setUpTime, () => {
         }
         return requests.length === 3 ? says("Done.") : undefined;
       });
+      // One conversation for both turns: their direct message, or a group.
+      const conversation = place.kind === "direct" ? undefined : newGroup();
       const ask = async (text: string) =>
-        await conversationTurn(person.userId, text, place);
+        await conversationTurn(person.userId, text, place, conversation);
       ({ chatId } = await ask(`What about depot ${depot}?`));
       const turn = await outcome(ask("?"));
       const [first = "", second = "", last] = provider.requests.map(
@@ -1896,7 +1899,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         allRecalledWithheld(
           events,
           dropped.chatId,
-          personalWorkspaceId(person.userId),
+          channelWorkspaceId(person.userId),
           { audience: "unkept" }
         ),
       ],
@@ -1942,7 +1945,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const narrowed = await withheldAfter(async (source, depot) => {
       await narrowedToTeam(source, depot, teamId);
     }, false);
-    const at = personalWorkspaceId(person.userId);
+    const at = channelWorkspaceId(person.userId);
 
     expect({
       joined: withheldIn(joined.events, joined.chatId).map(

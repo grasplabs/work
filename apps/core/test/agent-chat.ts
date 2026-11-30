@@ -37,6 +37,7 @@ import {
   channelWorkspaceId,
   personOfWorkspace,
 } from "../src/personal-workspace.ts";
+import type { Frame } from "./chat-follow.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -231,19 +232,22 @@ const lastAnswerIn = (messages: readonly Message[]): string => {
  * it (`Workspace.send`), and waits for its turn to end, or for its step
  * to wait on them: how it ended, from its turn's record, with the answer
  * the transcript holds. Refused as `send` refuses one that can't start; a
- * turn its guard stopped throws what stopped it, as the page shows it.
+ * turn its guard stopped throws what stopped it, as the page shows it. A
+ * turn its guard refused as it was set up keeps no record: with `page`, the
+ * chat's follow opened before, it throws what the page was shown instead.
  */
 export const askIn = async (
   stub: WorkspaceStub,
   chatId: string,
-  question: Question
+  question: Question,
+  page?: { frames: readonly Frame[] }
 ): Promise<Asked> => {
   const workspaceId = stub.id.name ?? "";
   const personId = personOfWorkspace(workspaceId) ?? "";
   const earlier = await turnRecordsOf(workspaceId, chatId);
   const before = new Set(earlier.map(({ id }) => id));
+  const shownBefore = page?.frames.length ?? 0;
   await stub.send(chatId, personId, question);
-  const object = chatObjectOf(stub, chatId);
   const ended = await vi.waitFor(
     async () => {
       const records = await turnRecordsOf(workspaceId, chatId);
@@ -251,7 +255,16 @@ export const askIn = async (
       if (record !== undefined) {
         return record;
       }
-      if ((await object.heldStep(personId)) !== null) {
+      const { stopped } =
+        page?.frames
+          .slice(shownBefore)
+          .findLast((frame) => frame.stopped !== null) ?? {};
+      if (typeof stopped === "string") {
+        return { stopped };
+      }
+      // A stub of its own each time: one that saw the object restart is
+      // broken for good.
+      if ((await chatObjectOf(stub, chatId).heldStep(personId)) !== null) {
         return "waiting" as const;
       }
       throw new Error("The turn is still under way");
@@ -260,15 +273,23 @@ export const askIn = async (
   );
   const said = lastAnswerIn(await transcript(stub, chatId));
   const provenance = {
-    sources: await runInDurableObject(object, (_instance, state) =>
-      state.storage.sql
-        .exec<{ source_id: string }>("SELECT source_id FROM sources")
-        .toArray()
-        .map((row) => row.source_id)
+    sources: await runInDurableObject(
+      chatObjectOf(stub, chatId),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ source_id: string }>("SELECT source_id FROM sources")
+          .toArray()
+          .map((row) => row.source_id)
     ),
   };
   if (ended === "waiting") {
     return { outcome: "waiting", answer: said, provenance };
+  }
+  if ("stopped" in ended) {
+    const stop = [...stops]
+      .filter(isStop)
+      .find((each) => turnStopError(each).message === ended.stopped);
+    throw stop === undefined ? new Error(ended.stopped) : turnStopError(stop);
   }
   if (isStop(ended.code)) {
     throw turnStopError(ended.code);

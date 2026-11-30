@@ -1,20 +1,19 @@
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appDraftedAt } from "../src/app-drafted.ts";
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { inertOn } from "../src/channels/inert.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { channelConversation, workspace } from "../src/durable-objects.ts";
 import { keepMadeInObject } from "../src/object-drafts.ts";
+import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
-import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
@@ -41,10 +40,10 @@ import {
 } from "./teams-door.ts";
 
 // A conversation with the agent in a chat app is never a chat in Grasp
-// (GRA-1919, `shownInGrasp` in src/workspace.ts): through the real Teams
-// door, nothing a person, an admin or Grasp staff reads in Grasp
-// lists, finds or opens it, and asked for by its ID it answers exactly as
-// a chat that doesn't exist; it goes on in Teams with all it was told,
+// (GRA-1919): it has its own object (src/channel-conversation.ts), and
+// through the real Teams door, nothing a person, an admin or Grasp staff
+// reads in Grasp lists, finds or opens it, and asked for by its ID it
+// answers exactly as a chat that doesn't exist; it goes on in Teams with all it was told,
 // compacted as any chat; and its person deletes it, and what was kept of
 // it, from Settings › Chat apps (`channelAccounts.forgetConversations`).
 
@@ -55,44 +54,46 @@ watched();
 /** Signing people in, and several turns, can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** The conversations `userId`'s Workspace keeps from chat apps, as its table holds them. */
-const conversationsOf = async (userId: string): Promise<string[]> =>
-  await runInDurableObject(
-    workspace(env, personalWorkspaceId(userId)),
-    (_instance, state) =>
-      state.storage.sql
-        .exec<{
-          id: string;
-        }>(
-          "SELECT id FROM chats WHERE person_id = ? AND via <> 'web' ORDER BY created_at",
-          userId
-        )
-        .toArray()
-        .map(({ id }) => id)
-  );
+/** `userId`'s conversations in chat apps, as core's table of them holds them (channel-threads.ts). */
+const conversationsOf = async (userId: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
+  )
+    .bind(userId)
+    .all<{ id: string }>();
+  return results.map(({ id }) => id);
+};
+
+/** `userId`'s conversation `chatId` in a chat app: its own object. */
+const conversationObject = (userId: string, chatId: string) =>
+  channelConversation(env, {
+    workspaceId: channelWorkspaceId(userId),
+    chatId: chatIdSchema.parse(chatId),
+  });
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 
 /** Every character but the white space between them, in order. */
 const ink = (text: string): string => text.replaceAll(/\s/gu, "");
 
-/** A Workspace object's env, as the test reaches into it. */
+/** A conversation's object's env, as the test reaches into it. */
 const envOf = (instance: object): object => {
   const objectEnv: unknown = Reflect.get(instance, "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
-    throw new TypeError("The Workspace object has no env");
+    throw new TypeError("The conversation's object has no env");
   }
   return objectEnv;
 };
 
+type ConversationStub = ReturnType<typeof conversationObject>;
+
 /**
- * `userId`'s Workspace object without connect, so a deletion fails after
+ * A conversation's object without connect, so forgetting it fails after
  * its Brain part, until the returned function puts it back.
  */
 const connectOutOfReach = async (
-  userId: string
+  stub: ConversationStub
 ): Promise<() => Promise<void>> => {
-  const stub = workspace(env, personalWorkspaceId(userId));
   const real: unknown = await runInDurableObject(stub, (instance) => {
     const objectEnv = envOf(instance);
     const was: unknown = Reflect.get(objectEnv, "CONNECT");
@@ -111,16 +112,15 @@ const connectOutOfReach = async (
 };
 
 /**
- * `userId`'s Workspace object with connect answering a deletion only
- * once `until` settles: a delete under way for as long as a test needs.
- * The returned function puts connect back.
+ * A conversation's object with connect answering its forgetting only once
+ * `until` settles: forgetting under way for as long as a test needs. The
+ * returned function puts connect back.
  */
 const connectWaiting = async (
-  userId: string,
+  stub: ConversationStub,
   until: Promise<unknown>,
   onReach: () => void
 ): Promise<() => Promise<void>> => {
-  const stub = workspace(env, personalWorkspaceId(userId));
   const real: unknown = await runInDurableObject(stub, (instance) => {
     const objectEnv = envOf(instance);
     const was: unknown = Reflect.get(objectEnv, "CONNECT");
@@ -375,7 +375,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("counts toward no cap on chats: a person with as many chat-app conversations as the cap still starts a chat in Grasp, and is answered in Teams", async () => {
     const { api, userId, teams } = await member(idp, says("Still here."));
     // As many group chats' conversations as the cap allows chats, kept as
-    // the door keeps them.
+    // the release before kept them: hidden chats in their Workspace.
     await runInDurableObject(
       workspace(env, personalWorkspaceId(userId)),
       (_instance, state) => {
@@ -456,18 +456,29 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       says("Noted anew.")
     );
     await post(messageFrom(teams, { text: "Hello." }));
-    const [first] = await conversationsOf(userId);
-    const stub = workspace(env, personalWorkspaceId(userId));
-    const putBack = await connectOutOfReach(userId);
+    const [first = ""] = await conversationsOf(userId);
+    const stub = conversationObject(userId, first);
+    const putBack = await connectOutOfReach(stub);
 
     const forgotten = await api.channelAccounts.forgetConversations();
-    const failing = await deletesOf(stub);
+    // Gone for its person at once: it takes nothing more.
+    const refused = await outcome(
+      stub.receive({
+        personId: userId,
+        messageId: `1729${unique()}`,
+        text: "Still there?",
+        locale: "en",
+        request: false,
+      })
+    );
     await putBack();
     // The next message there, before the alarm tries it again, starts a
     // conversation anew.
     await post(messageFrom(teams, { text: "Hello again." }));
     const meanwhile = await conversationsOf(userId);
-    await finishDeletesNow(stub);
+    // Its alarm finishes it, and then has nothing more to do.
+    const finished = await runDurableObjectAlarm(stub);
+    const again = await runDurableObjectAlarm(stub);
 
     await vi.waitFor(
       async () => {
@@ -476,22 +487,21 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       { timeout: 15_000, interval: 200 }
     );
     const recorded = await deletionsBy(userId);
-    const left = await conversationsOf(userId);
     expect({
       forgotten,
-      failing,
+      refused,
       meanwhile: meanwhile.length,
-      left: left.length,
-      firstLeft: left.includes(first ?? ""),
-      deletes: await deletesOf(stub),
+      firstLeft: meanwhile.includes(first),
+      finished,
+      again,
       recorded: recorded.map(({ deleted, failed }) => ({ deleted, failed })),
     }).toStrictEqual({
       forgotten: 1,
-      failing: [{ chatId: first, attempts: 1 }],
-      meanwhile: 2,
-      left: 1,
+      refused: "agent.chat_not_found",
+      meanwhile: 1,
       firstLeft: false,
-      deletes: [],
+      finished: true,
+      again: false,
       recorded: [{ deleted: 1, failed: 0 }],
     });
   });
@@ -499,12 +509,17 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("is deleted once when asked again while its delete is under way, which says so, and recorded once", async () => {
     const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));
+    const [conversation = ""] = await conversationsOf(userId);
     const gate = Promise.withResolvers<boolean>();
-    // Set inside the Workspace object, read here: plain memory, no I/O.
+    // Set inside the conversation's object, read here: plain memory, no I/O.
     const at = { connect: false };
-    const putBack = await connectWaiting(userId, gate.promise, () => {
-      at.connect = true;
-    });
+    const putBack = await connectWaiting(
+      conversationObject(userId, conversation),
+      gate.promise,
+      () => {
+        at.connect = true;
+      }
+    );
 
     const first = api.channelAccounts.forgetConversations();
     // The first is at connect, past the Brain, before the second asks.
@@ -519,14 +534,8 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const deleted = await first;
     await putBack();
 
-    // Everything the Workspace noted delivered first: a stray second event
-    // would be in the log by now.
-    await runInDurableObject(
-      workspace(env, personalWorkspaceId(userId)),
-      async (_instance, state) => {
-        await drainObjectOutbox(env, state.storage.sql, 0);
-      }
-    );
+    // Every outbox drained first (`allEvents`): a stray second event would
+    // be in the log by now.
     const recorded = await deletionsBy(userId);
     expect({ second, deleted, recorded }).toStrictEqual({
       second: "agent.delete_under_way",
@@ -635,7 +644,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       await appDraftedAt(env, appIdSchema.parse(appId)),
       { userId, staff: false },
       {
-        workspaceId: personalWorkspaceId(userId),
+        workspaceId: channelWorkspaceId(userId),
         chatId: chatIdSchema.parse(conversation),
         turnId: null,
         callId: null,

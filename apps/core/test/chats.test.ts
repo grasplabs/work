@@ -2152,6 +2152,11 @@ describe("chats", () => {
       return { deleting: await deleting };
     });
     expect(taken).toStrictEqual({ deleting: "agent.busy" });
+    // Its answer done, as its list shows it.
+    await vi.waitFor(async () => {
+      const listed = await ann.chats.list();
+      expect(listed.find(({ id }) => id === chat.id)?.running).toBeFalsy();
+    });
 
     // A question racing a delete, asked while its writes are being
     // rejected, is refused: nothing is left held once it is gone.
