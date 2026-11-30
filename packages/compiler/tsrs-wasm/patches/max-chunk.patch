@@ -16,6 +16,16 @@ small checks; 8 MiB keeps the number of memory.grow calls a check makes
 what it is with tsrs's own chunks. A larger single allocation still gets
 a chunk of its own size.
 
+It changes one parsing decision too, not only where memory lies: the
+parser keeps a declaration file's member list unparsed until it is read
+(lazy declaration parsing) only when parsing it stayed within one arena
+chunk (tsrs_parser/src/parser_1.rs, arena_rewindable, which needs the
+same chunk: arena.rs). With more chunk boundaries past 15 MiB, a few
+lists are parsed eagerly instead. That is correct as long as lazy and
+eager parsing agree, which tsrs already relies on at its own 1, 2, 4 and
+8 MiB boundaries, and which this repo's "lazy declaration parsing" test
+and the parity test with tsrs's own module hold on their fixtures.
+
 On a new tsrs: if this no longer applies, see what arena.rs does with
 MAX_CHUNK on wasm32 now, and make the change again against it (or drop
 this file if tsrs caps chunks as low itself).

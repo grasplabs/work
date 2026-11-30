@@ -23,7 +23,7 @@ import { tsrsVersion } from "./release.ts";
 import { tsrsWasm } from "./wasm.ts";
 
 // The module the type checker runs (build.sh: tsrs's own build with a
-// smaller stack) against the one tsrs publishes in the package of the
+// smaller stack and smaller arena chunks) against the one tsrs publishes in the package of the
 // catalog's version, whose JavaScript host runs both.
 
 const ours = await tsrsWasm();
@@ -107,6 +107,61 @@ const said = (module: WebAssembly.Module, args: string[]): string => {
 const sum = (terms: number): string =>
   `export const sum = ${Array.from({ length: terms }, () => "1").join("+")};\n`;
 
+/** A generated entity's field `k`: its type, and a value of it. */
+const fieldType = (k: number) =>
+  [
+    "string",
+    "number",
+    "boolean",
+    `{ a${k}: string; b: number[] }`,
+    `"x${k}" | "y${k}" | "z"`,
+  ][k % 5];
+const fieldValue = (k: number) =>
+  [
+    "String(seed)",
+    `seed + ${k}`,
+    `seed > ${k}`,
+    `{ a${k}: "v", b: [seed] }`,
+    '"z"',
+  ][k % 5];
+
+/**
+ * A program of `modules` modules whose checking takes the checker's arena
+ * past 15 MiB, where our module's chunks (patches/max-chunk.patch: 8 MiB)
+ * part from tsrs's own (doubling to 64 MiB): entities of 30 fields, each
+ * expanded by a recursive mapped type and a template-literal union of 240
+ * keys. Deterministic, so its memory is the same on every run.
+ */
+const arenaHeavy = (modules: number): Record<string, string> => {
+  const fields = Array.from({ length: 30 }, (_, k) => k);
+  const files: Record<string, string> = {};
+  for (let i = 0; i < modules; i += 1) {
+    const parent =
+      i === 0 ? "" : `import type { Entity${i - 1} } from "./m${i - 1}";\n`;
+    files[`src/m${i}.ts`] = `${parent}export interface Entity${i} {
+${fields.map((k) => `  f${k}: ${fieldType(k) ?? ""};`).join("\n")}
+${i === 0 ? "" : `  parent: Entity${i - 1};`}
+}
+export type Partial${i} = { [K in keyof Entity${i}]?: Entity${i}[K] };
+export type Keys${i} = \`\${keyof Entity${i} & string}_\${"get" | "set"}\`;
+export const make${i} = (seed: number): Entity${i} => ({
+${fields.map((k) => `  f${k}: ${fieldValue(k) ?? ""},`).join("\n")}
+${i === 0 ? "" : `  parent: {} as Entity${i - 1},`}
+});
+export const pick${i} = <K extends keyof Entity${i}>(e: Entity${i}, ...keys: K[]): Pick<Entity${i}, K> =>
+  Object.fromEntries(keys.map((key) => [key, e[key]])) as Pick<Entity${i}, K>;
+export const use${i} = pick${i}(make${i}(${i}), "f0", "f1", "f2");
+type Deep${i}<T, N extends unknown[] = []> = N["length"] extends 4 ? T : { readonly [K in keyof T as \`\${K & string}\${N["length"]}\`]: Deep${i}<T[K], [...N, 0]> };
+export const expanded${i} = (e: Deep${i}<Entity${i}>) => e;
+export type Verbs${i} = \`\${"get" | "set" | "has" | "watch" | "clear" | "reset" | "load" | "save"}\${Capitalize<keyof Entity${i} & string>}\`;
+export type Api${i} = { [V in Verbs${i}]: (value: V) => Promise<Partial${i}> };
+export const api${i} = {} as Api${i};
+export const call${i} = (verb: Verbs${i}) => (api${i}[verb] as (value: Verbs${i}) => Promise<Partial${i}>)(verb);
+`;
+  }
+  return files;
+};
+
 /** `files` checked as App code is (type-check.ts), with nothing of the kit. */
 const checked = (module: WebAssembly.Module, files: Record<string, string>) =>
   typeCheck(module, { files: {}, resolved: {} }, typeCheckRequest(files))
@@ -163,6 +218,31 @@ describe("tsrs.wasm", () => {
     expect(initialMemory(theirsModule) - initialMemory(oursModule)).toBe(
       72 * mib
     );
+  });
+
+  it("checks a program past 15 MiB of arena as tsrs's own module does, in at least 16 MiB less memory", () => {
+    // Below 15 MiB of arena (chunks of 1, 2, 4 and 8 MiB) the two modules
+    // take the same chunks, so only a program past it runs the capped
+    // path: this one takes 50.8 MiB past the module's initial memory with
+    // ours and 74.8 MiB with tsrs's own, which takes a chunk of 32 MiB
+    // where ours takes 8 (November 2026). Should a new tsrs end nearer,
+    // see whether the patch still applies to where chunks are sized.
+    const files = arenaHeavy(250);
+    const grown = (module: WebAssembly.Module) => {
+      const run = typeCheck(
+        module,
+        { files: {}, resolved: {} },
+        typeCheckRequest(files)
+      );
+      return {
+        diagnostics: run.diagnostics,
+        grew: run.memoryBytes - initialMemory(module),
+      };
+    };
+    const [mine, own] = [grown(oursModule), grown(theirsModule)];
+    expect(mine.diagnostics).toStrictEqual([]);
+    expect(mine.diagnostics).toStrictEqual(own.diagnostics);
+    expect(mine.grew).toBeLessThanOrEqual(own.grew - 16 * mib);
   });
 
   it("checks as tsrs's own module does", () => {

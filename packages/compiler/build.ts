@@ -1250,8 +1250,8 @@ const kitOptions = {
 /**
  * tsrs, the checker App code is checked with (type-check.ts), which every
  * build-time check and emit of the kit runs on too: its WebAssembly, as
- * pinned (tsrs-wasm/: tsrs's own build with a smaller stack), compiled
- * once.
+ * pinned (tsrs-wasm/: tsrs's own build with a smaller stack and smaller
+ * arena chunks), compiled once.
  */
 const tsrsBytes = await tsrsWasm();
 const tsrsModule = new NodeModule(tsrsBytes);
