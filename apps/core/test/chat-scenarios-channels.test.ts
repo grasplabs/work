@@ -67,6 +67,15 @@ const shownIn = async (conversation: string): Promise<string[]> => {
   });
 };
 
+/** A conversation's object's env, as the test reaches into it. */
+const connectOf = (instance: object): object => {
+  const objectEnv: unknown = Reflect.get(instance, "env");
+  if (typeof objectEnv !== "object" || objectEnv === null) {
+    throw new TypeError("The conversation's object has no env");
+  }
+  return objectEnv;
+};
+
 /** Restarts the object `stub` where it is, as an eviction or a deploy does. */
 const restarted = async (stub: DurableObjectStub): Promise<void> => {
   await runInDurableObject(stub, (_instance, state) => {
@@ -190,6 +199,69 @@ describe("a person's conversation in Teams", slow, () => {
       cards: cards.length,
       whole: cards.every((each) => each.includes(answer)),
     }).toStrictEqual({ cards: 1, whole: true });
+  });
+
+  it("posts an answer whose turn ended when its object restarts before posting it", async () => {
+    const answer = `Sixteen weeks, ${unique()}.`;
+    const person = await member(idp, says(answer));
+    const at = await teamsConversationOf(person.userId);
+    // Teams takes nothing the object sends until it restarts (the objects
+    // of a test share one env, so connect is put back after).
+    const held = Promise.withResolvers<Response>();
+    const real: unknown = await runInDurableObject(at.object, (instance) => {
+      const objectEnv = connectOf(instance);
+      const connect: unknown = Reflect.get(objectEnv, "CONNECT");
+      if (typeof connect !== "object" || connect === null) {
+        throw new TypeError("The conversation's object has no connect");
+      }
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        new Proxy(connect, {
+          get: (target, key): unknown =>
+            key === "channelFetch"
+              ? async () => await held.promise
+              : Reflect.get(target, key),
+        })
+      );
+      return connect;
+    });
+
+    const after = channelConversation(env, at.ref);
+    try {
+      await at.object.receive({
+        personId: person.userId,
+        messageId: `1729${unique()}`,
+        text: "How long is parental leave?",
+        locale: "en",
+        request: false,
+      });
+      // Its turn ended, its answer not yet posted.
+      await vi.waitFor(
+        async () => {
+          const turn = await runInDurableObject(at.object, (_instance, state) =>
+            state.storage.kv.get("turn")
+          );
+          expect(JSON.stringify(turn)).toContain('"end"');
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await restarted(at.object);
+    } finally {
+      held.reject(new Error("Restarted"));
+      await runInDurableObject(after, (instance) => {
+        Reflect.set(connectOf(instance), "CONNECT", real);
+      });
+    }
+    await runDurableObjectAlarm(after);
+
+    await vi.waitFor(
+      async () => {
+        const { activities } = await reached(at.conversation);
+        expect(JSON.stringify(activities)).toContain(answer);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
   });
 
   it("answers a message Teams sends again once, with one model request", async () => {

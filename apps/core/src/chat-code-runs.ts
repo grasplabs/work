@@ -10,7 +10,6 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import type { CodeRunAdmission, CodeRunCall } from "./agent-scope.ts";
-import type { TurnCheck } from "./channels/stephen-rules.ts";
 import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { codeLimits, cutMarker, cutToBytes, utf8Bytes } from "./code-mode.ts";
@@ -264,14 +263,10 @@ export class ChatCodeRuns {
 
   /**
    * What each turn's runs gathered for it, by turn, while it runs: the
-   * calls its code made, as the chat shows them, and what it read through
-   * connections, for its check line. Taken by the turn as it ends
-   * (`gathered`).
+   * calls its code made, as the chat shows them. Taken by the turn as it
+   * ends (`gathered`).
    */
-  readonly #gathered = new Map<
-    string,
-    { calls: ToolCall[]; reads: TurnCheck[] }
-  >();
+  readonly #gathered = new Map<string, { calls: ToolCall[] }>();
 
   constructor(
     db: DrizzleSqliteDODatabase,
@@ -533,20 +528,15 @@ export class ChatCodeRuns {
   }
 
   /** What turn `turnId`'s runs gathered for it, taken: gone from here after. */
-  gathered(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
-    const gathered = this.#gathered.get(turnId) ?? { calls: [], reads: [] };
+  gathered(turnId: string): { calls: ToolCall[] } {
+    const gathered = this.#gathered.get(turnId) ?? { calls: [] };
     this.#gathered.delete(turnId);
     return gathered;
   }
 
-  /** What turn `turnId` gathered so far, kept for whoever takes it (`gathered`). */
-  gatheredSoFar(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
-    return this.#gathered.get(turnId) ?? { calls: [], reads: [] };
-  }
-
   /** What turn `turnId` gathers, made on its first use. */
-  #gathering(turnId: string): { calls: ToolCall[]; reads: TurnCheck[] } {
-    const gathered = this.#gathered.get(turnId) ?? { calls: [], reads: [] };
+  #gathering(turnId: string): { calls: ToolCall[] } {
+    const gathered = this.#gathered.get(turnId) ?? { calls: [] };
     this.#gathered.set(turnId, gathered);
     return gathered;
   }
@@ -712,18 +702,9 @@ export class ChatCodeRuns {
   /**
    * Keeps what a connection read of run `runId` returned (`values`, its
    * text values), that the chat's later writes are traced to, up to
-   * {@link traceCharsMax}, newest first, and what it read for its turn's
-   * check line (`check`). The caller admits the run first.
+   * {@link traceCharsMax}, newest first. The caller admits the run first.
    */
-  keepRead(runId: string, values: readonly string[], check: TurnCheck): void {
-    const run = this.#db
-      .select({ turnId: codeRuns.turnId })
-      .from(codeRuns)
-      .where(eq(codeRuns.id, runId))
-      .get();
-    if (run !== undefined && run.turnId !== null) {
-      this.#gathering(run.turnId).reads.push(check);
-    }
+  keepRead(values: readonly string[]): void {
     const trace: string[] = [];
     let chars = 0;
     for (const value of new Set([...values, ...this.trace()])) {

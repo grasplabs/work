@@ -5,7 +5,7 @@ import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatAgentId } from "./agent-scope.ts";
@@ -147,10 +147,11 @@ export const channelThreadsOf = async (
  * write that marks it (`agent.conversation_answering`, once the others
  * went); one that only waits on its person is forgotten, its step stopped
  * and what waits declined. One still being forgotten is the call before's
- * to answer for; asked again while that is all there is, refused
- * (`agent.delete_under_way`), and nothing is audited. Audited once, as `by`'s, with how many went and
- * how many didn't. Nothing is forgotten when Teams is turned off, or after
- * a while unused. How many it forgot.
+ * to answer for, and one it already erased is counted again by nothing,
+ * only its row goes; asked again while that is all there is, refused
+ * (`agent.delete_under_way`), and nothing is audited. Audited once, as
+ * `by`'s, with how many went and how many didn't. Nothing is forgotten
+ * when Teams is turned off, or after a while unused. How many it forgot.
  */
 export const forgetChatApps = async (
   env: Env,
@@ -160,13 +161,18 @@ export const forgetChatApps = async (
   const { userId } = person;
   const refs = await channelThreadsOf(env, userId);
   const going: ChatId[] = [];
+  const gone: ChatId[] = [];
   let answering = 0;
   let underWay = false;
   for (const ref of refs) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one object at a time
-      await channelConversation(env, ref).forget(userId, person, by);
-      going.push(ref.chatId);
+      const forgot = await channelConversation(env, ref).forget(
+        userId,
+        person,
+        by
+      );
+      (forgot ? going : gone).push(ref.chatId);
     } catch (error) {
       const code = agentErrors.codeOf(error);
       if (code === "agent.delete_under_way") {
@@ -178,8 +184,24 @@ export const forgetChatApps = async (
       }
     }
   }
-  if (underWay && going.length === 0 && answering === 0) {
-    throw agentErrors.create("agent.delete_under_way");
+  const db = drizzle(env.DB);
+  const rowsOf = (chatIds: readonly ChatId[]) =>
+    db
+      .delete(channelThreads)
+      .where(
+        and(
+          eq(channelThreads.userId, userId),
+          inArray(channelThreads.chatId, [...chatIds])
+        )
+      );
+  if (going.length === 0 && answering === 0 && (underWay || gone.length > 0)) {
+    if (gone.length > 0) {
+      await rowsOf(gone);
+    }
+    if (underWay) {
+      throw agentErrors.create("agent.delete_under_way");
+    }
+    return 0;
   }
   // RELEASE WINDOW (contract: drop with `chats.via`): the hidden chats the
   // release before kept for a chat app's conversations, in their Workspace.
@@ -194,7 +216,6 @@ export const forgetChatApps = async (
         return { count: 0, answering: true };
       }
     );
-  const db = drizzle(env.DB);
   await db.batch([
     outboxed(db, {
       actor: by,
@@ -206,16 +227,7 @@ export const forgetChatApps = async (
         failed: answering,
       },
     }),
-    ...going.map((chatId) =>
-      db
-        .delete(channelThreads)
-        .where(
-          and(
-            eq(channelThreads.userId, userId),
-            eq(channelThreads.chatId, chatId)
-          )
-        )
-    ),
+    rowsOf([...going, ...gone]),
   ]);
   if (answering > 0 || before.answering) {
     throw agentErrors.create("agent.conversation_answering");

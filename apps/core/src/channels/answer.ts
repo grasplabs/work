@@ -106,7 +106,9 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
  * stamps each as it holds it, by the same clock), on one card in the
  * order they run, nothing changing until the person presses Confirm
  * (held.ts), each kept with the request `requestId`, so a press on it is
- * that request's; the card warns of `check`, what the turn read.
+ * that request's; the card warns of `check`, what the turn read. Cards
+ * before `from` were posted already; `took` is told how many are, right
+ * after the platform took each.
  */
 export const postHeld = async (
   env: Env,
@@ -126,7 +128,8 @@ export const postHeld = async (
     check: TurnCheck | null;
   },
   thread: Pick<Conversation, "post">,
-  since: number
+  since: number,
+  { from, took }: { from: number; took: (cards: number) => void }
 ): Promise<void> => {
   const writes = await turnHeldWrites(
     env,
@@ -151,9 +154,13 @@ export const postHeld = async (
     writes: writes.map((write) => inertView(platform, write)),
     ...(check === undefined ? {} : { check }),
   });
-  for (const heldCard of heldCards) {
+  for (const [at, heldCard] of heldCards.entries()) {
+    if (at < from) {
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
     await thread.post(heldCard);
+    took(at + 1);
   }
 };
 
@@ -169,6 +176,42 @@ const refusedSchema = z.looseObject({
     .optional(),
 });
 
+/** What Slack's Web API refused a call with (`ok: false`), as its client throws it. */
+const slackRefusedSchema = z.looseObject({
+  code: z.literal("slack_webapi_platform_error"),
+  data: z.looseObject({ error: z.string() }),
+});
+
+/** Slack's refusals that mean nobody can read the conversation any more. */
+const slackGone: ReadonlySet<string> = new Set([
+  "channel_not_found",
+  "not_in_channel",
+  "is_archived",
+  "account_inactive",
+  "token_revoked",
+]);
+
+/** Slack's refusals that may pass when tried again. */
+const slackPassing: ReadonlySet<string> = new Set([
+  "internal_error",
+  "fatal_error",
+  "service_unavailable",
+  "request_timeout",
+]);
+
+/** How to take a post Slack refused with `code` (`refusalOf`). */
+const slackRefusalOf = (
+  code: string
+): "gone" | "missing" | "refused" | { afterMs: undefined } => {
+  if (slackGone.has(code)) {
+    return "gone";
+  }
+  if (code === "message_not_found") {
+    return "missing";
+  }
+  return slackPassing.has(code) ? { afterMs: undefined } : "refused";
+};
+
 /**
  * How to take a post the platform refused, by the Chat SDK's error
  * (`@chat-adapter/shared`): a rate limit (`AdapterRateLimitError`) is
@@ -178,11 +221,18 @@ const refusedSchema = z.looseObject({
  * read what it would post; a message or conversation that no longer
  * exists (404, which Teams' adapter throws as a `NetworkError` holding
  * its HTTP error) is `missing`; any other 4xx is `refused` for what it
- * says.
+ * says. Slack's adapter throws its Web API's refusals as they come, by
+ * Slack's own code: a conversation nobody can read is `gone`, a message
+ * no longer there `missing`, an error on Slack's side passes, and the
+ * rest is `refused` for what it says.
  */
 export const refusalOf = (
   error: unknown
 ): "gone" | "missing" | "refused" | { afterMs: number | undefined } => {
+  const slack = slackRefusedSchema.safeParse(error).data?.data.error;
+  if (slack !== undefined) {
+    return slackRefusalOf(slack);
+  }
   const refused = refusedSchema.safeParse(error).data;
   if (refused?.name === "PermissionError") {
     return "gone";

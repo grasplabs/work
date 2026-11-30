@@ -49,7 +49,7 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import { eraseChat } from "./brain-next-origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
-import type { HeldWriteRefusal, TurnCheck } from "./channels/stephen-rules.ts";
+import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import {
@@ -264,11 +264,10 @@ let harnessClass: typeof ChatHarness | undefined;
 /**
  * How a chat's turn ended (`ChatSession.run`), with what its runs gathered
  * for it, for its asker (chat-code-runs.ts `gathered`): the calls its code
- * made, what it read for its check line, and what its answers rest on now.
+ * made, and what its answers rest on now.
  */
 export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
   calls: ToolCall[];
-  reads: TurnCheck[];
   provenance: ChatProvenance;
 };
 
@@ -1221,18 +1220,17 @@ export class AgentConversation {
 
   /**
    * Keeps what a connection read of a code run of a chat platform's chat
-   * returned (`values`), that the chat's later writes are traced to, and
-   * what it read for its turn's check line (`check`). Why not, and nothing
-   * kept, once the run has ended or a revocation closed it, and while
-   * what an erasure found took is not yet kept from the model (`revoked`):
+   * returned (`values`), that the chat's later writes are traced to. Why
+   * not, and nothing kept, once the run has ended or a revocation closed
+   * it, and while what an erasure found took is not yet kept from the
+   * model (`revoked`):
    * a read that may echo it, as a run still under way may, is never kept
    * after the trace was dropped for it (`#dropErasedCopies`).
    */
   async keepRead(
     personId: string,
     runId: string,
-    values: readonly string[],
-    check: TurnCheck
+    values: readonly string[]
   ): Promise<CodeRunAdmission["call"]> {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
@@ -1242,7 +1240,7 @@ export class AgentConversation {
     if (this.#erasedUnwithheld()) {
       return "revoked";
     }
-    this.runs.keepRead(runId, values, check);
+    this.runs.keepRead(values);
     return call;
   }
 

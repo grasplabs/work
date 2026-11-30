@@ -96,11 +96,15 @@ const turnSchema = z.strictObject({
   heldPosted: z.string().optional(),
   /**
    * What its runs gathered by the time it returned (`AgentConversation.run`
-   * hands that over once): the calls its request is settled with, and what
-   * its card warns it read.
+   * hands that over once): the calls its request is settled with.
    */
   calls: z.array(z.custom<ToolCall>()).optional(),
-  check: z.custom<TurnCheck>().nullable().optional(),
+  /**
+   * What it read so far through connections (`keepRead`), mail first,
+   * which each card of the writes it holds warns of: kept as it reads, so
+   * a restart keeps it too.
+   */
+  check: z.custom<TurnCheck>().optional(),
   end: z
     .strictObject({
       through: z.int(),
@@ -287,22 +291,29 @@ export class ChannelConversation extends ConversationObject {
    * turn works (`agent.conversation_answering`), and while it is being
    * forgotten already (`agent.delete_under_way`); one that waits on its
    * person stops. It then deletes itself, again by the alarm until done.
+   * False, with nothing written, for one already erased: nothing of it is
+   * left to forget.
    */
   async forget(
     personId: string,
     person: ConnectionPerson,
     by: AuditActor
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.#requireOf(personId);
     if (this.ctx.storage.kv.get(forgetKey) !== undefined) {
       throw agentErrors.create("agent.delete_under_way");
     }
+    if (this.#conversation.erased()) {
+      return false;
+    }
     await this.#markGone("agent.conversation_answering", () => {
       this.ctx.storage.kv.put(forgetKey, { person, by });
     });
-    await this.ctx.storage.setAlarm(Date.now());
-    // At once, as a chat's deletion is; again by the alarm should it fail.
+    // At once, as a chat's deletion is; again by the alarm should it fail
+    // or the object stop, never beside this call.
+    await this.ctx.storage.setAlarm(Date.now() + retryMostMs);
     await this.#forgetSteps();
+    return true;
   }
 
   /**
@@ -382,6 +393,8 @@ export class ChannelConversation extends ConversationObject {
         ...(end === undefined ? {} : { end }),
       };
       this.ctx.storage.transactionSync(() => {
+        // Forgotten or erased meanwhile: nothing of it comes back.
+        this.#conversation.stillHere();
         this.ctx.storage.kv.put(turnKey, turn);
         this.#taken(message.messageId);
       });
@@ -412,6 +425,9 @@ export class ChannelConversation extends ConversationObject {
         }
       );
     } catch (error) {
+      if (this.#conversation.erased()) {
+        return false;
+      }
       const line = lineFor(error);
       log.warn("channel.turn_refused", { line, ...errorFields(error) });
       if (this.#turn() === undefined) {
@@ -424,6 +440,7 @@ export class ChannelConversation extends ConversationObject {
     if (started === undefined && !waits) {
       // Joined to the turn under way, with its request.
       this.ctx.storage.transactionSync(() => {
+        this.#conversation.stillHere();
         const turn = this.#turn();
         if (turn !== undefined) {
           this.#change({ requests: [...turn.requests, ...requests] });
@@ -460,7 +477,7 @@ export class ChannelConversation extends ConversationObject {
         },
       });
       const { end } = await over;
-      this.#change({ calls: end.calls, check: turnCheckOf(end.reads) });
+      this.#change({ calls: end.calls });
       if (end.outcome === "waiting") {
         this.#parked(end.step);
         return;
@@ -516,6 +533,13 @@ export class ChannelConversation extends ConversationObject {
    * (`#finish`). False while a refused post waits for the alarm.
    */
   async #deliver(turn: ChannelTurn): Promise<boolean> {
+    // Woken to post it should the object stop first, a minute on at most:
+    // its end or step was written after pi's last wake set the alarm.
+    const wakeBy = Date.now() + retryMostMs;
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || set > wakeBy) {
+      await this.ctx.storage.setAlarm(wakeBy);
+    }
     // The card's last update goes before what ends it.
     await this.#writer.done();
     const where = await this.#place();
@@ -551,7 +575,6 @@ export class ChannelConversation extends ConversationObject {
     const heldFor = end === undefined ? turn.park : "end";
     if (reached && turn.heldPosted !== heldFor) {
       const sent = await this.#tracked(locale, poster, async () => {
-        const { reads } = this.#conversation.runs.gatheredSoFar(turn.id);
         await postHeld(
           this.env,
           {
@@ -560,10 +583,17 @@ export class ChannelConversation extends ConversationObject {
             platform: where.platform,
             locale,
             requestId: turn.requests[0] ?? null,
-            check: turn.check ?? turnCheckOf(reads),
+            check: this.#turn()?.check ?? null,
           },
           poster.conversation,
-          turn.since
+          turn.since,
+          {
+            from: this.#turn()?.sent ?? 0,
+            took: (cards) => {
+              this.#conversation.stillHere();
+              this.#change({ sent: cards });
+            },
+          }
         );
       });
       if (sent === "later") {
@@ -571,7 +601,12 @@ export class ChannelConversation extends ConversationObject {
       }
       reached = sent !== "gone";
     }
-    this.#change({ park: undefined, retry: undefined, heldPosted: heldFor });
+    this.#change({
+      park: undefined,
+      retry: undefined,
+      sent: undefined,
+      heldPosted: heldFor,
+    });
     if (end !== undefined) {
       await this.#finish(this.#turn() ?? turn, where, poster, reached);
     }
@@ -666,7 +701,7 @@ export class ChannelConversation extends ConversationObject {
     }
   }
 
-  /** After `turn`'s answer, or line, and its card: the rest (`afterTurn`), and the turn is done. */
+  /** After `turn`'s answer, or line, and its card: the turn is done, and the rest (`afterTurn`) goes once. */
   async #finish(
     turn: ChannelTurn,
     where: Row,
@@ -678,7 +713,7 @@ export class ChannelConversation extends ConversationObject {
     // Refused, or read by nobody: its posts already counted as failed sends.
     const posted = reached && turn.end?.refused !== true;
     const line = posted ? turn.end?.line : "failed";
-    await afterTurn(this.env, poster, {
+    const after = {
       platform: where.platform,
       userId: where.userId,
       direct: where.direct,
@@ -697,8 +732,17 @@ export class ChannelConversation extends ConversationObject {
       ],
       answer:
         line === undefined ? transcript.saidSince(turn.from, through) : "",
-    });
+    };
+    // Done before the rest goes, which goes once: never again on a retry.
     this.ctx.storage.kv.delete(turnKey);
+    try {
+      await afterTurn(this.env, poster, after);
+    } catch (error) {
+      log.warn("channel.after_turn_failed", {
+        channelConversation: this.ctx.id.name,
+        ...errorFields(error),
+      });
+    }
   }
 
   /** The answer being written, into its card in a Teams direct message. */
@@ -833,8 +877,24 @@ export class ChannelConversation extends ConversationObject {
   // Stephen's rules for its agent's code (agent-connections.ts), which a
   // chat in Grasp has none of; the rest it shares (`ConversationObject`).
 
-  async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
-    return await this.#conversation.keepRead(...args);
+  /**
+   * Keeps what a read of run `runId` returned (`AgentConversation.keepRead`),
+   * and what it read (`check`) with the turn under way, mail first.
+   */
+  async keepRead(
+    personId: string,
+    runId: string,
+    values: readonly string[],
+    check: TurnCheck
+  ): ReturnType<AgentConversation["keepRead"]> {
+    const kept = await this.#conversation.keepRead(personId, runId, values);
+    const was = this.#turn()?.check;
+    if (kept === "open") {
+      this.#change({
+        check: turnCheckOf(was === undefined ? [check] : [was, check]) ?? check,
+      });
+    }
+    return kept;
   }
 
   async heldWriteRefusal(

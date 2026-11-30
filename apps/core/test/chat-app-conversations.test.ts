@@ -506,6 +506,105 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
+  it("is forgotten once when asked again between two of its conversations: the one already erased is neither counted again nor keeps who asked", async () => {
+    const { api, userId, teams } = await member(
+      idp,
+      says("Noted."),
+      says("Noted in the group.")
+    );
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: teams }]);
+    await post(messageFrom(teams, { text: "Hello." }));
+    await post(mentionIn(teams, group, "Hello, group."));
+    const conversations = await conversationsOf(userId);
+    const gates = new Map(
+      conversations.map((id) => [id, Promise.withResolvers<boolean>()])
+    );
+    // Set inside the conversations' objects, read here: plain memory, no
+    // I/O. Each conversation as the first call reached it (its alarm may
+    // reach it again).
+    const reachedAt: string[] = [];
+    // Connect answers each conversation's forgetting once its gate opens
+    // (the objects of a test share one env).
+    const real: unknown = await runInDurableObject(
+      conversationObject(userId, conversations[0] ?? ""),
+      (instance) => {
+        const objectEnv = envOf(instance);
+        const was: unknown = Reflect.get(objectEnv, "CONNECT");
+        Reflect.set(objectEnv, "CONNECT", {
+          declineChatActions: async ({ chatId }: { chatId: string }) => {
+            if (!reachedAt.includes(chatId)) {
+              reachedAt.push(chatId);
+            }
+            await gates.get(chatId)?.promise;
+            return 0;
+          },
+        });
+        return was;
+      }
+    );
+    const reachedSoFar = async (count: number) => {
+      await vi.waitFor(
+        () => {
+          expect(reachedAt).toHaveLength(count);
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+    };
+
+    const first = api.channelAccounts.forgetConversations();
+    let second: unknown;
+    let deleted: number;
+    try {
+      // The first call erased one conversation, and is at the other's connect.
+      await reachedSoFar(1);
+      gates.get(reachedAt[0] ?? "")?.resolve(true);
+      await reachedSoFar(2);
+      second = await outcome(api.channelAccounts.forgetConversations());
+    } finally {
+      for (const gate of gates.values()) {
+        gate.resolve(true);
+      }
+      deleted = await first;
+      await runInDurableObject(
+        conversationObject(userId, conversations[0] ?? ""),
+        (instance) => {
+          Reflect.set(envOf(instance), "CONNECT", real);
+        }
+      );
+    }
+
+    const kept = await Promise.all(
+      conversations.map(
+        async (id) =>
+          await runInDurableObject(
+            conversationObject(userId, id),
+            (_instance, state) => state.storage.kv.get("forget") ?? null
+          )
+      )
+    );
+    expect({
+      second,
+      deleted,
+      kept,
+      left: await conversationsOf(userId),
+      recorded: await deletionsBy(userId),
+    }).toStrictEqual({
+      second: "agent.delete_under_way",
+      deleted: 2,
+      kept: [null, null],
+      left: [],
+      recorded: [
+        {
+          action: "chat.apps_deleted",
+          target: "person",
+          deleted: 2,
+          failed: 0,
+        },
+      ],
+    });
+  });
+
   it("is deleted once when asked again while its delete is under way, which says so, and recorded once", async () => {
     const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));

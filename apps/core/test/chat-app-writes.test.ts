@@ -1,6 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
@@ -196,6 +196,47 @@ const outcomeOf = async (
   };
 };
 
+/**
+ * A second connection the chat's agent may read through as `CRM`: a
+ * company's records, not mail.
+ */
+const crmGranted = async (): Promise<void> => {
+  const admin = await signedInApi(idp, "admin");
+  const crm = await mailConnection(
+    [],
+    [{ name: "CRM_LIST_CONTACTS", read: true }],
+    { provider: "crm", audience: "everyone" }
+  );
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  const crmTools: ToolkitServer = {
+    list: [
+      {
+        name: "CRM_LIST_CONTACTS",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ],
+    answers: {
+      CRM_LIST_CONTACTS: {
+        content: [{ type: "text", text: '{"contacts":[]}' }],
+        structuredContent: { contacts: [] },
+      },
+    },
+  };
+  await providers.fetch(mailControlUrl(crm.id.replace("connection-", "")), {
+    method: "POST",
+    body: JSON.stringify(crmTools),
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: crm.id },
+    actions: ["CRM_LIST_CONTACTS"],
+    binding: "CRM",
+  });
+};
+
 /** Whether Teams was sent, in `set`'s conversation, the card's warning that the turn read mail. */
 const warnedOfMail = async ({ teams }: Awaited<ReturnType<typeof setUp>>) => {
   const { activities } = await reached(teams?.conversation ?? "");
@@ -376,6 +417,61 @@ describe("a chat app's writes", setUpTime, () => {
       outcome: "waiting",
       held: [JSON.stringify(reply)],
       warned: true,
+    });
+  });
+
+  it("say on a later card of the turn that it read mail when it read it after an earlier card, which read only a record", async () => {
+    const first = { messageId: "AAMkAD-0042", body: "Thanks!" };
+    const second = { messageId: "AAMkAD-0042", body: "Thanks again!" };
+    const set = await setUp(
+      "teams",
+      codeStep(
+        `export default async (self, env) => {
+          await env.connections.call("CRM", "CRM_LIST_CONTACTS", {});
+          const { pending } = await env.connections.call("MAIL", "MAIL_REPLY", ${JSON.stringify(first)});
+          return pending === null ? "not held" : "held";
+        };`
+      ),
+      replyStep(second),
+      says("Both declined.")
+    );
+    await crmGranted();
+    const heldNow = async (body: string) => {
+      const held = await heldFor(set.person, "chat_app");
+      return held.filter(({ input }) => input.includes(body));
+    };
+
+    const answer = await set.ask("Reply to message AAMkAD-0042 with thanks.");
+    const warnedFirst = await warnedOfMail(set);
+    for (const { id } of await heldNow(first.body)) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await set.person.api.pendingActions.decline(id);
+    }
+    // The second card is posted once its write is held.
+    await vi.waitFor(
+      async () => {
+        await expect(heldNow(second.body)).resolves.toHaveLength(1);
+        const { activities } = await reached(set.teams?.conversation ?? "");
+        expect(JSON.stringify(activities)).toContain(second.body);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const warnedSecond = await warnedOfMail(set);
+    for (const { id } of await heldNow(second.body)) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await set.person.api.pendingActions.decline(id);
+    }
+    if ("messageId" in answer) {
+      await conversationAnswered(answer);
+    }
+    expect({
+      outcome: answer.outcome,
+      warnedFirst,
+      warnedSecond,
+    }).toStrictEqual({
+      outcome: "waiting",
+      warnedFirst: false,
+      warnedSecond: true,
     });
   });
 
