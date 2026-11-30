@@ -1778,6 +1778,88 @@ const resolveKitType = (
     : path.posix.join(`/node_modules/${own.name}`, target);
 };
 
+/**
+ * What TypeScript reads of a package.json, beside its `exports`
+ * (`resolutionManifest`): to resolve a module with `moduleResolution:
+ * "bundler"`, and to name the package it is in, by its name, version and
+ * its peers' versions.
+ */
+const resolutionFields = [
+  "name",
+  "version",
+  "type",
+  "types",
+  "typings",
+  "main",
+  "tsconfig",
+  "typesVersions",
+  "imports",
+  "peerDependencies",
+];
+
+/**
+ * Whether an `exports` target leads to one of `kept`, from the package at
+ * `dir`, in any of its conditions: the file itself, or the declaration
+ * TypeScript reads for it (`./a.js` is typed by `./a.d.ts`).
+ */
+const leadsToKept = (
+  target: unknown,
+  dir: string,
+  kept: Readonly<Record<string, string>>
+): boolean =>
+  typeof target === "string"
+    ? [target, target.replace(/\.(?<format>[cm]?)js$/u, ".d.$<format>ts")].some(
+        (file) => Object.hasOwn(kept, path.posix.join(dir, file))
+      )
+    : typeof target === "object" &&
+      target !== null &&
+      Object.values(target).some((each) => leadsToKept(each, dir, kept));
+
+/**
+ * The kit's package.json `file` with only what resolution reads of it:
+ * the fields TypeScript reads (`resolutionFields`), and of its `exports`
+ * every pattern and each subpath that leads to a file the check of the
+ * kit read (`kept`). A subpath a check resolves leads to a file it then
+ * reads, and no check reads a file the kit's didn't, so every check
+ * resolves what it did. The rest was most of the kit's package.json
+ * text, a date library's map of its functions alone 199 K characters,
+ * parsed by every check that reached it (November 2026).
+ */
+const resolutionManifest = (
+  file: string,
+  text: string,
+  kept: Readonly<Record<string, string>>
+): string => {
+  const manifest: unknown = JSON.parse(text);
+  if (typeof manifest !== "object" || manifest === null) {
+    return text;
+  }
+  const trimmed: Record<string, unknown> = {};
+  for (const field of resolutionFields) {
+    if (Object.hasOwn(manifest, field)) {
+      trimmed[field] = Reflect.get(manifest, field);
+    }
+  }
+  const exported: unknown = Reflect.get(manifest, "exports");
+  if (exported !== undefined) {
+    const dir = path.posix.dirname(file);
+    trimmed.exports =
+      typeof exported === "object" &&
+      exported !== null &&
+      Object.keys(exported).some((key) => key.startsWith("."))
+        ? Object.fromEntries(
+            Object.entries(exported).filter(
+              ([subpath, target]) =>
+                subpath.includes("*") ||
+                subpath.endsWith("/") ||
+                leadsToKept(target, dir, kept)
+            )
+          )
+        : exported;
+  }
+  return JSON.stringify(trimmed);
+};
+
 /** The kit's types as `typeChunks` makes them: each file's text, by path. */
 interface TypeChunks {
   readonly files: Readonly<Record<string, string>>;
@@ -1812,7 +1894,7 @@ const typeChunks = async (
       `The kit's type chunks don't type-check: ${messageOf(error)}`
     );
   }
-  const kept = Object.fromEntries(
+  const kept: Record<string, string> = Object.fromEntries(
     Object.entries(files).filter(([file]) => read.has(file))
   );
   // Where each module App code may import resolves from an App file: the
@@ -1825,6 +1907,12 @@ const typeChunks = async (
       throw new Error(`The kit's types don't resolve ${specifier}`);
     }
     resolved[specifier] = found;
+  }
+  // Each package.json as far as resolution reads it.
+  for (const [file, text] of Object.entries(kept)) {
+    if (path.posix.basename(file) === "package.json") {
+      kept[file] = resolutionManifest(file, text, kept);
+    }
   }
   return { files: kept, resolved };
 };
