@@ -18,6 +18,9 @@ import {
 import { sharedDriveSync } from "./shared-drive-sync.ts";
 import { sheetsTools } from "./sheets.ts";
 
+/** Where Google's OpenID userinfo endpoint is (its discovery document). */
+const userinfoHost = "openidconnect.googleapis.com";
+
 /**
  * Google's sign-in: OpenID Connect with Grasp's Workspace app, pinned to
  * the organization's own hosted domain. Google can only hint at the domain
@@ -47,6 +50,9 @@ import { sheetsTools } from "./sheets.ts";
  *   while the class is off for the person.
  */
 const googleAuth = auth.oauth2({
+  // Every host its tools, syncs and sign-in send the token to: Gmail,
+  // Calendar and Drive, Sheets, and the userinfo endpoint below.
+  hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   tokenUrl: "https://oauth2.googleapis.com/token",
   revokeUrl: "https://oauth2.googleapis.com/revoke",
@@ -59,7 +65,7 @@ const googleAuth = auth.oauth2({
     name: ["email"],
     email: ["email"],
     claims: { hd: "{tenant}", email_verified: true },
-    userinfo: "https://openidconnect.googleapis.com/v1/userinfo",
+    userinfo: `https://${userinfoHost}/v1/userinfo`,
   },
   scopes: {
     openid: "Sign in",
@@ -141,7 +147,7 @@ export default withNativeSyncs(
     provider: "google",
     title: "Google Workspace",
     auth: googleAuth,
-    hosts: [gmailHost, apisHost, sheetsHost, "openidconnect.googleapis.com"],
+    hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
     errors: googleErrors,
     tools: {
       ...gmailTools,
