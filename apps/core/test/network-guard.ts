@@ -1,13 +1,16 @@
 /**
  * Fails a test that reached anything outside the fakes it set up, naming
  * each request, so a test can never quietly reach a real provider or lean
- * on one nobody scripted. What leaves core's tests and how each way is
- * watched:
+ * on one nobody scripted; and fails the file for what reached outside
+ * between its tests or after its last. What leaves core's tests and how
+ * each way is watched:
  *
- * - core's own `fetch`: the fake IdP stands in for it in every file that
- *   signs people in (test/idp.ts), and throws for anything but the IdPs'
- *   keys and tokens; core may catch that, so each call it threw for is
- *   kept here too.
+ * - core's own `fetch`: for the file, one that keeps each call and throws
+ *   stands in for it, so a call between tests is seen too (mockIdp's
+ *   restore of its spy puts this one back, not the runtime's). In each
+ *   test the fake IdP stands in (test/idp.ts) and throws for anything but
+ *   the IdPs' keys, tokens and names; core may catch that, so each call it
+ *   threw for is kept too.
  * - connect's `fetch`: its outbound service is the providers Worker
  *   (vite.config.ts), which keeps each request no fake served: a host none
  *   answers for, and a model provider's request with a key no test planned
@@ -19,7 +22,7 @@
  * Worker Loader, email), ours (connect), or a fake (the providers Worker,
  * Linear's server in Node): none reaches a network.
  */
-import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { unplannedUrl } from "./connect-providers.ts";
@@ -39,16 +42,48 @@ const unplannedBehindConnect = async (): Promise<string[]> => {
   return z.array(z.string()).parse(await response.json());
 };
 
+/** What reached outside, one line each, for a failure's message. */
+const failure = (when: string, reached: readonly string[]): Error =>
+  new Error(`Reached what no fake served ${when}:\n- ${reached.join("\n- ")}`);
+
 /**
  * Guards each test of the calling file: after it, anything it reached
- * that no fake served fails it. Called after `mockIdp()`, whose stand-in
- * for `fetch` it watches.
+ * that no fake served fails it; after the file, anything that reached
+ * outside between its tests or after its last fails the file. Called after
+ * `mockIdp()`, whose stand-in for `fetch` it watches.
  */
 export const guardNetwork = (): void => {
   const marks = { connect: 0, model: 0 };
-  const fromCore: string[] = [];
+  /** Core's calls in the test under way. */
+  const inTest: string[] = [];
+  /** What reached outside while no test of the file ran. */
+  const outside: string[] = [];
+  const runtimeFetch = globalThis.fetch;
+  /** Reads what reached outside since the marks, and moves them past it. */
+  const sinceMarks = async (): Promise<string[]> => {
+    const behindConnect = await unplannedBehindConnect();
+    const reached = [
+      ...behindConnect
+        .slice(marks.connect)
+        .map((request) => `connect fetched ${request}`),
+      ...unscriptedRequests
+        .slice(marks.model)
+        .map((url) => `the model was asked past its script at ${url}`),
+    ];
+    marks.connect = behindConnect.length;
+    marks.model = unscriptedRequests.length;
+    return reached;
+  };
+  beforeAll(async () => {
+    globalThis.fetch = async (input, init) => {
+      const { method, url } = new Request(input, init);
+      outside.push(`core fetched ${method} ${url}`);
+      return await Promise.reject(new Error(`No fake serves ${method} ${url}`));
+    };
+    await sinceMarks();
+  });
   beforeEach(async () => {
-    fromCore.length = 0;
+    inTest.length = 0;
     const standIn = vi.mocked(globalThis.fetch).getMockImplementation();
     if (standIn === undefined) {
       throw new Error("Call mockIdp() before guardNetwork()");
@@ -58,29 +93,24 @@ export const guardNetwork = (): void => {
         return await standIn(input, init);
       } catch (error) {
         const { method, url } = new Request(input, init);
-        fromCore.push(`${method} ${url}`);
+        inTest.push(`core fetched ${method} ${url}`);
         throw error;
       }
     });
-    const before = await unplannedBehindConnect();
-    marks.connect = before.length;
-    marks.model = unscriptedRequests.length;
+    // What came between the last test's end and this one's start.
+    outside.push(...(await sinceMarks()));
   });
   afterEach(async () => {
-    const behindConnect = await unplannedBehindConnect();
-    const reached = [
-      ...fromCore.map((request) => `core fetched ${request}`),
-      ...behindConnect
-        .slice(marks.connect)
-        .map((request) => `connect fetched ${request}`),
-      ...unscriptedRequests
-        .slice(marks.model)
-        .map((url) => `the model was asked past its script at ${url}`),
-    ];
+    const reached = [...inTest, ...(await sinceMarks())];
     if (reached.length > 0) {
-      throw new Error(
-        `Reached what no fake served:\n- ${reached.join("\n- ")}`
-      );
+      throw failure("in this test", reached);
+    }
+  });
+  afterAll(async () => {
+    globalThis.fetch = runtimeFetch;
+    const reached = [...outside, ...(await sinceMarks())];
+    if (reached.length > 0) {
+      throw failure("between this file's tests or after its last", reached);
     }
   });
 };

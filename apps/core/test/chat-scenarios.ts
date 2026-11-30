@@ -16,6 +16,8 @@ import { model } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import type { Idp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
+import type { MailAnswer } from "./mail-server.ts";
+import type { FakeProvider } from "./model-provider.ts";
 import { openRpc, signedInApi } from "./sign-in.ts";
 
 // A chat as people and outside systems see it, for the scenario tests
@@ -55,10 +57,13 @@ export const connectionOf = async (person: Person) => {
  * a chat ID and a key the page makes, the chat made as the question goes.
  * Its ID.
  */
+/** What a question carries beside its words; the tests' model unless named. */
+type Asked = Omit<ChatQuestion, "text" | "model"> & { model?: string };
+
 export const startChat = async (
   chats: Chats,
   text: string,
-  question: Omit<ChatQuestion, "text" | "model"> = {}
+  question: Asked = {}
 ): Promise<string> => {
   const chatId = crypto.randomUUID();
   const key = crypto.randomUUID();
@@ -66,7 +71,7 @@ export const startChat = async (
     key,
     text,
     model,
-    start: { key, title: text },
+    start: { key, title: text.slice(0, 80) },
     ...question,
   });
   return chatId;
@@ -77,7 +82,7 @@ export const ask = async (
   chats: Chats,
   chatId: string,
   text: string,
-  question: Omit<ChatQuestion, "text" | "model"> = {}
+  question: Asked = {}
 ): Promise<void> => {
   await chats.send(chatId, {
     key: crypto.randomUUID(),
@@ -124,6 +129,8 @@ interface TabView {
   partial: ChatPartial | null;
   running: boolean;
   stopped: string | null;
+  /** The questions it shows waiting for the agent, by their words. */
+  queued: string[];
 }
 
 /** A tab that takes every update as it comes. */
@@ -145,7 +152,10 @@ export const openTab = async (chats: Chats, chatId: string) => {
     partial: null,
     running: false,
     stopped: null,
+    queued: [],
   };
+  /** Every update the tab took, as it came, oldest first. */
+  const frames: ChatUpdate[] = [];
   /** Whether core let go of the tab's follow (the page's `ended`). */
   const ended = { now: false };
   const gate: { taking: Promise<unknown>; release: () => void } = {
@@ -166,10 +176,12 @@ export const openTab = async (chats: Chats, chatId: string) => {
     view.partial = applyPartial(view.partial, update.partial);
     view.running = update.running;
     view.stopped = update.stopped;
+    view.queued = (update.queued ?? []).map(({ text }) => text);
   };
   /** Takes `update` once the tab takes updates again. */
   const take = async (update: ChatUpdate): Promise<void> => {
     await gate.taking;
+    frames.push(update);
     fold(update);
   };
   const follow = async (on: Chats, after: number | null) =>
@@ -202,6 +214,15 @@ export const openTab = async (chats: Chats, chatId: string) => {
     writing: (): string | null => view.partial?.text ?? null,
     /** Whether the tab shows the agent at work, and why it stopped short. */
     state: () => ({ running: view.running, stopped: view.stopped }),
+    /** The questions the tab shows waiting for the agent, by their words. */
+    queued: (): string[] => view.queued,
+    /**
+     * Every update the tab took, oldest first, as JSON: from `from`, the
+     * count it had then.
+     */
+    received: (from = 0): string => JSON.stringify(frames.slice(from)),
+    /** How many updates the tab has taken. */
+    taken: (): number => frames.length,
     /** Whether core let go of the tab's follow. */
     ended: () => ended.now,
     /** The tab's follow, again on `on`, after the last message it has. */
@@ -288,10 +309,16 @@ export const sendMailCode = (binding: string): string =>
 /**
  * A shared mail connection the chat's agent may send mail through as
  * `binding`, every send held for its person to decide: an admin asked
- * for it and another granted it. What the mail server did is `did`.
+ * for it and another granted it. Its server answers its sends as `plan`
+ * says (mail-server.ts); what it did is `did`. Granted to the chat's agent,
+ * as connect holds a chat's calls for the subject its permission names.
  */
-export const heldMail = async (idp: Idp, binding: string) => {
-  const mail = await mailConnection([], ["mail.send"], {
+export const heldMail = async (
+  idp: Idp,
+  binding: string,
+  plan: MailAnswer[] = []
+) => {
+  const mail = await mailConnection(plan, ["mail.send"], {
     audience: "everyone",
   });
   const admin = await signedInApi(idp, "admin");
@@ -315,6 +342,9 @@ const objectOf = (person: Person, chatId: string) =>
     chatId: chatIdSchema.parse(chatId),
   });
 
+/** Why the test restarted a chat's object, as its abort says. */
+const restarted = "Restarted by the test";
+
 /**
  * Restarts the object that runs `person`'s chat `chatId`, as a deploy or
  * an eviction does, whatever it was doing: the one fault these tests put
@@ -324,11 +354,18 @@ export const restartChat = async (
   person: Person,
   chatId: string
 ): Promise<void> => {
-  await runInDurableObject(objectOf(person, chatId), (_instance, state) => {
-    state.abort("Restarted by the test");
-  }).catch(() => {
+  try {
+    await runInDurableObject(objectOf(person, chatId), (_instance, state) => {
+      state.abort(restarted);
+    });
+  } catch (error) {
     // Aborting fails the call that aborted: that is the restart.
-  });
+    if (!String(error).includes(restarted)) {
+      throw error;
+    }
+    return;
+  }
+  throw new Error("The chat's object went on after its restart");
 };
 
 /**
@@ -339,9 +376,27 @@ export const wakeChat = async (
   person: Person,
   chatId: string
 ): Promise<void> => {
-  await runDurableObjectAlarm(objectOf(person, chatId));
+  expect(await runDurableObjectAlarm(objectOf(person, chatId))).toBe(true);
 };
 
 /** Every text a request to the model carried, as JSON. */
 export const sentText = (requests: readonly { body: unknown }[]): string =>
   JSON.stringify(requests.map(({ body }) => body));
+
+/**
+ * What the model was sent from now on, every call of the chat's included
+ * (the recall's analysis, the title): a function that reads it as JSON.
+ */
+export const sentFromNow = (provider: FakeProvider): (() => string) => {
+  const from = {
+    requests: provider.requests.length,
+    analyses: provider.analyses.length,
+    titles: provider.titles.length,
+  };
+  return () =>
+    sentText([
+      ...provider.requests.slice(from.requests),
+      ...provider.analyses.slice(from.analyses),
+      ...provider.titles.slice(from.titles),
+    ]);
+};

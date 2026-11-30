@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { pausedReply, says } from "./agent-chat.ts";
+import {
+  codeStep,
+  model,
+  pausedReply,
+  returnedText,
+  says,
+} from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   answered,
@@ -11,13 +17,14 @@ import {
   openTab,
   openTabElsewhere,
   restartChat,
+  sentText,
   settled,
   startChat,
   wakeChat,
   writing,
 } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 
 // A chat's turns end to end, as the person and the outside see them: the
@@ -36,6 +43,30 @@ const idp = mockIdp();
 guardNetwork();
 
 const slow = { timeout: 60_000 };
+
+/** A model with a small window, which a few long questions outgrow. */
+const smallWindow = "mistral/voxtral-small-latest";
+
+/** A question long enough that a few outgrow `smallWindow`. */
+const longQuestion = (turn: number): string =>
+  `Turn ${turn}: ${"long words ".repeat(2600).trim()}`;
+
+/** How pi's summarizer's instructions begin: what its request carries. */
+const summarizer = "context summarization assistant";
+
+/** What a step's result shows for code that returned `value`. */
+const returnedResult = (value: unknown) => ({
+  role: "result",
+  text: returnedText(value),
+});
+
+/** The actions the audit log holds for chat `chatId`, oldest first. */
+const auditedFor = async (chatId: string): Promise<string[]> => {
+  const events = await allEvents();
+  return events
+    .filter(({ target }) => target?.id.includes(chatId) === true)
+    .map(({ action }) => action);
+};
 
 describe("a chat's turn", slow, () => {
   it("streams to the tab that asked, and a tab opened mid-answer catches up and ends the same, the turn audited once", async () => {
@@ -57,21 +88,29 @@ describe("a chat's turn", slow, () => {
     answer.release();
     await settled(first);
     await settled(second);
+    // The list and the audit log are told after the tabs, by themselves.
+    await vi.waitFor(
+      async () => {
+        await expect(listedOf(ann)).resolves.toStrictEqual([
+          { id: chatId, running: false },
+        ]);
+        await expect(auditedFor(chatId)).resolves.toStrictEqual([
+          "chat.created",
+          "chat.turn_noted",
+        ]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     const ended = [
       { role: "user", text: "Hi?" },
       { role: "assistant", text: "Hello there, Ann.", end: "done" },
     ];
-    const events = await allEvents();
     expect({
       midway,
       first: first.shown(),
       second: second.shown(),
       state: [first.state(), second.state()],
-      listed: await listedOf(ann),
-      audited: events
-        .filter(({ target }) => target?.id.includes(chatId) === true)
-        .map(({ action }) => action),
     }).toStrictEqual({
       midway: {
         shown: [{ role: "user", text: "Hi?" }],
@@ -84,12 +123,10 @@ describe("a chat's turn", slow, () => {
         { running: false, stopped: null },
         { running: false, stopped: null },
       ],
-      listed: [{ id: chatId, running: false }],
-      audited: ["chat.created", "chat.turn_noted"],
     });
   });
 
-  it("shows a tab that dropped mid-answer and followed again exactly what a tab that stayed shows", async () => {
+  it("shows a tab that dropped mid-answer, missed the rest and followed again exactly what a tab that stayed shows", async () => {
     const ann = await member(idp);
     const answer = pausedReply(says("Half an answer, then the rest."), 14);
     await fakeProvider(says("Noted."), answer.reply);
@@ -101,12 +138,13 @@ describe("a chat's turn", slow, () => {
     await ask(ann.api.chats, chatId, "Tell me.");
     await writing(dropped, "Half an answer");
 
-    // Its connection goes mid-answer; the page follows again on the next.
+    // Its connection goes mid-answer, and the rest streams meanwhile.
     tab.drop();
-    const next = await connectionOf(ann);
-    await dropped.reconnect(next.chats);
     answer.release();
     await answered(stayed, "Tell me.");
+    // The page follows again on its next connection.
+    const next = await connectionOf(ann);
+    await dropped.reconnect(next.chats);
     await answered(dropped, "Tell me.");
 
     expect({
@@ -129,13 +167,20 @@ describe("a chat's turn", slow, () => {
 
   it("goes on once its chat's object restarted mid-answer: asked again, shown once, no half-written answer left", async () => {
     const ann = await member(idp);
-    const cut = pausedReply(says("Still here."), 5);
-    const provider = await fakeProvider(cut.reply, says("Still here."));
+    const cut = pausedReply(says("Still here, I was saying."), 5);
+    const provider = await fakeProvider(cut.reply, says("Here again."));
     const chatId = await startChat(ann.api.chats, "Are you there?");
     const tab = await openTab(ann.api.chats, chatId);
     await writing(tab, "Still");
 
     await restartChat(ann, chatId);
+    // The restart ends the request it had out.
+    await vi.waitFor(
+      () => {
+        expect(provider.requests[0]?.signal.aborted).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
     cut.release();
     // Nothing calls it: its alarm wakes it, as the runtime would at the
     // turn's heartbeat.
@@ -146,7 +191,7 @@ describe("a chat's turn", slow, () => {
 
     const ended = [
       { role: "user", text: "Are you there?" },
-      { role: "assistant", text: "Still here.", end: "done" },
+      { role: "assistant", text: "Here again.", end: "done" },
     ];
     expect({
       tab: tab.shown(),
@@ -165,7 +210,7 @@ describe("a chat's turn", slow, () => {
     const ann = await member(idp);
     const stopped = pausedReply(says("A long answer about it."), 6);
     const next = pausedReply(says("The short one."), 4);
-    await fakeProvider(stopped.reply, next.reply);
+    const provider = await fakeProvider(stopped.reply, next.reply);
     const chatId = await startChat(ann.api.chats, "Tell me all.");
     const tab = await openTab(ann.api.chats, chatId);
     await writing(tab, "A long");
@@ -174,10 +219,18 @@ describe("a chat's turn", slow, () => {
     // Asked at once, as the person types on: the stop may still be
     // settling in core.
     await ask(ann.api.chats, chatId, "Just the gist.");
+    // The stopped answer's rest comes: its request was ended, so it goes
+    // nowhere.
+    stopped.release();
+    await vi.waitFor(
+      () => {
+        expect(provider.requests[0]?.signal.aborted).toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
     await writing(tab, "The ");
     const answering = tab.state();
     next.release();
-    stopped.release();
     await settled(tab);
 
     expect({
@@ -222,5 +275,179 @@ describe("a chat's turn", slow, () => {
         { role: "assistant", text: "The first half", end: "cut_off" },
       ],
     });
+  });
+
+  it("answers two questions asked while it works once each, in order, showing them waiting until it takes them", async () => {
+    const ann = await member(idp);
+    const first = pausedReply(says("First."), 2);
+    const provider = await fakeProvider(
+      first.reply,
+      says("Second."),
+      says("Third.")
+    );
+    const chatId = await startChat(ann.api.chats, "One?");
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, "Fi");
+
+    await ask(ann.api.chats, chatId, "Two?");
+    await ask(ann.api.chats, chatId, "Three?");
+    await vi.waitFor(
+      () => {
+        expect(tab.queued()).toStrictEqual(["Two?", "Three?"]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    first.release();
+    await answered(tab, "Three?");
+
+    expect({
+      shown: tab.shown(),
+      queued: tab.queued(),
+      asked: provider.requests.length,
+    }).toStrictEqual({
+      shown: [
+        { role: "user", text: "One?" },
+        { role: "assistant", text: "First.", end: "done" },
+        { role: "user", text: "Two?" },
+        { role: "assistant", text: "Second.", end: "done" },
+        { role: "user", text: "Three?" },
+        { role: "assistant", text: "Third.", end: "done" },
+      ],
+      queued: [],
+      asked: 3,
+    });
+  });
+
+  it("shows the words between its steps the same in a tab that joined and one that followed again at a step's end", async () => {
+    const ann = await member(idp);
+    const between = pausedReply(
+      { ...codeStep("export default async () => 2 * 3;"), text: "One more." },
+      4
+    );
+    const provider = await fakeProvider(
+      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      between.reply,
+      says("Two and six.")
+    );
+    const chatId = await startChat(ann.api.chats, "Work it out.");
+    const stayed = await openTab(ann.api.chats, chatId);
+    const tab = await connectionOf(ann);
+    const dropped = await openTab(tab.chats, chatId);
+    // The first step ran, and the second is being written.
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(2);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+
+    const joined = await openTabElsewhere(ann, chatId);
+    tab.drop();
+    const next = await connectionOf(ann);
+    await dropped.reconnect(next.chats);
+    between.release();
+    for (const each of [stayed, joined, dropped]) {
+      // oxlint-disable-next-line no-await-in-loop -- one tab after another
+      await settled(each);
+    }
+
+    expect({
+      stayed: stayed.shown(),
+      joined: joined.shown(),
+      dropped: dropped.shown(),
+    }).toStrictEqual({
+      stayed: [
+        { role: "user", text: "Work it out." },
+        { role: "assistant", text: "Let me.", end: "done" },
+        returnedResult(2),
+        { role: "assistant", text: "One more.", end: "done" },
+        returnedResult(6),
+        { role: "assistant", text: "Two and six.", end: "done" },
+      ],
+      joined: stayed.shown(),
+      dropped: stayed.shown(),
+    });
+  });
+
+  it("is summarized for the model once the chat outgrows its window, and the tab still shows the whole chat", async () => {
+    const ann = await member(idp);
+    const summary = `Summary ${crypto.randomUUID()}.`;
+    const provider = await answeringProvider(
+      (requests) =>
+        sentText(requests.slice(-1)).includes(summarizer)
+          ? says(summary)
+          : says("Noted."),
+      { models: [model, smallWindow] }
+    );
+    const chatId = await startChat(ann.api.chats, longQuestion(0), {
+      model: smallWindow,
+    });
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const summarized = (): number =>
+      provider.requests.findIndex(({ body }) =>
+        sentText([{ body }]).includes(summarizer)
+      );
+    let turns = 1;
+    while (summarized() === -1 && turns < 10) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(ann.api.chats, chatId, longQuestion(turns), {
+        model: smallWindow,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await answered(tab, longQuestion(turns));
+      turns += 1;
+    }
+    // One more turn after the summary was made.
+    await ask(ann.api.chats, chatId, "And now?", { model: smallWindow });
+    await answered(tab, "And now?");
+    const after = provider.requests
+      .slice(summarized() + 1)
+      .filter(({ body }) => !sentText([{ body }]).includes(summarizer));
+
+    expect({
+      summarized: summarized() >= 0,
+      carried: sentText(after.slice(-1)).includes(summary),
+      questions: tab
+        .shown()
+        .flatMap(({ role, text }) =>
+          role === "user" ? [text.slice(0, text.indexOf(":") + 1) || text] : []
+        ),
+      answers: tab.shown().filter(({ role }) => role === "assistant").length,
+    }).toStrictEqual({
+      summarized: true,
+      carried: true,
+      questions: [
+        ...Array.from({ length: turns }, (_, turn) => `Turn ${turn}:`),
+        "And now?",
+      ],
+      answers: turns + 1,
+    });
+  });
+
+  it("moves an older chat to the top of the list a second tab shows once it is asked in", async () => {
+    const ann = await member(idp);
+    await fakeProvider(says("Older."), says("Newer."), says("Again."));
+    const older = await startChat(ann.api.chats, "First chat?");
+    await settled(await openTab(ann.api.chats, older));
+    const newer = await startChat(ann.api.chats, "Second chat?");
+    await settled(await openTab(ann.api.chats, newer));
+    const { chats } = await connectionOf(ann);
+    const order = async (): Promise<string[]> => {
+      const listed = await chats.list();
+      return listed.map(({ id }) => id);
+    };
+    const before = await order();
+
+    await ask(ann.api.chats, older, "Back to this?");
+    await answered(await openTab(ann.api.chats, older), "Back to this?");
+
+    await vi.waitFor(
+      async () => {
+        await expect(order()).resolves.toStrictEqual([older, newer]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    expect(before).toStrictEqual([newer, older]);
   });
 });

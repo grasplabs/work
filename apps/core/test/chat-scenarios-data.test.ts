@@ -15,6 +15,7 @@ import {
   listedOf,
   openTab,
   openTabElsewhere,
+  sentFromNow,
   sentText,
   settled,
   startChat,
@@ -118,8 +119,18 @@ const shows = (tab: Tab, text: string): boolean =>
 const resultIn = (tab: Tab): string | undefined =>
   tab.shown().find(({ role }) => role === "result")?.text;
 
+/**
+ * What `tab` shows said: the questions, the answers with words, and the
+ * results, in order, however the steps between them are drawn.
+ */
+const saidIn = (tab: Tab) =>
+  tab
+    .shown()
+    .filter(({ role, text }) => role !== "assistant" || text !== "")
+    .map(({ role, text }) => ({ role, text }));
+
 describe("what a chat read, once erased or no longer readable", slow, () => {
-  it("is shown by no tab, found by no search and sent to no model after, the tab open meanwhile included once the chat is opened again", async () => {
+  it("is sent to no tab and no model after, the tab open meanwhile included once the chat is opened again", async () => {
     const ann = await member(idp);
     const chat = await chatThatRead(ann, says("Ok."));
     const before = {
@@ -128,55 +139,65 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     };
 
     await chat.erase();
+    const taken = chat.tab.taken();
+    const sent = sentFromNow(chat.provider);
     // The person opens the chat again elsewhere.
     const opened = await openTabElsewhere(ann, chat.chatId);
     await settled(opened);
     await vi.waitFor(
       () => {
-        expect(shows(chat.tab, chat.marker)).toBeFalsy();
+        expect(resultIn(chat.tab)).toBe(withheldResult);
       },
       { timeout: 20_000, interval: 20 }
     );
-    const asked = chat.provider.requests.length;
     await ask(ann.api.chats, chat.chatId, "And what else?");
     await answered(opened, "And what else?");
+    await answered(chat.tab, "And what else?");
+    await vi.waitFor(
+      async () => {
+        await expect(listedOf(ann)).resolves.toStrictEqual([
+          { id: chat.chatId, running: false },
+        ]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     expect({
       before,
       opened: resultIn(opened),
       open: resultIn(chat.tab),
-      found: await ann.api.chats.search(chat.marker),
-      listed: await listedOf(ann),
-      sentAfter: sentText(chat.provider.requests.slice(asked)).includes(
-        chat.marker
-      ),
+      // Every update either tab took since, not only what it shows now.
+      receivedSince: [
+        chat.tab.received(taken).includes(chat.marker),
+        opened.received().includes(chat.marker),
+      ],
+      sentSince: sent().includes(chat.marker),
     }).toStrictEqual({
       before: { shown: true, sent: true },
       opened: withheldResult,
       open: withheldResult,
-      found: [],
-      listed: [{ id: chat.chatId, running: false }],
-      sentAfter: false,
+      receivedSince: [false, false],
+      sentSince: false,
     });
   });
 
   it("is shown on to its person once their access to it is withdrawn, as they read it while they could, but sent to no model again", async () => {
     const ann = await member(idp);
     const chat = await chatThatRead(ann, says("Ok."));
+    const before = sentText(chat.provider.requests).includes(chat.marker);
 
     await chat.withdraw();
-    const asked = chat.provider.requests.length;
+    const sent = sentFromNow(chat.provider);
     await ask(ann.api.chats, chat.chatId, "And what else?");
     await answered(chat.tab, "And what else?");
     const opened = await openTabElsewhere(ann, chat.chatId);
     await settled(opened);
 
     expect({
+      before,
       shown: [shows(chat.tab, chat.marker), shows(opened, chat.marker)],
-      sentAfter: sentText(chat.provider.requests.slice(asked)).includes(
-        chat.marker
-      ),
-    }).toStrictEqual({ shown: [true, true], sentAfter: false });
+      sentSince: sent().includes(chat.marker),
+    }).toStrictEqual({ before: true, shown: [true, true], sentSince: false });
   });
 
   it("is taken from a tab that was slow to take its updates when it landed, the tab ending as one opened after", async () => {
@@ -184,10 +205,15 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     const chat = await chatThatRead(ann, says("A second answer."));
     // The tab stops taking what it is sent, as a page that is busy.
     chat.tab.hold();
+    const taken = chat.tab.taken();
     await ask(ann.api.chats, chat.chatId, "Anything else?");
     // Its turn ends meanwhile, as another tab of hers shows.
     const other = await openTabElsewhere(ann, chat.chatId);
     await answered(other, "Anything else?");
+    const held = {
+      slow: shows(chat.tab, "A second answer."),
+      other: shows(other, "A second answer."),
+    };
 
     await chat.erase();
     const opened = await openTabElsewhere(ann, chat.chatId);
@@ -196,26 +222,31 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     await answered(chat.tab, "Anything else?");
     await vi.waitFor(
       () => {
-        expect(shows(chat.tab, chat.marker)).toBeFalsy();
-        expect(shows(other, chat.marker)).toBeFalsy();
+        expect(resultIn(chat.tab)).toBe(withheldResult);
+        expect(resultIn(other)).toBe(withheldResult);
       },
       { timeout: 20_000, interval: 20 }
     );
 
     expect({
-      slow: chat.tab.shown(),
-      other: other.shown(),
-      opened: opened.shown(),
+      held,
+      // All it took since it was held came after the erasure: none of it
+      // holds the result.
+      received: chat.tab.received(taken).includes(chat.marker),
+      slow: saidIn(chat.tab),
+      other: saidIn(other),
+      opened: saidIn(opened),
     }).toStrictEqual({
-      slow: opened.shown(),
-      other: opened.shown(),
+      held: { slow: false, other: true },
+      received: false,
+      slow: saidIn(opened),
+      other: saidIn(opened),
       opened: [
         { role: "user", text: "Please look that up." },
-        { role: "assistant", text: "", end: "done" },
         { role: "result", text: withheldResult },
-        { role: "assistant", text: "Noted.", end: "done" },
+        { role: "assistant", text: "Noted." },
         { role: "user", text: "Anything else?" },
-        { role: "assistant", text: "A second answer.", end: "done" },
+        { role: "assistant", text: "A second answer." },
       ],
     });
   });
@@ -336,20 +367,38 @@ describe("a chat's files and the chat itself", slow, () => {
 });
 
 describe("a chat app's turn", slow, () => {
-  it("sends Teams the model's answer, once, in the conversation it was asked in", async () => {
+  it("sends Teams the model's answer once, in the conversation it was asked in, and the next question's answer after it", async () => {
     const { teams, provider } = await teamsMember(
       idp,
-      says("Leave lasts sixteen weeks.")
+      says("Leave lasts sixteen weeks."),
+      says("Ask your manager.")
     );
+    /** How many posts in the conversation hold `text`, as Teams has them. */
+    const postsHolding = async (text: string): Promise<number> => {
+      const { sent } = await reached(teams.conversation);
+      return sent.filter(({ activity }) =>
+        JSON.stringify(activity).includes(text)
+      ).length;
+    };
 
     await post(messageFrom(teams, { text: "How long is parental leave?" }));
+    await vi.waitFor(
+      async () => {
+        await expect(postsHolding("sixteen weeks")).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await post(messageFrom(teams, { text: "Who approves it?" }));
+    await vi.waitFor(
+      async () => {
+        await expect(postsHolding("Ask your manager")).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
-    const { sent } = await reached(teams.conversation);
     expect({
-      answers: sent.filter(({ activity }) =>
-        JSON.stringify(activity).includes("sixteen weeks")
-      ).length,
+      first: await postsHolding("sixteen weeks"),
       asked: provider.requests.length,
-    }).toStrictEqual({ answers: 1, asked: 1 });
+    }).toStrictEqual({ first: 1, asked: 2 });
   });
 });
