@@ -273,9 +273,7 @@ const answerUnseen = ({
 
 /**
  * Whether `chat`'s turns may go to its person's own Brain (GRA-1805): a
- * chat whose turns answer them alone (`answersAlone`). Whether its person
- * asked the turn there and then is the turn's own (its capture's
- * `attended`).
+ * chat whose turns answer them alone (`answersAlone`).
  */
 const handsTurnsOver = ({ thread }: Pick<Chat, "thread">): boolean =>
   answersAlone({ thread });
@@ -813,11 +811,7 @@ export class Workspace extends DurableObject<Env> {
     }
   ): Promise<void> {
     const { answerId } = capture;
-    if (
-      !capture.attended ||
-      capture.outcome !== "answered" ||
-      answerId === null
-    ) {
+    if (capture.outcome !== "answered" || answerId === null) {
       return;
     }
     const personId = this.#db

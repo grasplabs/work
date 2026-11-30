@@ -476,7 +476,6 @@ describe("a question sent while the agent answers", slow, () => {
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     const queued = { id: "question-b", text: "Second?", files: [] };
     try {
@@ -561,7 +560,6 @@ describe("a question sent while the agent answers", slow, () => {
       shared: false,
       personal: true,
       context: { skills: [] },
-      capture: { attended: true },
     };
     try {
       void session()

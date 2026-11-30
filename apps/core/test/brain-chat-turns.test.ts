@@ -1367,7 +1367,6 @@ describe("a turn delivered again", () => {
     const capture = {
       outcome: "answered",
       answerId,
-      attended: true,
       answeredAt: Date.parse(first?.at ?? ""),
     } as const;
     // Delivered again after the drain took the first, twice at once, as a
