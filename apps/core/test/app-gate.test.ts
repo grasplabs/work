@@ -231,33 +231,48 @@ describe("an App's gate", { timeout: 180_000 }, () => {
   it("answers a write still building past the build wait as pending, and the next check finds its verdict", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
-    const build = await agentOf(builder);
-    const { revision } = await build.files(app);
-    // A wait no build answers within, in the App's object.
+    const { id: chatId } = await startedChat(builder, "Build");
+    const read = await draftOf(env, app);
+    // A wait shorter than the build, in the App's object.
     const restore = await setObjectEnv(appPreview(env, app), {
-      BUILD_WAIT_MS: "1",
+      BUILD_WAIT_MS: "50",
     });
-    let written: Awaited<ReturnType<typeof build.write>>;
-    try {
-      written = await build.write(
-        app,
-        { "src/routes/index.tsx": deskSaying("Slow") },
-        { revision }
-      );
-    } finally {
-      await restore();
-    }
     const builds = countingBuilds();
+    const written = await withSandbox(
+      { hold: "inspection" },
+      async (sandbox) => {
+        try {
+          // A change of the server code, whose gate is held at its inspection.
+          const writing = saveDraft(
+            env,
+            app,
+            read.revision,
+            {
+              changes: {
+                "server/notes.ts": `${notesFiles("released").files["server/notes.ts"] ?? ""}\n// slow\n`,
+              },
+            },
+            await agentWriting(builder, chatId)
+          );
+          await sandbox.reached();
+          return await writing;
+        } finally {
+          sandbox.release();
+          await restore();
+        }
+      }
+    );
     const from = builds.mark();
+    const build = await agentOf(builder);
     const checked = await build.check(app);
 
     expect({
-      written: [written.outcome, written.revision],
+      written: written.gate,
       checked: checked.passed,
       // The build the write started, carried on and looked up: not again.
       again: builds.since(from).previewCompiles,
     }).toStrictEqual({
-      written: ["pending", revision + 1],
+      written: { revision: read.revision + 1, outcome: "pending" },
       checked: true,
       again: 0,
     });

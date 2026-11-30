@@ -62,8 +62,7 @@ const saved = async (
       "pages",
       source,
       buildFiles,
-      async () => await buildPages(on, source.files, app),
-      on
+      async () => await buildPages(on, source.files, app)
     ),
   };
 };
@@ -142,56 +141,6 @@ export const Route = createFileRoute("/")({ component: Desk });
     await expect(buildPages(env, files, "app-test")).resolves.toMatchObject({
       ok: true,
     });
-  });
-
-  it("says a build that doesn't finish within its wait couldn't run, rather than wait on", async () => {
-    const files = page(crypto.randomUUID());
-    const held = Promise.withResolvers<boolean>();
-    // The build cache, which answers only once the test lets it: the
-    // build waits on its entry before it starts.
-    const holding = holdingBuilds(env.FILES, held.promise);
-
-    // The compiler, counting the builds that start it.
-    let built = 0;
-    const counting: WorkerLoader = {
-      get: (...args) => {
-        built += 1;
-        return env.LOADER.get(...args);
-      },
-      load: (...args) => {
-        built += 1;
-        return env.LOADER.load(...args);
-      },
-    };
-
-    const builds = await saved(files, {
-      ...env,
-      FILES: holding,
-      BUILD_WAIT_MS: "50",
-    });
-    // Still held: the build that didn't finish has cached nothing, so its
-    // first use builds it anew.
-    const firstUse = await buildPages(
-      { ...env, LOADER: counting },
-      files,
-      "app-test"
-    );
-    held.resolve(true);
-
-    expect({ builds, firstUse: firstUse.ok, rebuilt: built > 0 }).toStrictEqual(
-      {
-        builds: {
-          pages: {
-            status: "error",
-            diagnostics: [],
-            error:
-              "The build didn't finish in time. It runs again at the next check.",
-          },
-        },
-        firstUse: true,
-        rebuilt: true,
-      }
-    );
   });
 
   it("makes a version current without waiting on a page build, however long that takes", async () => {

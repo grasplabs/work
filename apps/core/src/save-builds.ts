@@ -17,7 +17,7 @@ import { z } from "zod";
 import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
-import { checkAppCode, withinBuildWait } from "./pages.ts";
+import { checkAppCode } from "./pages.ts";
 
 /** What a check says of a build that couldn't run; nothing of App code. */
 const couldNotRun =
@@ -37,10 +37,6 @@ const maxLoggedMessage = 300;
  */
 const checkedOnStandIns =
   "Checked without the references the server code generates, as it doesn't register yet: fix the server code and save again.";
-
-/** What a check says of a build that didn't answer within its wait. */
-const tookTooLong =
-  "The build didn't finish in time. It runs again at the next check.";
 
 /** A saved version: its App and number, for the log, and its files. */
 interface SavedSource {
@@ -90,9 +86,11 @@ const packagesRefusal = (error: unknown): string | undefined => {
 /**
  * One build of a draft's files, as a check reports it (app-gate.ts):
  * `none` when there is nothing of its kind to build, and `error` when the
- * build threw (the compiler couldn't be reached, or ran out of CPU) or
- * didn't answer within the build wait (`withinBuildWait`): it runs again
- * at its next check.
+ * build threw (the compiler couldn't be reached, or ran out of CPU): it
+ * runs again at its next check. It runs as long as its isolate's calls
+ * may (platform-sandbox.ts): whoever waits on the gate waits at most the
+ * build wait (app-preview.ts `checked`), and the gate keeps what it finds
+ * for the next to ask.
  */
 export const savedBuild = async (
   kind: "pages" | "server" | "lint",
@@ -102,18 +100,13 @@ export const savedBuild = async (
     ok: boolean;
     diagnostics?: Diagnostic[];
     standIn?: true;
-  }>,
-  env: Env
+  }>
 ): Promise<SavedBuild> => {
   try {
     if (Object.keys(select(files)).length === 0) {
       return { status: "none", diagnostics: [] };
     }
-    const built = await withinBuildWait(env, build);
-    if (built === "late") {
-      log.warn("app.save_build_timed_out", { appId: app, version, kind });
-      return { status: "error", diagnostics: [], error: tookTooLong };
-    }
+    const built = await build();
     const diagnostics = (built.diagnostics ?? []).map((item) =>
       toDiagnostic(item)
     );
@@ -287,6 +280,5 @@ export const draftServerBuild = async (
     "server",
     source,
     appCodeFiles,
-    async () => await checkedDraftCode(env, source, inspection),
-    env
+    async () => await checkedDraftCode(env, source, inspection)
   );

@@ -347,8 +347,7 @@ const pagesSaved = async (app: string, files: Record<string, string>) =>
     "pages",
     { app: appIdSchema.parse(app), version: 0, files },
     buildFiles,
-    async () => await buildPages(env, files, app),
-    env
+    async () => await buildPages(env, files, app)
   );
 
 describe("an App's approved packages", () => {

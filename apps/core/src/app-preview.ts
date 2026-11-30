@@ -16,7 +16,7 @@ import { DurableObject } from "cloudflare:workers";
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { gate, GateStore, refusalOf } from "./app-gate.ts";
-import type { GateAnswer, GateBuilds, GateFrame } from "./app-gate.ts";
+import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { withStages } from "./build-stages.ts";
@@ -570,13 +570,15 @@ export class AppPreview extends DurableObject<Env> {
     const draft = this.#stored();
     const { revision } = draft;
     const base = await this.#base(draft);
+    // Read as the pass begins: a change of what decides the build while
+    // it looks at its frame below makes the pass answer nobody (`drop`).
+    const verdict = this.#gate.verdict(revision, base);
     // The last build that passed, still staged: what stands in for the draft.
     const kept = await this.#kept();
-    const verdict = this.#gate.verdict(revision, base);
     if (
       verdict !== undefined &&
-      ((kept?.revision === revision &&
-        (await this.#builtFor(kept, revision))) ||
+      kept !== undefined &&
+      ((kept.revision === revision && (await this.#builtFor(kept, revision))) ||
         this.#results.failure(revision)?.own === true)
     ) {
       return undefined;
@@ -609,6 +611,11 @@ export class AppPreview extends DurableObject<Env> {
           await this.#gateNow(draft, base, kept?.toolchain === sealedBy, {
             generation,
             line,
+            // A refused change whose last good build went: its verdict
+            // stands, and only what stands in for it is built.
+            ...(verdict?.outcome === "refused" && changesAnything(draft)
+              ? { refused: verdict.builds }
+              : {}),
           })
       );
     } catch (error) {
@@ -652,20 +659,25 @@ export class AppPreview extends DurableObject<Env> {
     draft: DraftState,
     base: number | null,
     keepsLast: boolean,
-    { generation, line }: { generation: number; line: StageFields }
+    {
+      generation,
+      line,
+      refused,
+    }: { generation: number; line: StageFields; refused?: GateBuilds }
   ): Promise<GateAnswer> {
     const { revision } = draft;
     const shown = await this.#shownOf(draft, false);
-    const run = await gate(
-      this.env,
-      this.#app,
-      shown,
-      this.#gate,
-      this.#sealer
-    );
+    const run: GateRun =
+      refused === undefined
+        ? await gate(this.env, this.#app, shown, this.#gate, this.#sealer)
+        : { outcome: "refused", builds: refused };
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
-    if (outcome !== "unchecked" && this.#results.holds(generation)) {
+    if (
+      refused === undefined &&
+      outcome !== "unchecked" &&
+      this.#results.holds(generation)
+    ) {
       this.#gate.keepVerdict(revision, base, outcome, builds);
     }
     const showsVersion = !changesAnything(draft);
@@ -688,37 +700,52 @@ export class AppPreview extends DurableObject<Env> {
         generation
       );
     } else {
-      // Its changes leave it no page, or no build of it stands in for
-      // one refused: the version it is over, in its place.
-      const left = outcome === "passed";
-      const refusal = left ? undefined : refusalOf(builds);
-      const version =
-        base !== null && (left || !keepsLast)
-          ? await this.#shownOf(draft, true)
-          : undefined;
-      const standIn =
-        version === undefined
-          ? undefined
-          : await gate(this.env, this.#app, version, this.#gate, this.#sealer);
-      if (version !== undefined && standIn?.frame !== undefined) {
-        this.#keepFrame(standIn.frame, version, revision, generation, line, {
-          fallback: true,
-        });
-        if (refusal !== undefined) {
-          this.#results.fail(revision, refusal, true, generation);
-        }
-      } else {
-        // Its last good build stands, or no version of the App builds: the
-        // draft's own failure.
-        this.#results.fail(
-          revision,
-          refusal ?? pageErrors.create("page.not_found"),
-          true,
-          generation
-        );
-      }
+      await this.#standIn(draft, base, keepsLast, run, { generation, line });
     }
     return { revision, outcome, builds };
+  }
+
+  /**
+   * What stands for `draft`, over `base`, whose changes leave it no page
+   * or whose gate refused it (`run`): its last good build, when one of
+   * this toolchain stands (`keepsLast`), or else the version it is over,
+   * built in its place (`fallback`); the refusal noted for its frames.
+   */
+  async #standIn(
+    draft: DraftState,
+    base: number | null,
+    keepsLast: boolean,
+    run: Pick<GateRun, "outcome" | "builds">,
+    { generation, line }: { generation: number; line: StageFields }
+  ): Promise<void> {
+    const { revision } = draft;
+    const left = run.outcome === "passed";
+    const refusal = left ? undefined : refusalOf(run.builds);
+    const version =
+      base !== null && (left || !keepsLast)
+        ? await this.#shownOf(draft, true)
+        : undefined;
+    const standIn =
+      version === undefined
+        ? undefined
+        : await gate(this.env, this.#app, version, this.#gate, this.#sealer);
+    if (version !== undefined && standIn?.frame !== undefined) {
+      this.#keepFrame(standIn.frame, version, revision, generation, line, {
+        fallback: true,
+      });
+      if (refusal !== undefined) {
+        this.#results.fail(revision, refusal, true, generation);
+      }
+      return;
+    }
+    // Its last good build stands, or no version of the App builds: the
+    // draft's own failure.
+    this.#results.fail(
+      revision,
+      refusal ?? pageErrors.create("page.not_found"),
+      true,
+      generation
+    );
   }
 
   /** The draft's own seals: never a call of this object back into itself. */

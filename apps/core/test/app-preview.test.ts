@@ -87,7 +87,7 @@ const answer = async (promise: Promise<unknown>): Promise<unknown> => {
 const deskSaying = (word: string): string =>
   (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
     'titles.join(", ")',
-    `"${word} " + titles.join(", ")`
+    `["${word} ", ...titles].join(", ")`
   );
 
 /**
@@ -167,8 +167,8 @@ const previewLanding = { timeout: 60_000, interval: 100 };
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
-    '(await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
-    JSON.stringify([title])
+    'async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
+    `() => ${JSON.stringify([title])}`
   );
 
 /** The notes App's server code with `notes.titles` renamed `notes.allTitles`. */
@@ -655,8 +655,11 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     // The draft's call failed through its own fault: the draft's check
     // hears it.
     const reports = await previewOf(app).reports(written, 0);
+    // Its page fixed, and its server code as the page calls it: the
+    // gate type-checks the one against the other.
     const fixedAt = await writeDraft(builder, app, {
       "src/routes/index.tsx": deskSaying("Fixed"),
+      "server/notes.ts": notesFiles("released").files["server/notes.ts"] ?? "",
     });
     const refresh = refreshed(
       await apps.preview.update(app, fixedAt, {
@@ -788,7 +791,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
       })
       .parse(refused);
 
-    // The type error says what the count must be.
+    // Its gate refused it, the type error saying what the count must be.
     expect({
       code: details.code,
       files: details.details.diagnostics.map(({ file }) => file),
@@ -796,7 +799,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
         message.includes("'number'")
       ),
     }).toStrictEqual({
-      code: "version.build_failed",
+      code: "page.build_failed",
       files: ["server/notes.ts"],
       namesType: true,
     });
@@ -1399,45 +1402,6 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("is built in the request while the App's preview object is of the release before, which builds nothing", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const { apps } = builder.api;
-    const kept = await apps.preview.open(app);
-    const { APP_PREVIEWS: previews } = env;
-    env.APP_PREVIEWS = previewsOfTheReleaseBefore(previews);
-    let opened: PreviewBundle;
-    let written: number;
-    let update: unknown;
-    try {
-      // Written as the release before writes: the object builds nothing.
-      written = await writeDraftNow(builder, app, {
-        "src/routes/index.tsx": deskSaying("Here"),
-      });
-      opened = await apps.preview.open(app);
-      update = refreshed(
-        await apps.preview.update(app, written, { appVersion: 1 })
-      ).revision;
-    } finally {
-      env.APP_PREVIEWS = previews;
-      await appPreview(env, app).prepare();
-    }
-    const frame = await loadFrame(opened);
-    const served = await servedAll(frame, opened.refresh ?? { modules: {} });
-
-    expect({
-      opened: { revision: opened.revision, waited: opened.cold },
-      says: /["`]Here ["`]/u.test(served.code),
-      update,
-      before: kept.refresh?.appVersion,
-    }).toStrictEqual({
-      opened: { revision: written, waited: true },
-      says: true,
-      update: written,
-      before: 1,
-    });
-  });
-
   it.each(revokedUnheard)(
     "hands an open frame and a new open nothing of a build that bundles a package revoked by %s: the draft is built again",
     async (_how, revoke) => {
@@ -1532,23 +1496,26 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
-      await writeDraftNow(builder, app, {
-        "src/routes/index.tsx": deskCharting(chart),
-      });
       // Its server code's packages built already, which take nothing of
       // either: the first package build of the draft's build is its pages'.
       await appPackageModules(env, app, "worker", {});
       await withSandbox({ hold: "package build" }, async (sandbox) => {
-        // The draft's build, held as it builds the packages its pages
-        // import: it read the App's approval as it was.
-        const building = preview.prepare();
+        // The write's own build of the draft, its gate, held as it builds
+        // the packages its pages import: it read the App's approval as it
+        // was. The write waits for it.
+        const writing = writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskCharting(chart),
+        });
         await sandbox.reached();
+        // An ask that joins it.
+        const building = preview.prepare();
         second = await approvedFor(builder, app, [chart, more]);
         // What the approval tells the preview, and a call after it on the
         // same stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
         await preview.reports(0, 0);
         sandbox.release();
+        await writing;
         // The ask before the change is answered by the build after it,
         // which kept what it built: an open then waits for nothing.
         const said = await building;
@@ -1585,13 +1552,15 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       { hold: "inspection" },
       async (sandbox) =>
         await withHeldHead(async (r2) => {
-          // The write, its own build of the draft (the App's object's)
-          // held at the inspection of its server code.
-          written = await writeDraftNow(builder, app, {
+          // The write, its own build of the draft (the App's object's, its
+          // gate, which the write waits for) held at the inspection of its
+          // server code.
+          const writing = writeDraftNow(builder, app, {
             "src/routes/index.tsx": deskSaying("Newest"),
             "server/notes.ts": resealedNotes(),
           });
           await sandbox.reached();
+          written = await revisionOf(builder, app);
           r2.arm();
           // A frame asks for the draft's revision: it finds the last build
           // kept behind, and joins the build under way.
@@ -1606,6 +1575,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           const told = preview.prepare({ packages: true });
           await preview.reports(0, 0);
           r2.release();
+          await writing;
           return { taken: await asked, said: await told };
         })
     );

@@ -11,11 +11,11 @@ import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
+import { setObjectEnv } from "./agent-chat.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { appVersionOf, appVersionsOf, commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { holdingBuilds } from "./build-holds.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
@@ -34,6 +34,40 @@ import { storedGrant } from "./stored-grants.ts";
 // live; the draft left holding what went live.
 
 const idp = mockIdp();
+
+/**
+ * `loader` with Ultracite's lint held until `held` settles, as a slow one
+ * is: its tidy, and every other isolate, called as they are.
+ */
+const lintHeld = (
+  loader: WorkerLoader,
+  held: Promise<unknown>
+): WorkerLoader => ({
+  get: (name, code) => {
+    const worker = loader.get(name, code);
+    if (name?.startsWith("ultracite:") !== true) {
+      return worker;
+    }
+    return new Proxy(worker, {
+      get: (target, property): unknown =>
+        property === "getEntrypoint"
+          ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
+              new Proxy(target.getEntrypoint(...args), {
+                get: (entrypoint, method): unknown => {
+                  const value: unknown = Reflect.get(entrypoint, method);
+                  return method === "lint" && typeof value === "function"
+                    ? async (...called: unknown[]): Promise<unknown> => {
+                        await held;
+                        return await Reflect.apply(value, entrypoint, called);
+                      }
+                    : value;
+                },
+              })
+          : Reflect.get(target, property),
+    });
+  },
+  load: (code) => loader.load(code),
+});
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
@@ -1111,62 +1145,36 @@ describe(
       });
     });
 
-    it("says the check is still building when its build outlasts the build wait, and passes the next check on what that build kept", async () => {
+    it("says the check is still building when its gate outlasts the build wait, and passes the next check on that gate's verdict", async () => {
       const builder = await signedInApi(idp, "builder");
       const app = await appOf(builder);
-      // Content no other check built: the check's pages build is a cold one.
-      await writeDraft(builder, app, deskSaying(unique()));
       const by = await builder.api.whoami();
-      // Builds held at their start until the test lets them go, as a slow
-      // one is; each pages build written to the cache, counted.
+      // The gate's lint held until the test lets it go, as a slow one is,
+      // and a wait shorter than it in the App's object.
       const held = Promise.withResolvers<boolean>();
-      const kept = Promise.withResolvers<boolean>();
-      let pageBuildsKept = 0;
-      const holding = holdingBuilds(env.FILES, held.promise);
-      const files: R2Bucket = new Proxy(holding, {
-        get: (target, property): unknown =>
-          property === "put"
-            ? async (...args: Parameters<R2Bucket["put"]>) => {
-                const put = await target.put(...args);
-                if (args[0].includes("/page-build/")) {
-                  pageBuildsKept += 1;
-                  kept.resolve(true);
-                }
-                return put;
-              }
-            : Reflect.get(target, property),
+      const restore = await setObjectEnv(appPreview(env, app), {
+        BUILD_WAIT_MS: "50",
       });
-
-      const slow = await outcome(
-        checkDraft(
-          { ...env, FILES: files, BUILD_WAIT_MS: "50" },
-          appKind,
-          by,
-          app
-        )
-      );
-      held.resolve(true);
-      // The build ran on after the wait, and kept what it built.
-      await kept.promise;
-      const keptLate = pageBuildsKept;
-      const again = await checkDraft(
-        { ...env, FILES: files },
-        appKind,
-        by,
-        app
-      );
+      const { LOADER: loader } = env;
+      env.LOADER = lintHeld(loader, held.promise);
+      let slow: string;
+      try {
+        await writeDraft(builder, app, deskSaying(unique()));
+        slow = await outcome(checkDraft(env, appKind, by, app));
+      } finally {
+        env.LOADER = loader;
+        held.resolve(true);
+        await restore();
+      }
+      const again = await checkDraft(env, appKind, by, app);
 
       expect({
         slow,
-        keptLate,
         again: { passed: again.passed, problems: again.problems },
-        rebuilt: pageBuildsKept - keptLate,
       }).toStrictEqual({
         // Never a check that fails with nothing listed.
         slow: "page.build_slow",
-        keptLate: 1,
         again: { passed: true, problems: [] },
-        rebuilt: 0,
       });
     });
 

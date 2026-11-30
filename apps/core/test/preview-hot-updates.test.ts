@@ -71,7 +71,7 @@ const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 const deskSaying = (word: string): string =>
   (notesFiles("drafted").files["src/routes/index.tsx"] ?? "").replace(
     'titles.join(", ")',
-    `"${word} " + titles.join(", ")`
+    `["${word} ", ...titles].join(", ")`
   );
 
 /** The code of an error, or what was answered. */
@@ -88,8 +88,8 @@ const codeOf = async (promise: Promise<unknown>): Promise<unknown> => {
 /** The notes App's server code with `notes.titles` answering `title` alone. */
 const titlesSaying = (title: string): string =>
   (notesFiles("drafted").files["server/notes.ts"] ?? "").replace(
-    '(await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
-    JSON.stringify([title])
+    'async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title).sort()',
+    `() => ${JSON.stringify([title])}`
   );
 
 /**
@@ -306,9 +306,8 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     const app = appIdSchema.parse(id);
     const page = `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `;
     await release(builder, app, { "src/routes/index.tsx": page });
@@ -375,9 +374,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     await release(builder, app, {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Desk</main>;
-}
+const Desk = () => <main>Desk</main>;
+
 export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
@@ -408,9 +406,7 @@ export const Route = createFileRoute("/")({ component: Desk });
         "server/notes.ts": titlesUnbuilt,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
-function Desk() {
-  return <main>Static</main>;
-}
+const Desk = () => <main>Static</main>;
 
 export const Route = createFileRoute("/")({ component: Desk });
 `,

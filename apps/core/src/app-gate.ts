@@ -342,70 +342,64 @@ export const draftLint = async (
   store: Pick<GateStore, "records" | "keep">,
   source: { app: AppId; version: number; files: Record<string, string> }
 ): Promise<SavedBuild> => {
-  const built = await savedBuild(
-    "lint",
-    source,
-    lintedFiles,
-    async () => {
-      const files = lintedFiles(source.files);
-      const keyed = await Promise.all(
-        Object.entries(files).map(
-          async ([path, text]) => [path, await lintKey(path, text)] as const
-        )
-      );
-      const keys = keyed.map(([, key]) => key);
-      const kept: Record<string, Diagnostic[]> = {};
-      const records = store.records("lint", keys);
-      for (const [path, key] of keyed) {
-        const text = records[key];
-        const record =
-          text === undefined ? undefined : lintRecordOf(JSON.parse(text), path);
-        if (record !== undefined) {
-          kept[path] = record.diagnostics;
-        }
+  const built = await savedBuild("lint", source, lintedFiles, async () => {
+    const files = lintedFiles(source.files);
+    const keyed = await Promise.all(
+      Object.entries(files).map(
+        async ([path, text]) => [path, await lintKey(path, text)] as const
+      )
+    );
+    const keys = keyed.map(([, key]) => key);
+    const kept: Record<string, Diagnostic[]> = {};
+    const records = store.records("lint", keys);
+    for (const [path, key] of keyed) {
+      const text = records[key];
+      const record =
+        text === undefined ? undefined : lintRecordOf(JSON.parse(text), path);
+      if (record !== undefined) {
+        kept[path] = record.diagnostics;
       }
-      const missing = Object.entries(files).filter(
-        ([path]) => !Object.hasOwn(kept, path)
-      );
-      const linted: Record<string, Diagnostic[]> = {};
-      const keyOf = new Map(keyed);
-      const runner = platformRunner(env, source.app);
-      for (const batch of batchesOf(missing, ultraciteBatch)) {
-        // oxlint-disable-next-line no-await-in-loop -- one call at a time, each within its bounds
-        const stopped = await callSplitting(batch, async (part) => {
-          const found = lintedSchema.parse(
-            await runner.run("ultracite", "lint", [part], { once: true })
-          );
-          store.keep(
-            "lint",
-            Object.fromEntries(
-              Object.entries(found).flatMap(([path, diagnostics]) => {
-                const key = keyOf.get(path);
-                return key === undefined
-                  ? []
-                  : [[key, JSON.stringify({ path, diagnostics })]];
-              })
-            )
-          );
-          Object.assign(linted, found);
-        });
-        // A stop of the load's (a deadline, a crash) is thrown, not split:
-        // this lint couldn't run, and a later one tries it again.
-        for (const file of stopped) {
-          linted[file] = [unlinted(file)];
-        }
+    }
+    const missing = Object.entries(files).filter(
+      ([path]) => !Object.hasOwn(kept, path)
+    );
+    const linted: Record<string, Diagnostic[]> = {};
+    const keyOf = new Map(keyed);
+    const runner = platformRunner(env, source.app);
+    for (const batch of batchesOf(missing, ultraciteBatch)) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, each within its bounds
+      const stopped = await callSplitting(batch, async (part) => {
+        const found = lintedSchema.parse(
+          await runner.run("ultracite", "lint", [part], { once: true })
+        );
+        store.keep(
+          "lint",
+          Object.fromEntries(
+            Object.entries(found).flatMap(([path, diagnostics]) => {
+              const key = keyOf.get(path);
+              return key === undefined
+                ? []
+                : [[key, JSON.stringify({ path, diagnostics })]];
+            })
+          )
+        );
+        Object.assign(linted, found);
+      });
+      // A stop of the load's (a deadline, a crash) is thrown, not split:
+      // this lint couldn't run, and a later one tries it again.
+      for (const file of stopped) {
+        linted[file] = [unlinted(file)];
       }
-      store.keep("lint", {}, keys);
-      const diagnostics = Object.keys(files)
-        .toSorted()
-        .flatMap((path) => kept[path] ?? linted[path] ?? []);
-      return {
-        ok: diagnostics.every(({ severity }) => severity !== "error"),
-        diagnostics,
-      };
-    },
-    env
-  );
+    }
+    store.keep("lint", {}, keys);
+    const diagnostics = Object.keys(files)
+      .toSorted()
+      .flatMap((path) => kept[path] ?? linted[path] ?? []);
+    return {
+      ok: diagnostics.every(({ severity }) => severity !== "error"),
+      diagnostics,
+    };
+  });
   return {
     ...built,
     diagnostics: built.diagnostics.map((diagnostic) => ({
@@ -446,61 +440,59 @@ const gatePages = async (
 ): Promise<{ pages: SavedBuild; frame?: GateFrame }> => {
   const { app } = source;
   let frame: GateFrame | undefined;
-  const pages = await savedBuild(
-    "pages",
-    source,
-    buildFiles,
-    async () => {
-      let standIn = false;
-      let unread: Error | undefined;
-      const withReferences = await withReferencesText(
-        source.files,
-        async () => {
-          try {
-            const references = await timedStage(
-              "sealMs",
-              async () => await draftReferences(env, app, draft, sealer)
-            );
-            return references ?? undefined;
-          } catch (error) {
-            if (buildFailed(error)) {
-              standIn = true;
-            } else {
-              // The seal couldn't be had now (the sandbox away, its wait
-              // passed): no verdict on the pages, which build again.
-              unread =
-                error instanceof Error ? error : new Error(String(error));
-            }
-            return pageModulesOf(symbolicModules());
-          }
+  const pages = await savedBuild("pages", source, buildFiles, async () => {
+    let standIn = false;
+    let unread: Error | undefined;
+    const withReferences = await withReferencesText(source.files, async () => {
+      try {
+        const references = await timedStage(
+          "sealMs",
+          async () => await draftReferences(env, app, draft, sealer)
+        );
+        return references ?? undefined;
+      } catch (error) {
+        if (buildFailed(error)) {
+          standIn = true;
+        } else {
+          // The seal couldn't be had now (the sandbox away, its wait
+          // passed): no verdict on the pages, which build again.
+          unread = error instanceof Error ? error : new Error(String(error));
         }
-      );
-      if (unread !== undefined) {
-        throw unread;
+        return pageModulesOf(symbolicModules());
       }
-      const compiled = await compiledPreview(
-        env,
-        app,
-        withReferences,
-        store.previewRecords()
-      );
-      const { built } = compiled;
-      const [checked] = await Promise.all([
-        compiled.check(),
-        built.ok && !standIn
-          ? timedStage("stageMs", async () => {
-              const page = await framedPages(env, built, "preview");
-              const { artifact, staged } = await stagedPreview(env, app, page, {
-                updates: true,
-              });
-              frame = { page, artifact, staged };
-            })
-          : undefined,
-      ]);
-      return standIn ? { ...checked, standIn: true as const } : checked;
-    },
-    env
-  );
+    });
+    if (unread !== undefined) {
+      throw unread;
+    }
+    const compiled = await compiledPreview(
+      env,
+      app,
+      withReferences,
+      store.previewRecords()
+    );
+    const { built } = compiled;
+    // Stopped at a bound: no verdict on the pages, which build again.
+    if (!built.ok && "stopped" in built) {
+      throw pageErrors.create("page.build_slow");
+    }
+    const [checked] = await Promise.all([
+      compiled.check(),
+      built.ok && !standIn
+        ? timedStage("stageMs", async () => {
+            const page = await framedPages(env, built, "preview");
+            const { artifact, staged } = await stagedPreview(env, app, page, {
+              updates: true,
+            });
+            frame = { page, artifact, staged };
+          })
+        : undefined,
+    ]);
+    // A type check that couldn't finish (tsrs stopped): no verdict either.
+    if (checked.diagnostics.some(({ rule }) => rule === "check")) {
+      throw pageErrors.create("page.build_slow");
+    }
+    return standIn ? { ...checked, standIn: true as const } : checked;
+  });
   return frame === undefined ? { pages } : { pages, frame };
 };
 
