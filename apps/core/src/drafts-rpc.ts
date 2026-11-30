@@ -16,8 +16,8 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { writeAppDraft } from "./app-review.ts";
-import { draftToldSchema } from "./draft-watch.ts";
-import { draftWatch } from "./durable-objects.ts";
+import { draftToldSchema } from "./draft-followers.ts";
+import { draftFollowed } from "./durable-objects.ts";
 import {
   checkpointsOfObject,
   discardInObject,
@@ -47,8 +47,8 @@ import { writeWorkflowDraft } from "./workflow-editor.ts";
 // share. Only a builder of the subject reads, follows or changes it,
 // checked at every call; each write lands only over the revision the
 // person read (`draft.conflict` once another write landed), and is
-// audited as theirs. Every write tells the draft's object
-// (draft-watch.ts), which tells every page that follows it (`watch`).
+// audited as theirs. Every change tells every page that follows the
+// draft (`watch`), from the object that holds it (draft-followers.ts).
 // Publishing it is publish.ts's.
 
 /**
@@ -212,8 +212,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
 
   /**
    * Follows the draft for one page: `onRevision` hears its revision
-   * after each write, whoever made it (draft-watch.ts), over a socket to
-   * the draft's object that hibernates with it (upstream.ts). Only while
+   * after each write, whoever made it (draft-followers.ts), over a socket
+   * to the draft's object that hibernates with it (upstream.ts). Only while
    * the person builds the subject, checked before each push reaches the
    * page; counts as one of the connection's watches.
    */
@@ -264,8 +264,8 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   }
 
   /**
-   * Has `page` hear `found`'s draft for `by`, over a socket to the draft's
-   * object (draft-watch.ts). Answers what stops it.
+   * Has `page` hear `found`'s draft for `by`, over a socket to the object
+   * that holds the draft (draft-followers.ts). Answers what stops it.
    */
   async #follow(
     by: Identity,
@@ -274,12 +274,12 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
     ended: { by: "displaced" | null }
   ): Promise<Disposable> {
-    /** The last telling the page took (draft-watch.ts): where a socket opened again starts. */
+    /** The last telling the page took (draft-followers.ts): where a socket opened again starts. */
     let after = 0;
     return await followObject({
       open: async () =>
-        await draftWatch(this.#env, found).fetch(
-          `https://draft-watch/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
+        await draftFollowed(this.#env, found).fetch(
+          `https://draft-followers/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         ),
       parse: (frame) => draftToldSchema.parse(frame),

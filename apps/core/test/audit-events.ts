@@ -11,6 +11,7 @@ import type {
   AuditFilter,
   ChainVerification,
 } from "@grasp-os/shared/audit-log";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -22,7 +23,7 @@ import { auditLog } from "../src/audit-log.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { AuditRpc } from "../src/audit-rpc.ts";
 import { identify } from "../src/auth/identity.ts";
-import { draftWatch } from "../src/durable-objects.ts";
+import { appPreview, draftWatch } from "../src/durable-objects.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
@@ -67,7 +68,11 @@ const drained = async (drafts: readonly Subject[] = []): Promise<void> => {
     drainAuditOutboxes(env),
     ...[
       onboardingStore(env),
-      ...drafts.map((draft) => draftWatch(env, draft)),
+      ...drafts.map((draft) =>
+        draft.kind === "app"
+          ? appPreview(env, appIdSchema.parse(draft.id))
+          : draftWatch(env, draft)
+      ),
     ].map(
       async (object) =>
         await runInDurableObject(
