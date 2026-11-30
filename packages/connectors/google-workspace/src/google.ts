@@ -1,3 +1,4 @@
+import { ToolError } from "@grasp-os/sdk/connector";
 import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // Google's APIs, as this connector's tools reach them: gmail.googleapis.com
@@ -24,6 +25,22 @@ import type { VendorErrors } from "@grasp-os/sdk/connector";
 export const gmailHost = "gmail.googleapis.com";
 export const apisHost = "www.googleapis.com";
 export const sheetsHost = "sheets.googleapis.com";
+
+/**
+ * Refuses `value` of the argument `name` unless it names a mailbox or a
+ * calendar by its address, never by Google's alias for the token's own
+ * (`me`, `primary`), so a call's capability binds every request to the
+ * address it names. A path argument is one segment (`segment`), which is
+ * its one format: whether the address is one is Google's to say.
+ */
+export const checkAddressed = (name: string, value: string): void => {
+  if (!value.includes("@")) {
+    throw new ToolError(
+      `Invalid input: ${name} is an address, never one of Google's aliases`,
+      { code: "invalid" }
+    );
+  }
+};
 
 /** A Google OAuth scope, by its name: `drive.readonly`. */
 export const googleScope = (name: string): string =>

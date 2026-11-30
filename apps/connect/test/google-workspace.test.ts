@@ -155,6 +155,14 @@ const driveInputs: Record<string, Input> = {
   "spreadsheets.get": { spreadsheetId: fileIds.sheet },
 };
 
+/** A tool's refusal of Google's alias in its argument `name`. */
+const alias = (name: string) => ({
+  error: {
+    code: "invalid",
+    message: `Invalid input: ${name} is an address, never one of Google's aliases`,
+  },
+});
+
 describe("the Google Workspace connector's scoping", () => {
   it("binds every Gmail and Calendar route to its mailbox or calendar", () => {
     const routes = Object.entries(manifest.actions).flatMap(
@@ -302,13 +310,12 @@ describe("the Google Workspace connector's scoping", () => {
           await toolError(call(connection, action, input, { resource }))
       )
     );
-    const [mailbox, primary, holiday] = refusals;
-    expect([mailbox, primary]).toStrictEqual([
-      "Invalid input: value.invalid_email at userId",
-      "Invalid input: value.invalid_email at calendarId",
+    expect(refusals).toStrictEqual([
+      alias("userId"),
+      alias("calendarId"),
+      // An address, but with a `#`, which no path parameter may hold.
+      "Invalid input: value.invalid_segment at calendarId",
     ]);
-    // An address, but with a `#`, which no path parameter may hold.
-    expect(holiday).toMatchObject({ error: { code: "egress_refused" } });
     expect(google.sent).toStrictEqual([]);
   });
 });

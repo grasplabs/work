@@ -92,7 +92,7 @@ export const sheetsTools: Readonly<Record<string, ConnectorTool>> = {
       "Reads a Google spreadsheet in a shared drive: its sheets, and with ranges the cells they hold, row by row. A range is A1 notation with its sheet's name in single quotes (a quote in it doubled): 'Invoices'!A1:F200. Ask for the rows you need: a read answers at most 1000 rows across its ranges. A cell gives its value (effectiveValue) and what the sheet shows (formattedValue), which is how a day or a time reads right.",
     args: {
       driveId: driveIdArg,
-      spreadsheetId: v.string().min(1).max(1024),
+      spreadsheetId: v.string().min(1).max(1024).segment(),
       ranges: v.array(v.string().min(1).max(256)).min(1).max(20).optional(),
     },
     returns: spreadsheetAnswer,

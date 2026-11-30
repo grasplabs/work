@@ -17,7 +17,7 @@ import type {
   ToolCall,
 } from "@grasp-os/sdk/connector";
 
-import { gmailHost, googleScope, nextOf } from "./google.ts";
+import { checkAddressed, gmailHost, googleScope, nextOf } from "./google.ts";
 import {
   attachmentsOf,
   bodyPartOf,
@@ -47,11 +47,11 @@ const modify = `${message}/modify`;
 const send = `${messages}/send`;
 const drafts = `${users}/drafts`;
 
-/** A mailbox: its address. Google's `me` alias isn't one. */
-const userIdArg = v.string().max(256).email();
+/** A mailbox: its address (`checkAddressed`). Google's `me` alias isn't one. */
+const userIdArg = v.string().max(256).segment();
 
 /** An ID Gmail gives a message. */
-const idArg = v.string().min(1).max(1024);
+const idArg = v.string().min(1).max(1024).segment();
 
 /** Label IDs: system ones (`INBOX`, `UNREAD`) or the mailbox's own (`Label_12`). */
 const labelIdsArg = v.array(v.string().min(1).max(128)).max(100).optional();
@@ -234,6 +234,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       { userId, labelIds, q, maxResults = defaultMaxResults, pageToken },
       api
     ) => {
+      checkAddressed("userId", userId);
       const listed = await api.get(messages, {
         path: { userId },
         query: { maxResults, q, labelIds, pageToken },
@@ -285,6 +286,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${message}`, `GET ${attachment}`],
     handler: async ({ userId, id, bodyType: prefer = "text" }, api) => {
+      checkAddressed("userId", userId);
       const { payload, ...read } = await api.get(message, {
         path: { userId, id },
         query: { format: "full" },
@@ -355,6 +357,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${attachment}`, `GET ${message}`],
     handler: async ({ userId, messageId, partId, as = "base64" }, api) => {
+      checkAddressed("userId", userId);
       // The message first, for the part's name, size and current attachment
       // ID: Gmail's attachment IDs change on every read, its part IDs don't.
       const read = await api.get(message, {
@@ -401,6 +404,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.readonly")],
     routes: [`GET ${labels}`],
     handler: async ({ userId }, api) => {
+      checkAddressed("userId", userId);
       const listed = await api.get(labels, {
         path: { userId },
         returns: v.object({
@@ -455,6 +459,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       { userId, id, addLabelIds = [], removeLabelIds = [] },
       api
     ) => {
+      checkAddressed("userId", userId);
       if (addLabelIds.length === 0 && removeLabelIds.length === 0) {
         throw new ToolError("Name a label to add or to remove", {
           code: "invalid",
@@ -480,12 +485,14 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.send")],
     routes: [`POST ${send}`],
     describe: { title: "Send an email", fields: outgoingFields },
-    handler: async (args, api, call) =>
-      await api.post(send, {
+    handler: async (args, api, call) => {
+      checkAddressed("userId", args.userId);
+      return await api.post(send, {
         path: { userId: args.userId },
         body: { raw: rawOf(args, call) },
         returns: writtenMessage,
-      }),
+      });
+    },
   }),
   "gmail.users.drafts.create": tool({
     description:
@@ -500,11 +507,13 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.modify")],
     routes: [`POST ${drafts}`],
     describe: { title: "Create a draft email", fields: outgoingFields },
-    handler: async (args, api, call) =>
-      await api.post(drafts, {
+    handler: async (args, api, call) => {
+      checkAddressed("userId", args.userId);
+      return await api.post(drafts, {
         path: { userId: args.userId },
         body: { message: { raw: rawOf(args, call) } },
         returns: draft,
-      }),
+      });
+    },
   }),
 };

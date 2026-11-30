@@ -161,7 +161,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
       "Reads a file of a shared drive: as text, or as base64 to extract its content (a PDF, say). Google Docs and Slides come as plain text, Sheets as CSV (the first sheet). Up to 4 MiB.",
     args: {
       driveId: driveIdArg,
-      fileId: v.string().min(1).max(1024),
+      fileId: v.string().min(1).max(1024).segment(),
       as: readAs.optional(),
     },
     returns: v.object({

@@ -1,7 +1,7 @@
 import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
 import type { ConnectorTool, Infer } from "@grasp-os/sdk/connector";
 
-import { apisHost, googleScope, nextOf } from "./google.ts";
+import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 
 // Calendars, one per call, as `/calendar/v3/calendars/{calendarId}` with the
 // calendar's ID, so a call's capability binds every request to it. The
@@ -14,8 +14,8 @@ import { apisHost, googleScope, nextOf } from "./google.ts";
 // mail. Nor are the calendars whose IDs hold a `#` (national holidays,
 // `en.dutch#holiday@group.v.calendar.google.com`, and contacts' birthdays,
 // `addressbook#contacts@group.v.calendar.google.com`): a `#` can't stand
-// in a path parameter, which the API refuses before anything is sent, as
-// the egress would, so a value can't end the path early. Those calendars
+// in a path parameter, which the args refuse (`segment`) before anything
+// is sent, as the egress would, so a value can't end the path early. Those calendars
 // hold no organization's data, so they are left out rather than widening
 // what a parameter may hold.
 //
@@ -37,8 +37,8 @@ const event = `${events}/{eventId}`;
 /** The person's own entry for a calendar: whether it is their primary. */
 const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
 
-/** A calendar's ID: one address, never Google's alias `primary`. */
-const calendarArg = v.string().min(3).max(256).email();
+/** A calendar's ID: one address (`checkAddressed`), never Google's alias `primary`. */
+const calendarArg = v.string().min(3).max(256).segment();
 
 const time = v.object({
   dateTime: v.string().optional(),
@@ -176,6 +176,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
       { calendarId, timeMin, timeMax, maxResults, pageToken },
       api
     ) => {
+      checkAddressed("calendarId", calendarId);
       if (Date.parse(timeMax) <= Date.parse(timeMin)) {
         throw new ToolError("The range must end after it starts", {
           code: "invalid",
@@ -203,7 +204,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
       "Gets one event of a calendar, with its description and attendees, in UTC.",
     args: {
       calendarId: calendarArg,
-      eventId: v.string().min(1).max(1024),
+      eventId: v.string().min(1).max(1024).segment(),
     },
     returns: fullEvent,
     readOnly: true,
@@ -212,6 +213,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("calendar.events.readonly")],
     routes: [`GET ${event}`],
     handler: async ({ calendarId, eventId }, api) => {
+      checkAddressed("calendarId", calendarId);
       const answered = await api.get(event, {
         path: { calendarId, eventId },
         query: { timeZone: "UTC" },
@@ -262,6 +264,7 @@ export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
       api,
       { key }
     ) => {
+      checkAddressed("calendarId", calendarId);
       if (
         !isLocalTime(start.dateTime) ||
         !isLocalTime(end.dateTime) ||
