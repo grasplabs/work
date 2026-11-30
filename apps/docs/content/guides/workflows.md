@@ -202,8 +202,9 @@ A `call` step reaches the run's own files through a `files` permission: `read` (
   "id": "invoice",
   "type": "call",
   "connection": "mail",
-  "action": "mail.readAttachment",
+  "action": "users.messages.attachments.get",
   "args": {
+    "mailbox": { "$expr": "args.mailbox" },
     "message": { "$expr": "args.message" },
     "attachment": { "$expr": "args.attachment" }
   },

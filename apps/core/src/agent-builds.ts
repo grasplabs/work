@@ -1927,8 +1927,8 @@ const buildDeclaration = `/**
  * docs (\`searchDocs\`, \`readDocs\`).
  *
  * A connection's declared actions are typed methods of its alias:
- * \`permission.connection("mail", { contract: "microsoft-365.mail@1", actions: ["send"] })\`
- * is called as \`await ctx.connections.mail.send({ ... })\` from an action
+ * \`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`
+ * is called as \`await ctx.connections.mail.list({ ... })\` from an action
  * (a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`), and
  * \`permission.grasp()\` as \`await ctx.grasp.statistics.read({ ... })\`.
  * There's no \`.call(name, args)\`.
