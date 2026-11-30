@@ -467,8 +467,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       ),
       sealedOf(
         withFiles(base, {
-          "server/notes.ts":
-            notesFiles("changed").files["server/notes.ts"] ?? "",
+          "server/notes.ts": (
+            notesFiles("sealed").files["server/notes.ts"] ?? ""
+          ).replace(".take(100)", ".take(50)"),
         })
       ),
     ]);

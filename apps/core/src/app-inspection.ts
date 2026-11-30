@@ -180,7 +180,7 @@ export const builtCode = async (
       buildDetails(build.diagnostics)
     );
   }
-  return { modules: build.modules, maps: build.maps ?? {} };
+  return { modules: build.modules, maps: build.maps };
 };
 
 /**

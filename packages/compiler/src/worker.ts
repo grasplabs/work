@@ -1014,7 +1014,7 @@ export type AppCodeBuild =
        * load the modules don't hold them. Read only to place an error in
        * the App's files (core's app-inspection.ts).
        */
-      maps?: Record<string, string>;
+      maps: Record<string, string>;
       /** The indexes its functions read (index-uses.ts). */
       indexReads?: IndexRead[];
       /**
@@ -1290,6 +1290,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
+  const maps: Record<string, string> = {};
   const errors: Diagnostic[] = [];
   for (const [path, source] of Object.entries(code)) {
     if (appCodeKind(path) === "test") {
@@ -1305,6 +1306,9 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
       );
       if ("code" in result) {
         modules[appModuleName(path)] = result.code;
+        if (result.map !== undefined) {
+          maps[appModuleName(path)] = result.map;
+        }
       } else {
         errors.push(...result.errors);
       }
@@ -1312,7 +1316,7 @@ export const buildAppTests = (files: Record<string, string>): AppCodeBuild => {
   }
   return errors.length > 0
     ? { ok: false, diagnostics: errors }
-    : { ok: true, modules };
+    : { ok: true, modules, maps };
 };
 
 /**
