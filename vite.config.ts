@@ -253,7 +253,7 @@ export default defineConfig({
         rules: { "grasp/no-slow-motion": "off" },
       },
       {
-        // What clients and buyers read names the product Grasp Work
+        // What clients and buyers read names the product Grasp
         // (GRA-143): the apps' and packages' source, not their tests.
         files: ["apps/*/src/**", "packages/*/src/**"],
         excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],

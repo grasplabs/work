@@ -713,8 +713,8 @@ export const applyD1Migrations = async (
  * session, and its settings (`GET` `.../settings`: its bindings, a
  * secret's by name alone). Nothing more is assumed of a namespace:
  * qualifying these on a real account is GRA-430's; the settings and
- * `modified_on` were read on Grasp Work's staging namespace on 27 November
- * 2026.
+ * `modified_on` were read on the staging namespace in Grasp's Cloudflare
+ * account on 27 November 2026.
  */
 
 /**

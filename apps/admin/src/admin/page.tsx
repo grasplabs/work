@@ -1,5 +1,5 @@
 /**
- * An admin page in its frame, as Grasp Work heads one: Damsko's
+ * An admin page in its frame, as the product heads one: Damsko's
  * AppShellHeader (the fold while the sidebar is away, where the page is,
  * its actions), then the page body (AppShellPage) and Damsko's PageHeader.
  */

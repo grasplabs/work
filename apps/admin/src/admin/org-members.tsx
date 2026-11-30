@@ -1,5 +1,5 @@
 /**
- * Everyone in the company's platform, a tab of its Details, as Grasp Work
+ * Everyone in the company's platform, a tab of its Details, as the product
  * lists people: how many seats are taken and where its members stand in a
  * few figures, then each member a row (a card on a phone) with their
  * email, where they stand and their role; a row writes to them.

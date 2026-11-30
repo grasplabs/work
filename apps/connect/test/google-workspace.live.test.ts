@@ -106,7 +106,7 @@ describe.runIf(smoke.success)("Google Workspace, live", () => {
           "mail.createDraft",
           {
             mailbox,
-            subject: "Grasp OS smoke test",
+            subject: "Grasp smoke test",
             body: "Created by the connector's smoke test.",
             to: [mailbox],
           },

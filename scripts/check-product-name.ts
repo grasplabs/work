@@ -1,6 +1,6 @@
 /**
- * What clients and buyers read outside code names the product Grasp Work,
- * never Grasp OS (GRA-143): the frontend's translation catalogs, HTML
+ * What clients and buyers read outside code names the product Grasp, never
+ * Grasp Work or Grasp OS (GRA-143): the frontend's translation catalogs, HTML
  * pages and manifests, the skills and templates the platform sends or
  * shows, and the built-in Apps' files, which the root lint leaves to the
  * page build (vite.config.ts). Strings in other code are held by the
@@ -140,7 +140,7 @@ const main = (): void => {
   );
   if (found.length > 0) {
     console.error(
-      `The product is Grasp Work; these name it Grasp OS:\n${found.map((line) => `  ${line}`).join("\n")}`
+      `The product is Grasp; these name it by an old name, write "Grasp":\n${found.map((line) => `  ${line}`).join("\n")}`
     );
     process.exit(1);
   }

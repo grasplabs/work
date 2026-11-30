@@ -57,7 +57,7 @@ export const onboardingSender = (
   clientId: string,
   domain: string
 ): MailFrom => ({
-  name: "Grasp Work",
+  name: "Grasp",
   address: `onboarding@${clientMailDomain(clientId, domain)}`,
 });
 

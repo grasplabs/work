@@ -9,9 +9,10 @@ import { z } from "zod";
 import { oldProductNames, readPaths } from "./check-product-name.ts";
 import { findOldProductName } from "./lint/old-product-name.ts";
 
-// The product is Grasp Work in everything clients and buyers read
-// (GRA-143); its code names stay `grasp-os`. These plant the old name where
-// people read it, and where they don't, and check what the checks say.
+// The product is Grasp in everything clients and buyers read (GRA-143),
+// never Grasp Work or Grasp OS; its code names stay `grasp-os`. These plant
+// the old names where people read them, and where they don't, and check
+// what the checks say.
 
 /** What `vp lint --format json` says, as far as these tests read it. */
 const lintReport = z.object({
@@ -127,6 +128,12 @@ describe("the product's old name", () => {
     ["grasp os", "grasp os"],
     ["Grasp OS keeps your work", "Grasp OS"],
     ["Grasp\n  OS", "Grasp\n  OS"],
+    ["Welcome to Grasp Work", "Grasp Work"],
+    ["Grasp Work's admin", "Grasp Work"],
+    ["GRASP WORK", "GRASP WORK"],
+    ["Grasp\n  Work", "Grasp\n  Work"],
+    // The first old name of the two.
+    ["Grasp Work, once Grasp OS", "Grasp Work"],
   ])("is found in %j", (text, found) => {
     expect(findOldProductName(text)).toBe(found);
   });
@@ -134,9 +141,13 @@ describe("the product's old name", () => {
   it.each([
     "grasp-os",
     "@grasp-os/app-kit",
-    "Grasp Work",
+    "grasp-work",
+    "Grasp",
     "Grasp OSes",
     "graspos",
+    "Grasp Workspace",
+    "Grasp works it out",
+    "Let Grasp work on it",
   ])("is not found in %j", (text) => {
     expect(findOldProductName(text)).toBeUndefined();
   });
@@ -154,6 +165,8 @@ describe("the product's old name", () => {
             'export const title = "Welcome to Grasp OS";',
             "export const Banner = () => <p>Grasp OS is here</p>;",
             'export const route = "/grasp-os";',
+            'export const sender = "Grasp Work";',
+            'export const hint = "Let Grasp work on it";',
             "",
           ].join("\n"),
           "apps/core/src/NAME.ts": [
@@ -171,6 +184,7 @@ describe("the product's old name", () => {
         { file: "apps/core/src/NAME.ts", line: 2 },
         { file: "apps/web/src/NAME.tsx", line: 2 },
         { file: "apps/web/src/NAME.tsx", line: 3 },
+        { file: "apps/web/src/NAME.tsx", line: 5 },
       ]);
     }
   );
@@ -225,6 +239,8 @@ describe("the product's old name", () => {
       oldProductNames(files.filter(({ path }) => read.has(path)))
     ).toStrictEqual([
       'apps/web/src/locales/nl/messages.po:2: "Grasp OS"',
+      // The name before this one is just as old.
+      'apps/web/index.html:1: "Grasp Work"',
       // Wrapped over the catalog's quoted lines, named on the line its
       // field starts; parts join with nothing between them, so "GraspOS"
       // is no name.

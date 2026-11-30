@@ -1,5 +1,5 @@
 /**
- * One organization's onboarding, step by step, composed as Grasp Work
+ * One organization's onboarding, step by step, composed as the product
  * composes a page: the steps from the first conversation until Grasp
  * opens as a row of tabs, each saying where it stands, and the chosen one
  * opened under them, its content on the page. It opens on the step the
