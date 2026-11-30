@@ -1,12 +1,11 @@
-import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
+  colors,
   duration,
   font,
   media,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -180,11 +179,19 @@ const styles = stylex.create({
     visibility: "hidden",
     pointerEvents: "none",
   },
-  pausedNote: {
+  // The pill on his sleeping orb, as the guide's "I'm ready" (guide.tsx `orbWords`).
+  orbPill: {
     position: "absolute",
-    insetInline: 0,
-    insetBlockStart: "100%",
-    paddingBlockStart: space["3"],
+    paddingBlock: space["2"],
+    paddingInline: space["5"],
+    borderRadius: "999px",
+    backgroundColor: colors.primary,
+    color: colors.primaryForeground,
+    fontSize: "1rem",
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+    boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
+    pointerEvents: "none",
   },
   composer: { flexShrink: 0, paddingBlockStart: space["2"] },
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
@@ -193,9 +200,6 @@ const styles = stylex.create({
     flexShrink: 0,
     height: `calc(3.5 * ${font.textBaseLine} + ${space["3"]} - ${space["6"]})`,
   },
-  // Paused, the box's place: as wide as the box, quiet.
-  resume: { width: "100%", maxWidth: size.promptInputWidth },
-  resumeRow: { display: "flex", justifyContent: "center" },
   // Paused, the box's place keeps the box's height: the orb above it stays where it stood.
   slot: { flexShrink: 0 },
   slotHeld: (height: number) => ({ minHeight: height }),
@@ -339,15 +343,16 @@ const Asking = ({
   // question stands under it, to be read.
   const talking = mode === "talk";
   if (paused) {
-    // Paused where it stood: the same orb falls asleep, and one word under it says so.
+    // Paused where it stood: the same orb falls asleep, with the guide's pill on it, "Continue",
+    // to press (Grasp, 2026-11-30): not a word under it that says what is plain.
     return (
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
-        <OrbPress label={t`Resume`} onPress={onResume}>
+        <OrbPress label={t`Continue`} onPress={onResume}>
           <StephenOrb asleep />
+          <span aria-hidden="true" {...stylex.props(styles.orbPill, fadeIn)}>
+            {t`Continue`}
+          </span>
         </OrbPress>
-        <div {...stylex.props(styles.pausedNote, fadeIn)}>
-          <Text color="muted" size="sm">{t`Paused`}</Text>
-        </div>
       </div>
     );
   }
@@ -563,9 +568,8 @@ export const Conversation = ({
   /** They press his orb: it pauses (Ruben: the orb is the pause). */
   onPause?: () => void;
 }) => {
-  const { t } = useLingui();
   const slot = useRef<HTMLDivElement>(null);
-  /** How tall the box stood before the pause, so the Resume button holds its place. */
+  /** How tall the box stood before the pause, so the orb above its place stays where it stood. */
   const [boxHeight, setBoxHeight] = useState(0);
   useEffect(() => {
     const element = slot.current;
@@ -599,18 +603,6 @@ export const Conversation = ({
           ref={slot}
           {...stylex.props(styles.slot, paused && styles.slotHeld(boxHeight))}
         >
-          {paused ? (
-            <div {...stylex.props(styles.composer, styles.resumeRow, fadeIn)}>
-              <Button
-                onClick={onResume}
-                size="lg"
-                style={styles.resume}
-                variant="secondary"
-              >
-                {t`Resume`}
-              </Button>
-            </div>
-          ) : null}
           {paused || answered ? null : (
             <AnswerBox
               guiding={guiding}

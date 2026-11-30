@@ -5355,6 +5355,7 @@ msgstr "Contexte"
 msgid "Context used"
 msgstr "Contexte utilisé"
 
+#: src/interview/conversation.tsx
 #: src/interview/rating.tsx
 #: src/interview/start.tsx
 #: src/onboarding/company-step.tsx
@@ -13656,7 +13657,6 @@ msgstr "Mettre Stephen en pause en dehors de Grasp ?"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
-#: src/interview/conversation.tsx
 #: src/interview/start.tsx
 #: src/projects/project-view.tsx
 #: src/settings/stephen-card.tsx
@@ -15113,7 +15113,6 @@ msgstr "Résultats"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/interview/conversation.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Resume"
 msgstr "Reprendre"
