@@ -268,8 +268,8 @@ export interface TurnRequest {
   /** What the turn's capture for the Brain records besides how it ended. */
   capture: {
     /**
-     * Whether its person asked it there and then: never so for a turn
-     * something woke (`Workspace.askUnattended`).
+     * Always so: every turn is its person's, asked there and then. Kept
+     * for the release before, which reads it (contract: drop `capture`).
      */
     attended: boolean;
   };
@@ -1104,7 +1104,7 @@ const recordOf = (
   return {
     id: request.turnId,
     ...chatRefOf(scope),
-    surface: scope.unattended === true ? "wake" : (scope.via ?? "web"),
+    surface: scope.via ?? "web",
     model: question.model,
     effort: question.effort ?? null,
     sentAt: new Date(sentAt),
@@ -2289,29 +2289,6 @@ export class ChatHarness {
     if (opening?.turnId === turnId) {
       await opening.opened.promise;
     }
-    // A turn nobody asked for there and then (a wake) only reads, so never
-    // answers in a person's own scope: their question waits for a turn of
-    // its own. Decided here, by the turn's record, as its Workspace may
-    // have restarted since the turn began and kept nothing of it. One
-    // whose step waits on them, which may be until midnight, they now
-    // came to: it stops, which declines what it waits on (`executeCode`'s
-    // cancel), and their question is asked in a turn of its own once it
-    // settled.
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    if (request?.turnId === turnId && request.scope.unattended === true) {
-      const taking = this.#taking;
-      if (this.#step?.parked !== true || taking?.turnId !== turnId) {
-        throw agentErrors.create("agent.busy");
-      }
-      await this.#halt();
-      try {
-        await taking.end;
-      } catch {
-        // However it ended: it is settled, and the chat takes a turn.
-      }
-      return false;
-    }
     if (this.#open !== turnId) {
       return false;
     }
@@ -2930,8 +2907,7 @@ export class ChatHarness {
       // in Grasp's app, or their direct message on a chat app (GRA-1920),
       // each of which shows a notice of every memory with its Undo
       // (agent-remember.ts; channels/remembered.ts). What they said there
-      // is the only word of theirs it may keep. Never a chat others share,
-      // nor a turn nobody started (a wake), which has no word of theirs.
+      // is the only word of theirs it may keep. Never a chat others share.
       ...(request.personal
         ? {
             remember: rememberTool(

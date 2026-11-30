@@ -1189,13 +1189,12 @@ describe("a person's own connections in their own chat", setUpTime, () => {
     }).toStrictEqual({ refused: true, did: [] });
   });
 
-  it("read nothing in a turn nobody started, of another person's own, or through a tool nobody classed", async () => {
+  it("read nothing of another person's own, or through a tool nobody classed", async () => {
     const [person, other] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
-    const [own, theirs, unclassed] = await Promise.all([
-      mailConnection([], mailWithSearch, { owner: person.userId }),
+    const [theirs, unclassed] = await Promise.all([
       mailConnection([], mailWithSearch, { owner: other.userId }),
       // `mail.search` not marked as a read: no class says it only reads.
       mailConnection([], ["mail.send", "mail.search"], {
@@ -1218,26 +1217,13 @@ describe("a person's own connections in their own chat", setUpTime, () => {
     };
 
     expect({
-      woken: await got(
-        own.id,
-        async (chat) =>
-          await chat.stub.askUnattended(chat.chat.id, {
-            text: "Find the mail.",
-            model,
-          })
-      ),
       theirs: await got(theirs.id, async (chat) => await chat.ask("Find it.")),
       unclassed: await got(
         unclassed.id,
         async (chat) => await chat.ask("Find it.")
       ),
-      searched: [
-        ...(await own.searched()),
-        ...(await theirs.searched()),
-        ...(await unclassed.searched()),
-      ],
+      searched: [...(await theirs.searched()), ...(await unclassed.searched())],
     }).toStrictEqual({
-      woken: true,
       theirs: true,
       unclassed: true,
       searched: [],
@@ -1390,7 +1376,7 @@ describe(
       });
     });
 
-    it("is used for the members of a team its audience holds alone, in a turn nobody started too, and none with no audience", async () => {
+    it("is used for the members of a team its audience holds alone, and none with no audience", async () => {
       const [member, outsider, admin] = await Promise.all([
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
@@ -1404,17 +1390,8 @@ describe(
         kind: "team",
         teamId: await newTeam(admin, [member]),
       });
-      /**
-       * Whether `personId`'s code found `connectionId` listed, and read it,
-       * the turn asked by `ask`.
-       */
-      const readBy = async (
-        personId: string,
-        connectionId: string,
-        ask: (
-          chat: Awaited<ReturnType<typeof chatOf>>
-        ) => Promise<unknown> = async (chat) => await chat.ask("Find it.")
-      ) => {
+      /** Whether `personId`'s code found `connectionId` listed, and read it. */
+      const readBy = async (personId: string, connectionId: string) => {
         const chat = await chatOf(
           personId,
           codeStep(
@@ -1423,7 +1400,7 @@ describe(
           calling(connectionId, "mail.search", { query: "invoice" }),
           says("Done.")
         );
-        await ask(chat);
+        await chat.ask("Find it.");
         const [listed, read] = await codeResults(chat.stub, chat.chat.id);
         return {
           listed: listed?.text.includes(connectionId) === true,
@@ -1436,20 +1413,10 @@ describe(
         member: await readBy(member.userId, team.id),
         outsider: await readBy(outsider.userId, team.id),
         nobodys: await readBy(member.userId, nobodys.id),
-        woken: await readBy(
-          member.userId,
-          team.id,
-          async (chat) =>
-            await chat.stub.askUnattended(chat.chat.id, {
-              text: "Find it.",
-              model,
-            })
-        ),
       }).toStrictEqual({
         member: { listed: true, read: true },
         outsider: none,
         nobodys: none,
-        woken: { listed: true, read: true },
       });
     });
 
@@ -1892,7 +1859,7 @@ describe("a chat's reads", setUpTime, () => {
     });
   });
 
-  it("hold a visit to an address the model built, in a chat that read nothing only its person may read, naming it, and hand its answer over once they confirm, in a turn nobody asked for too", async () => {
+  it("hold a visit to an address the model built, in a chat that read nothing only its person may read, naming it, and hand its answer over once they confirm", async () => {
     const [person, admin] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
@@ -1902,10 +1869,7 @@ describe("a chat's reads", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       asking(web.id, "WEB_READ_PAGE", { url: address }),
-      says("Read it."),
-      // A turn nobody asked for there and then visits too.
-      asking(web.id, "WEB_READ_PAGE", { url: `${address}-2` }),
-      says("It wasn't read.")
+      says("Read it.")
     );
     let before: unknown;
     const answer = await askHolding(
@@ -1934,30 +1898,12 @@ describe("a chat's reads", setUpTime, () => {
         ]);
       }
     );
-    let waiting: unknown;
-    await askHolding(
-      person,
-      chat,
-      chat.stub.askUnattended(chat.chat.id, { text: "Check the page.", model }),
-      async ({ step, held: [held] }) => {
-        waiting = {
-          visits: held?.visits,
-          unattended: held?.unattended,
-          ends: held?.endsAt !== undefined,
-        };
-        await person.api.chats.decide(chat.chat.id, step.step, [
-          { id: held?.id ?? "", decision: "decline" },
-        ]);
-      }
-    );
-    const [visit, woken] = await texts(chat.stub, chat.chat.id);
+    const [visit] = await texts(chat.stub, chat.chat.id);
 
     expect({
       before,
       answer,
       visit: readResult(visit),
-      woken: returnedBy(woken),
-      waiting,
       ran: await web.ran(),
       marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
     }).toStrictEqual({
@@ -1979,12 +1925,6 @@ describe("a chat's reads", setUpTime, () => {
         held: [
           { id: someId, action: "WEB_READ_PAGE", output: { text: "A page" } },
         ],
-      },
-      woken: { output: null, pending: "held" },
-      waiting: {
-        visits: [`${address}-2`],
-        unattended: true,
-        ends: true,
       },
       ran: [{ tool: "WEB_READ_PAGE", arguments: { url: address } }],
       marked: false,

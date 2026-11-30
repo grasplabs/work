@@ -38,7 +38,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  model,
   says,
   returnedText,
 } from "./agent-chat.ts";
@@ -649,7 +648,7 @@ describe("writing and sharing skills", setUpTime, () => {
     });
   });
 
-  it("steers only the turns its person asks in their own chat, in Grasp or a chat app's direct message: never a woken turn, a thread others share, or anyone else's chat", async () => {
+  it("steers only the turns its person asks in their own chat, in Grasp or a chat app's direct message: never a thread others share, or anyone else's chat", async () => {
     const [author, other] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
@@ -663,18 +662,8 @@ describe("writing and sharing skills", setUpTime, () => {
         stringsIn(body).some((text) => text.includes(listed))
       );
 
-    const own = await chatOf(
-      author.userId,
-      selectsForATender,
-      says("Done."),
-      selectsForATender,
-      says("Done.")
-    );
+    const own = await chatOf(author.userId, selectsForATender, says("Done."));
     await own.ask("Quote a tender.");
-    await own.stub.askUnattended(own.chat.id, {
-      text: "Quote a tender.",
-      model,
-    });
     const ownTurns = {
       selected: await returnedIn(own.stub, own.chat.id),
       listed: listedIn(own.provider.requests),
@@ -742,8 +731,8 @@ describe("writing and sharing skills", setUpTime, () => {
       sharedThread,
     }).toStrictEqual({
       ownTurns: {
-        selected: [returnedText(`person:${name}`), returnedText("none")],
-        listed: [true, true, false, false],
+        selected: [returnedText(`person:${name}`)],
+        listed: [true, true],
       },
       teamsDirect: {
         selected: [returnedText(`person:${name}`)],

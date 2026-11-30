@@ -366,69 +366,46 @@ describe("the agent remembering in a person's Teams direct message", () => {
     }
   );
 
-  it(
-    "keeps nothing in a group chat, or in a turn something woke in the direct message, and checks nothing",
-    slow,
-    async () => {
-      const depot = `d${unique()}`;
-      const { said, saves } = depotSaid(depot, marker());
-      const ann = await member(
-        idp,
-        says("Hi."),
-        saves,
-        says("Shared."),
-        saves,
-        says("Woken.")
-      );
-      const ben = await memberAnsweredBy(idp, ann.provider);
-      const group = newGroup();
-      await onGroupRoster(group, [
-        { person: ann.teams },
-        { person: ben.teams },
-      ]);
-      const stub = workspace(env, personalWorkspaceId(ann.userId));
-      await post(messageFrom(ann.teams, { text: "Hi." }));
-      const [direct] = await chatIdsOf(stub, ann.userId, "teams");
-      if (direct === undefined) {
-        throw new TypeError("Expected her direct message's chat");
-      }
+  it("keeps nothing in a group chat, and checks nothing", slow, async () => {
+    const depot = `d${unique()}`;
+    const { said, saves } = depotSaid(depot, marker());
+    const ann = await member(idp, says("Hi."), saves, says("Shared."));
+    const ben = await memberAnsweredBy(idp, ann.provider);
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: ben.teams }]);
+    const stub = workspace(env, personalWorkspaceId(ann.userId));
+    await post(messageFrom(ann.teams, { text: "Hi." }));
+    await post(mentionIn(ann.teams, group, said));
+    const chats = await chatIdsOf(stub, ann.userId, "teams");
+    const outcomes = await Promise.all(
+      chats.map(async ({ id }) => {
+        const results = await toolResults(stub, id);
+        return results.flatMap(({ tool, isError }) =>
+          tool === "remember" ? [{ tool, isError }] : []
+        );
+      })
+    );
 
-      await post(mentionIn(ann.teams, group, said));
-      await stub.askUnattended(direct.id, { text: said, model });
-      const chats = await chatIdsOf(stub, ann.userId, "teams");
-      const outcomes = await Promise.all(
-        chats.map(async ({ id }) => {
-          const results = await toolResults(stub, id);
-          return results.flatMap(({ tool, isError }) =>
-            tool === "remember" ? [{ tool, isError }] : []
-          );
-        })
-      );
+    const [inGroup, inDirect] = [
+      await reached(group),
+      await reached(ann.teams.conversation),
+    ];
 
-      const [inGroup, inDirect] = [
-        await reached(group),
-        await reached(ann.teams.conversation),
-      ];
-
-      expect({
-        outcomes: outcomes.flat(),
-        kept: await keptFor(ann.userId, `Depot ${depot}`),
-        checks: checksSent(ann.provider),
-        notices: [...inGroup.sent, ...inDirect.sent].filter(({ activity }) =>
-          JSON.stringify(activity).includes(undoAction)
-        ),
-      }).toStrictEqual({
-        outcomes: [
-          { tool: "remember", isError: true },
-          { tool: "remember", isError: true },
-        ],
-        kept: [],
-        // Never offered, so never checked either.
-        checks: 0,
-        notices: [],
-      });
-    }
-  );
+    expect({
+      outcomes: outcomes.flat(),
+      kept: await keptFor(ann.userId, `Depot ${depot}`),
+      checks: checksSent(ann.provider),
+      notices: [...inGroup.sent, ...inDirect.sent].filter(({ activity }) =>
+        JSON.stringify(activity).includes(undoAction)
+      ),
+    }).toStrictEqual({
+      outcomes: [{ tool: "remember", isError: true }],
+      kept: [],
+      // Never offered, so never checked either.
+      checks: 0,
+      notices: [],
+    });
+  });
 
   it(
     "retires a memory whose notice Teams refused, as nobody sees it to undo",

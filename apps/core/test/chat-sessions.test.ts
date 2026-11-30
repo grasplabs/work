@@ -300,7 +300,6 @@ describe("a chat's ChatSession", () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { id, chat, provider } = await chatOf(userId, says("Once."));
     const asked = {
-      unattended: false,
       turnId: crypto.randomUUID(),
     } as const;
     // Its asker's way broke as the turn was prepared, and it asks again.

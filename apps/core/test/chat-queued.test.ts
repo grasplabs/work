@@ -17,7 +17,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
+import { signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A question sent while the chat's agent works on another is queued into
@@ -602,54 +602,6 @@ describe("a question sent while the agent answers", slow, () => {
     } finally {
       cut.release();
     }
-  });
-
-  it("is refused while a turn nobody asked for runs, which only reads", async () => {
-    const { userId } = await signedInWithRole(idp, "user");
-    const { id, chat } = await chatOf(userId);
-    const provider = await fakeProviderFor([model], { hang: true });
-    const session = () =>
-      chatSession(env, {
-        workspaceId: id,
-        chatId: chatIdSchema.parse(chat.id),
-      });
-    const woken = session()
-      .run({
-        turnId: "turn-wake",
-        sentAt: Date.now(),
-        scope: {
-          workspaceId: id,
-          agentId: chat.agentId,
-          chatId: chat.id,
-          personId: userId,
-          via: chat.via,
-          unattended: true,
-        },
-        question: { text: "Anything due?", model, files: [] },
-        shared: false,
-        personal: true,
-        context: { skills: [] },
-        capture: { attended: false },
-      })
-      .catch(() => "stopped");
-    await vi.waitFor(
-      () => {
-        expect(provider.requests).toHaveLength(1);
-      },
-      { timeout: 10_000 }
-    );
-
-    await expect(
-      outcome(
-        session().queueQuestion("turn-wake", {
-          id: "question-wake",
-          text: "And mine?",
-          files: [],
-        })
-      )
-    ).resolves.toBe("agent.busy");
-    await session().abort("turn-wake");
-    await woken;
   });
 
   it("is queued into the turn the person's object left running as it restarted", async () => {

@@ -48,8 +48,6 @@ export const agentErrors = defineErrorFamily({
   "agent.wake_unknown": "The agent has no such wake-up.",
   "agent.settings_elsewhere":
     "Who reaches the company's first agent, and what it may do, is set on its own page, under Access.",
-  "agent.unattended":
-    "Nobody asked for this just now, so the agent can only read. What it wants to change waits for its person.",
   "agent.busy":
     "The agent is still working in this chat. Wait for it, or stop it.",
   "agent.conversation_answering":

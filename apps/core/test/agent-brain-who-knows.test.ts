@@ -24,7 +24,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  model,
   says,
   returnedOf,
 } from "./agent-chat.ts";
@@ -281,23 +280,6 @@ const askedInDirectMessage = async (
     { kind: "direct" }
   );
   const [answer] = await answersIn(stub, chatId);
-  return answer;
-};
-
-/** What a turn nobody started asks in `person`'s own chat: its code's answer. */
-const askedInWokenTurn = async (
-  admin: Person,
-  person: Person,
-  question: string
-): Promise<WhoKnowsAnswer | undefined> => {
-  const chat = await ownChatOf(
-    admin,
-    person,
-    askingCode(question),
-    says("Asked.")
-  );
-  await chat.stub.askUnattended(chat.chat.id, { text: word(), model });
-  const [answer] = await answersIn(chat.stub, chat.chat.id);
   return answer;
 };
 
@@ -730,7 +712,7 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
     ).toStrictEqual([first.userId, last.userId]);
   });
 
-  it("reads at its recall's reach: in a chat app's direct message its person's teams' documents too, in a turn nobody started the company's alone", async () => {
+  it("reads at its recall's reach: in a chat app's direct message its person's teams' documents too", async () => {
     const admin = await signedInApi(idp, "admin");
     const [asker, mate, colleague] = await Promise.all([
       signedInApi(idp, "user"),
@@ -752,13 +734,8 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
         mate,
         colleague,
       }),
-      woken: of(await askedInWokenTurn(admin, asker, topic), {
-        mate,
-        colleague,
-      }),
     }).toStrictEqual({
       direct: { mate: ofTeam, colleague: forEveryone },
-      woken: { mate: null, colleague: forEveryone },
     });
   });
 

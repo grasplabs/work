@@ -307,7 +307,6 @@ export interface ConversationSurface {
     text: string,
     listed: TurnListed,
     scope: Omit<AgentScope, "runId">,
-    unattended: boolean,
     via: ChatChannel
   ) => void;
   /**
@@ -2220,9 +2219,8 @@ export class AgentConversation {
   }
 
   /**
-   * One turn of `chat`'s agent (`ask`), `unattended` when nobody asked for
-   * it there and then: every entry point says which, as what the turn may
-   * read depends on it (`answersAlone`). `started` is called once the turn
+   * One turn of `chat`'s agent (`ask`), asked by its person there and
+   * then. `started` is called once the turn
    * is under way: the model admitted, and nothing kept yet. `calls` gets
    * each call its code makes, as it ends; `remembered` each memory its
    * agent saved, as it is kept.
@@ -2231,7 +2229,6 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    unattended: boolean,
     {
       turnId = crypto.randomUUID(),
       started,
@@ -2267,7 +2264,7 @@ export class AgentConversation {
       throw agentErrors.create("agent.busy");
     }
     // Taken before the first await, so a second question waits its turn.
-    const live = liveTurnOf(turnId, unattended, askerOf(asker));
+    const live = liveTurnOf(turnId, askerOf(asker));
     this.live = live;
     this.lastTurn = turnId;
     try {
@@ -2290,12 +2287,9 @@ export class AgentConversation {
         personId,
         parsed.data.files ?? []
       );
-      // A turn nobody was there for says so in its scope, which every API
-      // of its code reads: it only reads (agent-scope.ts, `unattended`).
-      // Its person's own skills steer only a turn they asked for in their
-      // own chat (`AgentScope.ownChat`): never a thread others share, nor
-      // a turn nobody was there for.
-      const scope = turnScopeOf(chat, unattended);
+      // Its person's own skills steer only a turn in their own chat
+      // (`AgentScope.ownChat`): never a thread others share.
+      const scope = turnScopeOf(chat);
       // The platform's assistant, acting for the chat's person, in this
       // chat: the audit log's actor, and the rules' context.
       const authority = chatAuthority(scope);
@@ -2309,7 +2303,7 @@ export class AgentConversation {
       }
       // Whether the turn's answer reaches its person alone: the one gate
       // for their own content, whatever reads it (`answersAlone`).
-      const personal = answersAlone(chat, unattended);
+      const personal = answersAlone(chat);
       // What the model reads besides the question, and the model admitted,
       // at once: neither reads the other. A refusal of the context's is
       // said first, as before.
@@ -2343,13 +2337,7 @@ export class AgentConversation {
       this.#surface.turnClaimed();
       await this.#surface.tellList();
       started?.();
-      this.#surface.turnStarted(
-        parsed.data.text,
-        listed,
-        scope,
-        unattended,
-        via
-      );
+      this.#surface.turnStarted(parsed.data.text, listed, scope, via);
       const end = await this.run({
         turnId: live.id,
         sentAt,
@@ -2364,7 +2352,9 @@ export class AgentConversation {
         audience,
         personal,
         context,
-        capture: { attended: !unattended },
+        // RELEASE WINDOW (contract: drop `capture`): the release before
+        // reads it from the turn's record (`TurnDoc`) and its capture.
+        capture: { attended: true },
       });
       if (end.outcome === "waiting") {
         if (replyTo !== undefined) {
