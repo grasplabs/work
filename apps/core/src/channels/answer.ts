@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -10,12 +11,18 @@ import { channelThreadOf } from "../channel-threads.ts";
 import { keepAudience } from "../chat-audiences.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
 import { channelConversation } from "../durable-objects.ts";
+import { retireUnseen } from "../unseen-memories.ts";
 import { draftCard, heldWritesCards } from "./cards.tsx";
-import { ownMicrosoftNeed, takeKeptAsk } from "./connect-own.ts";
+import {
+  offerConnectOwn,
+  ownMicrosoftNeed,
+  takeKeptAsk,
+} from "./connect-own.ts";
 import type { Conversation } from "./connect-own.ts";
 import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { inTeams } from "./inert.ts";
+import { postRemembered } from "./remembered.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
@@ -381,37 +388,81 @@ export class CardWriter {
   }
 }
 
+/** `post`, best effort: what it couldn't is logged as `what`. */
+export const quietly = async (
+  what: string,
+  post: () => Promise<unknown>
+): Promise<void> => {
+  try {
+    await post();
+  } catch (error) {
+    log.warn("channel.post_failed", { what, ...errorFields(error) });
+  }
+};
+
 /**
- * Counts how a turn in `platform` ended (answered in `ms`, or `line` for
- * why not) and settles each of its `requests` (stephen-requests.ts) with
- * what its code did (`calls`): heard, and, when it answered `answer` to
- * `message`, sorted first. Never throws.
+ * What follows a turn's answer, or its line, and its card, each once and
+ * best effort, as before the conversation had its own object: the notices
+ * of the memories it saved, each with Undo (one refused is retired, and
+ * all of them where nobody can read the thread, `reached` false); when it
+ * answered, its offers and, in a direct message, the offer to connect
+ * their own Microsoft 365. Then how it ended is counted, and each of its
+ * `requests` (stephen-requests.ts) settled with what its code did
+ * (`calls`): heard, and, when it answered `answer`, sorted first.
  */
-export const settleTurn = async (
+export const afterTurn = async (
   env: Env,
-  {
-    platform,
-    userId,
-    requests,
-    line,
-    ms,
-    calls,
-    message,
-    answer,
-  }: {
-    platform: string;
+  poster: Awaited<ReturnType<typeof channelPoster>>,
+  turn: {
+    platform: ChatChannel;
     userId: string;
+    direct: boolean;
+    chat: ChatRef;
+    locale: ChannelLocale;
+    question: string;
     requests: readonly string[];
+    saved: readonly ChatSavedMemory[];
     line: RefusedLine | undefined;
+    reached: boolean;
     ms: number;
     calls: readonly ToolCall[];
-    message: string;
     answer: string;
   }
 ): Promise<void> => {
+  const { platform, userId, locale, requests, line, calls, answer } = turn;
+  await (turn.reached
+    ? postRemembered(
+        env,
+        { platform, userId, locale, remembered: turn.saved },
+        async (notice) => {
+          await poster.post(notice);
+        }
+      )
+    : retireUnseen(
+        env,
+        userId,
+        "card_refused",
+        turn.saved.map(({ memory }) => memory)
+      ));
   const signal = line === undefined ? null : signalOfLine[line];
   if (line === undefined) {
-    await countAnswered(env, platform, ms);
+    const { postOffers } = await import("./workflow-offers.ts");
+    const requestId = requests[0] ?? null;
+    await quietly("offers", async () => {
+      await postOffers(
+        env,
+        poster.conversation,
+        { chat: turn.chat, requestId, platform },
+        locale
+      );
+    });
+    if (turn.direct) {
+      const ask = { userId, platform, question: turn.question, locale };
+      await quietly("connect_own", async () => {
+        await offerConnectOwn(env, poster.conversation, ask);
+      });
+    }
+    await countAnswered(env, platform, turn.ms);
   } else if (signal !== null) {
     await countSignal(env, platform, signal);
   }
@@ -426,7 +477,7 @@ export const settleTurn = async (
           await sortRequest(env, {
             userId,
             platform,
-            message,
+            message: turn.question,
             answer,
             judge: answerDecides(ended, heardFrom(calls)),
           });

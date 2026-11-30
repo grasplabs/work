@@ -15,13 +15,12 @@ import {
   lineFor,
   postHeld,
   refusalOf,
-  settleTurn,
+  afterTurn,
+  quietly,
   typingIn,
 } from "./channels/answer.ts";
 import type { RefusedLine } from "./channels/answer.ts";
 import { answerCards, lineCard } from "./channels/cards.tsx";
-import { offerConnectOwn } from "./channels/connect-own.ts";
-import { postRemembered } from "./channels/remembered.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { turnCheckOf } from "./channels/stephen-rules.ts";
 import { channelLocales, say } from "./channels/words.ts";
@@ -72,7 +71,13 @@ export const channelMessageSchema = z.strictObject({
   /** Whether it is one of Stephen's requests (no: a question asked again). */
   request: z.boolean(),
 });
-export type ChannelMessage = z.infer<typeof channelMessageSchema>;
+type ChannelMessage = z.infer<typeof channelMessageSchema> & {
+  /** Its request, taken as it came (stephen-requests.ts). */
+  requestId: string | null;
+};
+const inboxSchema = z.array(
+  channelMessageSchema.extend({ requestId: z.string().nullable() })
+);
 
 /** The turn under way or being posted, as its first message began it. */
 const turnSchema = z.strictObject({
@@ -112,18 +117,6 @@ const forgetSchema = z.strictObject({
 
 type Row = NonNullable<Awaited<ReturnType<typeof channelThreadAt>>>;
 type Poster = Awaited<ReturnType<typeof channelPoster>>;
-
-/** `post`, best effort: what it couldn't is logged as `what`. */
-const quietly = async (
-  what: string,
-  post: () => Promise<unknown>
-): Promise<void> => {
-  try {
-    await post();
-  } catch (error) {
-    log.warn("channel.post_failed", { what, ...errorFields(error) });
-  }
-};
 
 export class ChannelConversation extends ConversationObject {
   #row: Row | undefined;
@@ -200,7 +193,7 @@ export class ChannelConversation extends ConversationObject {
       if (turn?.end !== undefined || turn?.park !== undefined) {
         return turn.retry?.at ?? 0;
       }
-      return this.#inbox().length > 0 ? 0 : undefined;
+      return turn === undefined && this.#inbox().length > 0 ? 0 : undefined;
     },
     chores: async () => {
       await this.#advance();
@@ -241,8 +234,19 @@ export class ChannelConversation extends ConversationObject {
     if ((await this.#conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
+    const { platform, userId } = await this.#place();
+    const requestId = message.request
+      ? await takeRequest(this.env, {
+          platform,
+          messageId: message.messageId,
+          userId,
+        })
+      : null;
     this.#conversation.stillHere();
-    this.ctx.storage.kv.put(inboxKey, [...this.#inbox(), message]);
+    this.ctx.storage.kv.put(inboxKey, [
+      ...this.#inbox(),
+      { ...message, requestId },
+    ]);
     await this.#conversation.armChores();
     this.ctx.waitUntil(this.#advance());
   }
@@ -365,7 +369,8 @@ export class ChannelConversation extends ConversationObject {
    * as a turn does; behind a turn, in that turn's answer. Never throws.
    */
   async #take(message: ChannelMessage): Promise<boolean> {
-    const begin = (requests: string[], end?: ChannelTurn["end"]) => {
+    const requests = message.requestId === null ? [] : [message.requestId];
+    const begin = (end?: ChannelTurn["end"]) => {
       const turn: ChannelTurn = {
         id: message.messageId,
         text: message.text,
@@ -381,17 +386,7 @@ export class ChannelConversation extends ConversationObject {
       });
       return turn;
     };
-    // Taken once the message is: a repeat makes no second.
-    const requests = async (where: Row) => {
-      const id = message.request
-        ? await takeRequest(this.env, {
-            platform: where.platform,
-            messageId: message.messageId,
-            userId: where.userId,
-          })
-        : null;
-      return id === null ? [] : [id];
-    };
+    let started: ChannelTurn | undefined;
     let waits = false;
     try {
       const where = await this.#place();
@@ -409,23 +404,24 @@ export class ChannelConversation extends ConversationObject {
         question,
         () => {
           waits = this.#turn() !== undefined;
-          if (!waits) {
-            this.ctx.waitUntil(this.#run(begin([]), chat, question));
+          started = waits ? undefined : begin();
+          if (started !== undefined) {
+            this.ctx.waitUntil(this.#run(started, chat, question));
           }
         }
       );
-      if (!waits) {
-        this.#joined(message.messageId, await requests(where));
-      }
     } catch (error) {
       const line = lineFor(error);
       log.warn("channel.turn_refused", { line, ...errorFields(error) });
-      const taken = this.#row === undefined ? [] : await requests(this.#row);
       if (this.#turn() === undefined) {
-        begin(taken, { through: this.#conversation.transcript.lastId, line });
-      } else {
-        this.#joined(message.messageId, taken);
+        started = begin({
+          through: this.#conversation.transcript.lastId,
+          line,
+        });
       }
+    }
+    if (started === undefined && !waits) {
+      this.#joined(message.messageId, requests);
     }
     return !waits;
   }
@@ -669,73 +665,31 @@ export class ChannelConversation extends ConversationObject {
     }
   }
 
-  /**
-   * After `turn`'s answer, or line, and its card: the notices of the
-   * memories it saved, each with Undo (one refused is retired: all of
-   * them, where nobody can read the conversation, `reached` false), its
-   * offers and the offer to connect their own Microsoft 365; then its
-   * requests settled, and the turn is done.
-   */
+  /** After `turn`'s answer, or line, and its card: the rest (`afterTurn`), and the turn is done. */
   async #finish(
     turn: ChannelTurn,
     where: Row,
     poster: Poster,
     reached: boolean
   ): Promise<void> {
+    const { transcript } = this.#conversation;
     const through = turn.end?.through ?? turn.from;
-    const saved = this.#conversation.transcript.savedAfter(turn.from, through);
     const line = reached ? turn.end?.line : "failed";
-    const { platform, userId, direct } = where;
-    await (reached
-      ? postRemembered(
-          this.env,
-          { platform, userId, locale: turn.locale, remembered: saved },
-          async (notice) => {
-            await poster.post(notice);
-          }
-        )
-      : retireUnseen(
-          this.env,
-          userId,
-          "card_refused",
-          saved.map(({ memory }) => memory)
-        ));
-    const requestId = turn.requests[0] ?? null;
-    if (line === undefined) {
-      const { postOffers } = await import("./channels/workflow-offers.ts");
-      const chat = this.#conversation.ref();
-      await quietly("offers", async () => {
-        await postOffers(
-          this.env,
-          poster.conversation,
-          { chat, requestId, platform },
-          turn.locale
-        );
-      });
-      if (direct) {
-        const ask = {
-          userId,
-          platform,
-          question: turn.text,
-          locale: turn.locale,
-        };
-        await quietly("connect_own", async () => {
-          await offerConnectOwn(this.env, poster.conversation, ask);
-        });
-      }
-    }
-    await settleTurn(this.env, {
-      platform,
-      userId,
+    await afterTurn(this.env, poster, {
+      platform: where.platform,
+      userId: where.userId,
+      direct: where.direct,
+      chat: this.#conversation.ref(),
+      locale: turn.locale,
+      question: turn.text,
       requests: turn.requests,
+      saved: transcript.savedAfter(turn.from, through),
       line,
+      reached,
       ms: Date.now() - turn.since,
       calls: this.#conversation.runs.gathered(turn.id).calls,
-      message: turn.text,
       answer:
-        line === undefined
-          ? this.#conversation.transcript.saidSince(turn.from, through)
-          : "",
+        line === undefined ? transcript.saidSince(turn.from, through) : "",
     });
     this.ctx.storage.kv.delete(turnKey);
   }
@@ -856,7 +810,7 @@ export class ChannelConversation extends ConversationObject {
 
   #inbox(): ChannelMessage[] {
     const kept = this.ctx.storage.kv.get(inboxKey);
-    return z.array(channelMessageSchema).safeParse(kept).data ?? [];
+    return inboxSchema.safeParse(kept).data ?? [];
   }
 
   /** Takes message `id` out of the inbox. */
