@@ -1,4 +1,4 @@
-import { tool, ToolError, v } from "@grasp-os/sdk/connector";
+import { checkReadable, tool, ToolError, v } from "@grasp-os/sdk/connector";
 
 import { inUtc, viewSelect, ViewEvent, wasIn } from "./calendar.ts";
 import { graphId, graphPage } from "./graph.ts";
@@ -36,12 +36,6 @@ const odataString = (value: string): string =>
 
 /** The most transcripts of one occurrence read: transcription stopped and started again adds one each time. */
 const maxTranscripts = 10;
-
-/**
- * The most bytes of transcript one call reads, all of them together: the
- * platform's limit on what a tool reads (runtime's `maxReadBytes`).
- */
-const maxReadBytes = 4 * 1024 * 1024;
 
 /** How early before an occurrence's start its transcript may begin: people join early. */
 const earlyMs = 30 * 60 * 1000;
@@ -152,12 +146,7 @@ export const meetingTools = {
         });
         const text = typeof content === "string" ? content : "";
         total += new TextEncoder().encode(text).byteLength;
-        if (total > maxReadBytes) {
-          throw new ToolError(
-            `This is over ${maxReadBytes / 1024 / 1024} MiB, more than a tool reads`,
-            { code: "too_large" }
-          );
-        }
+        checkReadable(total);
         read.push({ ...transcript, content: text });
       }
       return { id: meeting.id, transcripts: read };

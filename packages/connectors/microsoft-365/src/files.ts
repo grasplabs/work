@@ -1,7 +1,15 @@
-import { contentAs, page, tool, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  checkReadable,
+  contentAs,
+  page,
+  tool,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
 import {
+  downloadHosts,
   drive,
   graphId,
   graphPage,
@@ -19,25 +27,9 @@ import { textOf } from "./word.ts";
 // Graph answers with the person's own rights: a file they can't open is
 // refused, its versions too.
 
-/**
- * Where a download may be redirected to: Graph answers a file's `/content`
- * with a redirect to a pre-authenticated URL on the tenant's SharePoint
- * (`<tenant>.sharepoint.com`, `<tenant>-my.sharepoint.com` for OneDrive),
- * which connect's egress follows without the token.
- */
-export const downloadHosts = ["*.sharepoint.com"];
-
-/** Largest file a tool reads, in bytes, as the SDK's `contentAs` takes it. */
-export const maxReadBytes = 4 * 1024 * 1024;
-
-/** Refuses content past the read limit, before it is asked for. */
+/** Refuses content past the read limit, by its size, before it is asked for. */
 export const checkSize = (size: number | null | undefined): void => {
-  if ((size ?? 0) > maxReadBytes) {
-    throw new ToolError(
-      `This is over ${maxReadBytes / 1024 / 1024} MiB, more than a tool reads`,
-      { code: "too_large" }
-    );
-  }
+  checkReadable(size ?? 0);
 };
 
 const rootChildrenRoute = "/drives/{drive}/root/children";

@@ -27,10 +27,11 @@ import {
 
 // Mail, in one mailbox per call: a person's own or a shared one (such as
 // invoices@), always as `/users/{mailbox}`, so a call's permission binds
-// every request to its mailbox. Reading and drafting stay in the mailbox,
-// but the mailbox may be a shared one or a colleague's the connection may
-// open (`Mail.ReadWrite.Shared`), so they reach `company`; sending reaches
-// whoever the message goes to (`others`). Moving, flagging and
+// every request to its mailbox. Reading stays in the mailbox, but the
+// mailbox may be a shared one or a colleague's the connection may open
+// (`Mail.ReadWrite.Shared`), so it reaches `company`; sending reaches
+// whoever the message goes to (`others`), and so, as the tool rules read
+// it, does drafting (users.messages.create says why). Moving, flagging and
 // categorising sort a mailbox's mail, which reaches nobody (`own`,
 // mail-sorting.ts). Each is a mail tool whose resource is its mailbox,
 // which the platform's mail rules hold: a chat's agent reaches only its

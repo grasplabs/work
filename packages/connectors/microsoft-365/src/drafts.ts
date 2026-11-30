@@ -1,7 +1,8 @@
 import { tool, ToolError, v } from "@grasp-os/sdk/connector";
 import type { Api, ToolArgs } from "@grasp-os/sdk/connector";
 
-import { checkSize, downloadHosts } from "./files.ts";
+import { checkSize } from "./files.ts";
+import { downloadHosts } from "./graph.ts";
 import { effectKeyOf, wordDocument } from "./word.ts";
 
 // Drafts in a person's own OneDrive: a letter or a summary Stephen wrote,
