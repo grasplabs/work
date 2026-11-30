@@ -528,12 +528,6 @@ export const pendingActions = sqliteTable(
     /** Null for a read that needs no grant (core's ungranted-reads.ts). */
     permissionId: text("permission_id"),
     context: text().notNull(),
-    /**
-     * RELEASE WINDOW (contract #2970: drop column
-     * pending_actions.restricted). Restricted mode is retired (GRA-1940):
-     * nothing reads it, and every row is written false.
-     */
-    restricted: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),
     /**
      * The App's approved resource binding the call came through, as JSON

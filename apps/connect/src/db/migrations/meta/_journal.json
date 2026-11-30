@@ -330,6 +330,13 @@
       "when": 1796047275839,
       "tag": "0046_decline_run_holds",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796047516534,
+      "tag": "0047_drop_restricted_column",
+      "breakpoints": true
     }
   ]
 }

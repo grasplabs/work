@@ -5589,12 +5589,6 @@ export const workflowStartReceipts = sqliteTable(
     /** When retention removed its input and parameter values. */
     detailsRemovedAt: timestamp("details_removed_at"),
     /**
-     * RELEASE WINDOW (contract #2970: drop column
-     * workflow_start_receipts.restricted). Restricted mode is retired
-     * (GRA-1940): nothing reads it, and every receipt is written false.
-     */
-    restricted: integer({ mode: "boolean" }).notNull().default(false),
-    /**
      * What the workflow kept between its runs as the start was admitted,
      * read once and frozen: the hash of its snapshot
      * (`workflowStateSnapshots`), which every activation of its run reads
@@ -5699,12 +5693,6 @@ export const workflowResourceRuns = sqliteTable(
      * hasn't ended.
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
-    /**
-     * RELEASE WINDOW (contract #2970: drop column
-     * workflow_resource_runs.restricted). Restricted mode is retired
-     * (GRA-1940): nothing reads it, and every run is written false.
-     */
-    restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
      * Never written or read. Kept, with its index, until GRA-1589 drops
      * it (expand, then contract).
