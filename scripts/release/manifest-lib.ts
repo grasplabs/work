@@ -68,6 +68,8 @@ const wranglerConfigSchema = z.strictObject({
   rules: z.array(z.unknown()).optional(),
   minify: z.boolean().optional(),
   keep_names: z.boolean().optional(),
+  // Replaced in the code as it is bundled (core's `import.meta.env.DEV`).
+  define: z.record(z.string(), z.string()).optional(),
   // Its source maps go up with its modules, as Wrangler uploads them by
   // default.
   upload_source_maps: z.boolean().default(true),
