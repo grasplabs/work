@@ -41,8 +41,6 @@ import {
 import { FieldGroup } from "@grasp-os/ui/components/field";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
-  Icon,
-  MessageSquareIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -51,7 +49,7 @@ import {
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
@@ -68,7 +66,7 @@ import {
 import { classNames, StephenSettings } from "../settings/stephen-settings.tsx";
 import type { AskableWorkflow } from "../settings/stephen-settings.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { AgentAppsPanel, workOutQuietly } from "./agent-apps-card.tsx";
+import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
 import { AgentFailure } from "./agent-facts.tsx";
@@ -78,6 +76,7 @@ import { AgentLook } from "./agent-look.tsx";
 import { AgentOverview } from "./agent-overview.tsx";
 import { ShareAgent } from "./agent-share.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
+import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -88,8 +87,8 @@ import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 // column in the page's middle, a card of rows per topic, the controls on
 // one edge. Its Page
 // header holds the agent (picture, name, what it is for, whether it is
-// on) and the things done most: pausing it, Chat, and Edit, which
-// changes its name, job, picture and model in a dialog. Its parts
+// on) and the things done most: pausing it and Edit, which changes its
+// name, job, picture and model in a dialog. Its parts
 // are rows of the sidebar, which the agent takes over as Settings does
 // (agent-section.tsx), the part in the address (`?tab=`) so a link can
 // lead to an agent's access or its schedule:
@@ -101,7 +100,10 @@ import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 //   instruction file is edited: settings/instruction-file.tsx), the apps
 //   it may use (agent-apps-card.tsx) and the documents it answers from.
 // - Access: whom it answers and what it may do, each kind of work a row.
-//   The first agent's is the company's own, Settings › Stephen's whole.
+//   The first agent's is the company's own, Settings › Stephen's whole:
+//   Grasp's own settings, not the agent's (who reaches Grasp in a chat
+//   app, what any chat may do, the workflows people start by asking),
+//   kept here until they have a page of their own.
 // - Schedule: when it works on its own (agent-wakes.tsx).
 //
 // A person's own agent has no audience, class or schedule to set, so no
@@ -125,6 +127,14 @@ type Change = (
   report?: (why: string) => void
 ) => Promise<boolean>;
 
+/** What the first agent's access is read from, as Settings › Stephen read it. */
+export interface FirstAgentAccess {
+  reach: StephenReach;
+  classes: ToolClassSetting[];
+  week: StephenWeek | null;
+  workflows: AskableWorkflow[] | null;
+}
+
 const styles = stylex.create({
   actions: {
     display: "flex",
@@ -137,14 +147,6 @@ const styles = stylex.create({
   // The `hidden` attribute alone loses to the stack's own display.
   hidden: { display: "none" },
 });
-
-/** What the first agent's access is read from, as Settings › Stephen read it. */
-export interface FirstAgentAccess {
-  reach: StephenReach;
-  classes: ToolClassSetting[];
-  week: StephenWeek | null;
-  workflows: AskableWorkflow[] | null;
-}
 
 /** Whom an agent but the first answers and what it may do, a row each. */
 const Access = ({
@@ -255,17 +257,14 @@ const Access = ({
 
 /**
  * What the agent is told: its instruction file, edited as every
- * instruction file is (core's instruction-files.ts). Saving works out the
- * apps it calls for, but for the first agent, which has none of its own.
+ * instruction file is (core's instruction-files.ts).
  */
 const AgentInstructions = ({
   agentId,
-  first,
   saved,
   unsaved,
 }: {
   agentId: string;
-  first: boolean;
   /** Its file as it is now, null while never written; undefined where core didn't say. */
   saved: InstructionFileText | null | undefined;
   /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
@@ -281,15 +280,11 @@ const AgentInstructions = ({
       </Empty>
     );
   }
-  const workOut = async (session: Session): Promise<void> => {
-    await workOutQuietly(session, agentId);
-  };
   return (
     <InstructionFileEditor
       description={t`What it should know and how it should work. Grasp's own rules always hold over these.`}
       file={{ scope: "agent", agentId }}
       label={t`Instructions`}
-      onSaved={first ? undefined : workOut}
       saved={saved}
       unsaved={unsaved}
     />
@@ -444,15 +439,14 @@ const DeleteAgent = ({
 
 /**
  * The page's head: the agent's name, what it is for under it, whose it is
- * and that it is off beside it; Chat, the one button people come for, and
- * everything else (Edit, turning it off or on, Delete) in "…" (Ruben, 21
- * November: the switch, Edit and Chat side by side were cluttered).
+ * and that it is off beside it; Edit, turning it off or on, and Delete in
+ * "…" (Ruben, 21 November: the switch, Edit and Chat side by side were
+ * cluttered).
  */
 const AgentHead = ({
   agent,
   first,
   can,
-  usable,
   change,
   onEdit,
   onDelete,
@@ -460,7 +454,6 @@ const AgentHead = ({
   agent: Agent;
   first: boolean;
   can: boolean;
-  usable: boolean;
   change: Change;
   onEdit: () => void;
   onDelete: () => void;
@@ -472,8 +465,8 @@ const AgentHead = ({
   return (
     <PageHeader
       actions={
-        // One button, the one people come for; the rest in "…"
-        // (Ruben, 21 November: the switch, Edit and Chat were cluttered).
+        // In "…" (Ruben, 21 November: the switch, Edit and Chat were
+        // cluttered).
         <div {...stylex.props(styles.actions)}>
           <DropdownMenuMore
             aria-label={t`More for ${name}`}
@@ -511,14 +504,6 @@ const AgentHead = ({
                   ]),
             ]}
           />
-          {usable && on ? (
-            <Button asChild size="sm">
-              <Link search={{ agent: agent.id }} to="/">
-                <Icon icon={MessageSquareIcon} />
-                {t`Chat`}
-              </Link>
-            </Button>
-          ) : null}
         </div>
       }
       // Beside its name: whether it works, always (Ruben, 21 November:
@@ -556,7 +541,6 @@ export const AgentPage = ({
   apps,
   people,
   editable,
-  usable,
   userId,
   firstAccess,
   models,
@@ -586,8 +570,6 @@ export const AgentPage = ({
   people: readonly Member[];
   /** Whether the person may change agents at all. */
   editable: boolean;
-  /** Whether the person may talk to it themselves. */
-  usable: boolean;
   /** Who reads the page. */
   userId: string;
   /**
@@ -671,6 +653,11 @@ export const AgentPage = ({
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
         <Container size="sm">
+          {first && shownTab === "access" ? (
+            <AssistantSettingsNote />
+          ) : (
+            <AgentsOff />
+          )}
           {shownTab === "overview" ? null : (
             <AgentHead
               agent={agent}
@@ -683,7 +670,6 @@ export const AgentPage = ({
               onEdit={() => {
                 setEditing(true);
               }}
-              usable={usable}
             />
           )}
           <EditAgent
@@ -728,7 +714,6 @@ export const AgentPage = ({
                 });
               }}
               people={people}
-              usable={usable}
               userId={userId}
               wakes={wakes}
             >
@@ -755,7 +740,6 @@ export const AgentPage = ({
             <SectionCard aria-label={t`Instructions`}>
               <AgentInstructions
                 agentId={agent.id}
-                first={first}
                 saved={instructions}
                 unsaved={unsaved}
               />
@@ -768,8 +752,6 @@ export const AgentPage = ({
               change={change}
               editable={editable}
               first={first}
-              people={people}
-              wakes={wakes}
             />
           </div>
           <div

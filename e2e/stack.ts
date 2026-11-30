@@ -4,6 +4,7 @@
  * server another worktree started.
  */
 import { createHash } from "node:crypto";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
@@ -83,6 +84,28 @@ export const modelFakeOrigin = `http://localhost:${modelFakePort}`;
 export const stateDir = path.join(root, "apps/core/.wrangler/e2e-state");
 
 /**
+ * The SQLite files of the Durable Objects of `className` in the stack's
+ * local state, core's and connect's alike: wrangler keeps each Worker's
+ * class in a folder of its own, `<worker>-<class>`. Miniflare's
+ * `metadata.sqlite` is among them, so a reader passes over a file without
+ * the tables it reads.
+ */
+export const objectDatabases = async (className: string): Promise<string[]> => {
+  const objects = path.join(stateDir, "v3", "do");
+  const all = await readdir(objects);
+  const folders = all.filter((name) => name.endsWith(`-${className}`));
+  const files = await Promise.all(
+    folders.map(async (folder) => {
+      const names = await readdir(path.join(objects, folder));
+      return names
+        .filter((name) => name.endsWith(".sqlite"))
+        .map((name) => path.join(objects, folder, name));
+    })
+  );
+  return files.flat();
+};
+
+/**
  * The stack's empty state with every migration applied, as e2e/build.ts
  * makes it: a prebuilt stack starts from a copy, so it starts empty each
  * time too.
@@ -91,6 +114,20 @@ export const migratedStateDir = path.join(
   root,
   "apps/core/.wrangler/e2e-state-migrated"
 );
+
+/**
+ * The release the prebuilt stack runs, as main builds it to publish
+ * (release:build's `--out`, e2e/build.ts).
+ */
+export const releaseDir = path.join(root, "e2e/dist/release");
+
+/**
+ * Core as that release ships it, its modules at their names, with the
+ * Wrangler config that runs them without bundling (e2e/build.ts), as the
+ * prebuilt stack starts it (`CORE_WRANGLER_CONFIG`, playwright.config.ts).
+ */
+export const coreBundleDir = path.join(root, "e2e/dist/core");
+export const coreConfig = path.join(coreBundleDir, "wrangler.json");
 
 /**
  * Connect's Wrangler config for the stack, written before it starts

@@ -1,12 +1,14 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { hasEvery } from "@grasp-os/shared/chat-search";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { saidOf, snippetOf } from "../src/chat-search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { model, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -33,7 +35,37 @@ type Person = Awaited<ReturnType<typeof person>>;
 const objectOf = ({ userId }: { userId: string }) =>
   workspace(env, personalWorkspaceId(userId));
 
-/** Asks `text` in the chat, and waits for `answer`. */
+/** The chat's own object. */
+const chatObjectOf = ({ userId }: { userId: string }, chatId: string) =>
+  chatSession(env, {
+    workspaceId: personalWorkspaceId(userId),
+    chatId: chatIdSchema.parse(chatId),
+  });
+
+/**
+ * Waits until the chat's own object told its person's list, and so the
+ * search index, everything it keeps (chat-session.ts `#tellListNow`).
+ */
+const told = async (someone: Person, chatId: string) => {
+  await vi.waitFor(
+    async () => {
+      const [kept, through] = await runInDurableObject(
+        chatObjectOf(someone, chatId),
+        (_instance, state) => [
+          state.storage.sql
+            .exec<{ id: number | null }>("SELECT max(id) AS id FROM messages")
+            .one().id,
+          z.int().optional().parse(state.storage.kv.get("listedThrough")),
+        ]
+      );
+      expect(kept).not.toBeNull();
+      expect(through).toBe(kept);
+    },
+    { timeout: 10_000 }
+  );
+};
+
+/** Asks `text` in the chat, and waits for `answer`, told to the search. */
 const ask = async (
   someone: Person,
   chatId: string,
@@ -51,6 +83,7 @@ const ask = async (
     },
     { timeout: 10_000 }
   );
+  await told(someone, chatId);
 };
 
 /** The titles a search finds, and where each was said, as the row shows it. */
@@ -87,10 +120,6 @@ describe("what a search looks through", () => {
       short: snippetOf("Lease ends", "ends"),
       // A letter whose lower case is longer leaves the rest where it was.
       dotted: snippetOf("İİİİ İstanbul Lojistik ends in March", "lojistik"),
-      stretch: snippetOf("the lease ends", "lease", {
-        before: true,
-        after: true,
-      }),
     }).toStrictEqual({
       phrase: {
         before: "…and then the Hoogvliet ",
@@ -110,7 +139,6 @@ describe("what a search looks through", () => {
         found: "Lojistik",
         after: " ends in March",
       },
-      stretch: { before: "…the ", found: "lease", after: " ends…" },
     });
   });
 
@@ -224,27 +252,6 @@ describe("chats.search", () => {
 
     await ann.chats.remove(chat.id);
     await expect(found(ann, "hoogvliet")).resolves.toStrictEqual([]);
-  });
-
-  it("finds a chat kept before searches were by what was said in it, and keeps up with it after", async () => {
-    const ann = await person();
-    const chat = await startedChat(ann, "Older");
-    await ask(ann, chat.id, "Who signs for Hoogvliet?", says("Mira does."));
-    // As a chat kept before searches were: nothing kept of what it said.
-    await runInDurableObject(objectOf(ann), (_instance, state) => {
-      state.storage.sql.exec("DELETE FROM chat_search_text");
-    });
-
-    await expect(found(ann, "mira")).resolves.toStrictEqual([
-      { title: "Older", said: "[Mira] does." },
-    ]);
-    await ask(ann, chat.id, "And for Lyon?", says("Jonas."));
-    await expect(found(ann, "hoogvliet jonas")).resolves.toStrictEqual([
-      {
-        title: "Older",
-        said: "Who signs for [Hoogvliet]?",
-      },
-    ]);
   });
 
   it("keeps finding what was said in a chat longer than one row holds", async () => {

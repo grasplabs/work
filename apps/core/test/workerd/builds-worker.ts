@@ -128,22 +128,42 @@ const header = (path: string, size: number): Uint8Array => {
   return block;
 };
 
-/** A gzipped tarball of these files. */
+/** The chunk a file of zeros is streamed in. */
+const zerosChunk = 1024 * 1024;
+
+/**
+ * A gzipped tarball of these files: each its bytes, or a count of zeros
+ * streamed (an archive bomb's), never held whole.
+ */
 const tarballOf = async (
-  files: Record<string, Uint8Array>
+  files: Record<string, Uint8Array | number>
 ): Promise<Uint8Array> => {
-  const parts: Uint8Array[] = [];
+  const parts: (Uint8Array | number)[] = [];
   for (const [path, content] of Object.entries(files)) {
+    const size = typeof content === "number" ? content : content.byteLength;
     parts.push(
-      header(path, content.byteLength),
+      header(path, size),
       content,
-      new Uint8Array((512 - (content.byteLength % 512)) % 512)
+      new Uint8Array((512 - (size % 512)) % 512)
     );
   }
   parts.push(new Uint8Array(1024));
-  const zipped = new Blob(parts)
-    .stream()
-    .pipeThrough(new CompressionStream("gzip"));
+  const zipped = new ReadableStream<Uint8Array>({
+    pull: (controller) => {
+      const next = parts.shift();
+      if (next === undefined) {
+        controller.close();
+      } else if (typeof next === "number") {
+        const chunk = Math.min(zerosChunk, next);
+        controller.enqueue(new Uint8Array(chunk));
+        if (next > chunk) {
+          parts.unshift(next - chunk);
+        }
+      } else {
+        controller.enqueue(next);
+      }
+    },
+  }).pipeThrough(new CompressionStream("gzip"));
   return new Uint8Array(await new Response(zipped).arrayBuffer());
 };
 
@@ -161,15 +181,13 @@ const packageOf = async (
       license: "MIT",
     })
   );
-  const files: Record<string, Uint8Array> = {
+  const files: Record<string, Uint8Array | number> = {
     "package/package.json": manifest,
     "package/index.js": encoder.encode("export const answer = 42;\n"),
   };
   if (kind === "bomb") {
     // Zeros gzip shrinks a thousandfold: past what a graph may unpack to.
-    files["package/zeros.bin"] = new Uint8Array(
-      packageLimits.extractedBytes + 1024 * 1024
-    );
+    files["package/zeros.bin"] = packageLimits.unpackedBytes + 1024 * 1024;
   }
   if (kind === "built") {
     files["package/index.js"] = encoder.encode(
@@ -396,15 +414,22 @@ export default {
     }
     // How often the builder's code was read from the assets.
     const reads = { builder: 0 };
+    const builder = searchParams.get("builder") ?? "";
     const builderEnv = {
       ASSETS: assetsServing(
-        hostile[searchParams.get("builder") ?? ""] ?? env.PACKAGE_BUILDER,
+        hostile[builder] ?? env.PACKAGE_BUILDER,
         env.ESBUILD_WASM,
         reads
       ),
       LOADER: noLoader,
       RUNTIME_PROFILE: env.RUNTIME_PROFILE,
-      SANDBOX_DEADLINE_MS: env.SANDBOX_DEADLINE_MS,
+      // Only a builder that never ends is held to the tests' short
+      // deadline, so they wait for it no longer than they must. Every
+      // other build ends on its own (built, refused, or stopped for its
+      // memory) and has a release's deadline: unpacking a bomb up to its
+      // limit takes as long as the machine needs.
+      SANDBOX_DEADLINE_MS:
+        builder === "busy" ? env.SANDBOX_DEADLINE_MS : undefined,
       SANDBOX_HOST: env.SANDBOX_HOST,
       SANDBOX_IN_PROCESS: undefined,
     } satisfies PlatformEnv;

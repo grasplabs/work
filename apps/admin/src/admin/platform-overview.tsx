@@ -9,6 +9,7 @@
  * admin recorded and what each account answers live: names and counts,
  * no person and nothing anyone wrote.
  */
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Empty,
   EmptyDescription,
@@ -32,6 +33,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
 import type { GridRow, LiveStatus } from "../clients/grid.ts";
+import { formatTime } from "../releases/format.ts";
+import type { ImportFailure } from "../releases/queries.ts";
 import { channelWords } from "../rollout/channel-words.ts";
 import type { PromotionEvent } from "../rollout/channels.ts";
 import type { ChannelProgress } from "../rollout/progress.ts";
@@ -75,12 +78,12 @@ const UpToDateFigure = ({
 }) => {
   const following = channels.reduce((sum, each) => sum + each.following, 0);
   const upToDate = channels.reduce((sum, each) => sum + each.upToDate, 0);
-  const failed = channels.some((each) => each.failed);
+  const failed = channels.some((each) => each.halted);
   return (
     <Stat
       change={
         following === 0
-          ? "No company follows a channel yet"
+          ? "No organization follows a channel yet"
           : (openWords(
               // Pinned ones aside, as the figure counts them.
               channels
@@ -192,7 +195,7 @@ const NeedsFigure = ({ looked, live }: { looked: Looked[]; live: Live }) => {
     ),
   ];
   const recorded = parts.length === 0 ? null : formatList(parts);
-  let change = recorded ?? "Every company runs as it should";
+  let change = recorded ?? "Every organization runs as it should";
   if (live === "failed") {
     change =
       recorded === null
@@ -250,21 +253,50 @@ const NoneNeedsALook = ({ live }: { live: Live }) => {
         <EmptyMedia icon={CircleCheckIcon} />
         <EmptyTitle>Nothing needs a look</EmptyTitle>
         <EmptyDescription>
-          A company whose deploy failed, whose setting up waits, whose core
-          doesn’t answer or whose account runs another version shows here.
+          An organization whose deploy failed, whose setting up waits, whose
+          core doesn’t answer or whose account runs another version shows here.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
 };
 
-/** The companies that need a look, each a row to its Setup: what it needs, its channel and how it stands. */
-const NeedsALook = ({ looked, live }: { looked: Looked[]; live: Live }) => (
+/**
+ * What needs a look: releases that didn't import first, each a row to the
+ * releases with why and when it's tried again; then the companies, each
+ * a row to its Setup: what it needs, its channel and how it stands.
+ */
+const NeedsALook = ({
+  looked,
+  live,
+  failures,
+}: {
+  looked: Looked[];
+  live: Live;
+  failures: readonly ImportFailure[];
+}) => (
   <PagePart description={lookLine(live)} id="needs-a-look" title="Needs a look">
-    {looked.length === 0 ? (
+    {looked.length === 0 && failures.length === 0 ? (
       <NoneNeedsALook live={live} />
     ) : (
       <ItemGroup aria-labelledby="needs-a-look" separated>
+        {failures.map((failure) => (
+          <Item asChild key={failure.releaseId} size="sm">
+            <Link to="/platform/releases">
+              <ItemContent>
+                <ItemTitle>{`${failure.releaseId} didn't import`}</ItemTitle>
+                <ItemDescription>
+                  {`${failure.why} Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Badge dot size="sm" variant="warning">
+                  Import failed
+                </Badge>
+              </ItemActions>
+            </Link>
+          </Item>
+        ))}
         {looked.map((each) => (
           <Item asChild key={each.row.id} size="sm">
             <Link
@@ -307,6 +339,7 @@ export const PlatformOverview = ({
   rows,
   channels,
   history,
+  importFailures,
   readiness,
   spend,
   live,
@@ -315,6 +348,8 @@ export const PlatformOverview = ({
   /** As `useFollowDeploys` follows them. */
   channels: readonly ChannelProgress[];
   history: readonly PromotionEvent[];
+  /** Releases that didn't import. */
+  importFailures: readonly ImportFailure[];
   readiness: Readiness;
   spend: Promise<PlatformSpend | null>;
   live: Live;
@@ -331,7 +366,7 @@ export const PlatformOverview = ({
       <ReadinessPart readiness={readiness} />
       <Channels channels={channels} id={channelsId} />
       <div {...stylex.props(styles.pair)}>
-        <NeedsALook live={live} looked={looked} />
+        <NeedsALook failures={importFailures} live={live} looked={looked} />
         <RecentChanges history={history} />
       </div>
       <PlatformSpendPart spend={spend} />

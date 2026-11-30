@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { agentsUsage, monthBefore } from "../src/agent-usage.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";

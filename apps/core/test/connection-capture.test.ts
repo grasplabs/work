@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
@@ -19,12 +20,11 @@ import {
   eraseSource,
   recallAs,
 } from "../src/brain-next.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { askAfresh, chatOf, codeStep, says } from "./agent-chat.ts";
+import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
@@ -505,7 +505,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
 
     for (const ask of ["Find shared.", "Find own."]) {
       // oxlint-disable-next-line no-await-in-loop -- one turn at a time
-      await askAfresh(chat, ask);
+      await chat.ask(ask);
     }
     // Each capture starts as its call answers, the others' at once: once
     // the last call's is in, the earlier ones have ended.

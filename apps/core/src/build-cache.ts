@@ -16,6 +16,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/release";
+import { waitUntil } from "cloudflare:workers";
 
 import { derivedHmacKey } from "./derived-keys.ts";
 
@@ -36,8 +37,18 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // an entry to another key. One that fails its check is logged and taken
 // for a miss: it is made again, and the new entry replaces it. Cached
 // bytes grant nothing: an App's approved packages are kept here by their
-// graph's hash, but every build checks the App's approval and the malware
-// sources first, and is audited (packages/build.ts `buildPackages`).
+// graph's hash, but every build checks the App's approval and its last
+// clean scan's age first, and is audited (packages/build.ts
+// `buildPackages`).
+//
+// What a build made is answered at once and kept in the background
+// (`keepInCache`): a put takes 175 to 425 ms, and nothing waits on it.
+// No answer rests on its own write being there: a read of an entry still
+// being written (a check's next build, another isolate's) misses and
+// makes it again, the same, so a write that is late or lost costs a later
+// build its time, never a wrong answer. Only a sealed draft's entry is
+// written before its seal answers (draft-seals.ts): every call of the
+// draft reads it back, and its App's removal must find it.
 
 /** Where every entry is kept: swept by age (pages.ts `sweepBuilds`). */
 export const buildCachePrefix = "build-cache/";
@@ -112,7 +123,12 @@ const macHolds = async (
   );
 };
 
-/** Keeps `text` under `key`, with its MAC; logged, never thrown, when it can't. */
+/**
+ * Keeps `text` under `key`, with its MAC, and waits until it is kept;
+ * logged, never thrown, when it can't. Only for what must be kept before
+ * its maker answers: everything else is kept in the background
+ * ({@link keepInCache}).
+ */
 export const writeCache = async (
   env: CacheEnv,
   key: string,
@@ -129,6 +145,36 @@ export const writeCache = async (
 };
 
 /**
+ * Most entries read or kept at once. More would gain nothing: a Worker's
+ * invocation has at most six calls to R2 (and fetches, KV and the cache)
+ * waiting for their answer's headers at once, and the rest wait in the
+ * platform's queue ("Simultaneous open connections" at
+ * developers.cloudflare.com/workers/platform/limits/, read 29 Nov 2026).
+ * Two over it keep the next reads queued as each answers.
+ */
+const concurrency = 8;
+
+/**
+ * Keeps each of `entries` (key and text) as `writeCache` does, in the
+ * background (`waitUntil`), a few at a time: what made them answers
+ * without waiting, and a write that fails fails nothing but the next
+ * build's hit.
+ */
+const keepInCache = (
+  env: CacheEnv,
+  entries: readonly (readonly [key: string, text: string])[]
+): void => {
+  if (entries.length === 0) {
+    return;
+  }
+  waitUntil(
+    mapConcurrently(entries, concurrency, async ([key, text]) => {
+      await writeCache(env, key, text);
+    })
+  );
+};
+
+/**
  * How old an entry may be when it is read before it is written again, so
  * one in use never ages into the sweep (pages.ts `buildKeepMs`): once a
  * week at most, whatever reads it.
@@ -138,11 +184,14 @@ const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 /**
  * The text kept under `key`, if core kept it: undefined for a miss, for
  * an entry whose MAC doesn't hold (logged), and when R2 can't be read. An
- * entry read past {@link refreshAfterMs} is written again, its age reset.
+ * entry read past {@link refreshAfterMs} is written again, its age reset,
+ * unless `refresh` is false: for an entry that only its maker may write
+ * (a sealed draft, which its App's removal must leave none of).
  */
 export const readCache = async (
   env: CacheEnv,
-  key: string
+  key: string,
+  { refresh = true }: { refresh?: boolean } = {}
 ): Promise<string | undefined> => {
   let object: R2ObjectBody | null;
   let text: string;
@@ -161,8 +210,8 @@ export const readCache = async (
     log.error("build.cache_untrusted", { key });
     return undefined;
   }
-  if (Date.now() - object.uploaded.getTime() > refreshAfterMs) {
-    await writeCache(env, key, text);
+  if (refresh && Date.now() - object.uploaded.getTime() > refreshAfterMs) {
+    keepInCache(env, [[key, text]]);
   }
   return text;
 };
@@ -185,18 +234,30 @@ export const throughCache = async (
   }
   const made = await make();
   if (made.cache) {
-    await writeCache(env, key, made.text);
+    keepInCache(env, [[key, made.text]]);
   }
   return { text: made.text, outcome: "built" };
 };
 
-/** Most entries read or kept at once. */
-const concurrency = 8;
+/**
+ * How long one record's read (a module's, a file's lint) may take before
+ * it is taken for a miss. A build reads one per module, and the slowest
+ * read sets its time: on staging cold reads took a median of 270 to 320 ms
+ * and at most 2.8 s, but one took 39.8 s and held its build past the build
+ * wait (pages.ts, `buildWaitMs`). A miss costs only that record's work
+ * again, a module's transform or a file's lint, in the same call as the
+ * rest. The read itself isn't cancelled: R2's `get` takes no signal, so it
+ * answers into nothing.
+ */
+const recordReadMs = 2000;
 
-/** The parsed entry under `key`, or nothing. */
+/** The parsed entry under `key`, or nothing, once `recordReadMs` passed. */
 const readJson = async (env: CacheEnv, key: string): Promise<unknown> => {
-  const text = await readCache(env, key);
-  if (text === undefined) {
+  const text = await Promise.race([
+    readCache(env, key),
+    scheduler.wait(recordReadMs).then(() => null),
+  ]);
+  if (typeof text !== "string") {
     return undefined;
   }
   try {
@@ -258,9 +319,15 @@ export const keepModules = async (
       keys.modules[record.path] === key &&
       moduleRecordOf(record, record.path) !== undefined
   );
-  await mapConcurrently(kept, concurrency, async ([key, record]) => {
-    await writeCache(env, await moduleCacheKey(key), JSON.stringify(record));
-  });
+  keepInCache(
+    env,
+    await Promise.all(
+      kept.map(
+        async ([key, record]) =>
+          [await moduleCacheKey(key), JSON.stringify(record)] as const
+      )
+    )
+  );
   return kept.length;
 };
 
@@ -299,18 +366,21 @@ export const keepLints = async (
   files: Readonly<Record<string, string>>,
   linted: Readonly<Record<string, Diagnostic[]>>
 ): Promise<void> => {
-  await mapConcurrently(
-    Object.entries(linted),
-    concurrency,
-    async ([path, diagnostics]) => {
-      const source = files[path];
-      if (source !== undefined) {
-        await writeCache(
-          env,
-          await lintCacheKey(path, source),
-          JSON.stringify({ path, diagnostics })
-        );
-      }
-    }
+  keepInCache(
+    env,
+    await Promise.all(
+      Object.entries(linted).flatMap(([path, diagnostics]) => {
+        const source = files[path];
+        return source === undefined
+          ? []
+          : [
+              (async () =>
+                [
+                  await lintCacheKey(path, source),
+                  JSON.stringify({ path, diagnostics }),
+                ] as const)(),
+            ];
+      })
+    )
   );
 };

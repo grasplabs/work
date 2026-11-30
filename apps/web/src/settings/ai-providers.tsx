@@ -12,7 +12,6 @@ import type {
   AiSource,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
-import { failureText } from "@grasp-os/shared/errors";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -71,6 +70,7 @@ import { useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { failureMessage } from "../chat/failure.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { formatDollars } from "../format.ts";
 import {
@@ -304,7 +304,7 @@ const KeyInput = ({
 );
 
 /** Why a change failed, in the person's words. */
-const reasonOf = (error: unknown): string => failureText(error);
+const reasonOf = (error: unknown): string => changeFailureText(error);
 
 /** `work`, refused with why in the person's words: core's refusal, or the provider's. */
 const withReason = async (work: Promise<void>): Promise<void> => {

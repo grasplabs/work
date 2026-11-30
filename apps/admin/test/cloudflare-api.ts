@@ -98,6 +98,7 @@ import {
   dispatchRoutes,
   forgetDatabase,
   forgetDatabases,
+  lastMigrationOf,
   workerRoutes,
 } from "./cloudflare-api-workers.ts";
 import {
@@ -215,9 +216,11 @@ const connectAnswering = (
  * core does (core's src/provision-probe.ts), once the signature checks
  * out with the key its live version's auth secret gives and the request
  * parses: the version answering, the `CLIENT_ID` its live version runs
- * with, each of its private bindings answering, and both clocks armed,
- * unless the account says otherwise (`coreProbe`). Anything else, and
- * any request to a core from before the probe, gets its frontend's page.
+ * with, the release its `PLATFORM_CHANGE` names, each of its databases'
+ * last migration as the account's database has it, each of its private
+ * bindings answering, and both clocks armed, unless the account says
+ * otherwise (`coreProbe`). Anything else, and any request to a core from
+ * before the probe, gets its frontend's page.
  */
 const answerProbe = async (
   { account, core }: CoreHost,
@@ -255,6 +258,24 @@ const answerProbe = async (
     )?.versions.at(-1)?.metadata.bindings ?? []
   );
   const clientId = bindings.find(({ name }) => name === "CLIENT_ID")?.json;
+  const change = z
+    .object({ release: z.string() })
+    .safeParse(bindings.find(({ name }) => name === "PLATFORM_CHANGE")?.json);
+  const named = change.success ? change.data.release : null;
+  const databases = bindingsSchema.element
+    .extend({ id: z.string() })
+    .array()
+    .parse(bindings.filter(({ type }) => type === "d1"));
+  const schema = Object.fromEntries(
+    await Promise.all(
+      databases.map(async ({ name, id }): Promise<[string, string | null]> => [
+        name,
+        account.d1.some(({ uuid }) => uuid === id)
+          ? await lastMigrationOf(id)
+          : null,
+      ])
+    )
+  );
   const down = new Set(probe.down);
   const clock = (name: "core" | "connect") =>
     probe.clocksDown?.includes(name) === true
@@ -267,6 +288,12 @@ const answerProbe = async (
       : { connectVersion: connectAnswering({ account, core }, live) }),
     clientId:
       probe.asClient ?? (typeof clientId === "string" ? clientId : null),
+    ...(probe.beforeRelease === true
+      ? {}
+      : {
+          release: probe.asRelease === undefined ? named : probe.asRelease,
+          schema: { ...schema, ...probe.schemaAt },
+        }),
     bindings: Object.fromEntries(
       [
         ...bindings.map((binding) => ({ ...binding, answers: binding.name })),
@@ -968,6 +995,9 @@ export type Failure =
   | "statement-failed"
   | { retryAfter: string };
 
+/** Requests a token may make in five minutes (API limits). */
+const fullRateLimit = 1200;
+
 const lostConnection = (): never => {
   throw new TypeError("Network connection lost.");
 };
@@ -1049,6 +1079,16 @@ const composioApi = "https://backend.composio.dev/api/v3.1/";
 export const fakeCloudflareApi = (token: string) => {
   const accounts = new Map<string, AccountState>();
   const calls: ApiCall[] = [];
+  /**
+   * The token's rate limit as every answer reports it in its `Ratelimit`
+   * header: requests left in its five-minute window, one fewer each call;
+   * null for answers that carry no header. `header`, when set, is the
+   * header every answer carries instead, as Cloudflare wrote it.
+   */
+  const rateLimit: { remaining: number | null; header: string | null } = {
+    remaining: fullRateLimit,
+    header: null,
+  };
   const planned = new Map<number, Failure>();
   /** Failures planned for the next call a test picks out, each once. */
   const matched: { matches: (call: ApiCall) => boolean; failure: Failure }[] =
@@ -1099,6 +1139,7 @@ export const fakeCloudflareApi = (token: string) => {
       assets: new Map(),
       sessions: new Map(),
       completions: new Set(),
+      spent: new Set(),
       scriptUploads: [],
     };
     accounts.set(account.id, account);
@@ -1275,6 +1316,14 @@ export const fakeCloudflareApi = (token: string) => {
     } else {
       response = failed(failure);
     }
+    if (rateLimit.remaining !== null) {
+      rateLimit.remaining = Math.max(0, rateLimit.remaining - 1);
+      response = new Response(response.body, response);
+      response.headers.set(
+        "ratelimit",
+        rateLimit.header ?? `"default";r=${rateLimit.remaining};t=300`
+      );
+    }
     // Answered, a failure too: the caller holds what it got back.
     const after = answeredThen.findIndex(({ matches }) => matches(call));
     const [then] = after === -1 ? [] : answeredThen.splice(after, 1);
@@ -1337,6 +1386,16 @@ export const fakeCloudflareApi = (token: string) => {
       } finally {
         adminReads.now -= 1;
       }
+    }
+    if (url.pathname === "/" && request.method === "GET") {
+      if (core.assetsStub !== undefined && core.assetsStub > 0) {
+        core.assetsStub -= 1;
+        return new Response(
+          "Assets have not yet been deployed. Please try again shortly.",
+          { headers: { "content-type": "text/plain" } }
+        );
+      }
+      return frontendPage();
     }
     if (url.pathname !== "/health") {
       return new Response("Not found", { status: 404 });
@@ -1569,6 +1628,8 @@ export const fakeCloudflareApi = (token: string) => {
     coreLoad.aborted = 0;
     forgetDatabases();
     calls.length = 0;
+    rateLimit.remaining = fullRateLimit;
+    rateLimit.header = null;
     planned.clear();
     matched.length = 0;
     interleaved.length = 0;
@@ -1602,6 +1663,8 @@ export const fakeCloudflareApi = (token: string) => {
     reset,
     /** Every call the fake got in this test, in order. */
     calls,
+    /** The token's rate limit its answers report: a test sets what's left, or null for no header. */
+    rateLimit,
     /** The most calls it was answering at once in this test. */
     peakConcurrency: () => load.peak,
     /** The most accounts it was answering calls for at once in this test. */

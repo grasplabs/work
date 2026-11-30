@@ -1,9 +1,16 @@
-import { kitModules } from "@grasp-os/compiler";
-import { compatibilityDate } from "@grasp-os/shared/runtime";
+import {
+  appModuleName,
+  kitFileCode,
+  kitFiles,
+  kitModuleName,
+  pageIcons,
+} from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
+import { parse } from "es-module-lexer/js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildKeepMs, buildPages, sweepBuilds } from "../src/pages.ts";
+import { evaluate, reexported } from "./page-frames.ts";
 
 /** A sample App: two pages on the kit, sharing one of its own components. */
 const sampleApp: Record<string, string> = {
@@ -59,39 +66,42 @@ export const Route = createFileRoute("/inbox")({ component: Inbox });
 `,
 };
 
-/** These of the kit's modules, by flat name. */
-const kitModulesNamed = async (
-  names: string[]
-): Promise<Record<string, string>> => {
-  const { modules } = await kitModules(env.ASSETS);
-  return Object.fromEntries(names.map((name) => [name, modules[name] ?? ""]));
+/** The code of the kit's file a module of the kit's is in, by the module's flat name. */
+const kitCodeOf = async (name: string): Promise<string> => {
+  const { files } = await kitFiles(env.ASSETS);
+  const code = await kitFileCode(env.ASSETS, files[name] ?? "");
+  return code === undefined ? "" : new TextDecoder().decode(code);
 };
 
 /**
- * Loads modules into a fresh isolate, as a page does with an import map,
- * and says what `imports` evaluate to there.
+ * These of the kit's modules, by flat name, as an isolate loads them
+ * under those names, and those the kit's files import: each file once,
+ * under its hash, and each name a module that re-exports it, as a page's
+ * import map points each name at its file.
  */
-const evaluate = async (
-  code: Record<string, string>,
-  imports: string[]
-): Promise<unknown> => {
-  const modules = Object.fromEntries(
-    Object.entries(code).map(([name, js]) => [name, { js }])
-  );
-  const probe = `${imports.map((name, index) => `import * as m${index} from "${name}";`).join("\n")}
-export default {
-  fetch: () => Response.json({
-${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries(m${index}).map(([key, value]) => [key, typeof value])),`).join("\n")}
-  }),
-};`;
-  const worker = env.LOADER.load({
-    compatibilityDate,
-    mainModule: "probe.js",
-    modules: { ...modules, "probe.js": probe },
-    globalOutbound: null,
-  });
-  const response = await worker.getEntrypoint().fetch("https://probe/");
-  return await response.json();
+const kitModulesNamed = async (
+  names: string[]
+): Promise<Record<string, string>> => {
+  const { files } = await kitFiles(env.ASSETS);
+  const modules: Record<string, string> = {};
+  const queue = [...names];
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    const file = files[name] ?? "";
+    const own = `kit-file~${file}.js`;
+    if (!Object.hasOwn(modules, name)) {
+      // oxlint-disable-next-line no-await-in-loop -- one file after another
+      const code = modules[own] ?? (await kitCodeOf(name));
+      const [imports] = parse(code);
+      modules[own] = code;
+      modules[name] = reexported(own, code);
+      queue.push(
+        ...imports.flatMap(({ specifier }) =>
+          typeof specifier === "string" ? [specifier] : []
+        )
+      );
+    }
+  }
+  return modules;
 };
 
 /**
@@ -176,15 +186,37 @@ describe("page builds", { timeout: 60_000 }, () => {
     expect(built.css).toContain("--primary:");
   });
 
-  it("names only the kit modules the App needs", async () => {
-    const built = await buildPages(env, sampleApp, "app-test");
+  it("names only the kit modules the App needs, and holds the icons its pages draw in one module of its own", async () => {
+    const built = await buildPages(
+      env,
+      {
+        ...sampleApp,
+        // No route reaches it: its icon stays out.
+        "src/components/unused.tsx":
+          'import { HouseIcon } from "lucide-react";\nexport const Unused = () => <HouseIcon />;\n',
+      },
+      "app-test"
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.diagnostics, null, 2));
+    }
+    const icons = built.modules[appModuleName(pageIcons.path)] ?? "";
 
-    expect(built.ok && kitModulesOf(built)).toContain(
-      "lucide-react~icons~inbox.js"
-    );
-    expect(built.ok && kitModulesOf(built)).not.toContain(
-      "lucide-react~icons~house.js"
-    );
+    expect({
+      dialog: kitModulesOf(built).includes(
+        kitModuleName("@grasp-os/app-kit/components/dialog")
+      ),
+      icons: [...icons.matchAll(/"name":"(?<icon>[a-z-]+)"/gu)].map(
+        (match) => match.groups?.icon
+      ),
+      exported: [...icons.matchAll(/i\d+ as (?<name>\w+)/gu)].map(
+        (match) => match.groups?.name
+      ),
+    }).toStrictEqual({
+      dialog: false,
+      icons: ["inbox", "mail"],
+      exported: ["InboxIcon", "MailIcon"],
+    });
   });
 
   it("loads what the App's routes reach from their route tree, and nothing else of the App", async () => {
@@ -205,6 +237,7 @@ describe("page builds", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       entry: "app~src~routeTree.gen.js",
       modules: [
+        appModuleName(pageIcons.path),
         "app~src~components~greeting.js",
         "app~src~components~icons.js",
         "app~src~routeTree.gen.js",
@@ -216,8 +249,8 @@ describe("page builds", { timeout: 60_000 }, () => {
   });
 
   it("keeps every component of the kit available, and loads none a page doesn't import", async () => {
-    const { modules } = await kitModules(env.ASSETS);
-    const components = Object.keys(modules).filter((name) =>
+    const { files } = await kitFiles(env.ASSETS);
+    const components = Object.keys(files).filter((name) =>
       name.startsWith("@grasp-os~app-kit~components~")
     );
     const specifiers = components.map((name) =>
@@ -264,6 +297,148 @@ export const Route = createFileRoute("/all")({ component: All });
     ).toStrictEqual([]);
   });
 
+  it("builds the registry's chart, aspect ratio and toggle group as their docs use them, in the theme's font", async () => {
+    // recharts from the kit, a series' colour through the chart's config,
+    // and the props upstream passes as inline styles: none refused.
+    const built = await buildPages(
+      env,
+      {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { AspectRatio } from "@grasp-os/app-kit/components/aspect-ratio";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@grasp-os/app-kit/components/chart";
+import type { ChartConfig } from "@grasp-os/app-kit/components/chart";
+import { ToggleGroup, ToggleGroupItem } from "@grasp-os/app-kit/components/toggle-group";
+import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
+
+const data = [{ month: "May", desktop: 186 }, { month: "June", desktop: 305 }];
+const chartConfig = { desktop: { label: "Desktop", color: "var(--chart-1)" } } satisfies ChartConfig;
+
+function Charts() {
+  return (
+    <main className="flex flex-col gap-4 p-6">
+      <ChartContainer config={chartConfig} className="min-h-50 w-full">
+        <BarChart accessibilityLayer data={data}>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="month" />
+          <ChartTooltip content={<ChartTooltipContent />} />
+          <Bar dataKey="desktop" fill="var(--color-desktop)" radius={4} />
+        </BarChart>
+      </ChartContainer>
+      <AspectRatio ratio={16 / 9}>
+        <p>Wide</p>
+      </AspectRatio>
+      <ToggleGroup spacing={2}>
+        <ToggleGroupItem value="a">A</ToggleGroupItem>
+      </ToggleGroup>
+    </main>
+  );
+}
+export const Route = createFileRoute("/")({ component: Charts });
+`,
+      },
+      "app-test"
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.diagnostics, null, 2));
+    }
+
+    expect(built.diagnostics).toStrictEqual([]);
+    expect(kitModulesOf(built)).toStrictEqual(
+      expect.arrayContaining(["recharts.js"])
+    );
+    // Geist's Latin face, as a data: URL: the frame takes fonts no other way.
+    expect(built.css).toContain("font-family: 'Geist Variable';");
+    expect(built.css).toContain("url(data:font/woff2;base64,");
+  });
+
+  it("builds a code block whose highlighter loads its language's grammar from the kit", async () => {
+    const built = await buildPages(
+      env,
+      {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { CodeBlock, CodeBlockContent, CodeBlockLine } from "@grasp-os/app-kit/components/code-block";
+import { useHighlightedCode } from "@grasp-os/app-kit/hooks/use-highlighted-code";
+
+const source = "const total = 1 + 2;";
+
+function Code() {
+  const lines = useHighlightedCode(source, "ts");
+  return (
+    <CodeBlock>
+      <CodeBlockContent>
+        {lines.map((line, index) => (
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+    </CodeBlock>
+  );
+}
+export const Route = createFileRoute("/")({ component: Code });
+`,
+      },
+      "app-test"
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.diagnostics, null, 2));
+    }
+    // The grammar is a module of the kit's that the highlighter imports when
+    // a block first shows the language: in the page's closure, so its frame
+    // can load it.
+    const modules = kitModulesOf(built);
+    expect(built.diagnostics).toStrictEqual([]);
+    expect(modules).toStrictEqual(
+      expect.arrayContaining([
+        "@grasp-os~app-kit~hooks~use-highlighted-code.js",
+      ])
+    );
+    const code = await Promise.all(modules.map(kitCodeOf));
+    expect(code.some((text) => text.includes("TypeScript"))).toBeTruthy();
+  });
+
+  it("builds a model's answer in Markdown with Streamdown's classes, which a page without it doesn't carry", async () => {
+    const built = await buildPages(
+      env,
+      {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { Bubble, BubbleContent } from "@grasp-os/app-kit/components/bubble";
+import { Markdown } from "@grasp-os/app-kit/components/markdown";
+import { Message, MessageContent } from "@grasp-os/app-kit/components/message";
+
+const answer = "Two are **overdue**:\\n\\n| Supplier | Days |\\n| --- | --- |\\n| Noord | 3 |\\n\\n\`\`\`ts\\nconst late = 3;\\n\`\`\`\\n";
+
+function Answer() {
+  return (
+    <Message>
+      <MessageContent>
+        <Bubble variant="ghost">
+          <BubbleContent>
+            <Markdown isAnimating={false}>{answer}</Markdown>
+          </BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
+  );
+}
+export const Route = createFileRoute("/")({ component: Answer });
+`,
+      },
+      "app-test"
+    );
+    const without = await buildPages(env, sampleApp, "app-test");
+    if (!built.ok || !without.ok) {
+      throw new Error(JSON.stringify(built.diagnostics, null, 2));
+    }
+    // The table's frame, a class only Streamdown draws with.
+    const tableFrame = ".divide-border";
+
+    expect(built.diagnostics).toStrictEqual([]);
+    expect(kitModulesOf(built)).toStrictEqual(
+      expect.arrayContaining(["@grasp-os~app-kit~components~markdown.js"])
+    );
+    expect(built.css).toContain(tableFrame);
+    expect(without.css).not.toContain(tableFrame);
+  });
+
   it("has the classes of the kit modules an App loads in its CSS, not the catalog's", async () => {
     // The sidebar's width, a class only the sidebar has.
     const sidebarClass = "w-\\(--sidebar-width\\)";
@@ -291,10 +466,10 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 
   it("has React DOM in the kit, for the page that renders pages", async () => {
-    const { modules } = await kitModules(env.ASSETS);
-
     await expect(
-      evaluate(modules, ["react-dom~client.js"])
+      evaluate(await kitModulesNamed(["react-dom~client.js"]), [
+        "react-dom~client.js",
+      ])
     ).resolves.toMatchObject({
       "react-dom~client.js": { createRoot: "function" },
     });

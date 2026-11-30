@@ -4,11 +4,11 @@ import { log } from "@grasp-os/shared/log";
  * Shared secrets as desired state, and which old ones can be revoked.
  *
  * What clients should run is what Secrets Store holds now: Deploy
- * platform copies a rotated shared secret in, and the reconciler
- * (src/rollout/reconciler.ts) deploys again every active client whose
+ * platform copies a rotated shared secret in, and the rollout pass
+ * (src/rollout/scheduler.ts) deploys again every active client whose
  * Workers were given anything else (`desiredShared`, src/rollout/desired.ts),
- * as it deploys a release, 25 at a time per channel and stopping a
- * channel at its first failure. Nothing is saved of the store: a deploy
+ * in the slots the channels' rollouts leave; a failure there never halts
+ * a rollout. Nothing is saved of the store: a deploy
  * delivers its values as they are, so one that succeeds settles the
  * client, whatever the store held before.
  *
@@ -43,6 +43,7 @@ import { sharedSecretPrints } from "../deploy/secrets.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { defaultLiveReadLimits, eachLimited, within } from "../live-reads.ts";
 import type { LiveReadLimits } from "../live-reads.ts";
+import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
 import { driftOf } from "./drift.ts";
 import type { ClientDrift } from "./drift.ts";
@@ -352,4 +353,25 @@ export const checkRevocation = async (
     revocable: names.filter((name) => (behind[name] ?? []).length === 0),
     behind,
   };
+};
+
+/**
+ * Whether client `clientId`'s shared secrets are behind Secrets Store's
+ * (`isSecretsBehind`): a deploy of the release it runs would deliver new
+ * ones (a rotation, a leaked secret revoked).
+ */
+export const secretsBehindOf = async (
+  env: Env,
+  db: AdminDatabase,
+  clientId: string
+): Promise<boolean> => {
+  const provision = await db
+    .select({ progress: clientProvisions.progress })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return isSecretsBehind(
+    deliveredShared(provision?.progress ?? null),
+    await desiredShared(env)
+  );
 };

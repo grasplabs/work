@@ -4,13 +4,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { sealRelease } from "../src/app-releases.ts";
-import { appKind } from "../src/apps.ts";
 import { buildPages, versionPages } from "../src/pages.ts";
-import { rollback } from "../src/publish.ts";
 import { buildOnSave, draftLintBuild } from "../src/save-builds.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // Saving an App's files builds them at once, so its pages open without
@@ -74,9 +73,15 @@ describe("building on save", { timeout: 60_000 }, () => {
     expect(builds).toStrictEqual({
       pages: { status: "ok", diagnostics: [] },
     });
-    // Opening it loads what the save built.
-    await expect(buildPages(unbuilt, files, "app-test")).resolves.toMatchObject(
-      { ok: true }
+    // Opening it loads what the save built, once it is kept (in the
+    // background).
+    await vi.waitFor(
+      async () => {
+        await expect(
+          buildPages(unbuilt, files, "app-test")
+        ).resolves.toMatchObject({ ok: true });
+      },
+      { timeout: 10_000, interval: 50 }
     );
   });
 
@@ -202,6 +207,41 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
   });
 
+  it("builds a page whose kept module record never answers, taking that read for a miss", async () => {
+    const files = page(crypto.randomUUID());
+    // Core's bucket, where a read of a module's record never answers, as
+    // a read of R2's slowest might not for tens of seconds.
+    const never = Promise.withResolvers<boolean>();
+    let moduleReads = 0;
+    const stuck: R2Bucket = new Proxy(env.FILES, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (property === "get") {
+          return async (
+            ...args: Parameters<R2Bucket["get"]>
+          ): Promise<R2ObjectBody | null> => {
+            if (args[0].includes("/module/")) {
+              moduleReads += 1;
+              await never.promise;
+            }
+            return await target.get(...args);
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    const built = await buildPages({ ...env, FILES: stuck }, files, "app-test");
+    never.resolve(true);
+
+    expect({ ok: built.ok, read: moduleReads > 0 }).toStrictEqual({
+      ok: true,
+      read: true,
+    });
+  });
+
   it("makes a version current without waiting on a page build, however long that takes", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await newApp(builder);
@@ -220,13 +260,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const holding = holdingBuilds(env.FILES, held.promise);
 
     // Answers while builds are still held.
-    const made = await rollback(
-      { ...env, FILES: holding },
-      appKind,
-      by,
-      app,
-      version
-    );
+    const made = await makeLive({ ...env, FILES: holding }, by, app, version);
     held.resolve(true);
 
     expect(made.version).toBe(version);

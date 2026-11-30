@@ -2,18 +2,28 @@ import type {
   ChatListUpdate,
   ChatMessage,
   ChatSummary,
+  ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { RpcStub } from "capnweb";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
-import { ChatListWatch } from "../src/chat-list-watch.ts";
 import { ChatsRpc, personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
+import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
-import { model, pausedReply, says } from "./agent-chat.ts";
+import { reopenJitter } from "../src/upstream.ts";
+import { model, pausedReply, says, steeredObjects } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { callAuth, openRpc, signedInApi } from "./sign-in.ts";
@@ -76,13 +86,17 @@ const followList = async (chats: Person["api"]["chats"]) => {
 const listOverFlakySession = async (someone: Person) => {
   const identity = await someone.api.whoami();
   let failing = 0;
-  const chats = new ChatsRpc(env, async () => {
-    if (failing > 0) {
-      failing -= 1;
-      throw new Error("D1_ERROR: Network connection lost.");
-    }
-    return await Promise.resolve(identity);
-  });
+  const chats = new ChatsRpc(
+    env,
+    async () => {
+      if (failing > 0) {
+        failing -= 1;
+        throw new Error("D1_ERROR: Network connection lost.");
+      }
+      return await Promise.resolve(identity);
+    },
+    new AbortController().signal
+  );
   const titles: string[][] = [];
   // The page's callback as core gets it, a stub, whose calls core never
   // waits on.
@@ -104,12 +118,77 @@ const listOverFlakySession = async (someone: Person) => {
   };
 };
 
+/**
+ * Follows `someone`'s chat `chatId` as their connection does, its chats'
+ * own objects reached through `chatSessions`, as a reset or a release
+ * behind leaves them: each update the page takes, and how to let go.
+ */
+const chatOverObjects = async (
+  someone: Person,
+  chatId: string,
+  chatSessions: object
+) => {
+  const identity = await someone.api.whoami();
+  // SAFETY: core reaches the chats' objects only through `jurisdiction`,
+  // `getByName` and `get`, which `steeredObjects` answers as the binding.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+  const coreEnv = { ...env, CHAT_SESSIONS: chatSessions } as unknown as Env;
+  const closed = new AbortController();
+  onTestFinished(() => {
+    closed.abort();
+  });
+  const chats = new ChatsRpc(
+    coreEnv,
+    async () => await Promise.resolve(identity),
+    closed.signal
+  );
+  const updates: ChatUpdate[] = [];
+  // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- a stub, as in `listOverFlakySession`
+  const onUpdate: (update: ChatUpdate) => void = new RpcStub(
+    (update: ChatUpdate) => {
+      updates.push(update);
+    }
+  );
+  const subscription = await chats.watch(chatId, null, onUpdate);
+  return {
+    updates,
+    /** What the person said and was answered, as the page shows it. */
+    said: () =>
+      updates
+        .flatMap(({ messages }) => messages)
+        .filter(({ role }) => role === "user" || role === "assistant")
+        .map(({ text }) => text)
+        .filter((text) => text !== ""),
+    subscription,
+  };
+};
+
+/** How many sockets follow the list in the person's object `object`. */
+const listSockets = async (
+  object: ReturnType<typeof workspace>
+): Promise<number> =>
+  await runInDurableObject(
+    object,
+    (_instance, state) => state.getWebSockets("list").length
+  );
+
 /** Waits until `check` holds of what the follower has. */
-const until = async (check: () => void) => {
+const until = async (check: () => void | Promise<void>) => {
   await vi.waitFor(check, { timeout: 10_000 });
 };
 
 describe("a person's list of chats", () => {
+  // Every pause before the list's socket opens again (upstream.ts), its
+  // jitter's draw fixed at none: no test waits on a draw, nor on how long
+  // a pause runs.
+  const { draw } = reopenJitter;
+  beforeEach(() => {
+    reopenJitter.draw = () => 0;
+  });
+  afterEach(() => {
+    reopenJitter.draw = draw;
+  });
+
   it("comes whole, then with each change: made, asked in (first at once), working, answered and unread, read, renamed, archived and deleted", async () => {
     const ann = await person();
     const { reply, release } = pausedReply(says("Here it is."), 1);
@@ -271,7 +350,15 @@ describe("a person's list of chats", () => {
       await runInDurableObject(
         workspace(env, personalWorkspaceId(ann.userId)),
         (instance) => {
-          instance.turnRunning(chatIdSchema.parse(own.id), true);
+          instance.chatChanged(
+            {
+              workspaceId: personalWorkspaceId(ann.userId),
+              chatId: chatIdSchema.parse(own.id),
+            },
+            null,
+            [],
+            { running: true }
+          );
         }
       );
       // What the page would have had by now, had it been pushed.
@@ -333,6 +420,39 @@ describe("a person's list of chats", () => {
     );
   }, 30_000);
 
+  it("follows a chat whose own object can't be reached as the page first follows it, once it can: its first page, then each message", async () => {
+    const ann = await person();
+    await fakeProvider(says("Still here."));
+    const chat = await startedChat(ann, "Out of reach");
+    let unreached = 0;
+    const follower = await chatOverObjects(
+      ann,
+      chat.id,
+      steeredObjects(env.CHAT_SESSIONS, {
+        fetch:
+          (own) =>
+          async (...args) => {
+            if (unreached > 0) {
+              return await own(...args);
+            }
+            unreached += 1;
+            throw new Error("Network connection lost.");
+          },
+      })
+    );
+    await until(() => {
+      expect(follower.updates.length).toBeGreaterThan(0);
+    });
+
+    await ann.api.chats.send(chat.id, { text: "Still there?", model });
+
+    await until(() => {
+      expect(follower.said()).toStrictEqual(["Still there?", "Still here."]);
+    });
+    expect(unreached).toBe(1);
+    await follower.subscription.release();
+  });
+
   it("keeps coming when the session can't be read a moment, as a push goes out or as it is taken up again after a reset", async () => {
     const ann = await person();
     const follower = await listOverFlakySession(ann);
@@ -364,29 +484,199 @@ describe("a person's list of chats", () => {
     );
   }, 30_000);
 
-  it("drops a watcher whose push failed and lets go of its listener, which core then watches again with (as after a reset)", async () => {
-    let calls = 0;
-    let letGo = 0;
-    const listener = Object.assign(
-      async (): Promise<void> => {
-        calls += 1;
-        await Promise.reject(new Error("The push didn't reach core"));
-      },
-      {
-        [Symbol.dispose]: () => {
-          letGo += 1;
-        },
-      }
-    );
-    const dropped = Promise.withResolvers<boolean>();
-    // As the Workspace object keeps it: dropped means let go of.
-    const watch: ChatListWatch = new ChatListWatch(listener, "person-1", () => {
-      watch[Symbol.dispose]();
-      dropped.resolve(true);
+  it("keeps coming after the person's object slept with the page following: whole again on the first change, then each change", async () => {
+    const ann = await person();
+    await startedChat(ann, "Before it slept");
+    const follower = await followList(ann.api.chats);
+    await until(() => {
+      expect(follower.rows()).toHaveLength(1);
     });
-    watch.push({ chats: [], archived: 0 });
-    await dropped.promise;
+    const object = workspace(env, personalWorkspaceId(ann.userId));
 
-    expect({ calls, letGo }).toStrictEqual({ calls: 1, letGo: 1 });
+    // Hibernated: its memory gone (what each follower was sent among it),
+    // the page's socket kept, so nothing is sent again until a change.
+    await evictDurableObject(object);
+    const seen = follower.updates.length;
+    await expect(listSockets(object)).resolves.toBe(1);
+    await startedChat(ann, "After it slept");
+    await until(() => {
+      expect(follower.rows().map(({ title }) => title)).toStrictEqual([
+        "After it slept",
+        "Before it slept",
+      ]);
+    });
+    await startedChat(ann, "And after that");
+
+    await until(() => {
+      expect(follower.rows().map(({ title }) => title)).toStrictEqual([
+        "And after that",
+        "After it slept",
+        "Before it slept",
+      ]);
+    });
+    expect(
+      follower.updates.slice(seen).map(({ full, chats }) => ({
+        full,
+        chats: chats.map(({ title }) => title),
+      }))
+    ).toStrictEqual([
+      { full: true, chats: ["After it slept", "Before it slept"] },
+      { full: false, chats: ["And after that"] },
+    ]);
+    // Let go of: its socket goes too, so the object holds nobody's.
+    await follower.subscription.release();
+    await until(async () => {
+      await expect(listSockets(object)).resolves.toBe(0);
+    });
+  });
+
+  it("ends its follows when the person's chats are erased, letting go of the page's callback, which follows again", async () => {
+    const ann = await person();
+    const released = { now: false };
+    const tab = await deviceOf(ann);
+    await tab.chats.watchList(
+      Object.assign(
+        (update: ChatListUpdate) => {
+          void update;
+        },
+        {
+          [Symbol.dispose]: () => {
+            released.now = true;
+          },
+        }
+      )
+    );
+    const object = workspace(env, personalWorkspaceId(ann.userId));
+    await until(async () => {
+      await expect(listSockets(object)).resolves.toBe(1);
+    });
+
+    await object.erasePerson(ann.userId);
+
+    await until(() => {
+      expect(released.now).toBeTruthy();
+    });
+    await expect(listSockets(object)).resolves.toBe(0);
+  });
+
+  it("sends nothing more once the connection was told to read its session again and the session is gone", async () => {
+    const ann = await person();
+    const own = await startedChat(ann, "Ann's own");
+    const follower = await followList(ann.api.chats);
+    await until(() => {
+      expect(follower.rows()).toHaveLength(1);
+    });
+    const object = workspace(env, personalWorkspaceId(ann.userId));
+    // The reading stays fresh: only the telling makes the connection look.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+      .bind(ann.userId)
+      .run();
+    const seen = follower.updates.length;
+
+    await object.identityChanged();
+    await expect(ann.closed).resolves.toBe(sessionEndedCloseCode);
+    // Its agent starts working, which the list would show.
+    await runInDurableObject(object, (instance) => {
+      instance.chatChanged(
+        {
+          workspaceId: personalWorkspaceId(ann.userId),
+          chatId: chatIdSchema.parse(own.id),
+        },
+        null,
+        [],
+        { running: true }
+      );
+    });
+    await scheduler.wait(200);
+
+    expect(follower.updates).toHaveLength(seen);
+  });
+
+  it("pushes out a person's oldest follow of their list past the most, saying it was displaced, and nobody else's", async () => {
+    const ann = await person();
+    const released: boolean[] = [];
+    const holds: Awaited<ReturnType<Person["api"]["chats"]["watchList"]>>[] =
+      [];
+    // Ten follows a connection, as core allows: six tabs of theirs.
+    for (let tab = 0; tab < 6; tab += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tab after the other
+      const { chats } = await deviceOf(ann);
+      for (let follow = 0; follow < 10 && holds.length < 51; follow += 1) {
+        const at = released.length;
+        released.push(false);
+        // oxlint-disable-next-line no-await-in-loop -- the oldest first
+        const hold = await chats.watchList(
+          Object.assign(
+            (update: ChatListUpdate) => {
+              void update;
+            },
+            {
+              [Symbol.dispose]: () => {
+                released[at] = true;
+              },
+            }
+          )
+        );
+        holds.push(hold);
+      }
+    }
+
+    await until(() => {
+      expect(released.indexOf(true)).toBe(0);
+    });
+    expect({
+      released: released.filter(Boolean).length,
+      endedBy: await Promise.all(
+        [holds[0], holds[1], holds[50]].map(
+          async (hold) => await hold?.endedBy()
+        )
+      ),
+    }).toStrictEqual({ released: 1, endedBy: ["displaced", null, null] });
+  });
+
+  it("lets go of a chat a page follows once it is deleted, quietly, never following it again", async () => {
+    const ann = await person();
+    const chat = await startedChat(ann, "To delete");
+    const released = { now: false };
+    const updates: unknown[] = [];
+    await ann.api.chats.watch(
+      chat.id,
+      null,
+      Object.assign(
+        (update: unknown) => {
+          updates.push(update);
+        },
+        {
+          [Symbol.dispose]: () => {
+            released.now = true;
+          },
+        }
+      )
+    );
+    await until(() => {
+      expect(updates.length).toBeGreaterThan(0);
+    });
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+
+    await ann.api.chats.remove(chat.id);
+
+    await until(() => {
+      expect(released.now).toBeTruthy();
+    });
+    expect(
+      warned.mock.calls.filter(
+        ([line]) =>
+          typeof line === "object" &&
+          line !== null &&
+          Reflect.get(line, "event") === "chat.rewatch_failed"
+      )
+    ).toStrictEqual([]);
   });
 });

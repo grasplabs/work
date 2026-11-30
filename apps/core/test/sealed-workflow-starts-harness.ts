@@ -5,16 +5,16 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor, appKind } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { activeBinding } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -172,7 +172,7 @@ export const requestsApp = async (
     owner
   );
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   for (const member of members) {
     // oxlint-disable-next-line no-await-in-loop -- a row each
     await env.DB.prepare(

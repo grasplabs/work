@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
+import type { App } from "@grasp-os/shared/apps";
 import type { ChatWork } from "@grasp-os/shared/chat";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -13,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { workOf } from "./builds.tsx";
 import type { NamedWork } from "./builds.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 
@@ -34,6 +38,45 @@ const drafts = [
   drafted("app-intake", "Intake", "2026-11-08T11:00:00.000Z"),
   drafted("app-desk", "Desk", "2026-11-08T10:00:00.000Z"),
 ];
+
+/** App `id`, named `name`, as the person's list of Apps holds it. */
+const appNamed = (id: string, name: string): App => ({
+  id: appIdSchema.parse(id),
+  name,
+  description: "",
+  owner: "user-owner",
+  responsible: "user-owner",
+  audience: null,
+  blueprint: null,
+  currentVersion: 1,
+  liveLabel: "26.11.1",
+  archived: false,
+  link: null,
+  process: null,
+  createdAt: "2026-10-01T09:00:00.000Z",
+});
+
+/** Workflow `id`, named `name`, as the person's list of workflows holds it. */
+const workflowNamed = (id: string, name: string): WorkflowResource => ({
+  id,
+  namespace: "grasp",
+  name,
+  title: null,
+  owner: "user-owner",
+  currentVersion: 1,
+  role: "builder",
+  process: null,
+  paused: false,
+  createdAt: "2026-10-01T09:00:00.000Z",
+});
+
+/** What the chat worked on, as core lists it: `kind` `id`, by its ID alone. */
+const work = (kind: ChatWork["kind"], id: string): ChatWork => ({
+  kind,
+  id,
+  updatedAt: "2026-11-08T09:00:00.000Z",
+  callId: null,
+});
 
 let root: Root | undefined;
 
@@ -161,6 +204,43 @@ describe(useSubjectBar, () => {
       rest: [
         { name: "Intake", href: "/apps/app-intake?chat=chat-1" },
         { name: "Ledger", href: "/apps/app-ledger?chat=chat-1" },
+      ],
+    });
+  });
+
+  it("lists only what the person's own lists hold, never one removed since or lost, which core names by its ID alone", async () => {
+    const named = workOf({
+      builds: {
+        apps: [appNamed("app-desk", "Desk")],
+        workflows: [workflowNamed("flow-intake", "Intake")],
+        worked: [
+          work("app", "app-removed"),
+          work("app", "app-desk"),
+          work("workflow", "flow-lost"),
+          work("workflow", "flow-intake"),
+        ],
+      },
+      failure: undefined,
+      retrying: false,
+      retry: () => {
+        // Never asked here.
+      },
+    });
+    await shown(undefined, named);
+    const first = line();
+
+    expect({ first, rest: await listed() }).toStrictEqual({
+      first: {
+        lead: "Desk",
+        building: false,
+        href: "/apps/app-desk?chat=chat-1",
+        more: "+1",
+      },
+      rest: [
+        {
+          name: "Intake",
+          href: "/workflows/flow-intake?chat=chat-1&view=flow",
+        },
       ],
     });
   });

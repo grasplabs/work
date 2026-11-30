@@ -77,10 +77,15 @@ test("staff pin a placed client, unpin it and offboard it", async ({
     await visit(page, `/organizations/${clientId}/setup?tab=releases`);
     if (releaseId === null) {
       await page.getByRole("button", { name: "Unpin" }).click();
-      return;
+    } else {
+      await page.getByLabel("Pin it to").selectOption(releaseId);
+      await page.getByRole("button", { name: "Pin", exact: true }).click();
     }
-    await page.getByLabel("Pin it to").selectOption(releaseId);
-    await page.getByRole("button", { name: "Pin", exact: true }).click();
+    // It follows Stable: the change says first what it does.
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: releaseId === null ? /^Unpin /u : /^Pin /u })
+      .click();
   };
   const hostingDone = async (releaseId: string): Promise<void> => {
     await doneOn(page, request, clientId, releaseId);

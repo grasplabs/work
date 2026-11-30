@@ -42,10 +42,28 @@ export const errorReportSchema = z.strictObject({
   stack: z.string().max(errorReportLimits.stack).optional(),
   /** The route's pattern, such as `/apps/$app`. */
   route: z.string().max(errorReportLimits.route),
-  /** The build of the page, which may be older than core's. */
+  /**
+   * The build of the page, which may be older than core's: its entry
+   * file's name (`entryBuild`).
+   */
   build: z.string().max(errorReportLimits.build),
 });
 export type ErrorReport = z.infer<typeof errorReportSchema>;
+
+/**
+ * The build a page runs, named by `entry`, the URL of its entry module
+ * (`import.meta.url` of a module bundled into it): the file's name, such as
+ * `index-B3xk9aQ1.js`, which the bundler derives from the code alone. So
+ * the same sources name the same build at any commit, and the releases
+ * that ship it are those listing `/assets/<build>`. Never the commit, built
+ * into a module: that changed every file importing it on every release,
+ * whether the frontend had changed or not.
+ */
+export const entryBuild = (entry: string): string =>
+  (new URL(entry).pathname.split("/").at(-1) ?? "").slice(
+    0,
+    errorReportLimits.build
+  );
 
 /** Why core didn't take a report. */
 export const errorReportErrors = defineErrorFamily({

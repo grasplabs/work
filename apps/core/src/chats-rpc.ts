@@ -1,12 +1,4 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { agentAppOf } from "@grasp-os/shared/agents";
-import type {
-  Agent,
-  AgentChangeDraft,
-  AgentDraft,
-  AgentDraftMade,
-  AgentDraftMake,
-} from "@grasp-os/shared/agents";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatMentionsSchema,
@@ -23,14 +15,17 @@ import type {
   ChatConnectionRequest,
   ChatFile,
   ChatFileInput,
+  ChatHistoryPage,
   ChatListOptions,
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
   ChatStart,
   ChatsApi,
+  ChatHeldDecided,
+  ChatHeldDecision,
+  ChatHeldStep,
   ChatStopped,
-  ChatAgent,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
@@ -39,10 +34,12 @@ import type {
   MentionablePerson,
 } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
+import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
+import type { ModelEfforts } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -50,61 +47,43 @@ import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
-import { setAgentApp } from "./agent-app-access.ts";
-import { offeredApps } from "./agent-apps-offered.ts";
-import {
-  agentChangedAt,
-  changeAgent,
-  listAgents,
-  listOwnAgents,
-  readAgentSettings,
-  makeAgent,
-  makeOwnAgent,
-  setAgentPaused,
-  setAgentReach,
-  setAgentToolClass,
-} from "./agent-builder.ts";
-import { makeAgentWake, wakeScheduleOf } from "./agent-wakes.ts";
-import type { QuestionBuilt } from "./agent.ts";
-import { firstAgentId, turnAgent } from "./agents.ts";
 import { createFromBlueprint } from "./app-blueprints.ts";
 import { appKind, createApp, editableApp } from "./apps.ts";
-import { chatAgentOf, chatAgentsFor } from "./chat-agents.ts";
 import { chatRequests, decideInChat } from "./chat-connections.ts";
+import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
+import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
-import { chatWork, chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
+import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
   confirmHeldAppCall,
   declineHeldAppCall,
   heldAppCallsOf,
 } from "./held-app-calls.ts";
-import {
-  instructionFileToEdit,
-  saveInstructionFile,
-} from "./instruction-files.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
+import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { requireProjectRole } from "./project-access.ts";
 import { makeInProject } from "./projects.ts";
+import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { requireNotStaff } from "./sharing.ts";
-import { requireCompanyAdmin, requireKnownTeams } from "./stephen-reach.ts";
+import { watchEnds } from "./socket-watchers.ts";
 import { Subscription } from "./subscription.ts";
+import { followObject } from "./upstream.ts";
+import type { UpstreamWatch } from "./upstream.ts";
 import {
-  workflowKind,
   createWorkflowResource,
   requireWorkflowRole,
 } from "./workflow-resources.ts";
-import { questionSchema, stopReason } from "./workspace.ts";
 
 /** The page's key for a request it may repeat (`ChatQuestion.key`). */
 const requestKeySchema = z.uuid();
@@ -125,64 +104,27 @@ const ratedSchema = z.strictObject({
  * mentions, named by ID alone. What Build it made is core's to say
  * (`build`), never the page's.
  */
-const askedSchema = questionSchema.omit({ built: true }).extend({
-  subject: subjectSchema.optional(),
-  mentions: chatMentionsSchema.optional(),
-  key: requestKeySchema.optional(),
-  start: chatStartSchema.optional(),
-});
+const askedSchema = lazy(() =>
+  questionSchema.omit({ built: true }).extend({
+    subject: subjectSchema.optional(),
+    mentions: chatMentionsSchema.optional(),
+    key: requestKeySchema.optional(),
+    start: chatStartSchema.optional(),
+  })
+);
 
 /** Build it as the page sends it (`ChatBuild`). */
-const buildSchema = questionSchema
-  .pick({ text: true, model: true, effort: true })
-  .extend({ plan: z.string().min(1).max(256) });
+const buildSchema = lazy(() =>
+  questionSchema
+    .pick({ text: true, model: true, effort: true })
+    .extend({ plan: z.string().min(1).max(256) })
+);
 
-/** Instructions with `added` after them, as a change from the chat adds them. */
-const instructionsWith = (now: string, added: string | undefined): string =>
-  added === undefined ? now : `${now.trimEnd()}\n\n${added}`.trim();
-
-/** Whether a change touches more than the agent itself: its apps, access or schedule. */
-const settingsIn = ({
-  addApps = [],
-  removeApps = [],
-  audience,
-  turnOn = [],
-  schedule,
-}: AgentChangeDraft): boolean =>
-  addApps.length > 0 ||
-  removeApps.length > 0 ||
-  audience !== undefined ||
-  turnOn.length > 0 ||
-  schedule !== undefined;
-
-/**
- * After a card's press made something: the chat goes on in the person's
- * words, its agent told what was made (`built`), as after Build it. A
- * turn that can't start keeps their words with what was made and why it
- * stopped (`keepBuilt`), so the card waits no more and nothing is made
- * twice.
- */
-const carryOn = async (
-  chats: ReturnType<typeof workspace>,
-  chatId: ChatId,
-  personId: string,
-  asked: { text: string; model: string; effort?: ModelEffort | undefined },
-  built: QuestionBuilt
-): Promise<void> => {
-  try {
-    await chats.send(chatId, personId, { ...asked, built });
-  } catch (error) {
-    await chats.keepBuilt(chatId, personId, {
-      text: asked.text,
-      built,
-      stopped: stopReason(chatId, error),
-    });
-  }
-};
-
-const draftMakeSchema = questionSchema
-  .pick({ text: true, model: true, effort: true })
-  .extend({ draft: z.string().min(1).max(256) });
+/** Chat `chatId` of `userId`'s: the reference its own object goes by. */
+const refOf = (userId: string, chatId: ChatId): ChatRef => ({
+  workspaceId: personalWorkspaceId(userId),
+  chatId,
+});
 
 /** The longest part of a new workflow's name taken from its plan. */
 const wordsAtMost = 40;
@@ -223,29 +165,14 @@ const workflowNameOf = (planned: string): string => {
 // renaming and deleting one is audited, and so is deciding a connection
 // its agent asked for (chat-connections.ts).
 
-/**
- * The agent every chat's agent is: the organization workspace's, so
- * admins grant to it once, whoever's chat it answers in. Named as agents
- * must be (`workspaceAgentIdSchema` in agent-scope.ts). The first of the
- * company's agents (agents.ts), under the ID it always had.
- */
 // Where it is: the leaf module, which what this module imports can import.
 export { personalWorkspaceId } from "./personal-workspace.ts";
-
-export { firstAgentId as chatAgentId } from "./agents.ts";
 
 /**
  * Most chats one connection follows at once: a page shows one, and a page
  * that watches over and over holds no more than this in the object.
  */
 const maxWatches = 10;
-
-/**
- * The pauses before taking up again a watch the person's object let go
- * of (`#follow`): at once, then longer while it can't be (the object
- * still resetting), at most a few seconds apart.
- */
-const rewatchMs = [0, 500, 1000, 2000, 5000] as const;
 
 /** The last message an update carried, if it carried any. */
 const lastMessageOf = (update: unknown): number | undefined => {
@@ -264,6 +191,47 @@ const chatIdOf = (chatId: unknown): ChatId => {
   return parsed.data;
 };
 
+/**
+ * What the person's object sends a follower of their list (`ChatListUpdate`,
+ * person-connections.ts): checked before anything reaches the page.
+ */
+const listUpdateSchema = z.object({
+  chats: z.array(z.looseObject({ id: z.string(), lastAt: z.string() })),
+  removed: z.array(z.string()),
+  full: z.boolean(),
+  archived: z.number(),
+});
+
+/**
+ * The most a slow page's follow of the list holds for it, as JSON: a few
+ * updates of a long list. Past it the follow catches up with the whole
+ * list, so a page that keeps not answering holds at most this.
+ */
+const maxQueuedList = 512 * 1024;
+
+/**
+ * What a chat's own object sends a page that follows it (`ChatUpdate`,
+ * chat-sockets.ts): checked before anything reaches the page.
+ */
+const chatUpdateSchema = z.looseObject({
+  messages: z.array(z.looseObject({ id: z.int().positive() })),
+  partial: z.looseObject({}).nullable(),
+  running: z.boolean(),
+  held: z.int().nonnegative(),
+  worked: z.int().nonnegative(),
+});
+
+/**
+ * The most a slow page's follow of a chat holds for it, as JSON: its first
+ * page, whose rows are at most 8 MB each and few, with room for what came
+ * after. Past it the follow catches up from what the page took, so a page
+ * that keeps not answering holds at most this.
+ */
+export const maxQueuedChat = 8 * 1024 * 1024;
+
+/** Where a page follows a chat from: after a message, or its first page. */
+const watchAfterSchema = z.int().nonnegative().nullable();
+
 /** How a push to a chat page is refused. */
 const refusals = {
   invalid: () => agentErrors.create("agent.invalid_request"),
@@ -281,24 +249,38 @@ const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
 };
 
 /**
- * Keeps what Build it made as the chat's work (drafts.ts,
- * `keepMadeInChat`): where it was made, so the chat lists it at once. A
- * failure is logged for Grasp and never fails the build, which made it
- * all the same; the chat's agent's first write keeps it as the chat's
- * work then.
+ * Keeps what Build it made, `subject`, as the chat's work: in the chat's
+ * own object (`ChatSession.keepMade`), so the chat lists it at once, and
+ * as made there (`keep`: an App's drafts.ts `keepMadeInChat`, a
+ * workflow's object-drafts.ts `keepMadeInObject`), so its page finds the
+ * chat. Each apart, so one failing leaves the other; the chat's is made
+ * again should a restart break it (`callObject`). A failure is logged for
+ * Grasp and never fails the build, which made it all the same; the
+ * chat's agent's first write keeps it as the chat's work then.
  */
 const keptInChat = async (
-  ...kept: Parameters<typeof keepMadeInChat>
+  env: Env,
+  {
+    chat,
+    personId,
+    callId,
+  }: { chat: ChatRef; personId: string; callId: string },
+  subject: Subject,
+  keep: () => Promise<void>
 ): Promise<void> => {
-  try {
-    await keepMadeInChat(...kept);
-  } catch (error) {
-    const [, kind, subject] = kept;
-    log.error("chat.made_unkept", {
-      kind: kind.kind,
-      id: subject,
-      ...errorFields(error),
-    });
+  const kept = await Promise.allSettled([
+    callObject(async () => {
+      await chatSession(env, chat).keepMade(personId, subject, callId);
+    }),
+    keep(),
+  ]);
+  for (const outcome of kept) {
+    if (outcome.status === "rejected") {
+      log.error("chat.made_unkept", {
+        ...subject,
+        ...errorFields(outcome.reason),
+      });
+    }
   }
 };
 
@@ -322,11 +304,17 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * session-check.ts).
    */
   readonly #stillOpen: StillOpen;
-  constructor(env: Env, check: SessionCheck) {
+  /** `closed`: aborted once the connection closes, which lets go of every watch of it. */
+  constructor(env: Env, check: SessionCheck, closed: AbortSignal) {
     super();
     this.#env = env;
     this.#check = check;
     this.#stillOpen = stillOpenWhile(check);
+    closed.addEventListener("abort", () => {
+      for (const watch of this.#watches) {
+        watch[Symbol.dispose]();
+      }
+    });
   }
 
   /** The object that holds `userId`'s chats. */
@@ -373,31 +361,26 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * The chat `start` names, as its object makes it (`startChat`): with an
-   * agent the person may talk to (`chatAgentOf`), or the company's first;
-   * from "Make something", what it came to make, for a builder, and the
+   * The chat `start` names, as its object makes it (`startChat`): from
+   * "Make something", what it came to make, for a builder, and the
    * project, for a builder of it, checked now: Build it makes things
-   * there. One to set up an agent only for the company's own admins, who
-   * alone make one; Grasp staff never set one up.
+   * there.
    */
-  async #startOf(person: Identity, { key, title, agentId, make }: ChatStart) {
-    if (make?.kind === "agent") {
-      requireCompanyAdmin(person);
-    } else if (make !== undefined) {
+  async #startOf(person: Identity, { key, title, make }: ChatStart) {
+    if (make !== undefined) {
       requireBuilder(person);
       if (make.project !== undefined) {
         requireNotStaff(person);
         await requireProjectRole(this.#env, person, make.project, "builder");
       }
     }
-    const agent = await chatAgentOf(this.#env, person.userId, agentId);
-    return { key, title, agentId: agent, make, by: actorOf(person) };
+    return { key, title, make, by: actorOf(person) };
   }
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
    * already: what it is checked for (`#startOf`) only for a new one, as
-   * its agent or project may be gone since the first call made it.
+   * its project may be gone since the first call made it.
    */
   async #start(
     person: Identity,
@@ -484,13 +467,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     );
   }
 
-  async agents(): Promise<ChatAgent[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) => await chatAgentsFor(this.#env, userId)
-    );
-  }
-
   /**
    * The person's chat for an App or a workflow they may change (`ChatsApi.forSubject`):
    * the one that last worked on it, or null while none did.
@@ -501,11 +477,21 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { kind, id } = await this.#subjectOf(person, parsed.data);
+      const drafted = await objectDrafted(
+        this.#env,
+        person,
+        parsed.data.kind,
+        parsed.data.id
+      );
+      const { kind, id } =
+        drafted?.subject ?? (await this.#subjectOf(person, parsed.data));
+      const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(
         person.userId,
         { kind, id },
-        await chatsWorkedOn(this.#env, { kind, id }, person.userId)
+        drafted === undefined
+          ? await chatsWorkedOn(this.#env, { kind, id }, workspaceId)
+          : await chatsOfObject(drafted, workspaceId)
       );
     });
   }
@@ -600,8 +586,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      await this.#chatsOf(person.userId).rateAnswer(
-        id,
+      await chatSession(this.#env, refOf(person.userId, id)).rate(
         person.userId,
         parsed.data.messageId,
         parsed.data.rating,
@@ -611,10 +596,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Deletes the chat once its agent isn't working on it, rejecting first
-   * every write it holds, so none is left that nobody can decide: a
-   * failure there leaves the chat as it was, to delete again. The object
-   * does it all (`deleteChat`), taking no question meanwhile.
+   * Deletes the chat once its agent isn't working on it: gone from the
+   * person's surfaces at once, taking no question, while its object
+   * finishes every step by itself (`deleteChat`), the writes it holds
+   * rejected among them, so none is left that nobody can decide.
    */
   async remove(chatId: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
@@ -628,11 +613,13 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Reads the file's text (chat-files.ts), outside the person's Workspace
-   * object, or takes it whole when its bytes are a picture, then attaches
-   * it to their chat there, audited. With `key`, a repeat answers the file
-   * the first call attached. With `start`, for the question that starts
-   * the chat, the chat is made first (`#start`), as `send` makes it.
+   * Reads the file's text (chat-files.ts), outside the chat's object, or
+   * takes it whole when its bytes are a picture, then attaches it to the
+   * person's chat in its own object: a record begun there, the bytes
+   * stored in the bucket under it, then checked there and ready, audited.
+   * With `key`, a repeat answers the file the first call attached. With
+   * `start`, for the question that starts the chat, the chat is made
+   * first (`#start`), as `send` makes it.
    */
   async attachFile(
     chatId: string,
@@ -654,25 +641,59 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         if (starts.data !== undefined) {
           await this.#start(person, id, starts.data);
         }
-        const chats = this.#chatsOf(person.userId);
+        const ref = refOf(person.userId, id);
+        const chat = chatSession(this.#env, ref);
         // A repeat is answered before its bytes are read again: a page
         // sends one when the connection broke before it heard the first.
         const repeated =
           keyed.data === undefined
             ? undefined
-            : await chats.fileAttachedWith(id, person.userId, keyed.data);
+            : await chat.attachedWith(person.userId, keyed.data);
         if (repeated !== undefined) {
           return repeated;
         }
         const read =
           readChatPicture(file) ?? (await readChatFile(this.#env, file));
-        return await chats.attachFile(
-          id,
+        const bytes =
+          "picture" in read
+            ? read.picture
+            : new TextEncoder().encode(read.text);
+        const sha256 = await sha256HexOfBytes(bytes);
+        const begun = await chat.beginFile(
           person.userId,
-          read,
-          actorOf(person),
+          {
+            name: read.name,
+            type: read.type,
+            bytes: read.bytes,
+            storedBytes: bytes.byteLength,
+            sha256,
+          },
           keyed.data
         );
+        if (begun.ready !== undefined) {
+          return begun.ready;
+        }
+        await putChatFile(this.#env, ref, begun.id, bytes, sha256);
+        try {
+          return await chat.fileStored(
+            person.userId,
+            begun.id,
+            actorOf(person)
+          );
+        } catch (error) {
+          // The chat or the file went meanwhile (removed while this put of
+          // a second attach under its key was on its way), its bytes
+          // deleted maybe before these landed: this put is the last, so
+          // they go after it.
+          const code = agentErrors.codeOf(error);
+          if (
+            code === "agent.chat_not_found" ||
+            code === "agent.file_not_found"
+          ) {
+            await deleteChatFile(this.#env, ref, begun.id);
+          }
+          throw error;
+        }
       })
     );
   }
@@ -682,12 +703,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (typeof fileId !== "string") {
         throw agentErrors.create("agent.file_not_found");
       }
-      await this.#chatsOf(person.userId).removeFile(
-        await this.#idOf(chatId),
-        person.userId,
-        fileId,
-        actorOf(person)
-      );
+      await chatSession(
+        this.#env,
+        refOf(person.userId, await this.#idOf(chatId))
+      ).removeFile(person.userId, fileId, actorOf(person));
     });
   }
 
@@ -707,7 +726,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       withPerson(this.#check, async (person) => {
         // Its strings and effort only: whatever else the page passed goes
         // no further.
-        const parsed = askedSchema.safeParse(question);
+        const parsed = askedSchema().safeParse(question);
         if (!parsed.success) {
           throw agentErrors.create("agent.invalid_question");
         }
@@ -760,7 +779,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * `createWorkflowResource`, in the project the chat was started with),
    * then asks the chat's agent to build them, in the person's words, about
    * the App (or the workflow, without one), told what was made. Each is
-   * kept as the chat's work the moment it is made (`keepMadeInChat`), so
+   * kept as the chat's work the moment it is made (`keptInChat`), so
    * its page finds this chat (`forSubject`) whatever happens next. A plan
    * whose connections aren't all there yet makes nothing and stays to
    * build once they are: nothing is promised and then left out. What the
@@ -769,29 +788,34 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * project, or the turn not starting) leaves what was made, as any App
    * or workflow stays until a person removes it, and the plan taken: the
    * chat keeps Build it with what was made all the same, and why it
-   * stopped (`Workspace.keepBuilt`), and what was made is answered.
+   * stopped (`ChatSession.keepBuilt`), and what was made is answered.
    */
   async build(chatId: string, build: ChatBuild): Promise<ChatBuilt> {
     return await withPerson(this.#check, async (person) => {
       requireBuilder(person);
       const id = await this.#idOf(chatId);
-      const parsed = buildSchema.safeParse(build);
+      const chat = {
+        workspaceId: personalWorkspaceId(person.userId),
+        chatId: id,
+      };
+      const parsed = buildSchema().safeParse(build);
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
       const { plan: callId, ...asked } = parsed.data;
       const chats = this.#chatsOf(person.userId);
-      const { plan, make } = await chats.takePlan(id, person.userId, callId);
+      const session = chatSession(this.#env, chat);
+      // What it was started to make, which stays with its row in the list.
+      const { make } = await chats.chatSummary(id, person.userId);
+      const plan = await session.takePlan(person.userId, callId);
       const project = make?.project;
       const appPart = plan.parts.find(({ kind }) => kind === "app");
       const workflowPart = plan.parts.find(({ kind }) => kind === "workflow");
       const made: ChatBuilt = {};
+      // Where what it makes is kept as the chat's work (`keptInChat`).
+      const madeIn = { chat, personId: person.userId, callId };
       let failure: unknown;
       try {
-        // No App or workflow made for a chat whose paused agent couldn't
-        // build them.
-        const { agentId } = await chats.chatSummary(id, person.userId);
-        await turnAgent(this.#env, agentId);
         await this.#requireNeeds(person, plan);
         if (appPart !== undefined) {
           const named = { name: appPart.name, description: appPart.does };
@@ -814,11 +838,24 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               const { app } = started;
               // Known as made at once: a filing that fails leaves it made.
               made.app = { id: app.id, name: app.name };
-              await keptInChat(this.#env, appKind, app.id, person.userId, {
-                chatId: id,
-                turnId: null,
-                callId,
-              });
+              await keptInChat(
+                this.#env,
+                madeIn,
+                { kind: "app", id: app.id },
+                async () => {
+                  await keepMadeInChat(
+                    this.#env,
+                    appKind,
+                    app.id,
+                    person.userId,
+                    {
+                      ...chat,
+                      turnId: null,
+                      callId,
+                    }
+                  );
+                }
+              );
               return app;
             },
             ({ id: appId }) => appId
@@ -843,10 +880,23 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               made.workflow = { id: workflow.id, name: workflowPart.name };
               await keptInChat(
                 this.#env,
-                workflowKind,
-                workflow.id,
-                person.userId,
-                { chatId: id, turnId: null, callId }
+                madeIn,
+                { kind: "workflow", id: workflow.id },
+                async () => {
+                  const drafted = await objectDrafted(
+                    this.#env,
+                    person,
+                    "workflow",
+                    workflow.id
+                  );
+                  if (drafted !== undefined) {
+                    await keepMadeInObject(drafted, person, {
+                      ...chat,
+                      turnId: null,
+                      callId,
+                    });
+                  }
+                }
               );
               return workflow;
             },
@@ -855,7 +905,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         }
       } catch (error) {
         if (made.app === undefined && made.workflow === undefined) {
-          await chats.releasePlan(id, callId);
+          await session.releaseCall(person.userId, "proposePlan", callId);
           throw error;
         }
         failure = error;
@@ -880,398 +930,16 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       // What was made stays made and the plan taken, so no retry makes it
       // twice: the chat keeps Build it with what it made, and why it
       // stopped, to go on from there.
-      await chats.keepBuilt(id, person.userId, {
-        text: asked.text,
-        built,
-        stopped: stopReason(id, failure),
-      });
+      await chatSession(this.#env, refOf(person.userId, id)).keepBuilt(
+        person.userId,
+        {
+          text: asked.text,
+          built,
+          stopped: stopReason(id, failure),
+        }
+      );
       return made;
     });
-  }
-
-  /**
-   * Make it: the agent the chat drafted, as its card showed it, by the
-   * Agents page's own checks (`makeAgent` for an admin, `makeOwnAgent`
-   * for anyone the company lets), recorded as made from a chat. A first
-   * refusal leaves the draft to make again. Once the agent is made, what
-   * the card said it is told is saved as its instruction file; a save
-   * that fails gives the draft back naming that agent, so the next Make it
-   * tells it and makes no second. Told, the draft stays taken, so no retry
-   * makes it twice, and what the card said of whom it reaches, what it may
-   * do and when it wakes is set by the same checks, each refused as on its
-   * page. Then the chat's agent goes on, in the person's words.
-   */
-  async makeDraftedAgent(
-    chatId: string,
-    make: AgentDraftMake
-  ): Promise<AgentDraftMade> {
-    return await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
-      const parsed = draftMakeSchema.safeParse(make);
-      if (!parsed.success) {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      const { draft: callId, ...asked } = parsed.data;
-      const chats = this.#chatsOf(person.userId);
-      const { draft, made } = await chats.takeAgentDraft(
-        id,
-        person.userId,
-        callId
-      );
-      // The agent an earlier Make it made of this draft, whose instructions
-      // it couldn't save; otherwise one made now.
-      let agentId = made;
-      if (agentId === null) {
-        try {
-          // None made for a chat whose paused agent couldn't go on with it,
-          // as Build it makes none.
-          await this.#requireChatAgentOn(chats, id, person.userId);
-          const madeNow = await this.#makeDrafted(person, draft);
-          agentId = madeNow.id;
-        } catch (error) {
-          await chats.releaseAgentDraft(id, callId);
-          throw error;
-        }
-      }
-      // What it is told: its instruction file's first version, saved as on
-      // its page, under a change named by the agent, so a second Make it
-      // after an answer that never came saves it once. Not saved, the
-      // draft is given back, its instructions on its card, naming the
-      // agent made, which Make it then tells them and never makes again.
-      try {
-        await saveInstructionFile(this.#env, person, {
-          file: { scope: "agent", agentId },
-          change: `made-${agentId}`,
-          text: draft.instructions,
-          after: 0,
-        });
-      } catch (error) {
-        await chats.keepAgentDraftMade(id, callId, agentId);
-        throw error;
-      }
-      const agent = { id: agentId, name: draft.name };
-      // Told: it stays made and the draft taken, whatever fails next, and
-      // the person lands on its page to finish it there.
-      let unfinished = false;
-      try {
-        await this.#setDrafted(person, agent.id, draft);
-      } catch (error) {
-        log.warn("agent.drafted_unfinished", errorFields(error));
-        // Never left answering with less narrowed than its card: with no
-        // app saved it would use any app. Paused, it answers nothing until
-        // its page is finished.
-        await this.#pauseQuietly(person, agent.id);
-        unfinished = true;
-      }
-      await carryOn(chats, id, person.userId, asked, {
-        plan: callId,
-        agent,
-        agentAction: "made",
-        ...(unfinished ? { unfinished: true } : {}),
-      });
-      return { ...agent, ...(unfinished ? { unfinished: true } : {}) };
-    });
-  }
-
-  /**
-   * Makes the agent `draft` is of, by the Agents page's own checks, what
-   * its card says beyond the agent checked first, so a schedule or teams
-   * core won't take make nothing.
-   */
-  async #makeDrafted(person: Identity, draft: AgentDraft): Promise<Agent> {
-    const said = {
-      name: draft.name,
-      face: "pen",
-      job: draft.job,
-      modelRole: null,
-    };
-    await this.#checkDrafted(draft);
-    if (draft.whose !== "company") {
-      return await makeOwnAgent(this.#env, person, said, { from: "chat" });
-    }
-    return await makeAgent(this.#env, person, said, { from: "chat" });
-  }
-
-  /** Refuses while the chat's own agent is paused: it couldn't go on with what a card made. */
-  async #requireChatAgentOn(
-    chats: ReturnType<typeof workspace>,
-    chatId: ChatId,
-    personId: string
-  ): Promise<void> {
-    const { agentId } = await chats.chatSummary(chatId, personId);
-    await turnAgent(this.#env, agentId);
-  }
-
-  /** Pauses an agent whose card couldn't all be set; a failure is only logged. */
-  async #pauseQuietly(person: Identity, agentId: string): Promise<void> {
-    try {
-      await setAgentPaused(this.#env, person, agentId, true);
-    } catch (error) {
-      log.warn("agent.drafted_unpaused", errorFields(error));
-    }
-  }
-
-  /**
-   * Change it: the change to one of the person's agents the chat drafted,
-   * as its card showed it, by the agent page's own checks. The agent is
-   * the one by the card's name among those the person may change: one of
-   * the company's for an admin, else their own. Refused with nothing
-   * changed for one they may not change (`agent.unknown`), one changed
-   * since the chat drafted it (`agent.draft_stale`), and anything its page
-   * would refuse; then the draft is theirs to press again. Once something
-   * changed, the draft stays taken and a later failure says the change is
-   * unfinished.
-   */
-  async changeDraftedAgent(
-    chatId: string,
-    make: AgentDraftMake
-  ): Promise<AgentDraftMade> {
-    return await withPerson(this.#check, async (person) => {
-      const id = await this.#idOf(chatId);
-      const parsed = draftMakeSchema.safeParse(make);
-      if (!parsed.success) {
-        throw agentErrors.create("agent.invalid_request");
-      }
-      const { draft: callId, ...asked } = parsed.data;
-      const chats = this.#chatsOf(person.userId);
-      const { change, at } = await chats.takeAgentChange(
-        id,
-        person.userId,
-        callId
-      );
-      let agent: Agent;
-      try {
-        // Nothing changed for a chat whose paused agent couldn't go on with
-        // it, as Build it makes nothing.
-        await this.#requireChatAgentOn(chats, id, person.userId);
-        agent = await this.#changedAgent(person, change, at);
-        await this.#checkDrafted({
-          ...(change.addApps === undefined ? {} : { apps: change.addApps }),
-          ...(change.audience === undefined
-            ? {}
-            : { audience: change.audience }),
-          ...(change.schedule === undefined
-            ? {}
-            : { schedule: change.schedule }),
-        });
-      } catch (error) {
-        await chats.releaseAgentChange(id, callId);
-        throw error;
-      }
-      let unfinished = false;
-      try {
-        await this.#setChanged(person, agent, change, callId);
-      } catch (error) {
-        log.warn("agent.change_unfinished", errorFields(error));
-        // An app the card took off may still be on: paused, it answers
-        // nothing until its page is finished.
-        await this.#pauseQuietly(person, agent.id);
-        unfinished = true;
-      }
-      const changed = { id: agent.id, name: agent.name };
-      await carryOn(chats, id, person.userId, asked, {
-        plan: callId,
-        agent: changed,
-        agentAction: "changed",
-        ...(unfinished ? { unfinished: true } : {}),
-      });
-      return { ...changed, ...(unfinished ? { unfinished: true } : {}) };
-    });
-  }
-
-  /**
-   * The agent a change names, among those `person` may change, as it is
-   * now: never one changed since `at`, when the chat drafted the change.
-   */
-  async #changedAgent(
-    person: Identity,
-    change: AgentChangeDraft,
-    at: Date
-  ): Promise<Agent> {
-    const { agent: name, whose } = change;
-    const among =
-      whose === "company"
-        ? await this.#companyAgentsFor(person)
-        : await listOwnAgents(this.#env, person.userId);
-    const key = name.trim().toLowerCase();
-    const agent = among.find((each) => each.name.toLowerCase() === key);
-    if (agent === undefined) {
-      throw agentErrors.create("agent.unknown");
-    }
-    // The first agent's apps and access are set elsewhere: only its job and
-    // instructions change here, refused before anything is written.
-    if (agent.id === firstAgentId && settingsIn(change)) {
-      throw agentErrors.create("agent.settings_elsewhere");
-    }
-    // Changed since: itself, or any setting a card could change.
-    const changedAt = await agentChangedAt(this.#env, agent);
-    if (changedAt !== null && changedAt > at) {
-      throw agentErrors.create("agent.draft_stale");
-    }
-    return agent;
-  }
-
-  /** The company's agents, for its own admins alone. */
-  async #companyAgentsFor(person: Identity): Promise<Agent[]> {
-    requireCompanyAdmin(person);
-    return await listAgents(this.#env);
-  }
-
-  /** What a change's card said, set as on the agent's page. */
-  async #setChanged(
-    person: Identity,
-    agent: Agent,
-    {
-      job,
-      addInstructions,
-      addApps = [],
-      removeApps = [],
-      audience,
-      turnOn = [],
-      schedule,
-    }: AgentChangeDraft,
-    callId: string
-  ): Promise<void> {
-    if (job !== undefined) {
-      await changeAgent(
-        this.#env,
-        person,
-        agent.id,
-        {
-          name: agent.name,
-          face: agent.face,
-          job,
-          modelRole: agent.modelRole,
-          model: agent.model,
-        },
-        { from: "chat" }
-      );
-    }
-    if (addInstructions !== undefined) {
-      // Added after what its instruction file says now, saved as on its
-      // page: from the version read, under a change this card names, so a
-      // second press saves it once and one saved meanwhile refuses it.
-      const file = { scope: "agent" as const, agentId: agent.id };
-      const now = await instructionFileToEdit(this.#env, person, file);
-      await saveInstructionFile(this.#env, person, {
-        file,
-        change: `chat-change-${callId}`,
-        text: instructionsWith(now?.text ?? "", addInstructions),
-        after: now?.version ?? 0,
-      });
-    }
-    for (const [apps, on] of [
-      [addApps, true],
-      [removeApps, false],
-    ] as const) {
-      for (const { source, provider } of apps) {
-        // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-        await setAgentApp(
-          this.#env,
-          person,
-          agent.id,
-          agentAppOf(source, provider),
-          on,
-          { from: "chat" }
-        );
-      }
-    }
-    if (audience !== undefined) {
-      // Whom it reaches, and nothing else: whether it answers at all stays
-      // as it is, which the card never showed.
-      const { on } = await readAgentSettings(this.#env, agent.id);
-      await setAgentReach(this.#env, person, agent.id, on, audience, {
-        from: "chat",
-      });
-    }
-    await this.#setDrafted(person, agent.id, {
-      classes: turnOn,
-      ...(schedule === undefined ? {} : { schedule }),
-    });
-  }
-
-  /**
-   * Refuses what a card said that the agent's page would refuse: an app
-   * the company doesn't offer, and for a company agent teams it doesn't
-   * have or a schedule no wake-up takes.
-   */
-  async #checkDrafted({
-    apps = [],
-    audience,
-    schedule,
-  }: Pick<AgentDraft, "apps" | "audience" | "schedule">): Promise<void> {
-    if (apps.length > 0) {
-      const offered = await offeredApps(this.#env);
-      if (
-        apps.some(
-          ({ source, provider }) => !offered.has(agentAppOf(source, provider))
-        )
-      ) {
-        throw agentErrors.create("agent.app_unknown");
-      }
-    }
-    if (audience?.who === "teams") {
-      await requireKnownTeams(this.#env, JSON.stringify(audience.teams));
-    }
-    if (schedule !== undefined) {
-      await wakeScheduleOf(this.#env, schedule);
-    }
-  }
-
-  /** What a card said beyond the agent itself, set as on its page. */
-  async #setDrafted(
-    person: Identity,
-    agentId: string,
-    {
-      apps = [],
-      audience,
-      classes = [],
-      schedule,
-    }: Pick<AgentDraft, "apps" | "audience" | "classes" | "schedule">
-  ): Promise<void> {
-    // Exactly the apps the card showed, and no other.
-    for (const { source, provider } of apps) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-      await setAgentApp(
-        this.#env,
-        person,
-        agentId,
-        agentAppOf(source, provider),
-        true,
-        { from: "chat" }
-      );
-    }
-    if (audience !== undefined) {
-      await setAgentReach(this.#env, person, agentId, true, audience, {
-        from: "chat",
-      });
-    }
-    for (const toolClass of classes) {
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, each audited
-      await setAgentToolClass(
-        this.#env,
-        person,
-        agentId,
-        toolClass,
-        {
-          who: "asClass",
-        },
-        { from: "chat" }
-      );
-    }
-    if (schedule !== undefined) {
-      await makeAgentWake(
-        this.#env,
-        person,
-        agentId,
-        {
-          ...schedule,
-          personId: person.userId,
-        },
-        new Date(),
-        { from: "chat" }
-      );
-    }
   }
 
   /**
@@ -1312,16 +980,23 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await chatWork(this.#env, userId, await this.#ownChat(userId, chatId))
+        await chatSession(
+          this.#env,
+          await this.#ownChat(userId, chatId)
+        ).worked(userId)
     );
   }
 
   /** The person's own chat `chatId`, or refused as if there were none. */
-  async #ownChat(userId: string, chatId: unknown): Promise<ChatId> {
-    return await this.#chatsOf(userId).requireChat(
-      await this.#idOf(chatId),
-      userId
-    );
+  /** `userId`'s own chat `chatId`, by its ref: refused as none otherwise. */
+  async #ownChat(userId: string, chatId: unknown): Promise<ChatRef> {
+    return {
+      workspaceId: personalWorkspaceId(userId),
+      chatId: await this.#chatsOf(userId).requireChat(
+        await this.#idOf(chatId),
+        userId
+      ),
+    };
   }
 
   /**
@@ -1334,7 +1009,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       async (person) =>
         await chatPackageRequests(
           this.#env,
-          person.userId,
           await this.#ownChat(person.userId, chatId)
         )
     );
@@ -1412,18 +1086,57 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async sendNow(chatId: string): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
-      await this.#chatsOf(userId).sendNow(await this.#idOf(chatId), userId);
+      await chatSession(
+        this.#env,
+        refOf(userId, await this.#idOf(chatId))
+      ).sendNow(userId);
     });
+  }
+
+  async heldStep(chatId: string): Promise<ChatHeldStep | null> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).heldStep(userId)
+    );
+  }
+
+  async decide(
+    chatId: string,
+    step: string,
+    decisions: ChatHeldDecision[]
+  ): Promise<ChatHeldDecided[]> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).decide(userId, step, decisions)
+    );
   }
 
   async cancel(chatId: string): Promise<ChatStopped | false> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        await this.#chatsOf(userId).cancel(await this.#idOf(chatId), userId)
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).cancel(userId)
     );
   }
 
+  /**
+   * Follows the person's own chat for the page: its first page (or what
+   * came after `after`, the last message the page has) and the chat as it
+   * is now, then what changes, over a socket to the chat's own object
+   * that hibernates with it (chat-sockets.ts, upstream.ts), followed again
+   * from where the page got to. One of the connection's few watches.
+   */
   async watch(
     chatId: string,
     after: number | null,
@@ -1431,71 +1144,99 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   ): Promise<Subscription> {
     return await withPerson(this.#check, async ({ userId }) => {
       const id = await this.#idOf(chatId);
-      // Where the page got to: watched again from there.
-      let from = after;
-      return await this.#follow(
-        onUpdate,
-        {
-          start: async (listener) =>
-            await this.#chatsOf(userId).watch(id, userId, from, listener),
-          stop: async (watchId) => {
-            await this.#chatsOf(userId).unwatch(id, watchId);
-          },
-          pushed: (update) => {
-            from = lastMessageOf(update) ?? from;
-          },
+      const since = watchAfterSchema.safeParse(after);
+      if (!since.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      // Where the page got to: followed again from there.
+      let from = since.data;
+      return await this.#followSocket(onUpdate, {
+        open: async () => {
+          const query = new URLSearchParams({
+            person: userId,
+            after: from === null ? "" : String(from),
+          });
+          // From the start, it opens where the person stopped reading,
+          // which their own object keeps.
+          if (from === null) {
+            const seen = await this.#chatsOf(userId).readUpTo(id, userId);
+            query.set("seen", seen === null ? "" : String(seen));
+          }
+          // Only the signed-in person's own chat: its object is named
+          // after them, and checks the chat is theirs.
+          return await chatSession(this.#env, refOf(userId, id)).fetch(
+            `https://chat/watch?${query.toString()}`,
+            { headers: { Upgrade: "websocket" } }
+          );
         },
-        { chatId: id }
-      );
+        parse: (frame) => chatUpdateSchema.parse(frame),
+        taken: (update) => {
+          from = lastMessageOf(update) ?? from;
+        },
+        maxQueued: maxQueuedChat,
+        logged: { purpose: "chat", chatId: id },
+      });
     });
   }
 
+  /**
+   * A page of the person's own chat before message `before`
+   * (`ChatSession.history`), as its watch shows them: only theirs, in the
+   * chat's own object, as every read of a chat.
+   */
+  async history(chatId: string, before: number): Promise<ChatHistoryPage> {
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await chatSession(
+          this.#env,
+          refOf(userId, await this.#idOf(chatId))
+        ).history(userId, before)
+    );
+  }
+
+  /**
+   * Follows the person's list of chats for the page: the whole list, then
+   * what changes in it, over a socket to their object that hibernates
+   * with it (person-connections.ts, upstream.ts). Each push is checked
+   * against the connection's session before it reaches the page; one of
+   * the connection's few watches.
+   */
   async watchList(
     onUpdate: (update: ChatListUpdate) => void
   ): Promise<Subscription> {
     return await withPerson(
       this.#check,
       async ({ userId }) =>
-        // Only the signed-in person's own object, and only their list in it.
-        await this.#follow(
-          onUpdate,
-          {
-            start: async (listener) =>
-              await this.#chatsOf(userId).watchChats(userId, listener),
-            stop: async (watchId) => {
-              await this.#chatsOf(userId).unwatchChats(watchId);
-            },
-          },
-          {}
-        )
+        await this.#followSocket(onUpdate, {
+          // Only the signed-in person's own object, and only their list in it.
+          open: async () =>
+            await this.#chatsOf(userId).fetch("https://person/list", {
+              headers: { Upgrade: "websocket" },
+            }),
+          parse: (frame) => listUpdateSchema.parse(frame),
+          maxQueued: maxQueuedList,
+          logged: { purpose: "chat list" },
+        })
     );
   }
 
   /**
-   * Has the person's object push to the page's `onUpdate` what `start`
-   * follows, until the page releases it: one of this connection's few
-   * watches (`maxWatches`), each push checked against the session first.
-   * A watch the object lets go of without the page asking (the object
-   * reset, as each deploy resets it, or dropped it after a push failed)
-   * is taken up again at once, from where the page got to (`pushed`):
-   * the runtime tells the listener so (its `Symbol.dispose`) once the
-   * object holds it no more. The page never stops hearing for it.
+   * Follows what `watch` opens a socket to for the page's `onUpdate`
+   * (upstream.ts), one of this connection's few watches (`maxWatches`):
+   * each frame checked by `watch.parse`, then against the session, before
+   * it reaches the page; `taken` told of each the page took. One core lets
+   * go of by itself ends the page's callback, which the page hears, and
+   * follows again (follow-chat.ts `follow`): only on its next look when it
+   * was displaced. One whose object has no such watch fails, and the page
+   * follows again; one whose object can't be reached as it first opens is
+   * made all the same, and opened once it can (upstream.ts).
    */
-  async #follow(
+  async #followSocket<T>(
     onUpdate: unknown,
-    {
-      start,
-      stop,
-      pushed,
-    }: {
-      start: (
-        listener: Disposable & ((value: unknown) => Promise<void>)
-      ) => Promise<string>;
-      stop: (watchId: string) => Promise<void>;
-      /** Told of each update the page took. */
-      pushed?: (value: unknown) => void;
-    },
-    logged: Record<string, string>
+    watch: Pick<UpstreamWatch<T>, "open" | "parse" | "maxQueued" | "logged"> & {
+      taken?: (value: T) => void;
+    }
   ): Promise<Subscription> {
     if (!isStub(onUpdate)) {
       throw agentErrors.create("agent.invalid_request");
@@ -1503,91 +1244,40 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (this.#watches.size >= maxWatches) {
       throw agentErrors.create("agent.too_many_watches");
     }
+    let following: Disposable | undefined;
     const page = callbackFor(onUpdate, this.#stillOpen, refusals, () => {
       this.#watches.delete(page);
+      following?.[Symbol.dispose]();
     });
     this.#watches.add(page);
-    let released = false;
-    let watchId = "";
-    let rewatching = false;
-    /** Whether the page still follows it: not released, and still heard. */
-    const following = (): boolean => !released && this.#watches.has(page);
-    // Takes the watch up again: set below, once the listener it hands
-    // the object is there.
-    const lost = {
-      rewatch: async (): Promise<void> => {
-        // Nothing to take up before the first watch is made.
-      },
-    };
-    const listener = Object.assign(
-      async (value: unknown): Promise<void> => {
-        await page(value);
-        pushed?.(value);
-      },
-      {
-        // The object holds it no more: let go of by the page, or else
-        // reset or dropped, and then taken up again.
-        [Symbol.dispose]: () => {
-          if (following()) {
-            void lost.rewatch();
-          }
-        },
-      }
-    );
-    lost.rewatch = async (): Promise<void> => {
-      if (rewatching) {
-        return;
-      }
-      rewatching = true;
-      try {
-        for (let attempt = 0; following(); attempt += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- one try at a time, waiting longer each
-          await scheduler.wait(
-            rewatchMs[Math.min(attempt, rewatchMs.length - 1)] ?? 0
-          );
-          if (!following()) {
-            return;
-          }
-          try {
-            // Signed out since: let go of, never taken up again. A
-            // session that couldn't be read is read again next time.
-            // oxlint-disable-next-line no-await-in-loop -- see above
-            if (!(await this.#stillOpen())) {
-              page[Symbol.dispose]();
-              return;
-            }
-            // oxlint-disable-next-line no-await-in-loop -- see above
-            watchId = await start(listener);
-            return;
-          } catch (error) {
-            log.warn("chat.rewatch_failed", {
-              ...logged,
-              ...errorFields(error),
-            });
-          }
-        }
-      } finally {
-        rewatching = false;
-      }
-    };
+    /** Why core let go of it by itself, once it did. */
+    const ended: { by: "displaced" | null } = { by: null };
     try {
-      watchId = await start(listener);
+      following = await followObject({
+        ...watch,
+        deliver: async (value) => {
+          await page(value);
+          watch.taken?.(value);
+        },
+        ended: (code) => {
+          ended.by = code === watchEnds.displaced ? "displaced" : null;
+          page[Symbol.dispose]();
+        },
+      });
     } catch (error) {
-      released = true;
       page[Symbol.dispose]();
       throw error;
     }
-    return new Subscription(async () => {
-      released = true;
-      // The slot is free at once, and the listener forwards nothing
-      // more; the object drops it now, or at its next update if it
-      // can't be reached.
-      page[Symbol.dispose]();
-      try {
-        await stop(watchId);
-      } catch (error) {
-        log.warn("chat.unwatch_failed", { ...logged, ...errorFields(error) });
-      }
-    });
+    // Let go of while it opened: its socket goes with it.
+    if (!this.#watches.has(page)) {
+      following[Symbol.dispose]();
+    }
+    return new Subscription(
+      async () => {
+        page[Symbol.dispose]();
+        await Promise.resolve();
+      },
+      () => ended.by
+    );
   }
 }

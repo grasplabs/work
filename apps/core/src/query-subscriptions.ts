@@ -172,11 +172,12 @@ const finalPushMs = 10_000;
  * Refusals that end a subscription: the person, the session or the build
  * lost access, or the reference no longer names the App's current
  * version. Pushed as the last result; reading again would only repeat
- * them.
+ * them. Never a draft's server code still being sealed, which a read
+ * answers once it is: let go of, as any failure worth trying again.
  */
 const endsSubscription = (code: string): boolean =>
   code.startsWith("auth.") ||
-  code.startsWith("version.") ||
+  (code.startsWith("version.") && code !== "version.seal_slow") ||
   code === "role.forbidden" ||
   code === "app.not_found" ||
   code === "app.unreadable" ||
@@ -1028,6 +1029,22 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     const access = accessed.status === "fulfilled" ? accessed.value : "role";
     const roles = access === "open" ? read.value : undefined;
     if (access === "open" && roles !== undefined) {
+      // The reads above may have outlasted the session reading this began
+      // on: read it again if so, so nothing goes out on a reading older
+      // than `sessionRecheckMs`, a telling of the session's end lost or
+      // not (free while it is fresh, as every check shares it). A newer
+      // reading may hold narrower rights: the gate is passed again under
+      // it, never under the older one.
+      let fresh: By;
+      try {
+        fresh = await this.#reads.check();
+      } catch (error) {
+        this.#cleared.delete(key);
+        return { refusal: refusalResult(error) };
+      }
+      if (fresh !== by) {
+        return await this.#gate(evaluation);
+      }
       this.#rolesSeen.set(app, roles);
       return { roles, by };
     }

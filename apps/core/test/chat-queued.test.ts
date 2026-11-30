@@ -8,12 +8,11 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
 
 import { ChatSession } from "../src/chat-session.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
-import { chatOf, model, pausedReply, says } from "./agent-chat.ts";
+import { chatOf, model, pausedReply, says, transcript } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
@@ -117,25 +116,18 @@ const restart = async (
   });
 };
 
-/** The chat's messages as its Workspace keeps them: each role, and how it stopped. */
+/** The chat's messages as its own object keeps them: each role, and how it stopped. */
 const keptOf = async (
   stub: Awaited<ReturnType<typeof chatOf>>["stub"],
   chatId: string
-): Promise<string[]> =>
-  await runInDurableObject(stub, (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>(
-        "SELECT message FROM chat_messages WHERE chat_id = ? ORDER BY id",
-        chatId
-      )
-      .toArray()
-      .map(({ message }) => {
-        const { role, stopReason } = z
-          .object({ role: z.string(), stopReason: z.string().optional() })
-          .parse(JSON.parse(message));
-        return stopReason === undefined ? role : `${role}:${stopReason}`;
-      })
+): Promise<string[]> => {
+  const kept = await transcript(stub, chatId);
+  return kept.map((message) =>
+    message.role === "assistant"
+      ? `${message.role}:${message.stopReason}`
+      : message.role
   );
+};
 
 describe("a question sent while the agent answers", slow, () => {
   it("is shown queued to every watcher, then answered after the answer under way, in the same turn", async () => {
@@ -428,7 +420,6 @@ describe("a question sent while the agent answers", slow, () => {
         expect(tab.queued()).toStrictEqual(["Just the gist."]);
         expect(tab.writing()).toBe("A long");
       });
-
       await ann.api.chats.sendNow(chat.id);
       await settled(tab);
       const [record] = await turnRecordsOf(chat.id, 1);
@@ -465,7 +456,11 @@ describe("a question sent while the agent answers", slow, () => {
       again.reply,
       says("Second.")
     );
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     // As the chat's Workspace hands its turn over (`ChatSession.run`).
     const request = {
       turnId: "turn-a",
@@ -510,16 +505,17 @@ describe("a question sent while the agent answers", slow, () => {
         { timeout: 10_000 }
       );
       again.release();
-      await expect(end).resolves.toMatchObject({
-        outcome: "answered",
-        answer: "Second.",
-      });
+      const ended = await end;
       expect({
+        outcome: ended.outcome,
+        answer: ended.answer,
         requests: provider.requests.length,
         // The question, its recall's step and the first answer; then the
         // queued question once, and its answer.
         kept: await keptOf(stub, chat.id),
       }).toStrictEqual({
+        outcome: "answered",
+        answer: "Second.",
         requests: 3,
         kept: [
           "user",
@@ -546,7 +542,11 @@ describe("a question sent while the agent answers", slow, () => {
       says("Answered."),
       says("Answered.")
     );
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     const request = {
       turnId: "turn-now",
       sentAt: Date.now(),
@@ -608,7 +608,11 @@ describe("a question sent while the agent answers", slow, () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { id, chat } = await chatOf(userId);
     const provider = await fakeProviderFor([model], { hang: true });
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     const woken = session()
       .run({
         turnId: "turn-wake",
@@ -721,11 +725,17 @@ describe("a question sent while the agent answers", slow, () => {
       // Both objects restart: nothing waits on the turn any more, and the
       // chat's object takes it up again on its own.
       await restart(workspace(env, id));
-      const session = chatSession(env, id, chatIdSchema.parse(chat.id));
+      const session = chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
       await restart(session);
       // Its heartbeat wakes it, as the platform's alarm does.
       await runDurableObjectAlarm(
-        chatSession(env, id, chatIdSchema.parse(chat.id))
+        chatSession(env, {
+          workspaceId: id,
+          chatId: chatIdSchema.parse(chat.id),
+        })
       );
       const tab = await follow(ann, chat.id);
       await vi.waitFor(

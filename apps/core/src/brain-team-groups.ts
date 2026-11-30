@@ -161,9 +161,6 @@ const regionsNow = async (env: Env) => {
 /** The regions the Brain's map has room for: its four lobes. */
 export const regionsMax = 4;
 
-/** The longest an arrangement's answer may take, in tokens. */
-const answerTokens = 2000;
-
 /** How long the model may take to arrange: well within the alarm's claim on it (onboarding/store.ts). */
 const arrangeTimeoutMs = 60_000;
 
@@ -287,7 +284,6 @@ const modelAnswer = async (
       groups: held.map(({ name }) => name),
     }),
     schema: answerSchema,
-    maxTokens: answerTokens,
     timeoutMs: arrangeTimeoutMs,
     // The onboarding's alarm tries again after a minute, five and thirty.
     providerRetries: false,

@@ -20,6 +20,8 @@ import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
 
+const anyNumber: unknown = expect.any(Number);
+
 const openRpc = async (headers: HeadersInit) =>
   await exports.default.fetch("https://core/rpc", { headers });
 
@@ -374,6 +376,41 @@ describe("Cap'n Web RPC", () => {
     } finally {
       core[Symbol.dispose]();
     }
+  });
+
+  it("logs how a connection closed and how long it was open, without its reason", async () => {
+    const logged = vi.spyOn(console, "info");
+    const response = await openRpc(signedOut);
+    const socket = response.webSocket;
+    if (!socket) {
+      throw new Error("Expected a WebSocket");
+    }
+    socket.accept();
+    closeWhenTestEnds(socket);
+    socket.close(4321, "the tab went away");
+    const closedLine = () =>
+      logged.mock.calls
+        .map(([fields]: unknown[]) => fields)
+        .find(
+          (fields) =>
+            typeof fields === "object" &&
+            fields !== null &&
+            Reflect.get(fields, "event") === "rpc.closed" &&
+            Reflect.get(fields, "connectionRequestId") ===
+              response.headers.get("x-request-id")
+        );
+    await vi.waitFor(() => {
+      expect(closedLine()).toBeDefined();
+    });
+    const line = closedLine();
+    logged.mockRestore();
+    expect(line).toStrictEqual({
+      event: "rpc.closed",
+      connectionRequestId: response.headers.get("x-request-id"),
+      code: 4321,
+      wasClean: "true",
+      ageMs: anyNumber,
+    });
   });
 
   it("asks for a WebSocket upgrade on a plain request", async () => {

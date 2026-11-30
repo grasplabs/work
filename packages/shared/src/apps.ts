@@ -431,6 +431,11 @@ export interface AppRelease {
   sealedAt: string;
   /** When an admin revoked it; null while it may run. */
   revokedAt: string | null;
+  /**
+   * The App's other versions holding the same code and definition whose
+   * releases may still run, newest first: revoking this one revokes them.
+   */
+  alike: number[];
   /** Its legal holds, oldest first. */
   holds: AppReleaseHold[];
 }
@@ -606,8 +611,9 @@ export interface AppBlueprintsApi {
    */
   update: (app: string) => Promise<BlueprintUpdate | null>;
   /**
-   * Commits the update the builder saw as the App's next version, which
-   * a builder then makes live (`VersionsApi.rollback`). Its builders.
+   * Commits the update the builder saw as the App's next version, never
+   * live: a builder restores it from History as the draft
+   * (`VersionsApi.restore`) and publishes it. Its builders.
    */
   acceptUpdate: (app: string, accepted: AcceptedUpdate) => Promise<AppVersion>;
 }
@@ -783,7 +789,7 @@ export const appErrors = defineErrorFamily({
   "app.archived": "The App is archived. A builder can restore it.",
   "app.remove_unarchived": "Archive the App before removing it.",
   "app.publish_unfinished":
-    "This version's data model reached the App's data, but the version couldn't be made current, and the current version's data model can't be put back. Publish this version again to finish it.",
+    "This version's data model reached the App's data, but the version couldn't be made current, and the current version's data model can't be put back. Publish your changes again to finish it.",
   "app.reset_name_mismatch":
     "Type the App's name exactly as it is to reset its data.",
   "app.remove_forbidden":

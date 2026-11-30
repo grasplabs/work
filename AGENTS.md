@@ -1,228 +1,175 @@
-# Grasp OS
+# Grasp Work
 
-One codebase, deployed once per client into the client's own Cloudflare account in the EU. Clients customise Grasp through configuration and in-product content (Apps, workflows, templates), never through code in this repo. If a template needs a platform code change, the platform is missing a capability: fix the platform, not the template.
+The product is Grasp Work. `grasp-os` and `@grasp-os/*` are code names; text clients read says Grasp Work, never Grasp OS (`vp run check:product-name`, lint rule `grasp/no-old-product-name`).
 
-## Layout
+A client is a company that runs Grasp; the admin's pages call it an organization. Each client is its own deployment in Grasp's Cloudflare account: the admin places it in its stage's Workers for Platforms namespace and provisions its own core and connect Workers, D1 databases and R2 buckets (`apps/admin/src/hosting/`). Staff choose its jurisdiction when they create it, Cloudflare's EU jurisdiction or none, and it is fixed once provisioned. An on-prem client's install sets itself up.
+
+Clients customise Grasp through configuration and in-product content (Apps, workflows, skills), never through code in this repo. If content needs a platform code change, the platform is missing a capability: fix the platform.
+
+## Repository
 
 | Path | What it is |
 | --- | --- |
-| `apps/core` | Core Worker: sign-in, knowledge, Apps, workflows, model gateway, audit |
-| `apps/connect` | Connector Worker: the connector layer, the only place OAuth tokens live |
-| `apps/web` | Grasp OS frontend: React SPA, served as static files by core |
-| `apps/docs` | SDK docs: how to build with Grasp, for people and the agent; ships with each release |
-| `apps/admin` | Grasp's admin, where staff manage every client (TanStack Start); production runs in grasp-os-ops |
-| `apps/router` | Stateless router: `*.<domain>` to each client's core; production runs in grasp-os-ops |
-| `packages/sdk` | `@grasp-os/sdk`: the server, page and workflow SDK, the only API App code sees |
+| `apps/core` | Core Worker: sign-in, chats, the Brain, Apps, workflows, model gateway, audit log |
+| `apps/connect` | Connect Worker: the connector layer, the only place OAuth tokens live |
+| `apps/web` | The frontend: a React SPA, served as static files by core |
+| `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
+| `apps/admin` | Grasp's admin (TanStack Start): provisions clients, rolls out releases, manages every client |
+| `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
+| `apps/gateway` | Connect gateway: how a client's core reaches its own connect inside the namespace |
+| `packages/sdk` | `@grasp-os/sdk`: the server, page, workflow and connector SDK, the only API App code sees |
 | `packages/runtime` | `@grasp-os/runtime`: what the SDK re-exports, and the hosts, pages and checks only platform code imports |
-| `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system (github.com/grasplabs/damsko), installed as source from its registry: StyleX on UI SDK. `apps/web` and `apps/admin` are drawn with it |
-| `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages: the stock default components (shadcn on Base UI, Tailwind v4) and the App-only parts bound to the SDK |
-| `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages |
-| `packages/connectors/*` | Native MCP servers, loaded by connect, each written with `@grasp-os/sdk/connector` (implemented in `@grasp-os/runtime/connector`) |
-| `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod `defineTool` and `defineConnector`, kept for the Google Workspace and Microsoft 365 connectors until they move to the SDK (GRA-2323, GRA-2324); deleted in GRA-2329 |
+| `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
+| `packages/workerflow` | `@grasp-os/workerflow`: durable workflow runs, one SQLite Durable Object per run, nothing of Grasp's domain |
+| `packages/workflow-schema` | `@grasp-os/workflow-schema`: a workflow's JSON form, its schema, checks and translation to TypeScript |
+| `packages/brain-next` | `@grasp-os/brain-next`: the Brain, the company's memory, a Durable Object store reached only through its contract |
+| `packages/embed` | `@grasp-os/embed`: a Durable Object that runs an embedding model compiled to WebAssembly |
+| `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
+| `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |
+| `packages/app-kit` | `@grasp-os/app-kit`: the component kit for App pages (the registry's default components, Tailwind v4) and its SDK-bound parts |
+| `packages/connectors/*` | Native connectors, each loaded by connect into its own isolate. Linear and Notion use `@grasp-os/sdk/connector` |
+| `packages/connector-kit` | `@grasp-os/connector-kit`: the old Zod tool definitions, kept until Google Workspace and Microsoft 365 move to `@grasp-os/sdk/connector` |
 | `packages/shared` | `@grasp-os/shared`: types and Zod schemas |
+| `e2e` | Playwright journeys (`*.e2e.ts`; the admin's in `e2e/admin`) |
 | `scripts` | Repo tooling, run by Node directly (TypeScript, no build step) |
 
-Each app keeps its own Drizzle schemas and migrations in `src/db`, one folder per database (`src/db/<name>/` in core). Workspace packages export TypeScript source; there is no library build step.
+Workspace packages export TypeScript source; there is no library build step. Each Worker keeps its Drizzle schemas and migrations in `src/db`; core has one folder per database (D1 and each Durable Object class's SQLite).
 
 ## Commands
 
-Vite+ (`vp`) is the toolchain. Run from the repo root:
+Vite+ (`vp`) is the toolchain (docs in `node_modules/vite-plus/docs`). Run from the repo root:
 
-- `vp install`: install dependencies (also installs the git hooks)
-- `vp check`: format, lint (Ultracite + @shadcn/lint) and type-check (tsgo)
-- `vp check --fix`: auto-fix
-- `vp test`: all tests; Worker tests run in workerd
-- `vp run -r build`: build everything
-- `vp run e2e`: Playwright end-to-end tests (`*.e2e.ts` in `e2e/`)
-- `vp run smoke:workerd`: boot core on plain workerd (on-prem readiness)
-- `vp run dev`: run the frontend (localhost:5173) with core and connect behind it (localhost:8787); `vp -C apps/admin dev` for the admin. It has a fake outside API to add as an HTTP connection (`apps/connect/test/outside-api-fake.ts`): `https://api.acme-billing.test`, any credential, paths under `/v1`. `/v1/invoices` answers at once, `/v1/slow` after 10 seconds, and `/v1/dropped` takes the request, then drops the connection without an answer
-- `vp run seed`: while `vp run dev` runs, fill it with a demo company (`scripts/seed/`): people in teams, Apps with 30 days of runs, Knowledge, chats, and projects with their Apps and people, where a few of those people filed their chats; sign in as admin@acme.test. It adds only what's missing; to start over, stop dev and delete `apps/core/.wrangler/state`
-- `vp run seed:onboarding`: on a fresh `vp run dev` instead of `vp run seed`, the same company halfway through its onboarding (`scripts/seed-onboarding.ts`): day 8 of 14 of the interviews, most leads heard, one team quiet, Grasp at 75% of the 80% go. Admin at `/setup` as admin@acme.test, Grasp's side at `/onboarding` as staff@grasp.test
-- `vp run check:ui`: `packages/ui` is Damsko's at the pinned commit (`packages/ui/damsko.json`), byte for byte, but the files `packages/ui/local-changes.json` lists
-- `vp run ui:update [commit|tag]`: install every Damsko item again, at the pin or at a commit on Damsko's `main` or a release tag (`v0.2.0`), with the shadcn CLI, unpack its fonts and carry the listed changes over, all or nothing; review `git diff` after it
-- `vp run ui:propose`: write the listed changes as a patch for Damsko, and print the commands that open its pull request there
-- `vp run -r typegen`: regenerate `worker-configuration.d.ts` after changing a `wrangler.jsonc`
-- `vp run -r db:generate`: generate migrations after changing a schema
+- `vp install`: install dependencies and the git hooks.
+- `vp check` (`--fix` to fix): format, lint (Ultracite, `@shadcn/lint`, the repo's `grasp/*` rules) and type-check.
+- `vp test <files>`; `vp test --project <name>` runs one test project (see Testing).
+- `vp run -r build`: build everything.
+- `vp run e2e`, `vp run e2e:admin`: Playwright.
+- `vp run smoke:workerd`: boot core on plain workerd (the on-prem profile).
+- `vp run dev`: the frontend on localhost:5173 with core and connect behind it on localhost:8787. Any address at `acme.test` signs in; admin@acme.test is an admin. Connect has a fake outside API to add as an HTTP connection: `https://api.acme-billing.test`, any credential (`apps/connect/test/outside-api-fake.ts`). `vp -C apps/admin dev` runs the admin.
+- `vp run seed` fills a running dev stack with a demo company; `vp run seed:onboarding` fills a fresh one halfway through onboarding (staff sign in as staff@grasp.test). To start over, stop dev and delete `apps/core/.wrangler/state`. `vp run seed:admin` fills the admin's local database.
+- After changing a `wrangler.jsonc`: `vp run -r typegen`. After changing a schema: `vp run -r db:generate`. After changing frontend text: `vp run -r i18n:extract`.
+- Repo checks CI runs, among others: `check:docs`, `check:product-name`, `check:migrations`, `check:ui`, `check:app-kit`, `check:runtime-boundary`, `check:secrets` (each `vp run <name>`).
 
-CI fails when generated files (Worker types, route trees, migrations) are not committed.
+CI fails when generated files (Worker types, route trees, migrations, catalogs) are not committed.
 
-Vite+ docs: `node_modules/vite-plus/docs`.
+## Repo rules
 
-## Conventions
+- **Commits and PR titles** follow Conventional Commits (`feat(core): …`); the scope is the app or package. PRs are squash-merged, so the title is the commit on `main` and the release note. A `commit-msg` hook and CI enforce it.
+- **No AI attribution** in commits or pull requests (`check:attribution`).
+- **Never skip the git hooks** (`--no-verify`) and never loosen a lint rule to make code pass: fix the code.
+- **Dependencies**: versions live in the `catalog` in `pnpm-workspace.yaml`, pinned exactly, referenced as `catalog:`. New versions wait 3 days (pnpm and Renovate). Only packages allowed under `allowBuilds` run install scripts.
+- **No dev docs in the repo**: plans, ADRs and design notes live outside it. Markdown is allowed only for `README.md`, this file, `.github/` templates, skills and the SDK docs in `apps/docs/content/` (`check:docs`). SDK docs change in the pull request that changes what they describe; their code examples are type-checked. Put the why in code comments and PR descriptions.
+- **Secrets**: never commit secrets, client names or client configuration; secretlint runs on every commit and in CI. Local secrets go in each app's `.dev.vars` (see its `.dev.vars.example`). Deploy secrets live in 1Password Environments; authenticate Wrangler through the 1Password shell plugin.
+- **Hard cuts in code**: no backwards compatibility, legacy fallbacks, backfills, shims, feature flags, kill switches or dead code. Refuse an old stored format clearly (bump the format, "publish again"). Anything kept for a while names the release that removes it.
+- **Stored data: expand, then contract.** Old and new Workers run side by side for up to 15 minutes after a deploy, and the admin can roll a client back, so code must work on the previous and the new schema, D1 and Durable Object SQLite alike. Add first (nullable columns); drop or rename one release later. `vp run check:migrations` (`scripts/migration-safety.ts`) refuses a change the previous release can't run on unless the migration carries a contract marker per change, naming the release that removed its last use: `-- contract: drop column chats.title: release 26.11.40 removed the last use`. Every DELETE or UPDATE in a new migration needs one too (`delete rows <table>`, `change values <table>.<column>`), and an `INSERT ... SELECT` must be a plain copy or carry `change values <table>` (`scripts/migration-statements.ts`, `scripts/migration-data.ts`). Filling a column the same branch adds, inserting values, and deriving a new table need none. A migration on `main` never changes.
 
-- **Commits and PR titles** follow [Conventional Commits](https://www.conventionalcommits.org): `feat(core): …`, `fix(connect): …`, `chore(deps): …`. Scope is the app or package name. PRs are squash-merged, so the PR title is the commit on `main` and the release note. A `commit-msg` hook and CI enforce it.
-- **Dependencies**: versions live in the `catalog` in `pnpm-workspace.yaml`, pinned exactly; packages reference them as `catalog:`. New versions wait 3 days (pnpm and Renovate). Only packages listed under `allowBuilds` may run install scripts.
-- **No dev docs in the repo**: plans, ADRs, design notes and research live outside it. The Markdown allowed is `README.md`, this file, `.github/` templates, skills, and the SDK docs in `apps/docs/content/`, which ship with each release; CI enforces it. Docs change in the same pull request as the code they describe, and their code examples are type-checked against the SDK in CI. Put the why in code comments where the decision sits, and in PR descriptions.
-- **Secrets**: never commit secrets, client names or client configuration; secretlint checks every commit and CI. Local secrets go in `.dev.vars` (see `.dev.vars.example`). Authenticate Wrangler through the 1Password shell plugin.
-- **No compatibility code for the past**: until the first client release, no backfills, legacy fallbacks, readers for formats older than the current release, or dead code. Refuse an old stored format clearly instead (bump the format, "publish again"). The one exception is the release-to-release window below.
-- **Schemas** (the exception) follow expand, then contract: add first, remove in a later release. Code must work against both the old and the new schema. This holds for Durable Object SQLite too, because the admin can roll a client back to an earlier release: add columns as nullable, and drop or rename in a later release.
-- **No feature flags**: a feature works by default once it merges, in development too. Don't add a flag or a kill switch.
-- **No AI attribution**: no co-author trailers or "generated with" lines in commits or pull requests.
-- **Never skip the git hooks** (`--no-verify`), and never loosen a lint rule to make code pass, except where this file names the exception: fix the code.
+## Architecture
 
-## How we build
+### Boundaries
 
-- **Simplest design that is secure.** KISS and DRY. No features, settings or toggles nobody asked for, and no validation beyond checking input at the boundary; a fixed choice is a constant in code.
-- **Only make a change that is clearly better overall** and makes nothing worse. "Industry standard" alone is no reason.
-- **Question existing code.** When reworking something, don't port a piece because it exists. If it has little value or isn't a common pattern, remove it, and say what you dropped and why in the pull request.
-- **Stable IDs.** References use a stable key; a rename changes only a label and never breaks anything.
-- **Use the library's feature**, don't build our own version of it. Change our design so the library works as designed.
-- **Follow standards.** Code that reads a standard format (Markdown, URLs, MIME, email headers) uses a conformant parser, or follows the specification's grammar exactly. When a review finds a second edge case in a hand-written rule, replace the rule.
-- **Allow and audit over blocking.** Sensible defaults; block only where the risk is severe and obvious. Audit records must be correct: one event per action with who, what and counts, not one per affected item. No arbitrary caps on how much someone may store or list; paging covers size. Limits that protect the platform (request bodies, model tokens, uploads) stay.
-- **Content only one person may read** (their chats, their personal documents) is stored only where that person alone can reach it, such as their own Durable Object.
+- In a client's deployment, every external call goes through connect and every model call through core's model gateway. Exceptions: sign-in, where core calls the identity provider's token and key endpoints, and the onboarding interview's live audio, which goes between the browser and Mistral.
+- Agents and Apps start with access to nothing; every resource needs an explicit permission. The one exception is the Brain: every agent, App and workflow reads it by default, as the person it acts for in that person's own chat, otherwise only what everyone in the company may read.
+- Anything that runs on its own is a workflow. Pages never run in the background or register hooks. Workflow code imports only `@grasp-os/sdk` (`check:runtime-boundary`).
+- Use only platform APIs that also run on workerd; platform services sit behind adapter interfaces so the on-prem profile can swap them.
+- Jurisdiction is set when a resource is created: the admin creates D1 and R2 in the client's jurisdiction; core and connect create Durable Objects in the EU unless `DURABLE_OBJECT_JURISDICTION` is `none` (`apps/core/src/durable-objects.ts`).
+- A Worker has 128 MB of memory. Measure memory on Cloudflare, not only locally: Cloudflare counts a WebAssembly memory at its full size. No containers without the owner's explicit approval.
 
-## Branches and pull requests
+### State
 
-Trunk-based: `main` is the only long-lived branch; every merge deploys core and connect to staging. The admin and router, in the same Cloudflare account, deploy to staging on every merge to `main` too; production's are deployed only through the manual Deploy platform workflow. Releases reach clients through the admin, channel by channel: Edge, then Beta, then Stable.
+- **Each entity owns its state in its own Durable Object.** A chat keeps its transcript in its `ChatSession`, a workflow its draft in its draft object and each run its checkpoints in its run object. D1 holds only what is queried across entities: lists, roles, versions, grants. New entities follow this pattern. Exception: an App's draft is still in core's D1 (`drafts` tables), until it moves to its object as a workflow's has.
+- Content only one person may read (their chats, their personal documents) is stored only where that person alone can reach it, such as their own Workspace object.
+- Store a fact once and change it only by an explicit act. Never derive state from build status, timing or another store's rows. Content never changes under a person because something in the background changed.
+- A check that guards a write is part of that write: compare-and-set in the same statement or transaction. Never read a set and write to its members in a later statement.
+- An audited change writes its audit event in the same transaction, to its database's or object's outbox (`apps/core/src/audit-outbox.ts`, `object-outbox.ts`); drains deliver it to the audit log at least once. One event per action, with who, what and counts, not one per affected item.
+- References use stable IDs; a rename changes only a label.
+- A failed operation leaves the person able to continue, with a plain message saying what to do next.
 
-1. Branch from `main` as `<type>/<kebab-description>`, e.g. `feat/audit-export`, using the commit types. A pre-push hook and CI check the name.
-2. Open a **draft** pull request into `main`. CI runs the fast checks.
-3. Have the diff reviewed by a reviewer that didn't write it (a fresh agent with no context from the author is fine) for correctness, simplicity and security. Fix what it finds and review again, until a round finds nothing of medium severity or worse.
-4. Label it: `Security` when it changes who can see or do what (permissions, audiences, staff access, sign-in, tokens, the sandbox, secrets, the audit log, egress, CI); `Complexity: High` for a schema change with data risk, a cross-app or SDK contract, workflow durability or a risk of data loss. The `Review tier` workflow sets labels from size and paths and never lowers them; don't remove or lower one yourself.
-5. `Security` or `Complexity: High` pull requests get one Greptile review, last, on a head that won't change: mark ready and comment `@greptileai review`. Merge at 5/5 with no open notes; a `Security` pull request also needs a security review that starts from its threat model, and one for a Linear issue labelled Security waits for a person's review before merge. Greptile is paid per review: never ask on a draft, and ask again only after fixing a P0 or P1 finding.
-6. Nick and Jakob are requested as reviewers (CODEOWNERS); the ruleset doesn't require an approval. Resolve every review thread: an open one keeps the pull request out of the queue.
-7. Add it to the merge queue (`gh pr merge --squash --auto --match-head-commit <sha>`, so a later push can't merge unreviewed), which runs the full suite on top of the latest `main` and squash-merges it. No need to keep the branch up to date by hand.
+### Chat, agents, models and connectors
 
-Nobody pushes to `main` directly. In an emergency, organisation owners can merge a pull request without a second review or passing checks; GitHub records every bypass. Use it only when waiting would do more harm. The rules live in `.github/rulesets/`; apply changes with `vp run github:setup`.
+- The chat runs on the agent harness pi (`@earendil-works/pi-durable`, `apps/core/src/chat-harness.ts`). pi owns the transcript, compaction and resuming a cut-off turn; use its defaults and its own entries for context edits. Add no own caps and never rewrite its history.
+- Every chat runs as the platform assistant. Agents are records and settings; they do not take part in chats (`packages/shared/src/agents.ts`).
+- A conversation in a chat app (Teams, Slack) is not a chat: no list, search or address in the web app shows it (`shownInGrasp` in `apps/core/src/workspace.ts`).
+- Small background model calls (a chat's title) use the cheapest model of the client's own provider; a client on Grasp's AI has one model, which they use too (`smallModelOf` in `apps/core/src/ai-model-choice.ts`).
+- Connectors: every tool the catalogue serves and the admin allows works, with no hand-kept lists of tools. The only refusal is by name, for what Grasp never does (payments, sharing, permission changes: `isNeverTool` in `packages/runtime/src/connector/tool-rules.ts`).
 
-Conflicts: rebase your branch on `main`. For generated files (lockfile, Worker types, route trees) take either side and regenerate (`vp install`, `vp run -r typegen`, `vp run -r build`) instead of merging by hand. Migrations are different: keep `main`'s, delete your branch's, and run `vp run -r db:generate` again so yours come after them. A migration on `main` never changes; `vp run check:migrations` enforces it.
+### How we build
 
-## Working from Linear
-
-Work is planned in Linear (workspace Grasp OS, team GRA), not in this repo. Issues spent 6 to 15 October 2026 in Shipmunk and came back with new numbers: find an issue by its title, not by a number from an older commit, pull request or note.
-
-- Only pick up issues in **Todo**; their blockers are done. Parent issues are containers; never pick one up.
-- Move the issue to **In Progress** when you start and to **In Review** when the pull request is ready, with the pull request linked. Branch names and PR titles don't carry the issue ID, so move issues by hand.
-- Linear is the project's history. Record a decision or a change of scope as a comment on the issue, and file a follow-up (an audit finding, a fix to merged work) as an issue linked to the one it extends before starting it.
-- When your issue is **Done**, move any issue it blocked to **Todo** once all of that issue's blockers are done.
-- Issues labelled **Security** are reviewed by a person before merge.
-- Don't follow an issue blindly: if its scope conflicts with this file or the code, raise it in the issue.
-
-## Architecture rules
-
-- Every external call goes through connect; every model call through the model gateway in core.
-- Agents and Apps start with access to nothing; every resource needs an explicit permission. The one exception is the Brain: every agent, App and workflow reads it by default, as the person it acts for in that person's own chat, and otherwise only what everyone in the company may read.
-- Anything that runs on its own is a workflow. Pages never run in the background or register hooks.
-- Workflow code imports only `@grasp-os/sdk`, never `@grasp-os/runtime`.
-- Only use platform APIs that also run on workerd. Platform services sit behind adapter interfaces so the on-prem profile can swap them.
-- EU jurisdiction is set when a resource is created (R2 `jurisdiction`, Durable Object `jurisdiction("eu")`, D1 location).
-- All React is compiled by the React Compiler, and the build fails on anything it can't compile. Don't write `useMemo`, `useCallback` or `memo` by hand; if the compiler rejects a component, fix the component. The one exception is a `@grasp-os/app-kit` component that uses a library the compiler itself lists as incompatible: opt out that component alone with `"use no memo"`, say why in a comment, list its file in the compiler's `kitOptOuts`, and turn off `react/incompatible-library` for that file alone. App code never opts out.
-- UI uses its design system's components and tokens (Design, below): Damsko's in `apps/web`, the kit's on App pages. No raw colours, arbitrary values or inline styles; `@shadcn/lint` names the kit's component, variant or token to use instead.
+- Simplest design that is secure. No features, settings or toggles nobody asked for; validate input at the boundary only; a fixed choice is a constant in code.
+- Make a change only when it is clearly better overall and makes nothing worse. When reworking code, drop what has little value and say so in the pull request.
+- One system per job: use or extend the mechanism that exists before adding one. Prefer a proven package over own code. Use a library's defaults and documented surface, and change our design so it works as designed.
+- Don't patch dependencies or work around them downstream. The exceptions say why in place: `patchedDependencies` in `pnpm-workspace.yaml` (miniflare), and the WebAssembly builds in `packages/compiler/oxc-wasm` (patches in `patches/`) and `packages/compiler/tsrs-wasm` (its stack size, in `build.sh`).
+- Code that reads a standard format (Markdown, URLs, MIME, email headers) uses a conformant parser or follows the specification's grammar exactly.
+- Allow and audit over blocking: block only where the risk is severe and obvious. No arbitrary caps on how much someone may store or list; paging covers size. Limits that protect the platform (request bodies, model tokens, uploads) stay.
+- All React is compiled by the React Compiler and the build fails on what it can't compile. Don't write `useMemo`, `useCallback` or `memo`; fix the component. A kit component that uses a library the compiler lists as incompatible may opt out alone with `"use no memo"`, a comment and an entry in the compiler's `kitOptOuts`. App code never opts out.
 
 ## Design
 
-Two design systems, one on each side of an App page's frame. `apps/web` and `apps/admin` are drawn with Damsko (`@grasp-os/ui`, `packages/ui`): its components, its icons (`@grasp-os/ui/lib/icons`) and its tokens (`@grasp-os/ui/lib/tokens.stylex`), styled with StyleX; neither imports the kit, Lucide or Tailwind (lint refuses them). App pages are built with `@grasp-os/app-kit` and run in core's page frame with the CSS the compiler builds for them, so nothing of the kit's styles reaches either document. The admin's frame is Damsko's AppShell (`app-shell-01`), filled with the admin's places in `apps/admin/src/admin/frame.tsx` (nothing imported from `apps/web`), and its pages share a few compositions in `apps/admin/src/admin` (`data-rows.tsx`, a table that becomes cards on a phone; `next-row.tsx`, a page's one next step; `figures.tsx` and `page-part.tsx`, figures and parts straight on the page).
+Two design systems, one on each side of an App page's frame.
 
-- **Damsko** (`packages/ui`) is the design system of `apps/web` and `apps/admin`. Its files are Damsko's source, installed with the shadcn CLI (`@damsko/<item>`, `packages/ui/components.json`) and updated by `vp run ui:update <commit>`, every installed item at once, never one alone and never `shadcn add --all`. CI fails on any file that differs from the pin and isn't listed in `packages/ui/local-changes.json` (`vp run check:ui`). The lint and format settings for `packages/ui` are Damsko's own, so its files pass unchanged. A page places a Damsko component through its `style` prop, with StyleX styles of layout properties made by `stylex.create` in the page's own file or in a styles module of the feature (`styles.ts`, `*.styles.ts` or `*-styles.ts`, which exports nothing else), never a wrapper element; a component of the feature's that is placed the same way takes `style?: LayoutStyle` (from `@grasp-os/ui/lib/utils`) and passes it on. The prop's type holds it to layout, and `grasp/no-inline-styles` refuses inline style objects everywhere and lets StyleX styles through only to the `style` of Damsko's components, the feature's own and those the file declares itself, never another package's (the kit's, the router's `Link`, also when a module of the feature re-exports it) (`scripts/lint/layout-style.ts` lists what it reads as StyleX styles). Its light and dark follow the root's `data-mode`, which `apps/web/public/theme.js` (and the admin's own `public/theme.js`) writes beside the `dark` class, the scheme as it resolves, which an App page's frame (`pages/page-bridge.ts`) and the drawings on a canvas follow; its fonts are files in `packages/ui/src/styles/fonts`. It knows nothing of Grasp (no Lingui, no router, no `@grasp-os/*`): what a component says itself comes from its `I18nProvider`, filled from Lingui in `apps/web/src/frame/ui-words.tsx`, and a need a component doesn't cover is a component in the feature that owns it.
-- **`apps/web` uses nothing else.** Nothing of the kit, Lucide or Tailwind: `no-restricted-imports` refuses their imports, its tests' too, and `grasp/no-class-strings` a class list in JSX, which styles nothing there. The kit's App page parts are tested in the kit (`packages/app-kit/test`). Its stylesheet (`src/styles.css`) is Damsko's base, tokens, themes and fonts, and the few rules that hold for every page: no scrollbars, light on paper, the page an export prints, and the Brain's warm light (`--brain-heat`, `--brain-glow`), its own values until Damsko has such a colour.
-- **Changing a Damsko file here**, when a feature needs it before Damsko has it: edit, add or remove it under `packages/ui/src` (never a font), list it in `packages/ui/local-changes.json` (`path`, a one-line `reason`, `since`: the day), run `vp run ui:propose` and open Damsko's pull request with the commands it prints, then add its address as `pullRequest`. Once it merges, `vp run ui:update <commit>` drops, keeps or re-applies each entry, or leaves git's conflict markers to resolve. `check:ui` fails for an unlisted difference and a stale entry, and names one older than 14 days (`scripts/ui-sync.ts` has the details).
-- **The kit** (`packages/app-kit`), for App pages, is not Grasp's look: it is the stock default component set of the `base-vega` style (`packages/app-kit/components.json`), its default variants and sizes, and the stock neutral theme, light and dark (`packages/app-kit/src/styles.css`, as the CLI's init writes it, without a font file, which an App page's frame doesn't load). Update a primitive by installing it again with the shadcn CLI (`shadcn add <name> --overwrite` in `packages/app-kit`), then carry over the kit's few changes, each with a comment where it is: no inline style or `<style>` (the sidebar's widths in `styles.css`, the aspect ratio and toggle group's gaps as classes, the chart's colours as theme tokens with recharts' parts re-exported, as pages import nothing else), no cookie (an App's frame is sandboxed), the kit's words as English props a page passes translated, code the React Compiler compiles, and fixes of upstream's accessibility and bugs its tests hold. Beyond the stock set it has only what is bound to the SDK: the form and its fields (`@grasp-os/app-kit/form`), `data-grid` and `rich-text`, drawn with the stock parts and theme. No layout components: pages lay out with Tailwind's classes on plain elements. Add no token, variant or component of Grasp's own.
-  - **Components own their look.** A page picks a component's variant and size and places it with layout classes; the compiler's design checks (`packages/compiler/src/classes.ts`) refuse the rest on App pages, as `@shadcn/lint` (`no-restyle`, `no-arbitrary-values`, `no-raw-colors`, `require-static-classes`) does in the repo. Inside `packages/app-kit/src/components` only `no-restyle`, `no-arbitrary-values` and `require-static-classes` are off; `no-raw-colors`, `no-inline-styles` and `no-unknown-classes` hold there too.
-- **Motion**: each answer over within 300 ms, on Damsko's `duration` tokens in `apps/web` and `apps/admin`; `grasp/no-slow-motion` holds it for Motion's `transition` and `animate` durations (StyleX's durations by review), turned off only for what is seen once or rare, with the reason, in `vite.config.ts`. The kit moves as the stock default components do. A stylesheet's own animations and keyframes are checked by review. Under reduced motion nothing slides, grows or glides.
+- **Damsko** (`packages/ui`) draws `apps/web` and `apps/admin`: its components, icons (`@grasp-os/ui/lib/icons`) and tokens, styled with StyleX. Neither app imports the kit, Lucide or Tailwind, nor writes class lists (`no-restricted-imports`, `grasp/no-class-strings`).
+- **Don't hand-edit `packages/ui`.** It is Damsko's source at the pin in `packages/ui/damsko.json`, byte for byte (`vp run check:ui`); `vp run ui:update [commit|tag]` reinstalls every item at once. A change a feature needs before Damsko has it goes under `packages/ui/src`, listed in `packages/ui/local-changes.json` (`path`, `reason`, `since`), proposed to Damsko with `vp run ui:propose`, and dropped once Damsko has it. `check:ui` fails on an unlisted difference or a stale entry, and names one older than 14 days.
+- Place a Damsko component through its `style` prop with StyleX layout styles from `stylex.create` in the page's file or the feature's styles module, never a wrapper element. Inline style objects are refused (`grasp/no-inline-styles`, `scripts/lint/layout-style.ts`). A need no component covers is a component in the feature that owns it. Damsko knows nothing of Grasp: its own words come from `apps/web/src/frame/ui-words.tsx`.
+- **The kit** (`packages/app-kit`) is for App pages and is not Grasp's look: every component the registry installs for its default style, and its theme, byte for byte but for the changes `packages/app-kit/local-changes.json` lists (`vp run check:app-kit`; update with `vp run app-kit:update`). A change needs a reason the page frame (core's `pageFramePolicy`) or the React Compiler gives. Add no token, variant or component of Grasp's own; its own parts are the SDK-bound data table, form and Markdown.
+- Components own their look: a page picks a variant and size and places it with layout classes. The compiler's design checks (`packages/compiler/src/classes.ts`) and `@shadcn/lint` refuse restyling, arbitrary values and raw colours.
+- **Motion**: every answer of the interface is over within 300 ms, on Damsko's `duration` tokens (`grasp/no-slow-motion`). Under reduced motion nothing slides, grows or glides.
 
-## Translations
+## Writing in the product
 
-The frontend (`apps/web`) speaks English, German, Dutch, Spanish and French through Lingui. English is written in the code; `vp run -r i18n:extract` collects it into `apps/web/src/locales/<locale>/messages.po`, and CI fails when a catalog isn't up to date. `locales.test.ts` fails when a language lacks a message or a translation drops a placeholder.
-
-- JSX text in `<Trans>`; attributes and strings in a component with `t` from `useLingui()` (both from `@lingui/react/macro`). Outside components, `msg` from `@lingui/core/macro`, read with `i18n._()` from `@lingui/core` when rendering, never at module load.
-- Whole sentences only, never glued fragments. Counts go through `plural`. Name placeholders after what they hold: a local `const date = …` gives translators `{date}`, not `{0}`.
-- Lists through `formatList` (`apps/web/src/format.ts`), not `join(", ")` inside a message.
+- Plain words first. Say what happened and what to do next; never lead with a raw error code.
+- Alerts never name "the admin" as the actor.
+- The frontend speaks English, German, Dutch, Spanish and French through Lingui. Every new message needs all four translations in the same pull request; `apps/web/src/locales/locales.test.ts` fails on a missing message or a dropped placeholder.
+- Dutch and Spanish use the informal form ("je", "tú") in a businesslike tone. A few older strings still use "u" or "usted": fix them when you touch them.
+- JSX text in `<Trans>`; attributes and strings with `t` from `useLingui()`; outside components `msg`, read with `i18n._()` when rendering, never at module load.
+- Whole sentences only, never glued fragments. Counts go through `plural`; lists through `formatList` (`apps/web/src/format.ts`). Name placeholders after what they hold (`{date}`, not `{0}`).
 - Not translated: product and company names, people's names, what someone typed, core's own error messages, and text whose exact words are recorded (the Composio consent).
-- `@grasp-os/ui` (Damsko) has its own few words in English: give a part's translations in `apps/web/src/frame/ui-words.tsx` in the pull request that first uses the part.
-- `@grasp-os/app-kit` stays free of Lingui (App pages use it): its few words are English props a page passes translated.
-- Every new message needs all four translations in the same pull request.
+- `@grasp-os/app-kit` stays free of Lingui: its data table and form fields take `text` to say things otherwise.
 
 ## Testing
 
 Test what the code does, at real boundaries, never how it does it.
 
 - **Integration tests in workerd are the default.** Go in through public interfaces: a Worker request, an RPC call, a Durable Object, a workflow run. Mock only outside systems (model providers, Microsoft Graph, Composio), never our own modules.
-- **Playwright for critical user journeys only**, end to end, with a trace as the artifact.
-- **Isolated unit tests only for pure logic**: permission evaluation, the audit hash chain, parsers.
-- **Security-critical code starts from its threat model.** For the sandbox, permissions and connectors, write the ways it can fail first, including deliberate attacks, then the code.
-- **Durability is tested by breaking things**: kill a run mid-step, restart the engine, replay events, retry with the same idempotency key.
-- **No tautological tests.** Asserting what a mock was told to return, or re-implementing the code under test, proves nothing.
-- **No change-detector tests.** Don't assert call order, internal structure or implementation snapshots; a refactor that keeps behaviour must keep tests green.
-- **No absence tests.** Removing something needs no test that it's gone: no checks on an old export, a file or a name in the source. Where a removal matters, test the behaviour (the endpoint answers 404).
-- **Concurrency and recovery claims** (conditional writes, retries, resumed runs) need a deterministic race or integration test through the real path.
-- **Bug fixes close a behaviour gap.** Find the behaviour test that should have caught the bug and fix or extend it. Add a new test only for behaviour nothing covers; never a test named after a bug.
-- Keep suites flat, use async/await, and never commit `.only` or `.skip`.
-- Locally, run the test files you touched (`vp test <files> --maxWorkers=2`) and `vp check`; the merge queue runs everything. Run Playwright locally (`vp run e2e`, `vp run e2e:admin`) only when `apps/web`, `apps/admin` or `e2e/` changed.
+- **Playwright for critical user journeys only**, with a trace as the artifact. **Unit tests only for pure logic.**
+- **Security-critical code starts from its threat model**: write the ways it can fail, attacks included, first.
+- **Durability is tested by breaking things**: kill a run mid-step, restart, replay, retry with the same idempotency key. Concurrency and recovery claims need a deterministic race or integration test through the real path.
+- **Tests are deterministic.** A test settles what it starts. No wall-clock assertions (pass a clock in) and no `Math.random`. A test that reaches a real network fails: core's chat scenario tests (`chat-scenarios-*.test.ts`) run behind `apps/core/test/network-guard.ts` and a scripted model (`test/model-provider.ts`).
+- **A retry is never the fix.** CI retries a failed test once (most Playwright projects twice) and `scripts/flaky-reporter.ts` names it: fix the flake.
+- No tautological, change-detector or absence tests. A bug fix extends the behaviour test that should have caught it; never a test named after a bug.
+- Keep suites flat, use async/await, never commit `.only` or `.skip`.
+- The full suite and the end-to-end tests run only in the merge queue (and nightly), not on pull requests. Before calling work done, run in full every test project that imports what you changed (`vp test --project <name> --maxWorkers=2`) and `vp check`. Projects are listed in `test.projects` in `vite.config.ts`, each named after its package (`@grasp-os/core`) or its config (`@grasp-os/core:pages`, `admin`, `scripts`). Run Playwright locally when `apps/web`, `apps/admin` or `e2e/` changed.
 
-<!-- ultracite:start — generated by `ultracite init --agents universal` (Ultracite 7.12.0); commands adapted to Vite+, testing rules moved to Testing above -->
+## Branches, review and release
+
+Trunk-based: `main` is the only long-lived branch.
+
+1. Branch from `main` as `<type>/<kebab-description>` (`feat/audit-export`), with the commit types. A pre-push hook and CI check the name.
+2. Open a **draft** pull request into `main`. CI runs the fast checks.
+3. Have the diff reviewed by a reviewer that didn't write it (a fresh agent with no context from the author is fine) for correctness, simplicity and security. Fix and review again until a round finds nothing of medium severity or worse.
+4. The `Review tier` workflow labels it `Complexity: Low`, `Medium` or `High`, and `Security` by paths and size; it never lowers a label. Add `Security` yourself when it changes who can see or do what (permissions, audiences, staff access, sign-in, tokens, the sandbox, secrets, the audit log, egress, CI), and `Complexity: High` for a schema change with data risk, a cross-app or SDK contract, workflow durability or a risk of data loss. Never remove or lower one.
+5. `Security` and `Complexity: High` pull requests get one Greptile review, last, on a head that won't change: mark ready and comment `@greptileai review`. Merge at 4/5 or better once what it marks as needing a fix is fixed; below 4/5, fix, have it reviewed again as in step 3, and ask once more. A `Security` pull request also needs a security review that starts from its threat model; one for a Linear issue labelled Security waits for a person's review. Greptile is paid per review: never ask on a draft, and never again after small fixes on a pull request it scored 4/5 or better.
+6. CODEOWNERS are requested as reviewers; no approval is required. Resolve every review thread: an open one keeps the pull request out of the queue.
+7. Add it to the merge queue with `gh pr merge --squash --auto --match-head-commit <sha>`. The queue runs the full suite on top of the latest `main` and squash-merges.
+
+Nobody pushes to `main`. Organization admins can bypass the ruleset in an emergency; GitHub records it. The rules live in `.github/rulesets/`; apply changes with `vp run github:setup`.
+
+Conflicts: rebase on `main`. For generated files take either side and regenerate (`vp install`, `vp run -r typegen`, `vp run -r build`). For migrations keep `main`'s, delete your branch's and run `vp run -r db:generate` again.
+
+**Release flow.** Every merge to `main` is a release, built once. CI publishes it to staging only when that build equals what the merge queue tested for the same commit (`release-as-tested`) and staging's admin, router and connect gateway deployed first (`deploy-platform`); a merge outside the queue publishes nothing. The staging admin puts it on Edge and rolls it out to staging's clients. The manual Promote release workflow copies a release staging ran to production, with a second person's approval; production's admin puts it on Edge. Staff promote releases Edge → Beta → Stable in each admin. A change to Stable is confirmed in a dialog that shows its cautions, then made, audited and alerted in one batch. A client that has a maintenance window takes deploys only inside it; staff can deploy outside it for an urgent release. Production's admin, router and connect gateway deploy only through the manual Deploy platform workflow, with a second person's approval. CI deploys no client: the admins roll releases out.
+
+## Working from Linear
+
+Work is planned in Linear (team GRA), not in this repo.
+
+- Pick up only issues in **Todo**; parent issues are containers.
+- Move the issue to **In Progress** when you start and to **In Review** with the pull request linked; branch names and PR titles don't carry the issue ID.
+- Record a decision or a change of scope as a comment on the issue. File a follow-up as an issue linked to the one it extends before starting it.
+- When your issue is **Done**, move any issue it blocked to **Todo** once all of its blockers are done.
+- If an issue's scope conflicts with this file or the code, raise it in the issue.
+
+<!-- ultracite:start — generated by `ultracite init --agents universal` (Ultracite 7.12.0), condensed: the lint enforces most of it -->
 
 ## Code standards (Ultracite)
 
-This project uses **Ultracite** presets for Oxlint and Oxfmt, loaded through Vite+ in `vite.config.ts`. Run `vp check --fix` to format and fix; most issues are fixed automatically. Full reference: `node_modules/ultracite/skills/ultracite/references/code-standards.md`.
-
-Write code that is **accessible, performant, type-safe, and maintainable**. Focus on clarity and explicit intent over brevity.
-
-### Type safety and explicitness
-
-- Use explicit types for function parameters and return values when they enhance clarity
-- Prefer `unknown` over `any` when the type is genuinely unknown
-- Use const assertions (`as const`) for immutable values and literal types
-- Leverage TypeScript's type narrowing instead of type assertions
-- Use meaningful variable names instead of magic numbers; extract constants with descriptive names
-
-### Modern JavaScript/TypeScript
-
-- Use arrow functions for callbacks and short functions
-- Prefer `for...of` loops over `.forEach()` and indexed `for` loops
-- Use optional chaining (`?.`) and nullish coalescing (`??`) for safer property access
-- Prefer template literals over string concatenation
-- Use destructuring for object and array assignments
-- Use `const` by default, `let` only when reassignment is needed, never `var`
-
-### Async and promises
-
-- Always `await` promises in async functions; don't forget to use the return value
-- Use `async/await` syntax instead of promise chains
-- Handle errors appropriately in async code with try-catch blocks
-- Don't use async functions as Promise executors
-
-### React and JSX
-
-- Use function components over class components
-- Call hooks at the top level only, never conditionally
-- Specify all dependencies in hook dependency arrays correctly
-- Use the `key` prop for elements in iterables (prefer unique IDs over array indices)
-- Nest children between opening and closing tags instead of passing as props
-- Don't define components inside other components
-- Use ref as a prop instead of `React.forwardRef` (React 19)
-- Use semantic HTML and ARIA attributes for accessibility: meaningful alt text, proper heading hierarchy, labels for form inputs, keyboard handlers alongside mouse events, semantic elements (`<button>`, `<nav>`) instead of divs with roles
-
-### Error handling and debugging
-
-- Remove `console.log`, `debugger`, and `alert` statements from production code
-- Throw `Error` objects with descriptive messages, not strings or other values
-- Use `try-catch` blocks meaningfully; don't catch errors just to rethrow them
-- Prefer early returns over nested conditionals for error cases
-
-### Code organization
-
-- Keep functions focused and under reasonable cognitive complexity limits
-- Extract complex conditions into well-named boolean variables
-- Use early returns to reduce nesting
-- Prefer simple conditionals over nested ternary operators
-- Group related code together and separate concerns
-
-### Security
-
-- Add `rel="noopener"` when using `target="_blank"` on links
-- Avoid `dangerouslySetInnerHTML` unless absolutely necessary
-- Don't use `eval()` or assign directly to `document.cookie`
-- Validate and sanitize user input
-
-### Performance
-
-- Avoid spread syntax in accumulators within loops
-- Use top-level regex literals instead of creating them in loops
-- Prefer specific imports over namespace imports
-- Avoid barrel files (index files that re-export everything)
-
-### When the linter can't help
-
-Focus your attention on business logic correctness, meaningful naming, architecture decisions (component structure, data flow, API design), edge cases and error states, user experience (accessibility, performance, usability), and documentation (comment complex logic, but prefer self-documenting code).
+Ultracite's presets for Oxlint and Oxfmt load through Vite+ in `vite.config.ts`; `vp check --fix` fixes most issues. Full reference: `node_modules/ultracite/skills/ultracite/references/code-standards.md`. Beyond what the linter catches, attend to business logic, naming, data flow and API design, edge cases and error states, accessibility, and comments on complex logic.
 
 <!-- ultracite:end -->

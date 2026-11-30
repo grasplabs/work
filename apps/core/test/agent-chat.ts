@@ -6,15 +6,20 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Schema, Static } from "@earendil-works/pi-schema";
+import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
-import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { isMessage } from "../src/agent-messages.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
 import type { Answer, FakeProvider, ProviderReply } from "./model-provider.ts";
 
@@ -107,39 +112,35 @@ export const pausedReply = (answer: Answer, at: number) => {
 export type WorkspaceStub = ReturnType<typeof workspace>;
 
 /**
- * A new chat of `personId`'s in a new workspace, answered by `replies`,
- * and the agent subject its permissions are granted to.
+ * Chat `chatId`'s own object (chat-session.ts), of the workspace `stub` is
+ * the object of: where its turns' state lives, its code runs, what they
+ * read, its held writes and its follow.
+ */
+export const chatObjectOf = (stub: WorkspaceStub, chatId: string) =>
+  chatSession(env, {
+    workspaceId: workspaceIdSchema.parse(stub.id.name),
+    chatId: chatIdSchema.parse(chatId),
+  });
+
+/**
+ * A new chat of `personId`'s in their own workspace (`id`), answered by
+ * `replies`, with the platform's assistant (`chatAgentId`), the subject its
+ * permissions are granted to.
  */
 export const chatOf = async (personId: string, ...replies: ProviderReply[]) => {
-  const id = workspaceIdSchema.parse(crypto.randomUUID());
+  const id = personalWorkspaceId(personId);
   const stub = workspace(env, id);
-  const chat = await stub.createChat("Questions", personId, id);
+  const agent = { type: "agent" as const, agentId: chatAgentId };
+  const chat = await stub.createChat("Questions", personId);
   const provider = await fakeProvider(...replies);
   const ask = async (text: string) => await stub.ask(chat.id, { text, model });
-  // The workspace's agent: its grants hold in all the workspace's chats.
-  const agent = { type: "agent" as const, agentId: id };
   return { id, stub, chat, personId, provider, ask, agent };
 };
 
 /**
- * Asks `text` in a new chat of `chat`'s workspace, whose agent's grants
- * hold there too. A read of the person's own connection marks the chat it
- * answers in, which then holds every later toolkit read for them
- * (GRA-1928): a test of something else gives each such read a chat of its
- * own.
- */
-export const askAfresh = async (
-  chat: Awaited<ReturnType<typeof chatOf>>,
-  text: string
-): Promise<void> => {
-  const fresh = await chat.stub.createChat("Questions", chat.personId, chat.id);
-  await chat.stub.ask(fresh.id, { text, model });
-};
-
-/**
  * `personId`'s own Workspace object, the one their session's chats are in
- * (`personalWorkspaceId`), answered by `replies` in all its chats, with an
- * agent of its own: `newChat` makes each chat.
+ * (`personalWorkspaceId`), answered by `replies` in all its chats, with the
+ * platform's assistant: `newChat` makes each chat.
  */
 export const personalChatsOf = async (
   personId: string,
@@ -148,9 +149,9 @@ export const personalChatsOf = async (
   const id = personalWorkspaceId(personId);
   const stub = workspace(env, id);
   const provider = await fakeProvider(...replies);
-  const agent = { type: "agent" as const, agentId: crypto.randomUUID() };
+  const agent = { type: "agent" as const, agentId: chatAgentId };
   const newChat = async () => {
-    const chat = await stub.createChat("Questions", personId, agent.agentId);
+    const chat = await stub.createChat("Questions", personId);
     const ask = async (text: string) =>
       await stub.ask(chat.id, { text, model });
     return { chat, ask };
@@ -158,12 +159,239 @@ export const personalChatsOf = async (
   return { id, stub, provider, agent, newChat };
 };
 
-/** The chat's transcript, as the object keeps it. */
+/** What reads and decides a chat's held calls: its person's session. */
+interface HeldDecider {
+  api: {
+    chats: {
+      heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+      decide: (
+        chatId: string,
+        step: string,
+        decisions: { id: string; decision: "decline" }[]
+      ) => Promise<unknown>;
+    };
+    pendingActions: { list: () => Promise<PendingAction[]> };
+  };
+}
+
+/**
+ * The code step of chat `chatId` once it waits on `count` held calls, as
+ * its person reads it (`ChatsApi.heldStep`), with those calls' held
+ * actions, in the step's order.
+ */
+export const waitingStep = async (
+  person: HeldDecider,
+  chatId: string,
+  count = 1
+): Promise<{ step: ChatHeldStep; held: PendingAction[] }> => {
+  const step = await vi.waitFor(
+    async () => {
+      const found = await person.api.chats.heldStep(chatId);
+      expect(found?.calls.length).toBe(count);
+      return found ?? { step: "", calls: [] };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  const listed = await person.api.pendingActions.list();
+  return {
+    step,
+    held: step.calls.flatMap(
+      ({ id }) => listed.find((action) => action.id === id) ?? []
+    ),
+  };
+};
+
+/** A chat as the tests ask in it (`chatOf`). */
+interface AskedChat {
+  /** Its Workspace's ID. */
+  id: WorkspaceId;
+  stub: WorkspaceStub;
+  chat: { id: string };
+}
+
+/** A message as pi keeps it, told apart by its role. */
+const messageSchema = z.custom<Message>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    isMessage(z.object({ role: z.unknown() }).parse(value))
+);
+
+/**
+ * The chat's transcript, oldest first, as its own object keeps it
+ * (chat-transcript.ts): what its person reads of it.
+ */
 export const transcript = async (
   stub: WorkspaceStub,
   chatId: string
 ): Promise<Message[]> =>
-  await runInDurableObject(stub, (instance) => instance.messages(chatId));
+  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) =>
+    state.storage.sql
+      .exec<{ message: string }>("SELECT message FROM messages ORDER BY id")
+      .toArray()
+      .map(({ message }) => messageSchema.parse(JSON.parse(message)))
+  );
+
+/**
+ * The last words of chat `chat`'s agent once its Workspace no longer shows
+ * its turn running (`running:<chat>`, as the chat's own object tells it,
+ * workspace.ts `chatChanged`): what a turn that went on after its step
+ * waited ended in, with nobody's call waiting on it.
+ */
+export const turnEnded = async (chat: AskedChat): Promise<string> => {
+  // A stub of its own each time: one to an object that restarted stays
+  // broken.
+  await vi.waitFor(
+    async () => {
+      const running = await runInDurableObject(
+        workspace(env, chat.id),
+        (_instance, state) => state.storage.kv.get(`running:${chat.chat.id}`)
+      );
+      expect(running).toBeUndefined();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  const messages = await transcript(chat.stub, chat.chat.id);
+  const last = messages.findLast(({ role }) => role === "assistant");
+  return last?.role === "assistant"
+    ? last.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("")
+    : "";
+};
+
+/**
+ * Asks `text` in `chat` (`chatOf`) and, should its code step wait on the
+ * calls it held, declines them all as its person and waits for the turn
+ * to go on to its end: what a test of what a step returned needs, as its
+ * result exists only then. How the ask answered.
+ */
+export const askSettled = async (
+  chat: AskedChat & {
+    personId: string;
+    ask: (text: string) => Promise<{ outcome: string }>;
+  },
+  text: string
+): Promise<{ outcome: string }> => {
+  const asked = await chat.ask(text);
+  if (asked.outcome !== "waiting") {
+    return asked;
+  }
+  const object = chatObjectOf(chat.stub, chat.chat.id);
+  const step = await vi.waitFor(
+    async () => {
+      const found = await object.heldStep(chat.personId);
+      expect(found).not.toBeNull();
+      return found ?? { step: "", calls: [] };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  await object.decide(
+    chat.personId,
+    step.step,
+    step.calls.map(({ id }) => ({ id, decision: "decline" }))
+  );
+  await turnEnded(chat);
+  return asked;
+};
+
+/**
+ * Runs `asking`, a question whose turn's code step holds `count` calls
+ * for `person`: it answers as the step waits on them (`waiting`), then
+ * `decide` decides them (`waitingStep`), and what the turn ends in once
+ * it went on is what this returns (`turnEnded`).
+ */
+export const askHolding = async (
+  person: HeldDecider,
+  chat: AskedChat,
+  asking: Promise<{ outcome: string }>,
+  decide: (waiting: {
+    step: ChatHeldStep;
+    held: PendingAction[];
+  }) => Promise<unknown>,
+  count = 1
+): Promise<string> => {
+  const asked = await asking;
+  expect(asked.outcome).toBe("waiting");
+  await decide(await waitingStep(person, chat.chat.id, count));
+  return await turnEnded(chat);
+};
+
+/**
+ * Asks `text` in `chat`, whose turn's code step holds `count` calls for
+ * `person`, and declines them all once it waits on them: what a test of
+ * the hold alone needs, so the turn ends with nothing sent.
+ */
+export const askDeclining = async (
+  person: HeldDecider,
+  chat: AskedChat & { ask: (text: string) => Promise<{ outcome: string }> },
+  text: string,
+  count = 1
+): Promise<void> => {
+  await askHolding(
+    person,
+    chat,
+    chat.ask(text),
+    async ({ step, held }) =>
+      await person.api.chats.decide(
+        chat.chat.id,
+        step.step,
+        held.map(({ id }) => ({ id, decision: "decline" as const }))
+      ),
+    count
+  );
+};
+
+/** A message as a chat's objects keep it (pi's), by its role. */
+export type StoredMessage = { role: string } & Record<string, unknown>;
+
+/**
+ * Keeps `messages` in `personId`'s chat `chatId` of `stub`'s workspace as
+ * its own object stores them, each with the Build it it is (`built`) if
+ * any, as nothing a model was asked for, and told to its person's list. The IDs they
+ * were kept by, in order.
+ */
+export const storedInChat = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  personId: string,
+  messages: readonly { message: StoredMessage; built?: object }[]
+): Promise<number[]> => {
+  const object = chatObjectOf(stub, chatId);
+  await object.firstPage(personId, null);
+  const now = Date.now();
+  const ids = await runInDurableObject(object, (_instance, state) =>
+    messages.map(
+      ({ message, built }) =>
+        state.storage.sql
+          .exec<{ id: number }>(
+            "INSERT INTO messages (role, message, created_at, built) VALUES (?, ?, ?, ?) RETURNING id",
+            message.role,
+            JSON.stringify(message),
+            now,
+            built === undefined ? null : JSON.stringify(built)
+          )
+          .one().id
+    )
+  );
+  // Told to the list as the chat's own object tells it what it kept.
+  const answers = ids.filter(
+    (_id, at) => messages[at]?.message.role === "assistant"
+  );
+  await stub.chatChanged(
+    {
+      workspaceId: personalWorkspaceId(personId),
+      chatId: chatIdSchema.parse(chatId),
+    },
+    {
+      lastMessageId: ids.at(-1),
+      lastAnswerId: answers.at(-1) ?? null,
+      lastAt: now,
+    },
+    []
+  );
+  return ids;
+};
 
 /**
  * The agent's words each of `personId`'s chats in their own Workspace
@@ -247,6 +475,7 @@ const resultSchema = z.strictObject({
   returned: z.unknown().optional(),
   status: z.string().optional(),
   error: z.string().optional(),
+  held: z.array(z.unknown()).optional(),
   cut: z.literal(true).optional(),
 });
 
@@ -276,6 +505,19 @@ export const failedText = (
  */
 export const withoutReadFrom = (text: string): string => {
   const { readFrom: _readFrom, ...rest } = readResult(text);
+  return JSON.stringify(rest);
+};
+
+/**
+ * As `withoutReadFrom`, for a step whose held calls `askSettled` declined:
+ * without their answers either, once each says so.
+ */
+export const settledResult = (text: string): string => {
+  const { readFrom: _readFrom, held = [], ...rest } = readResult(text);
+  const declined: unknown = expect.objectContaining({
+    notRun: "the person declined it",
+  });
+  expect(held).toStrictEqual(held.map(() => declined));
   return JSON.stringify(rest);
 };
 
@@ -338,6 +580,67 @@ export const codeStatuses = async (stub: WorkspaceStub, chatId: string) => {
   });
 };
 
+/** A method of an object's stub as another object calls it. */
+type Method = (...args: unknown[]) => unknown;
+
+/**
+ * Durable Object namespace `namespace` with methods of each object's stub
+ * replaced, for `setObjectEnv`: `steered[name]` is given the stub's own
+ * and answers what is called instead.
+ */
+export const steeredObjects = (
+  namespace: object,
+  steered: Record<string, (own: Method) => Method>
+): object =>
+  new Proxy(namespace, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (name === "jurisdiction") {
+        return (...args: unknown[]): object =>
+          steeredObjects(
+            // SAFETY: a namespace's `jurisdiction` answers a namespace.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            Reflect.apply(value, target, args) as object,
+            steered
+          );
+      }
+      if (name !== "getByName" && name !== "get") {
+        return (...args: unknown[]): unknown =>
+          Reflect.apply(value, target, args);
+      }
+      return (...args: unknown[]): object =>
+        // SAFETY: a namespace's `getByName` and `get` answer an object's stub.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        new Proxy(Reflect.apply(value, target, args) as object, {
+          get: (stub, property): unknown => {
+            const own: unknown = Reflect.get(stub, property);
+            const steer =
+              typeof property === "string" ? steered[property] : undefined;
+            return steer === undefined || typeof own !== "function"
+              ? own
+              : steer((...called: unknown[]) =>
+                  Reflect.apply(own, stub, called)
+                );
+          },
+        });
+    },
+  });
+
+/**
+ * `namespace` with each of its objects' `method` refused, as an object
+ * away or a release that lacks it would (`steeredObjects`).
+ */
+export const refusingCallsOf = (namespace: object, method: string): object =>
+  steeredObjects(namespace, {
+    [method]: () => async () => {
+      await Promise.resolve();
+      throw new Error(`${method} is away`);
+    },
+  });
+
 /**
  * Sets `vars` in the object's env: a shorter code run limit (`CODE_RUN_TIMEOUT_MS`), say. The env is the
  * test Worker's own, shared by every object of the file, so the test puts
@@ -378,6 +681,78 @@ export const setObjectEnv = async <O extends Rpc.DurableObjectBranded>(
   };
 };
 
+/** Whether what a chat's object told its list (`TurnTold`) says a turn runs. */
+const toldRunning = (turn: unknown): boolean =>
+  typeof turn === "object" &&
+  turn !== null &&
+  Reflect.get(turn, "running") === true;
+
+/**
+ * Asks in `personId`'s chat `chatId` with `ask`, and restarts the chat's
+ * own object the moment its list was told the turn runs, before pi kept
+ * anything of it: what a deploy just then leaves, its list told so with
+ * no turn under way. Settles `ask`, which the restart may break.
+ */
+export const restartedAsTurnBegan = async (
+  personId: string,
+  chatId: string,
+  ask: () => Promise<unknown>
+): Promise<void> => {
+  const object = chatObjectOf(
+    workspace(env, personalWorkspaceId(personId)),
+    chatId
+  );
+  // Read by the test as it waits, never resolved from the object: what
+  // the object resolves goes on in the object's I/O, not the test's.
+  let cut = false;
+  const restore = await setObjectEnv(object, {
+    WORKSPACES: steeredObjects(env.WORKSPACES, {
+      chatChanged:
+        (own) =>
+        async (...args) => {
+          await own(...args);
+          if (cut || !toldRunning(args[3])) {
+            return;
+          }
+          cut = true;
+          // Held until the restart drops it: pi never starts.
+          await Promise.withResolvers<never>().promise;
+        },
+    }),
+  });
+  let settled = false;
+  let refused: unknown;
+  const asking = (async () => {
+    try {
+      await ask();
+    } catch (error) {
+      refused = error;
+    } finally {
+      settled = true;
+    }
+  })();
+  try {
+    await vi.waitFor(
+      () => {
+        expect(cut || settled).toBeTruthy();
+      },
+      { timeout: 10_000 }
+    );
+  } finally {
+    await restore();
+  }
+  if (!cut) {
+    await asking;
+    throw new Error(`The turn never began: ${String(refused)}`);
+  }
+  await runInDurableObject(object, (_instance, state) => {
+    state.abort("Restarted by the test");
+  }).catch(() => {
+    // Aborting fails the call that aborted: that is the restart.
+  });
+  await asking;
+};
+
 /** What a test's own code run records of its module. */
 export const testRunOpening = {
   toolCallId: "call_test",
@@ -386,16 +761,22 @@ export const testRunOpening = {
 };
 
 /**
- * Opens a code run of the chat for a test that writes a draft as the
- * chat's code would: the run every draft write is admitted against. In
+ * Opens a code run of `personId`'s chat for a test that writes a draft as
+ * the chat's code would: the run every draft write is admitted against. In
  * turn `turnId`, a turn of its own by default, so each such write keeps
  * a version of its own.
  */
 export const openTestRun = async (
   stub: WorkspaceStub,
   chatId: ChatId,
+  personId: string,
   turnId: string = crypto.randomUUID()
-): Promise<string> => await stub.openCodeRun(chatId, turnId, testRunOpening);
+): Promise<string> =>
+  await chatObjectOf(stub, chatId).openCodeRun(
+    personId,
+    turnId,
+    testRunOpening
+  );
 
 /**
  * The building APIs as the code of `chat`'s person reaches them, in a code
@@ -415,7 +796,7 @@ export const buildingApisIn = async (
     agentId: chat.agent.agentId,
     chatId,
     personId: chat.personId,
-    runId: await openTestRun(chat.stub, chatId),
+    runId: await openTestRun(chat.stub, chatId, chat.personId),
   };
   return {
     build: exports.BuildApi({ props: scope }),

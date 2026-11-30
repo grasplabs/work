@@ -61,6 +61,7 @@ import {
   attempt,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 import { clientScripts } from "./grasp-account.ts";
 import { db, staff } from "./hosting.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -167,6 +168,8 @@ describe("provisioning a placed client", () => {
       },
       dispatched: [
         { script: core, path: "/health", host: `${clientId}.${domain}` },
+        // Its frontend, served rather than Cloudflare's stub for it.
+        { script: core, path: "/", host: `${clientId}.${domain}` },
         {
           script: core,
           path: provisionProbePath,
@@ -237,7 +240,11 @@ describe("provisioning a placed client", () => {
       // one before still answering core for a moment.
       if (change === "release") {
         const second = await importRelease(
-          { notes: "feat(core): second" },
+          {
+            notes: "feat(connect): second",
+            // Connect changed too: one whose upload is the same isn't uploaded.
+            connect: "export default { second: true };",
+          },
           bindsConnect
         );
         await startClientRelease(db, staff, await attempt(clientId), {
@@ -415,7 +422,11 @@ describe("provisioning a placed client", () => {
     };
     const before = await recordedConnect();
     const second = await importRelease(
-      { notes: "feat(core): second" },
+      {
+        notes: "feat(connect): second",
+        // Connect changed too: one whose upload is the same isn't uploaded.
+        connect: "export default { second: true };",
+      },
       bindsConnect
     );
     await startClientRelease(db, staff, await attempt(clientId), {
@@ -1019,6 +1030,45 @@ describe("provisioning a placed client", () => {
     }
   );
 
+  it("records Cloudflare's startup time for each Worker it uploads, and for a Worker it leaves be the one of the upload it runs", async () => {
+    const { clientId } = await liveClient(await importRelease());
+    const startupTimes = async () => {
+      const rows = await db
+        .select({
+          worker: clientWorkers.worker,
+          startupTimeMs: clientWorkers.startupTimeMs,
+        })
+        .from(clientWorkers)
+        .where(eq(clientWorkers.clientId, clientId));
+      return Object.fromEntries(
+        rows.map(({ worker, startupTimeMs }) => [worker, startupTimeMs])
+      );
+    };
+    const first = await startupTimes();
+    // As a run that stopped before recording its Workers would leave them.
+    await db
+      .update(clientWorkers)
+      .set({ startupTimeMs: null })
+      .where(eq(clientWorkers.clientId, clientId));
+    // Connect's code the same: its upload is too, and isn't sent.
+    const second = await importRelease({ notes: "feat(core): second" });
+    await startClientRelease(db, staff, await attempt(clientId), {
+      releaseId: second.releaseId,
+    });
+    const uploads = cloudflare.calls.filter(isScriptUpload).length;
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      first,
+      second: await startupTimes(),
+      uploaded: cloudflare.calls.filter(isScriptUpload).length - uploads,
+    }).toStrictEqual({
+      first: { core: scriptStartupTimeMs, connect: scriptStartupTimeMs },
+      second: { core: scriptStartupTimeMs, connect: scriptStartupTimeMs },
+      uploaded: 1,
+    });
+  });
+
   it("aborts an upload left unanswered past its limit, and keeps it marked sent, as it may still land", async () => {
     const manifest = await importRelease();
     const { clientId, held } = await setUp(manifest);
@@ -1070,6 +1120,44 @@ describe("provisioning a placed client", () => {
       aborted: 1,
       status: "failed",
       marked: true,
+    });
+  });
+
+  it("aborts a static files upload left unanswered past its own limit, and stops with a code a retry may pass", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    // Core's static files go unanswered until the test ends.
+    const answered = Promise.withResolvers<boolean>();
+    cloudflare.beforeAnswering(
+      (call) => call.path.endsWith("/workers/assets/upload"),
+      async () => {
+        await answered.promise;
+      }
+    );
+    const abortedBefore = cloudflare.abortedCalls();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let outcome: string;
+    try {
+      outcome = await runClientProvision(
+        { ...context, assetsTimeoutMs: 50 },
+        held
+      ).then(
+        () => "done",
+        (error: unknown) => (error instanceof Error ? error.name : "thrown")
+      );
+    } finally {
+      errors.mockRestore();
+      answered.resolve(true);
+    }
+
+    expect({
+      outcome,
+      aborted: cloudflare.abortedCalls() - abortedBefore,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      outcome: "DeployError",
+      aborted: 1,
+      operation: { status: "failed", error: "assets_upload_timed_out" },
     });
   });
 
@@ -1242,6 +1330,42 @@ describe("provisioning a placed client", () => {
     });
 
     expect(secretsOn(connect).has("STRAY_KEY")).toBeFalsy();
+  });
+
+  it("lets a deploy's busy Durable Objects finish on their code, and a long-lived connection make its subrequests, in every upload of core and connect, a rotation's again too", async () => {
+    const manifest = await importRelease();
+    const { account, clientId, held } = await setUp(manifest);
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    // A rotation uploads both scripts again with nothing else changed.
+    await db
+      .update(clients)
+      .set({ generation: 2, rotatedAt: new Date() })
+      .where(eq(clients.id, clientId));
+    await expect(failing(held, unbound)).resolves.toMatchObject({
+      code: "probe_unqualified",
+    });
+    const { core, connect } = await scriptsOf(clientId);
+    const strategiesOf = (script: string) =>
+      (account.namespaces.get(namespace)?.get(script)?.versions ?? []).map(
+        ({ metadata }) => ({
+          codeUpdate: metadata.code_update_strategy,
+          limits: metadata.limits,
+        })
+      );
+
+    const deferred = {
+      codeUpdate: { mode: "deferred", max_delay: 900 },
+      limits: { subrequests: 1_000_000 },
+    };
+    expect({
+      core: strategiesOf(core),
+      connect: strategiesOf(connect),
+    }).toStrictEqual({
+      core: [deferred, deferred],
+      connect: [deferred, deferred],
+    });
   });
 
   it("records no secret as removed while the upload that would drop it hasn't landed, and both once it has", async () => {

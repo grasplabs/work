@@ -26,6 +26,9 @@ const IncomingEventsPending = () => (
 );
 
 export const Route = createFileRoute("/_shell/settings/webhooks")({
+  // Its loader reads with the sources' reads (settings/event-sources.tsx), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   // Only the organization's own admins manage sources: anyone else who
   // follows a link here goes to their own settings. Core refuses them all
   // the same; this only spares them a refusal.

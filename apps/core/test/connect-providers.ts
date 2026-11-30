@@ -26,7 +26,7 @@ import {
   outsideApiSlowMs,
 } from "../../connect/test/outside-api-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
-import { aiProvidersFake } from "./ai-providers-fake.ts";
+import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
 import { botConnectorFake } from "./bot-connector-fake.ts";
 import { composioApiScript, composioLogoScript } from "./composio-api.ts";
 import { driveSyncControlUrl, driveSyncFake } from "./drive-sync-fake.ts";
@@ -258,6 +258,12 @@ export const graphAttachmentReadsUrl =
 export const npmPublishUrl = "https://npm-control.test/publish";
 /** POST `{ name, advisory }`: the registry knows `advisory` for `name`. */
 export const npmAdviseUrl = "https://npm-control.test/advise";
+/**
+ * POST `{ name, status }`: the registry answers a bulk advisories request
+ * naming the package with that status and nothing readable;
+ * `{ name, status: null }` restores its own.
+ */
+export const npmAdvisoriesAnswerUrl = "https://npm-control.test/advisories";
 
 /** POST `{ name, version, id }`: OSV.dev knows entry `id` for that version. */
 export const osvReportUrl = "https://osv-control.test/report";
@@ -384,6 +390,14 @@ export const botConnectorFailOnceUrl =
 
 /** Where tests read the paths the fake npm registry was asked for, in order. */
 export const npmAskedUrl = "https://npm-control.test/asked";
+
+/**
+ * Where tests read what reached the internet behind connect that no fake
+ * here serves, in order, each as its method and URL: a host none answers
+ * for, and a model provider's request with a key no test planned or
+ * bridged (test/network-guard.ts).
+ */
+export const unplannedUrl = "https://providers-control.test/unplanned";
 
 /** The tokens the fake issues for `subject`, to look for where they mustn't be. */
 export const tokensFor = (subject: string): string[] => [
@@ -798,10 +812,22 @@ const documentsGraph = (url) => {
 };
 const osv = (${osvFake.toString()})();
 const aiProviders = (${aiProvidersFake.toString()})();
+/** What no fake here served, in order (\`unplannedUrl\`). */
+const unplanned = [];
 
-export default {
+const handler = {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.href === ${JSON.stringify(unplannedUrl)}) {
+      return Response.json(unplanned);
+    }
+    const answered = await handler.served(request, env, url);
+    if (answered.headers.has(${JSON.stringify(unplannedHeader)})) {
+      unplanned.push(request.method + " " + url.href);
+    }
+    return answered;
+  },
+  async served(request, env, url) {
     // Linear's MCP server, run in Node (test/linear-service.ts), at a
     // public address as its names resolve.
     if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}].includes(url.href)) {
@@ -1193,6 +1219,11 @@ export default {
     if (url.href === ${JSON.stringify(npmAskedUrl)}) {
       return Response.json(npm.asked.map(({ path }) => path));
     }
+    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdvisoriesAnswerUrl)}) {
+      const { name, status } = await request.json();
+      npm.failAdvisoriesFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
+      return new Response(null, { status: 204 });
+    }
     if (request.method === "POST" && url.href === ${JSON.stringify(npmAdviseUrl)}) {
       const { name, advisory } = await request.json();
       npm.advise(name, advisory);
@@ -1211,7 +1242,10 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (request.method !== "POST" || url.hostname !== "login.microsoftonline.com") {
-      return new Response("Not found", { status: 404 });
+      return new Response("Not found", {
+        status: 404,
+        headers: { ${JSON.stringify(unplannedHeader)}: "1" },
+      });
     }
     const form = new URLSearchParams(await request.text());
     // The directory's app renewing its tokens, as Entra does: granted what
@@ -1284,4 +1318,5 @@ export default {
     });
   },
 };
+export default handler;
 `;

@@ -1,8 +1,8 @@
 import type { Draft } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { RpcStub } from "capnweb";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -12,7 +12,10 @@ import { useCore } from "../use-core.ts";
 // was written, whoever wrote it (`drafts.watch`), whenever the chat beside
 // it says its agent wrote (`worked`), and whenever the page changed it
 // itself (`reread`). So another builder's writes come into the page at
-// once, an App's preview and a workflow's Flow alike.
+// once, an App's preview and a workflow's Flow alike. The watch tells the
+// revision each write made: that is handed on at once (`revision`), so a
+// preview takes the write without waiting for the draft to be read again,
+// and a revision the page has read already reads nothing.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -21,123 +24,187 @@ import { useCore } from "../use-core.ts";
 export const hasChanges = (draft: Draft | undefined): boolean =>
   draft !== undefined && (draft.changed.length > 0 || draft.definitionChanged);
 
-/** Lets go of a watch; one whose connection is gone already is let go. */
-const releaseQuietly = async (subscription: {
-  release: () => Promise<void>;
-}): Promise<void> => {
-  try {
-    await subscription.release();
-  } catch {
-    // The connection is gone, and core drops the watch with it.
-  }
-};
-
 /**
- * Follows the draft of `subject` over `core`: `onWritten` hears of each
- * write. Followed again on the next connection when the tab's drops; a
- * watch core refuses just ends, as the other reads still come. Returns
- * what stops it.
+ * Follows the draft of `subject` over `core`: `onTold` hears the revision
+ * of each write, and `onDropped` that the follow ended by itself, so what
+ * was written while it wasn't followed is read (follow-chat.ts `follow`,
+ * which follows again as it says). A refusal (no longer a builder of it)
+ * ends it, as the other reads still come. Returns what stops it.
  */
 const followDraft = (
   core: CoreConnection,
   subject: Subject,
-  onWritten: () => void
-): (() => void) => {
-  let closed = false;
-  let release: (() => void) | undefined;
-  const watch = async (again = false): Promise<void> => {
-    try {
-      const subscription = await core.withSession(
-        async (session) =>
-          await session.drafts.watch(subject, () => {
-            onWritten();
-          })
-      );
-      release = () => {
-        void releaseQuietly(subscription);
-        subscription[Symbol.dispose]();
-      };
-      if (closed) {
-        release();
-        return;
-      }
-      // Followed again after the connection dropped: whatever was written
-      // while it was down is read now.
-      if (again) {
-        onWritten();
-      }
-      const stub: unknown = subscription;
-      if (stub instanceof RpcStub) {
-        stub.onRpcBroken(() => {
-          if (!closed) {
-            void watch(true);
-          }
-        });
-      }
-    } catch {
+  onTold: (revision: number) => void,
+  onDropped: () => void
+): (() => void) =>
+  follow(
+    core,
+    async (session, ended) =>
+      await session.drafts.watch(
+        subject,
+        Object.assign(
+          (revision: number) => {
+            onTold(revision);
+          },
+          { [Symbol.dispose]: ended }
+        )
+      ),
+    () => {
       // Refused or out of reach: the chat's writes and the page's own
       // still read it again.
+    },
+    { onDropped }
+  );
+
+/** Reads one subject's draft, as `draftReader` makes it. */
+interface DraftReader {
+  /** Reads it now, or once more after the read on its way. */
+  read: () => void;
+  /** The watch told of a write at `revision`: read, unless it is read already. */
+  told: (revision: number) => void;
+  stop: () => void;
+}
+
+/**
+ * Reads `subject`'s draft over `core` into `onRead`, one read at a time:
+ * one asked for while another is on its way follows it, once, however
+ * many asked.
+ */
+const draftReader = (
+  core: CoreConnection,
+  subject: Subject,
+  onRead: (draft: Draft) => void
+): DraftReader => {
+  let stopped = false;
+  let reading = false;
+  let again = false;
+  /** The newest revision read, and the newest the watch told. */
+  let have = -1;
+  let wanted = -1;
+  const read = (): void => {
+    if (reading) {
+      again = true;
+      return;
     }
+    reading = true;
+    again = false;
+    void (async () => {
+      const found = await loadFromCore(
+        core,
+        async (session) => await session.drafts.get(subject)
+      );
+      reading = false;
+      if (stopped) {
+        return;
+      }
+      // A read that fails leaves the one before: the next write reads again.
+      if (found.state === "ready") {
+        have = Math.max(have, found.data.revision);
+        onRead(found.data);
+      }
+      // Behind a revision the watch told, it reads again, but only after a
+      // read that landed: one that failed waits for the next telling.
+      if (again || (found.state === "ready" && wanted > have)) {
+        read();
+      }
+    })();
   };
-  void watch();
-  return () => {
-    closed = true;
-    release?.();
+  return {
+    read,
+    told: (revision) => {
+      wanted = Math.max(wanted, revision);
+      if (!reading && wanted > have) {
+        read();
+      }
+    },
+    stop: () => {
+      stopped = true;
+    },
   };
 };
 
+/** A revision of one subject's draft. */
+interface Revision {
+  kind: string;
+  id: string;
+  revision: number;
+}
+
 /**
- * The subject's draft as read last; undefined until the first read lands,
- * and for no subject (`undefined`: one the person doesn't build), which
- * reads nothing.
+ * The subject's draft as read last, and the newest revision of it the
+ * page knows (`revision`: the watch's, ahead of the read of it); both
+ * undefined until the first lands, and for no subject (`undefined`: one
+ * the person doesn't build), which reads nothing.
  */
 export const useDraft = (
   subject: Subject | undefined,
   /** The count of the chat's writes (`ChatState.worked`): a change reads again. */
   worked: number
-): { draft: Draft | undefined; reread: () => void } => {
+): {
+  draft: Draft | undefined;
+  revision: number | undefined;
+  reread: () => void;
+} => {
   const core = useCore();
   const kind = subject?.kind;
   const id = subject?.id;
   const [read, setRead] = useState<Draft>();
-  const [reads, setReads] = useState(0);
-  const reread = (): void => {
-    setReads((before) => before + 1);
-  };
+  const [told, setTold] = useState<Revision>();
+  const reader = useRef<DraftReader | null>(null);
   useEffect(() => {
     if (kind === undefined || id === undefined) {
       return () => {
-        // Nothing followed.
+        // Nothing read or followed.
       };
     }
-    return followDraft(core, { kind, id }, () => {
-      setReads((before) => before + 1);
-    });
-  }, [core, kind, id]);
-  useEffect(() => {
-    let current = true;
-    const load = async (): Promise<void> => {
-      if (kind === undefined || id === undefined) {
-        return;
-      }
-      const found = await loadFromCore(
-        core,
-        async (session) => await session.drafts.get({ kind, id })
-      );
-      // A read that fails leaves the one before: the next write reads again.
-      if (current && found.state === "ready") {
-        setRead(found.data);
-      }
-    };
-    void load();
+    const reading = draftReader(core, { kind, id }, setRead);
+    reader.current = reading;
+    reading.read();
+    const stopFollowing = followDraft(
+      core,
+      { kind, id },
+      (revision) => {
+        setTold((before) =>
+          before?.kind === kind &&
+          before.id === id &&
+          before.revision >= revision
+            ? before
+            : { kind, id, revision }
+        );
+        reading.told(revision);
+      },
+      reading.read
+    );
     return () => {
-      current = false;
+      reading.stop();
+      stopFollowing();
+      if (reader.current === reading) {
+        reader.current = null;
+      }
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `worked` and `reads` say when to read again
-  }, [core, kind, id, worked, reads]);
+  }, [core, kind, id]);
+  const seenWorked = useRef(worked);
+  useEffect(() => {
+    if (seenWorked.current !== worked) {
+      seenWorked.current = worked;
+      // A telling the watch lost (core never waits on one) still comes.
+      reader.current?.read();
+    }
+  }, [worked]);
+  const draft =
+    read?.subject.kind === kind && read?.subject.id === id ? read : undefined;
+  const heard =
+    told !== undefined && told.kind === kind && told.id === id
+      ? told.revision
+      : undefined;
   return {
-    draft:
-      read?.subject.kind === kind && read?.subject.id === id ? read : undefined,
-    reread,
+    draft,
+    revision:
+      draft === undefined && heard === undefined
+        ? undefined
+        : Math.max(draft?.revision ?? -1, heard ?? -1),
+    reread: () => {
+      reader.current?.read();
+    },
   };
 };

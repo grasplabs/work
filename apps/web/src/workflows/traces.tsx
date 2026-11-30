@@ -190,7 +190,9 @@ export const RunTraceDetail = ({
       try {
         const read = await core.withSession(
           async (session) =>
-            await session.workflowResources.runTrace(workflow, runId)
+            await session.workflowResources.runTrace(workflow, runId),
+          undefined,
+          { repeatable: true }
         );
         if (stopped) {
           return;

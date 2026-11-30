@@ -1,5 +1,7 @@
+import { expect, vi } from "vite-plus/test";
+
+import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction } from "../src/channels/cards.tsx";
-import { chatAgentId } from "../src/chats-rpc.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
@@ -11,6 +13,38 @@ import { member, messageFrom, post, reached } from "./teams-door.ts";
 
 // A Teams turn that held writes, its card, and presses on it, as Teams
 // sends them, for the press's tests (channels-press.test.ts).
+
+/**
+ * What the model answers once a card's writes are decided: the turn goes
+ * on then, and posts this after the card (`carriedOn`).
+ */
+export const carriedOnWith = "Both mails are decided.";
+
+/**
+ * The first message posted in `conversation` after the card `cardId`
+ * that holds `text`, once there is one: what a turn that held writes
+ * ends in once they are decided, which it posts when it goes on in the
+ * chat's own object, with nothing waiting on it (answer.ts `postReply`).
+ */
+export const carriedOn = async (
+  conversation: string,
+  cardId: string,
+  text: string
+): Promise<string> =>
+  await vi.waitFor(
+    async () => {
+      const { sent } = await reached(conversation);
+      const at = sent.findIndex(({ id }) => id === cardId);
+      const posted = sent
+        .slice(at + 1)
+        .filter(({ editOf }) => editOf === undefined)
+        .map(({ activity }) => JSON.stringify(activity))
+        .find((json) => json.includes(text));
+      expect(at !== -1 && posted !== undefined).toBe(true);
+      return posted ?? "";
+    },
+    { timeout: 20_000, interval: 50 }
+  );
 
 /**
  * A member whose Teams turn held two mails, to Ben then to Cleo, with
@@ -42,7 +76,7 @@ export const heldTurn = async (
     codeStep(
       `export default async (self, env) => { ${send("ben@acme.test", subjects[0])} ${send("cleo@acme.test", subjects[1])} return "held"; };`
     ),
-    says("Both mails wait for you to confirm them.")
+    says(carriedOnWith)
   );
   await post(
     messageFrom(person.teams, {
@@ -100,7 +134,10 @@ export const editsOf = async (turn: Turn): Promise<string[]> => {
     .map(({ activity }) => JSON.stringify(activity));
 };
 
-/** Lines said in the person's chat after the card, as text. */
+/**
+ * Lines said in the person's chat after the card, as text: not a card of
+ * an answer, which says nothing as text.
+ */
 export const linesAfterCard = async (turn: Turn): Promise<string[]> => {
   const { sent } = await reached(turn.person.teams.conversation);
   const at = sent.findIndex(({ id }) => id === turn.cardId);
@@ -114,7 +151,9 @@ export const linesAfterCard = async (turn: Turn): Promise<string[]> => {
           !JSON.stringify(activity).includes("/connect-microsoft")
       )
       .flatMap(({ activity }) =>
-        activity.text === undefined ? [] : [activity.text]
+        activity.text === undefined || activity.text === ""
+          ? []
+          : [activity.text]
       )
   );
 };

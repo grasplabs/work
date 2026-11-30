@@ -1,10 +1,10 @@
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { ChatWork } from "@grasp-os/shared/chat";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { canonicalJson } from "@grasp-os/shared/json";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
@@ -24,8 +24,10 @@ import {
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { stagesSoFar } from "./build-stages.ts";
+import type { StageFields } from "./build-stages.ts";
 import {
   appVersions,
   draftBlobs,
@@ -36,17 +38,28 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
-import { draftWatch } from "./durable-objects.ts";
+import {
+  changesOver,
+  contentHashOf as heldHashOf,
+  targetTypes,
+  touchedPaths,
+} from "./draft-store.ts";
+import type { ChatWriter } from "./draft-store.ts";
+import { appPreview, draftWatch } from "./durable-objects.ts";
 
-// The draft of an App or a workflow (GRA-1665): one per subject, in core's
-// database, shared by everyone who builds it and by their chats' agents
-// (agent-builds.ts, agent-workflow-build.ts, drafts-rpc.ts). Only core
-// calls these, having checked the writer may write the subject's draft
-// (its kind's `editable`) and, for an agent, that its code run is still
-// open. What differs by kind (who may write, which version a draft is
-// over, a version's files) is its `DraftKind` (apps.ts,
-// workflow-resources.ts); publishing a draft is publish.ts's, with each
-// kind's `PublishSteps`.
+// The draft of an App (GRA-1665): one per App, in core's database, shared
+// by everyone who builds it and by their chats' agents (agent-builds.ts,
+// drafts-rpc.ts). A workflow's draft is in its own object instead
+// (draft-store.ts, object-drafts.ts), as an App's will be. Only core calls
+// these, having checked the writer may write the App's draft (its kind's
+// `editable`) and, for an agent, that its code run is still open. What
+// differs by kind (who may write, which version a draft is over, a
+// version's files) is its `DraftKind` (apps.ts, workflow-resources.ts);
+// publishing a draft is publish.ts's, with each kind's `PublishSteps`.
+// Which chats worked on an App (`chatsWorkedOn`) is read from the
+// checkpoints here; a workflow's are its draft object's to name
+// (object-drafts.ts `chatsOfObject`). What a chat worked on is the chat's
+// own object's (chat-work.ts).
 //
 // Threat model, and how each is closed:
 //
@@ -113,13 +126,12 @@ export interface DraftKind {
    * (session-check.ts, `fullAccess`).
    */
   editable: (env: Env, by: Acting, input: unknown) => Promise<string>;
-  /** That `by` may still write subject `id`'s draft, as SQL. */
-  stillEditable: (id: string, by: Builder) => SQL;
   /** The version live now; null for none. */
   currentVersion: (env: Env, id: string) => Promise<number | null>;
   /**
    * The version a draft with no changes is over, and the only one a draft
-   * is published over: the live one, or what stands in for it.
+   * is published over: the live one, or, while none is live, the base the
+   * draft stores, which only an act on the draft moves, never a build.
    */
   liveBase: (env: Env, id: string) => Promise<number | null>;
   /** The files of `version` of subject `id`, exactly as published. */
@@ -155,13 +167,6 @@ export interface DraftKind {
   };
 }
 
-/** The chat whose agent writes a draft: in which turn and code step. */
-export interface ChatWriter {
-  chatId: string;
-  turnId: string | null;
-  callId: string | null;
-}
-
 /**
  * Who writes a draft, `by`, one of the subject's builders: a chat's agent
  * acting for the chat's person, in turn `turnId` and its code step
@@ -172,6 +177,15 @@ export type DraftWriter = { by: Acting } & (
   | { chat: ChatWriter }
   | { detail: Record<string, AuditDetailValue> }
 );
+
+/**
+ * A kind whose drafts are still in core's database (an App, until its
+ * draft moves into its own object as a workflow's did): that `by` may
+ * still write subject `id`'s draft, as SQL.
+ */
+export type CentralKind = DraftKind & {
+  stillEditable: (id: string, by: Builder) => SQL;
+};
 
 /** Core's database, as a draft's write batches over it. */
 type CoreDb = ReturnType<typeof drizzle<Record<string, never>, D1Database>>;
@@ -187,12 +201,6 @@ type SubjectTable =
 /** A subject's rows of `table`, as SQL. */
 const ofSubject = (table: SubjectTable, { kind, id }: Subject) =>
   and(eq(table.subjectKind, kind), eq(table.subjectId, id));
-
-/** The audit log's target for each kind of subject. */
-const targetTypes: Readonly<Record<SubjectKind, string>> = {
-  app: "app",
-  workflow: "workflow_resource",
-};
 
 /**
  * The label the next version of `subject` to go live takes at `at`
@@ -237,8 +245,7 @@ export const subjectEntry = (
     | "draft.saved"
     | "draft.restored"
     | "draft.discarded"
-    | "version.published"
-    | "version.rolled_back",
+    | "version.published",
   { kind, id }: Subject,
   detail: Record<string, AuditDetailValue>
 ): AuditEntry => ({
@@ -281,8 +288,8 @@ export const readDraft = async (
 
 /**
  * The version subject `id`'s `draft` is over: its own base while it
- * changes anything; with no changes (none yet, or all published,
- * discarded or rolled back), its kind's `liveBase`.
+ * changes anything; with no changes (none yet, or all published or
+ * discarded), its kind's `liveBase`.
  */
 const draftBase = async (
   env: Env,
@@ -328,7 +335,7 @@ export const filesOf = async (
  * same files and definition, as changes over `onto`. Never a merge, so it
  * never conflicts and drops nothing: a draft left over an older base (a
  * write that landed while a publish went live, a checkpoint restored from
- * before one, a roll back) keeps its work over the version live, and only
+ * before one) keeps its work over the version live, and only
  * what the live version has already stops counting as a change.
  */
 export const rebasedOnto = async (
@@ -345,17 +352,7 @@ export const rebasedOnto = async (
     filesOf(env, kind, id, draft),
     filesOf(env, kind, id, { base: onto, changes: {} }),
   ]);
-  const changes: DraftState["changes"] = {};
-  for (const [path, content] of files) {
-    if (live.get(path) !== content) {
-      changes[path] = content;
-    }
-  }
-  for (const path of live.keys()) {
-    if (!files.has(path)) {
-      changes[path] = null;
-    }
-  }
+  const changes = Object.fromEntries(changesOver(files, live));
   const definitionOf = async (version: number | null) =>
     version === null ? null : await kind.versionDefinition(env, id, version);
   const definition = draft.definition ?? (await definitionOf(draft.base));
@@ -413,7 +410,7 @@ export const draftSummary = async (
  * since its kind's `editable` let them in (`notNullFailed`).
  */
 const nextRevision = (
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   revision: number,
   by: Builder
@@ -443,18 +440,96 @@ const tellRevised = async (
 };
 
 /**
- * Tells everyone who follows `subject`'s draft that it moved to
+ * Has App `id`'s preview seal and build its draft as it is now for its
+ * frames (app-preview.ts `prepare`), so whoever opens, calls or updates
+ * it next finds it built: after any change of what decides its build,
+ * its draft or its approved packages (packages/requests.ts). The build is
+ * the object's work, which goes on after this request ends. Answers the
+ * line of the build that covered it, when one was made for it. Never
+ * thrown: a build that isn't there is made by the next to need it.
+ */
+export const preparePreview = async (
+  env: Env,
+  id: string,
+  /** What changed is its approved packages, not its draft: built anew at its revision. */
+  changed: { packages?: true } = {}
+): Promise<StageFields | undefined> => {
+  try {
+    // What the build that covered this ask said of itself (its line,
+    // `preview.prepare`): none from an object of the release before,
+    // which answers nothing.
+    return await appPreview(env, appIdSchema.parse(id)).prepare(changed);
+  } catch (error) {
+    log.warn("preview.unprepared", { appId: id, ...errorFields(error) });
+    return undefined;
+  }
+};
+
+/**
+ * Tells everyone who follows App `id`'s draft that it moved to `revision`
+ * (`tellRevised`), and has its preview built (`preparePreview`), side by
+ * side, then logs the change's one line (`build.gate`), unsampled, with
+ * the App's ID and revision and nothing else of it: the write's own
+ * stages (its tidy, `tidyMs`, and `writeMs`, from its start to the
+ * moment it landed), when a write noted them (build-stages.ts); how long
+ * telling its followers took (`pushMs`); every stage of the build that
+ * covered it, as its object noted them (`preview.prepare`: reading the
+ * draft, sealing its server code, compiling its pages, each type check,
+ * staging; `buildMs`, its time in the object); and `ms`, from the
+ * landing until both were done.
+ */
+const throughGate = async (
+  env: Env,
+  id: string,
+  revision: number | undefined
+): Promise<void> => {
+  const write = stagesSoFar();
+  const written =
+    write === undefined ? {} : { ...write.fields, writeMs: write.ms };
+  const landed = Date.now();
+  const [pushMs, built] = await Promise.all([
+    (async () => {
+      await tellRevised(env, { kind: "app", id }, revision);
+      return Date.now() - landed;
+    })(),
+    preparePreview(env, id),
+  ]);
+  const {
+    appId: _app,
+    revision: builtRevision,
+    ms: buildMs,
+    ...stages
+  } = built ?? {};
+  log.info("build.gate", {
+    appId: id,
+    revision: revision ?? builtRevision,
+    // Of a later revision: the build folded this change into the next.
+    ...(revision === undefined || builtRevision === revision
+      ? {}
+      : { builtRevision }),
+    ...written,
+    pushMs,
+    // Nothing built for it: built already, or the object didn't say.
+    ...(built === undefined ? { outcome: "none" } : { ...stages, buildMs }),
+    ms: Date.now() - landed,
+  });
+};
+
+/**
+ * Tells everyone who follows App `subject`'s draft that it moved to
  * `revision` (draft-watch.ts), whoever moved it; read first when the
- * caller can't know it (a publish or roll back, whose batch may have
- * landed over a write since). Never waited for nor thrown for: the write
- * landed, and a follower reads the draft afresh at its next call anyway.
+ * caller can't know it (a publish, whose batch may have
+ * landed over a write since), and has it built for its preview
+ * (`preparePreview`). Never waited for nor thrown for: the write landed,
+ * and a follower reads the draft afresh at its next call anyway. A
+ * workflow's draft object tells its own followers (draft-store.ts).
  */
 export const draftRevised = (
   env: Env,
   subject: Subject,
   revision?: number
 ): void => {
-  waitUntil(tellRevised(env, subject, revision));
+  waitUntil(throughGate(env, subject.id, revision));
 };
 
 /**
@@ -496,7 +571,8 @@ const latestCheckpoint = async (
   | {
       number: number;
       revision: number;
-      chatId: string | null;
+      workspaceId: WorkspaceId | null;
+      chatId: ChatId | null;
       turnId: string | null;
       held: string[];
     }
@@ -506,6 +582,7 @@ const latestCheckpoint = async (
     .select({
       number: draftCheckpoints.number,
       revision: draftCheckpoints.revision,
+      workspaceId: draftCheckpoints.workspaceId,
       chatId: draftCheckpoints.chatId,
       turnId: draftCheckpoints.turnId,
     })
@@ -536,7 +613,8 @@ const latestCheckpoint = async (
 /** Who wrote a checkpoint, as its row records it. */
 interface CheckpointAuthor {
   personId: string;
-  chatId: string | null;
+  workspaceId: WorkspaceId | null;
+  chatId: ChatId | null;
   turnId: string | null;
   callId: string | null;
   restoredFrom?: number;
@@ -545,6 +623,7 @@ interface CheckpointAuthor {
 /** A person's own, outside any chat. */
 const ownAuthor = (by: Pick<Acting, "userId">): CheckpointAuthor => ({
   personId: by.userId,
+  workspaceId: null,
   chatId: null,
   turnId: null,
   callId: null,
@@ -602,18 +681,19 @@ const storedHashes = async (
   return new Set(rows.map(({ sha256: hash }) => hash));
 };
 
-/** The SHA-256 of what a checkpoint holds: its base, files and definition. */
+/**
+ * The SHA-256 of what a checkpoint holds: its base, files and definition,
+ * as a draft's own object hashes it (draft-store.ts `contentHashOf`).
+ */
 const contentHashOf = async (
   base: number | null,
   files: Record<string, string | null>,
   definition: string | null
 ): Promise<string> =>
-  await sha256Hex(
-    canonicalJson({
-      base,
-      files,
-      definition: definition === null ? null : await sha256Hex(definition),
-    })
+  await heldHashOf(
+    base,
+    files,
+    definition === null ? null : await sha256Hex(definition)
   );
 
 /**
@@ -637,6 +717,7 @@ const keepCheckpoint = async (
     latest !== undefined &&
     author.turnId !== null &&
     latest.turnId === author.turnId &&
+    latest.workspaceId === author.workspaceId &&
     latest.chatId === author.chatId &&
     latest.revision === read;
   const number = amends ? latest.number : (latest?.number ?? 0) + 1;
@@ -715,7 +796,7 @@ const keepCheckpoint = async (
  */
 const draftRow = (
   db: CoreDb,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   { base, definition }: { base: number | null; definition: string | null },
   revision: number,
@@ -759,7 +840,7 @@ const draftRow = (
  */
 export const saveDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   draft: DraftState,
   {
@@ -842,40 +923,26 @@ export const saveDraft = async (
  * Empties subject `id`'s draft over `revision`, now over `base`: its
  * changes go, unpublished, audited as `by`'s discard, its checkpoints
  * stay, and its revision goes on, so a write that read it before lands on
- * nothing. `draft.conflict` when it moved since. With `live`, a roll back
- * to `base`, the version live already (publish.ts), also kept as a
- * checkpoint of `by`'s: the draft as the live version.
+ * nothing. `draft.conflict` when it moved since.
  */
 export const emptyDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   {
     revision,
     base,
     by,
-    live = false,
   }: {
     revision: number;
     base: number | null;
     by: Acting;
-    live?: boolean;
   }
 ): Promise<void> => {
   const subject = { kind: kind.kind, id };
   const db = drizzle(env.DB);
   const updatedAt = new Date();
   const emptied = { base, definition: null };
-  const checkpoint = live
-    ? await keepCheckpoint(
-        db,
-        subject,
-        { ...emptied, changes: {}, revision: revision + 1 },
-        revision,
-        ownAuthor(by),
-        updatedAt
-      )
-    : undefined;
   await writeOver(
     env,
     db,
@@ -885,7 +952,6 @@ export const emptyDraft = async (
     [
       draftRow(db, kind, id, emptied, revision, by, updatedAt),
       db.delete(draftFiles).where(ofSubject(draftFiles, subject)),
-      ...(checkpoint?.statements ?? []),
       outboxed(
         db,
         subjectEntry(by, "draft.discarded", subject, { revision: revision + 1 })
@@ -897,7 +963,7 @@ export const emptyDraft = async (
 
 /**
  * The statements that empty `subject`'s draft over `base`, the version a
- * publish or roll back makes live, kept as a checkpoint of `by`'s (the
+ * publish makes live, kept as a checkpoint of `by`'s (the
  * draft as the live version), each only while `live` (SQL) holds: what
  * the publish adds to the batch that makes the version live (its kind's
  * `activate`), so the draft is emptied with it or not at all, and never
@@ -906,16 +972,12 @@ export const emptyDraft = async (
  * A publish empties the draft only while it is still at `revision`, the
  * one it published: a write that landed since keeps the draft as it is,
  * over the version it was based on, its work kept, which the publish
- * then moves onto the version live (`rebaseDraft`). A roll back
- * (`rollsBack`) empties it whatever landed since, so it never fails
- * after the App's store took the version's schema: what the draft held
- * as it landed, a write since included, is discarded, audited as `by`'s
- * discard, and stays restorable from its own checkpoint.
+ * then moves onto the version live (`rebaseDraft`).
  *
  * Each statement holds again for the write it made itself, at `at` by
  * `by`, so a batch tried again after its answer was lost
  * (`retriedBatch`) does nothing twice and fails on nothing; a write that
- * landed between the two tries stays, as after any roll back.
+ * landed between the two tries stays.
  */
 export const emptyDraftStatements = async (
   db: CoreDb,
@@ -925,13 +987,11 @@ export const emptyDraftStatements = async (
     base,
     by,
     at,
-    rollsBack,
   }: {
     revision: number;
     base: number;
     by: Pick<Acting, "userId" | "staff" | "actor">;
     at: Date;
-    rollsBack: boolean;
   },
   live: SQL
 ) => {
@@ -944,19 +1004,8 @@ export const emptyDraftStatements = async (
   // Its checkpoint isn't kept yet: false in a try after the one that kept
   // it, which every try that empties the draft does.
   const unkept = sql`NOT EXISTS (SELECT 1 FROM draft_checkpoints WHERE ${ofDraft} AND base = ${base} AND person_id = ${by.userId} AND created_at = ${at.getTime()})`;
-  const holdsChanges = sql`(EXISTS (SELECT 1 FROM draft_files WHERE ${ofDraft}) OR EXISTS (SELECT 1 FROM drafts WHERE ${ofDraft} AND definition IS NOT NULL))`;
   const contentHash = await contentHashOf(base, {}, null);
   return [
-    // What a roll back discards, told before the draft row moves.
-    ...(rollsBack
-      ? [
-          outboxedWhere(
-            db,
-            subjectEntry(by, "draft.discarded", subject, { version: base }),
-            sql`${live} AND ${holdsChanges} AND NOT ${ours} AND ${unkept}`
-          ),
-        ]
-      : []),
     // Its row made, for a draft never written yet (revision 0), as
     // `draftRow` makes it, in the table's column order.
     db
@@ -973,13 +1022,7 @@ export const emptyDraftStatements = async (
           updatedAt: at,
           updatedBy: by.userId,
         },
-        // A roll back empties it whatever landed since, but only on the
-        // try that lands: once an earlier try did (its checkpoint kept), a
-        // write after it moved the draft past the revision it set, and
-        // stays.
-        setWhere: rollsBack
-          ? sql`NOT ${ours} AND ${unkept}`
-          : eq(drafts.revision, revision),
+        setWhere: eq(drafts.revision, revision),
       }),
     db.delete(draftFiles).where(and(ofSubject(draftFiles, subject), emptied)),
     // Numbered in the statement, after whichever checkpoint landed last,
@@ -987,17 +1030,9 @@ export const emptyDraftStatements = async (
     db
       .insert(draftCheckpoints)
       .select(
-        sql`SELECT ${kind}, ${id}, COALESCE((SELECT MAX(number) FROM draft_checkpoints WHERE ${ofDraft}), 0) + 1, (SELECT revision FROM drafts WHERE ${ofDraft}), ${base}, NULL, ${contentHash}, ${by.userId}, NULL, NULL, NULL, NULL, ${at.getTime()} WHERE ${emptied} AND ${unkept}`
+        sql`SELECT ${kind}, ${id}, COALESCE((SELECT MAX(number) FROM draft_checkpoints WHERE ${ofDraft}), 0) + 1, (SELECT revision FROM drafts WHERE ${ofDraft}), ${base}, NULL, ${contentHash}, ${by.userId}, NULL, NULL, NULL, NULL, NULL, ${at.getTime()} WHERE ${emptied} AND ${unkept}`
       ),
   ];
-};
-
-/** Paths in one stable order, whatever order they were read in. */
-const byPath = (one: string, other: string): number => {
-  if (one === other) {
-    return 0;
-  }
-  return one < other ? -1 : 1;
 };
 
 /** Most checkpoints one `draftCheckpointsOf` call answers. */
@@ -1023,21 +1058,22 @@ const touchedByCheckpoint = (
     held.set(number, each);
   }
   const ascending = checkpoints.toSorted((a, b) => a.number - b.number);
+  const filesOfCheckpoint = (number: number) =>
+    held.get(number) ?? new Map<string, string | null>();
   return new Map(
     ascending.map(({ number, base }, at): [number, string[]] => {
-      const now = held.get(number) ?? new Map<string, string | null>();
       const previous = at === 0 ? undefined : ascending[at - 1];
-      if (previous === undefined || previous.base !== base) {
-        return [number, [...now.keys()].toSorted(byPath)];
-      }
-      const before =
-        held.get(previous.number) ?? new Map<string, string | null>();
-      const paths = new Set([...before.keys(), ...now.keys()]);
       return [
         number,
-        [...paths]
-          .filter((path) => before.get(path) !== now.get(path))
-          .toSorted(byPath),
+        touchedPaths(
+          previous === undefined
+            ? undefined
+            : {
+                base: previous.base,
+                files: filesOfCheckpoint(previous.number),
+              },
+          { base, files: filesOfCheckpoint(number) }
+        ),
       ];
     })
   );
@@ -1169,7 +1205,7 @@ export const readCheckpoint = async (
  */
 const replaceDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting,
   { draft, revision }: { draft: DraftState; revision: number },
@@ -1215,14 +1251,13 @@ const replaceDraft = async (
 /**
  * Makes checkpoint `number` of subject `id`'s draft the draft again, over
  * `revision`, which `by` read, as its next checkpoint, audited as theirs:
- * no checkpoint is changed. One from before a publish or a roll back
- * comes back over the version live now (`rebasedOnto`), holding the files
+ * no checkpoint is changed. One from before a publish comes back over the version live now (`rebasedOnto`), holding the files
  * it held. `draft.conflict` when the draft moved since. Answers the new
  * checkpoint.
  */
 export const restoreCheckpoint = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting,
   number: unknown,
@@ -1257,6 +1292,46 @@ export const restoreCheckpoint = async (
   return restored;
 };
 
+/**
+ * Makes version `version` of App `id` its draft again, over `revision`,
+ * which `by` read, as its next checkpoint, audited as theirs: its files
+ * and definition as changes over the version live now. What is live
+ * doesn't move. `draft.conflict` when the draft moved since. Answers the
+ * new checkpoint.
+ */
+export const restoreFromVersion = async (
+  env: Env,
+  kind: CentralKind,
+  id: string,
+  by: Acting,
+  version: number,
+  revision: number
+): Promise<DraftCheckpoint> => {
+  const subject = { kind: kind.kind, id };
+  const draft = await rebasedOnto(
+    env,
+    kind,
+    id,
+    { base: version, changes: {}, definition: null, revision },
+    await kind.liveBase(env, id)
+  );
+  const kept = await replaceDraft(
+    env,
+    kind,
+    id,
+    by,
+    { draft, revision },
+    undefined,
+    (checkpoint) =>
+      subjectEntry(by, "draft.restored", subject, { checkpoint, version })
+  );
+  const [restored] = await draftCheckpointsOf(env, subject, kept + 1);
+  if (restored === undefined) {
+    throw new Error("A restored checkpoint is gone as it was kept.");
+  }
+  return restored;
+};
+
 /** How often `rebaseDraft` reads the draft again after another write. */
 const rebaseTries = 3;
 
@@ -1271,7 +1346,7 @@ const rebaseTries = 3;
  */
 export const rebaseDraft = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   by: Acting
 ): Promise<void> => {
@@ -1312,87 +1387,23 @@ export const rebaseDraft = async (
 };
 
 /**
- * The subjects whose drafts `personId`'s chat `chatId`'s agent wrote in
- * turn `turnId`: those with a checkpoint of that turn's, kept with the
- * draft, so a restart forgets none.
- */
-export const turnSubjects = async (
-  env: Env,
-  personId: string,
-  chatId: string,
-  turnId: string
-): Promise<Subject[]> => {
-  const rows = await drizzle(env.DB)
-    .selectDistinct({
-      kind: draftCheckpoints.subjectKind,
-      id: draftCheckpoints.subjectId,
-    })
-    .from(draftCheckpoints)
-    .where(
-      and(
-        eq(draftCheckpoints.personId, personId),
-        eq(draftCheckpoints.chatId, chatId),
-        eq(draftCheckpoints.turnId, turnId)
-      )
-    )
-    .all();
-  return rows;
-};
-
-/**
- * What `personId`'s chat `chatId` worked on, the most recently first: each
- * subject with a checkpoint naming the chat (its agent's writes, and what
- * its Build it made, `keepMadeInChat`), at its latest one. By the person
- * whose chat it is too, never by a chat's ID alone.
- */
-export const chatWork = async (
-  env: Env,
-  personId: string,
-  chatId: string
-): Promise<ChatWork[]> => {
-  const rows = await drizzle(env.DB)
-    .select({
-      kind: draftCheckpoints.subjectKind,
-      id: draftCheckpoints.subjectId,
-      createdAt: draftCheckpoints.createdAt,
-      callId: draftCheckpoints.callId,
-    })
-    .from(draftCheckpoints)
-    .where(
-      and(
-        eq(draftCheckpoints.personId, personId),
-        eq(draftCheckpoints.chatId, chatId),
-        sql`${draftCheckpoints.number} = (SELECT MAX(number) FROM draft_checkpoints AS own WHERE own.subject_kind = ${draftCheckpoints.subjectKind} AND own.subject_id = ${draftCheckpoints.subjectId} AND own.chat_id = ${chatId} AND own.person_id = ${personId})`
-      )
-    )
-    .orderBy(desc(draftCheckpoints.createdAt))
-    .all();
-  return rows.map(({ kind, id, createdAt, callId }) => ({
-    kind,
-    id,
-    updatedAt: createdAt.toISOString(),
-    callId,
-  }));
-};
-
-/**
- * The chats of `personId`'s that worked on `subject`, whose agent wrote
- * its draft or whose Build it made it (`keepMadeInChat`): those a
- * checkpoint names, for the subject's page to carry on in
+ * The chats of workspace `workspaceId`'s that worked on `subject`, whose
+ * agent wrote its draft or whose Build it made it (`keepMadeInChat`):
+ * those a checkpoint names, for the subject's page to carry on in
  * (`ChatsApi.forSubject`).
  */
 export const chatsWorkedOn = async (
   env: Env,
   subject: Subject,
-  personId: string
-): Promise<string[]> => {
+  workspaceId: WorkspaceId
+): Promise<ChatId[]> => {
   const rows = await drizzle(env.DB)
     .selectDistinct({ chatId: draftCheckpoints.chatId })
     .from(draftCheckpoints)
     .where(
       and(
         ofSubject(draftCheckpoints, subject),
-        eq(draftCheckpoints.personId, personId)
+        eq(draftCheckpoints.workspaceId, workspaceId)
       )
     )
     .all();
@@ -1404,13 +1415,14 @@ export const chatsWorkedOn = async (
  * (`ChatsApi.build`), as worked on by that chat: its draft as it starts,
  * empty, kept as a checkpoint naming the chat and the plan's call
  * (`chat`), before the chat's agent writes a thing. So the chat is the
- * subject's (`chatsWorkedOn`) and lists it (`chatWork`) the moment it is
- * made, whether its turn then starts or not. The draft itself doesn't
- * move: nothing was written to it.
+ * subject's (`chatsWorkedOn`) the moment it is made, whether its turn
+ * then starts or not. The draft itself doesn't move: nothing was written
+ * to it. A workflow's is its draft object's (object-drafts.ts
+ * `keepMadeInObject`).
  */
 export const keepMadeInChat = async (
   env: Env,
-  kind: DraftKind,
+  kind: CentralKind,
   id: string,
   personId: string,
   chat: ChatWriter

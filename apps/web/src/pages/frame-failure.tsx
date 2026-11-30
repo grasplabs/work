@@ -19,12 +19,19 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Icon, LogOutIcon, SparklesIcon } from "@grasp-os/ui/lib/icons";
+import {
+  Icon,
+  LogOutIcon,
+  SparklesIcon,
+  UploadIcon,
+} from "@grasp-os/ui/lib/icons";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 
+import { reportError } from "../error-reports.ts";
 import { PageFailed } from "../frame/page-states.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
 
@@ -32,7 +39,9 @@ import type { FailureReason, PageState } from "./page-host.ts";
 // or its person signed out (page-frame.tsx): the frame's failed page where
 // the page would be (frame/page-states.tsx, as #2503's frame/page-failed.tsx),
 // what happened as its heading, one plain sentence why, Try again, and for
-// a preview its draft broke, Fix with Grasp, which asks the App's chat.
+// a preview its draft broke, Fix with Grasp, which asks the App's chat;
+// for a version published before a Grasp update, shown to who builds the
+// App, Publish again, which publishes its draft as it is.
 // What core or the browser said is there too, folded away, for whoever
 // wants it. No line on whether Grasp can be reached: a preview keeps a
 // connection of its own, which the tab's does not speak for.
@@ -101,22 +110,51 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
+ * Whether `onPublish` published. What publishing refuses it says itself;
+ * anything it throws is reported as any error the page didn't expect,
+ * and Publish again may be pressed again.
+ */
+const publishedBy = async (
+  onPublish: (() => Promise<boolean>) | undefined
+): Promise<boolean> => {
+  try {
+    return (await onPublish?.()) === true;
+  } catch (error) {
+    void reportError("uncaught", error);
+    return false;
+  }
+};
+
+/**
  * The frame's failed or signed-out `state` (`preview` when it shows a
- * draft), with Try again (`onRetry`), and Fix with Grasp (`onFix`) when
- * given and the draft caused it.
+ * draft), with Try again (`onRetry`), Fix with Grasp (`onFix`) when given
+ * and the draft caused it, and Publish again (`onPublish`, once at a
+ * time) when given and the version is outdated, which tries again once it
+ * published.
  */
 export const FrameFailure = ({
   state,
   preview,
   onRetry,
   onFix,
+  onPublish,
 }: {
   state: Extract<PageState, { status: "failed" | "signed-out" }>;
   preview: boolean;
   onRetry: () => void;
   onFix?: (() => void) | undefined;
+  onPublish?: (() => Promise<boolean>) | undefined;
 }) => {
   const { i18n, t } = useLingui();
+  const [publishing, setPublishing] = useState(false);
+  const publish = async (): Promise<void> => {
+    setPublishing(true);
+    const published = await publishedBy(onPublish);
+    setPublishing(false);
+    if (published) {
+      onRetry();
+    }
+  };
   if (state.status === "signed-out") {
     return (
       <Empty>
@@ -134,6 +172,19 @@ export const FrameFailure = ({
   }
   const { reason, detail } = state;
   const fixes = onFix !== undefined && fromTheDraft(reason);
+  const publishAgain =
+    onPublish !== undefined && reason === "outdated" ? (
+      <Button
+        disabled={publishing}
+        onClick={() => {
+          void publish();
+        }}
+        variant="ghost"
+      >
+        <Icon icon={UploadIcon} />
+        {t`Publish again`}
+      </Button>
+    ) : undefined;
   const details = detail === undefined ? reason : `${reason}\n${detail}`;
   return (
     <PageFailed
@@ -155,7 +206,9 @@ export const FrameFailure = ({
             <Icon icon={SparklesIcon} />
             {t`Fix with Grasp`}
           </Button>
-        ) : undefined
+        ) : (
+          publishAgain
+        )
       }
     >
       <div {...stylex.props(styles.fold)}>

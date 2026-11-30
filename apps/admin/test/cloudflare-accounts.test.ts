@@ -138,6 +138,116 @@ describe("retries", () => {
     ]);
   });
 
+  it("fails a rate-limited call at once for a caller that waits the block out, and keeps until when it said to wait", async () => {
+    const account = cloudflare.addAccount();
+    const fresh = cloudflareApi({
+      token,
+      retryDelayMs: 0,
+      failRateLimited: true,
+    });
+    cloudflare.failCall(1, { retryAfter: "7" });
+    const sentAt = Date.now();
+    await expect(
+      createD1Database(fresh, account.id, "grasp-os-core", "eu")
+    ).rejects.toMatchObject({ status: 429, codes: [971] });
+    const { blockedUntil } = fresh.usage();
+    expect({
+      sent: cloudflare.calls.map(({ method }) => method),
+      created: account.d1.length,
+      waitsAtLeast: (blockedUntil?.getTime() ?? 0) - sentAt >= 7000,
+    }).toStrictEqual({ sent: ["POST"], created: 0, waitsAtLeast: true });
+  });
+
+  it("counts a 429 that names no wait as Cloudflare's five-minute block", async () => {
+    const account = cloudflare.addAccount();
+    const fresh = cloudflareApi({
+      token,
+      retryDelayMs: 0,
+      failRateLimited: true,
+    });
+    cloudflare.failCall(1, 429);
+    const sentAt = Date.now();
+    await expect(getAccount(fresh, account.id)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(
+      (fresh.usage().blockedUntil?.getTime() ?? 0) - sentAt
+    ).toBeGreaterThanOrEqual(5 * 60_000);
+  });
+
+  it("keeps the last Ratelimit header an answer carried, and counts every call", async () => {
+    const account = cloudflare.addAccount("Acme");
+    const fresh = cloudflareApi({
+      token,
+      retryDelayMs: 0,
+      failRateLimited: true,
+    });
+    cloudflare.failCall(1, 503);
+    await getAccount(fresh, account.id);
+    await getAccount(fresh, account.id);
+    const usage = fresh.usage();
+    expect({
+      calls: usage.calls,
+      rated: usage.rated,
+      header: usage.header,
+      remaining: usage.limit?.remaining,
+      blockedUntil: usage.blockedUntil,
+    }).toStrictEqual({
+      calls: 3,
+      rated: 3,
+      header: `"default";r=${cloudflare.rateLimit.remaining};t=300`,
+      remaining: cloudflare.rateLimit.remaining,
+      blockedUntil: null,
+    });
+  });
+
+  it("keeps only the token's own limit from the Ratelimit header, never another limit a call counted under", async () => {
+    const account = cloudflare.addAccount("Acme");
+    const fresh = cloudflareApi({
+      token,
+      retryDelayMs: 0,
+      failRateLimited: true,
+    });
+    /** What the client holds of the token's limit after an answer carrying `header`. */
+    const keptAfter = async (header: string) => {
+      cloudflare.rateLimit.header = header;
+      await getAccount(fresh, account.id);
+      const { rated, limit } = fresh.usage();
+      return {
+        rated,
+        remaining: limit?.remaining,
+        fullInMs:
+          limit === null
+            ? undefined
+            : limit.resetAt.getTime() - limit.at.getTime(),
+      };
+    };
+
+    // The first three as answers on staging carried them (migrate's R2
+    // calls, a large install's upload); then a list, as the API limits
+    // document the header; the name bare, as a structured field may give
+    // it; a name that only starts as it; and the first of two so named.
+    expect({
+      token: await keptAfter('"default";r=1150;t=12'),
+      r2: await keptAfter('"rtwo_gw_apigw";r=1199;t=1'),
+      scripts: await keptAfter('"workers_script_modify";r=179999;t=1'),
+      both: await keptAfter(
+        '"workers_script_modify";r=179998;t=1, "default";r=1100;t=25'
+      ),
+      bare: await keptAfter("default;r=1000;t=50"),
+      lookalike: await keptAfter("defaults;r=5;t=1"),
+      first: await keptAfter('"default";r=900;t=75, "default";r=1;t=1'),
+    }).toStrictEqual({
+      token: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      r2: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      scripts: { rated: 1, remaining: 1150, fullInMs: 12_000 },
+      both: { rated: 2, remaining: 1100, fullInMs: 25_000 },
+      bare: { rated: 3, remaining: 1000, fullInMs: 50_000 },
+      lookalike: { rated: 3, remaining: 1000, fullInMs: 50_000 },
+      first: { rated: 4, remaining: 900, fullInMs: 75_000 },
+    });
+  });
+
   it("retries a read after a server error or no answer", async () => {
     const account = cloudflare.addAccount("Acme");
     cloudflare.failCall(1, 502);

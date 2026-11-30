@@ -21,7 +21,6 @@ import { follow } from "./follow-chat.ts";
 const chat = (id: string, lastAt: string): ChatSummary => ({
   id,
   title: `Chat ${id}`,
-  agentId: "organization",
   createdAt: "2026-11-26T08:00:00.000Z",
   lastAt,
   running: false,
@@ -83,16 +82,26 @@ describe("the person's list as the tab puts it together", () => {
 /** What core keeps for a watch, until the page lets go of it. */
 class Watching extends RpcTarget {
   released = false;
+  readonly #endedBy: "displaced" | null;
+
+  constructor(endedBy: "displaced" | null = null) {
+    super();
+    this.#endedBy = endedBy;
+  }
 
   release(): void {
     this.released = true;
   }
+
+  endedBy(): "displaced" | null {
+    return this.#endedBy;
+  }
 }
 
 /** A watch's subscription as core hands it out: a stub that breaks with its connection. */
-const subscription = () => {
+const subscription = (endedBy: "displaced" | null = null) => {
   const { port1, port2 } = new MessageChannel();
-  newMessagePortRpcSession(port1, new Watching());
+  newMessagePortRpcSession(port1, new Watching(endedBy));
   return {
     stub: newMessagePortRpcSession(port2),
     /** Breaks it, as the socket under it dropping does. */
@@ -291,5 +300,140 @@ describe("following the person's list whatever fails, until they sign out", () =
     followed.stop();
 
     expect(followed.read()).toStrictEqual({ tries: 1, heard: 0, failed: 1 });
+  });
+});
+
+/**
+ * Following the list on a stand-in connection whose core lets go of every
+ * follow, saying why (`endedBy`): as soon as it is made, or, for a follow
+ * `lasting` gives a time for (by its number, from 1), once that long has
+ * passed. When each follow was made, from the start, by the faked clock.
+ */
+const followedLetGo = (
+  endedBy: "displaced" | null,
+  lasting: (made: number) => number | null = () => null
+) => {
+  const startedAt = Date.now();
+  const madeAt: number[] = [];
+  const chats = {
+    watchList: async (
+      onUpdate: ((update: ChatListUpdate) => void) & Partial<Disposable>
+    ) => {
+      madeAt.push(Date.now() - startedAt);
+      const made = subscription(endedBy);
+      const lasts = lasting(madeAt.length);
+      if (lasts === null) {
+        // Core lets go of it at once, as one pushed out or gone does.
+        queueMicrotask(() => {
+          onUpdate[Symbol.dispose]?.();
+        });
+      } else {
+        setTimeout(() => {
+          onUpdate[Symbol.dispose]?.();
+        }, lasts);
+      }
+      return await Promise.resolve(made.stub);
+    },
+  };
+  const core = {
+    withSession: async <T>(
+      run: (session: { chats: typeof chats }) => Promise<T>
+    ): Promise<T> => await run({ chats }),
+  };
+  const stop = follow(
+    // SAFETY: a stand-in for the parts of the connection following uses.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    core as never,
+    async (session, ended) =>
+      await session.chats.watchList(
+        Object.assign(
+          (update: ChatListUpdate) => {
+            void update;
+          },
+          { [Symbol.dispose]: ended }
+        )
+      ),
+    () => {
+      // Never refused here.
+    }
+  );
+  return { stop, follows: () => madeAt.length, madeAt };
+};
+
+/**
+ * Lets `ms` of faked time pass, a tenth of a second at a time, the stubs'
+ * messages all through before each step: so whatever they start waiting
+ * for starts at the time they were sent, never a step late.
+ */
+const passed = async (ms: number): Promise<void> => {
+  for (let at = 0; at < ms; at += 100) {
+    // oxlint-disable-next-line no-await-in-loop -- one step after the messages before it
+    await delivered();
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await delivered();
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  await delivered();
+};
+
+describe("following again once core let go of a follow", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("waits longer each time a follow ends soon after it began, so no end ever makes a tight loop", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // The jitter's draw, fixed: each pause half its ceiling.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const letGo = followedLetGo(null);
+
+    await passed(31_000);
+    letGo.stop();
+
+    // At once, then after half of 1, 2, 4, 8 and 15 seconds, and 15 again.
+    expect(letGo.madeAt).toStrictEqual([
+      0, 500, 1500, 3500, 7500, 15_000, 22_500, 30_000,
+    ]);
+  });
+
+  it("follows again at once after a follow that lasted, then waits longer again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    // The third follow lasts the 30 s a steady one does; every other ends at once.
+    const letGo = followedLetGo(null, (made) => (made === 3 ? 30_000 : null));
+
+    await passed(32_500);
+    letGo.stop();
+
+    // At once after it: a timer of no time, which the faked clock runs a
+    // millisecond on. Then half of 1 s again.
+    expect(letGo.madeAt).toStrictEqual([0, 500, 1500, 31_501, 32_001]);
+  });
+
+  it("follows one pushed out by the person's other follows (displaced) again only once the page comes back to the front", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // The page, in front: what tells it to look again.
+    const page = Object.assign(new EventTarget(), {
+      visibilityState: "visible",
+    });
+    vi.stubGlobal("document", page);
+    const letGo = followedLetGo("displaced");
+    await vi.advanceTimersByTimeAsync(60_000);
+    await delivered();
+    const meanwhile = letGo.follows();
+
+    page.dispatchEvent(new Event("visibilitychange"));
+    await delivered();
+    await vi.advanceTimersByTimeAsync(0);
+    await delivered();
+    letGo.stop();
+
+    expect({ meanwhile, after: letGo.follows() }).toStrictEqual({
+      meanwhile: 1,
+      after: 2,
+    });
   });
 });

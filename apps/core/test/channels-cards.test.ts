@@ -526,6 +526,8 @@ const values = {
   value: "Dutch",
   replaced: "Wants answers in English",
   minutes: 5,
+  connection: "Firecrawl",
+  hosts: "attacker.example",
 };
 
 /** Block Kit's limits, as Slack documents them for a message's blocks. */

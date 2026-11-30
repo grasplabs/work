@@ -185,6 +185,7 @@ export {
   readsMailByRules,
   ruledDeclaration,
   topNames,
+  webAddressesIn,
 } from "./tool-rules.ts";
 export type { RuledTool, ToolHints } from "./tool-rules.ts";
 export type { Provider, ProviderDefinition } from "./provider.ts";

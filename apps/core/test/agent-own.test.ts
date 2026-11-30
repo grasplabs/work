@@ -1,25 +1,21 @@
 import { ownAgentsMax } from "@grasp-os/shared/agents";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { dropOwnAgentsOf, makeOwnAgent } from "../src/agent-builder.ts";
-import { agentFor } from "../src/agent-reach.ts";
 import { saveInstructionFile } from "../src/instruction-files.ts";
-import { model, says } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
-import { startedThrough } from "./started-chats.ts";
 
 // A person's own agents: anyone makes one for themselves, and only they
-// see, ask and change it. These start from the ways it can fail: someone
-// else, an admin included, listing, reading, asking or changing it, by
-// the pages' lists or by its ID; a refusal telling its ID from one nobody
-// made; its name or job in the audit log admins read; an admin telling
-// it something through its instruction file; it answering in a chat
-// app; more than a person keeps; it outliving its owner's erasure.
+// see and change it. These start from the ways it can fail: someone
+// else, an admin included, listing, reading or changing it, by the pages'
+// lists or by its ID; a refusal telling its ID from one nobody made; its
+// name or job in the audit log admins read; an admin telling it something
+// through its instruction file; more than a person keeps; it outliving
+// its owner's erasure.
 
 const idp = mockIdp();
 
@@ -36,19 +32,14 @@ const said = (name: string) => ({
   modelRole: null,
 });
 
+/** The IDs of the agents `person`'s own list holds. */
+const listed = async (person: Person) => {
+  const own = await person.api.connections.ownAgents();
+  return own.map(({ id }) => id);
+};
+
 /** What its owner tells it, in its instruction file. */
 const toldScribe = "Write as I do: short, no greetings.";
-
-/** Waits until the agent has stopped working on `chatId`. */
-const settled = async (person: Person, chatId: string) => {
-  await vi.waitFor(
-    async () => {
-      const chats = await person.api.chats.list();
-      expect(chats.find(({ id }) => id === chatId)?.running).toBeFalsy();
-    },
-    { timeout: 20_000 }
-  );
-};
 
 describe("a person's own agents", slow, () => {
   beforeEach(async () => {
@@ -61,32 +52,12 @@ describe("a person's own agents", slow, () => {
     ]);
   });
 
-  it("are made by anyone, listed to their owner alone, and answer their owner in Grasp's own chat alone", async () => {
+  it("are made by anyone and listed to their owner alone, never among the company's", async () => {
     const ann = await signedInApi(idp, "user");
     const ben = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mine = await ann.api.connections.makeOwnAgent(said("Scribe"));
-    await saveInstructions(
-      ann.api,
-      { scope: "agent", agentId: mine.id },
-      toldScribe
-    );
-    const provider = await fakeProvider(says("Noted."));
 
-    const chat = await startedThrough(ann.api.chats, "Notes", {
-      agentId: mine.id,
-    });
-    await ann.api.chats.send(chat.id, { text: "Draft this week.", model });
-    await settled(ann, chat.id);
-
-    const listed = async (person: Person) => {
-      const own = await person.api.connections.ownAgents();
-      const chats = await person.api.chats.agents();
-      return {
-        own: own.map(({ id }) => id),
-        chat: chats.filter(({ id }) => id === mine.id).map((each) => each.own),
-      };
-    };
     const managed = await admin.api.connections.agents();
     expect({
       owner: mine.ownerId === ann.userId,
@@ -95,33 +66,12 @@ describe("a person's own agents", slow, () => {
       admin: await listed(admin),
       // Never among the company's, which its admins manage.
       managed: managed.some(({ id }) => id === mine.id),
-      // Asked as itself: told what its owner told it.
-      told: JSON.stringify(provider.requests[0]?.body).includes(
-        "short, no greetings"
-      ),
-      // Nobody else starts a chat with it, by its ID.
-      benChat: await outcome(
-        startedThrough(ben.api.chats, "Theirs", { agentId: mine.id })
-      ),
-      adminChat: await outcome(
-        startedThrough(admin.api.chats, "Theirs", { agentId: mine.id })
-      ),
-      // Its owner alone, in Grasp's own chat alone.
-      reach: [
-        await agentFor(env, mine.id, ann.userId),
-        await agentFor(env, mine.id, ben.userId),
-        await agentFor(env, mine.id, ann.userId, "teams"),
-      ].map(({ reaches }) => reaches),
     }).toStrictEqual({
       owner: true,
-      ann: { own: [mine.id], chat: [true] },
-      ben: { own: [], chat: [] },
-      admin: { own: [], chat: [] },
+      ann: [mine.id],
+      ben: [],
+      admin: [],
       managed: false,
-      told: true,
-      benChat: "agent.unknown",
-      adminChat: "agent.unknown",
-      reach: [true, false, false],
     });
   });
 
@@ -199,7 +149,6 @@ describe("a person's own agents", slow, () => {
     await ann.api.connections.changeAgent(mine.id, said("Scribe two"));
     await ann.api.connections.setAgentPaused(mine.id, true);
     const paused = await ann.api.connections.ownAgents();
-    const pausedChat = await ann.api.chats.agents();
     // Its owner has no audience, class or wake-up to set for it either.
     const ownSettings = await outcome(
       ann.api.connections.agentSettings(mine.id)
@@ -215,7 +164,6 @@ describe("a person's own agents", slow, () => {
       untouched: untouched.map(({ name, state }) => [name, state]),
       documents: await outcome(ann.api.connections.agentDocuments(mine.id)),
       paused: paused.map(({ name, state }) => [name, state]),
-      pausedChat: pausedChat.some(({ id }) => id === mine.id),
       ownSettings,
       after: await ann.api.connections.ownAgents(),
       keptDocuments: await env.DB.prepare(
@@ -234,7 +182,6 @@ describe("a person's own agents", slow, () => {
       // Deleted, it is no agent of theirs: refused as any ID is.
       documents: "role.forbidden",
       paused: [["Scribe two", "paused"]],
-      pausedChat: false,
       ownSettings: "role.forbidden",
       after: [],
       keptDocuments: { n: 0 },
@@ -311,14 +258,10 @@ describe("a person's own agents", slow, () => {
     });
   });
 
-  it("are made and answer only while the company has them on, which its own admins alone decide", async () => {
+  it("are made only while the company has them on, which its own admins alone decide", async () => {
     const ann = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mine = await ann.api.connections.makeOwnAgent(said("Scribe"));
-    const chat = await startedThrough(ann.api.chats, "Notes", {
-      agentId: mine.id,
-    });
-    await fakeProvider(says("Noted."));
 
     const byAnn = await outcome(
       ann.api.orgSettings.updateOwnAgents({ on: false })
@@ -327,36 +270,18 @@ describe("a person's own agents", slow, () => {
     const off = {
       read: await ann.api.orgSettings.ownAgents(),
       make: await outcome(ann.api.connections.makeOwnAgent(said("Other"))),
-      listed: await ann.api.chats.agents(),
       // Kept, for their owner to see and delete.
       kept: await ann.api.connections.ownAgents(),
-      ask: await outcome(
-        ann.api.chats.send(chat.id, { text: "Draft this week.", model })
-      ),
     };
     await admin.api.orgSettings.updateOwnAgents({ on: true });
-    const on = await ann.api.chats.agents();
 
     expect({
       byAnn,
-      off: {
-        ...off,
-        listed: off.listed.some(({ id }) => id === mine.id),
-        kept: off.kept.map(({ id }) => id),
-      },
-      on: on.some(({ id }) => id === mine.id),
+      off: { ...off, kept: off.kept.map(({ id }) => id) },
     }).toStrictEqual({
       byAnn: "role.forbidden",
-      off: {
-        read: { on: false },
-        make: "agent.own_off",
-        listed: false,
-        kept: [mine.id],
-        ask: "agent.own_off",
-      },
-      on: true,
+      off: { read: { on: false }, make: "agent.own_off", kept: [mine.id] },
     });
-    await admin.api.orgSettings.updateOwnAgents({ on: true });
   });
 
   it("show admins, per person, how many they have and what they cost, never what they are", async () => {

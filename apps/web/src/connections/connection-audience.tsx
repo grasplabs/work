@@ -115,7 +115,9 @@ const readSettings = async (
 ): Promise<ConnectionAudienceSetting[] | { refused: string }> => {
   try {
     return await core.withSession(
-      async (session: Session) => await session.connections.audiences()
+      async (session: Session) => await session.connections.audiences(),
+      undefined,
+      { repeatable: true }
     );
   } catch (error) {
     return { refused: failureText(error) };
@@ -132,7 +134,9 @@ const readAudiences = async (core: CoreConnection): Promise<AudiencesRead> => {
           session.organization.teams(),
         ]);
         return { settings, teams };
-      }
+      },
+      undefined,
+      { repeatable: true }
     );
     return { state: "ready", data };
   } catch (error) {

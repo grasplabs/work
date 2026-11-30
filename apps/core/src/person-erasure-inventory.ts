@@ -104,9 +104,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.channel_links": { erased: "channels" },
   "core.channel_conversations": { erased: "channels" },
   "core.chat_workflow_offers": { erased: "channels" },
-  // Whose each chat's ID is, IDs only: kept, so no erasure frees an ID
-  // for someone else's chat to take (what core keeps by a chat's ID).
-  "core.chat_ids": { kept: "keeps each chat's ID taken, by IDs only" },
   // A shared chat's audience is the company's, but the rows of the chats
   // in their own workspace go with it.
   "core.chat_audiences": { erased: "workspace" },
@@ -167,11 +164,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // It is kept as company content, like the App's data shown in it, until
   // the App is removed.
   "core.app_versions": { company: "versions they wrote or published" },
-  "core.app_drafts": { company: "drafts of Apps they wrote" },
-  "core.app_draft_files": { company: "drafts of Apps they wrote" },
-  "core.app_draft_points": { company: "drafts of Apps they wrote" },
-  "core.app_draft_point_files": { company: "drafts of Apps they wrote" },
-  "core.app_draft_contents": { company: "drafts of Apps they wrote" },
+  // An App draft's seals (draft-seals.ts) are derived from it: its code
+  // sealed, kept in R2 rather than a table, the company's as the draft is.
+  // They go with the App (its preview's discard, app-removal.ts) and 30
+  // days after they were last read (the build cache's sweep); an
+  // organisation's deletion deletes its bucket.
   "core.drafts": { company: "drafts of Apps and workflows they wrote" },
   "core.draft_files": { company: "drafts of Apps and workflows they wrote" },
   "core.draft_checkpoints": {
@@ -181,7 +178,16 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "drafts of Apps and workflows they wrote",
   },
   "core.draft_blobs": { company: "drafts of Apps and workflows they wrote" },
-  "core.app_candidates": { company: "candidates they made" },
+  // A workflow's draft in its own object (draft-store.ts), the company's
+  // as a draft here is; erased with the workflow, never with a person.
+  "draftStore.draft": { company: "drafts of workflows they wrote" },
+  "draftStore.checkpoints": { company: "drafts of workflows they wrote" },
+  "draftStore.blobs": { company: "drafts of workflows they wrote" },
+  "draftStore.base": noPerson,
+  "draftStore.base_files": { company: "a published version's files" },
+  "draftStore.audit_outbox": {
+    kept: "audit events on their way to the log (D2)",
+  },
   "core.sdk_artifact_deletions": { none: "owner is a deleting process" },
   "core.action_invocations": { company: "actions run for them, as runs are" },
   "core.app_test_runs": { company: "test runs, deleted once they end" },
@@ -197,7 +203,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Spend is recorded by ID: a person's usage is keyed by their user ID,
   // never their name or address.
   "core.model_usage": { kept: "accounting, by ID" },
-  // A turn's times and counts, by its chat's ID: no person's ID, name or
+  // A turn's times and counts, by its chat's ref, whose workspace is its
+  // person's by ID (`person:<id>`), as a usage row names them: no name or
   // words, swept with the usage rows (model-usage.ts).
   "core.chat_turns": { kept: "accounting of a chat's turns, by ID" },
   "core.provider_health": noPerson,
@@ -386,7 +393,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_catalog_contracts": { company: "contracts they published" },
   "core.workflow_binding_approvals": { company: "bindings they approved" },
   "core.workflow_resource_params": { company: "parameters they set" },
-  "core.workflow_resource_drafts": { company: "drafts of workflows" },
   "core.app_workflow_bindings": { company: "bindings they made" },
   "core.workflow_candidate_runs": { company: "candidate runs (D3)" },
   "core.brain_gap_states": { company: "who answered a gap, by ID" },
@@ -433,12 +439,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     company: "an App's aggregates, by its dimensions",
   },
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
-  "core.workflow_resource_draft_modules": { company: "drafts of workflows" },
-  "core.workflow_resource_draft_inspections": {
-    company: "drafts of workflows",
-  },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
-  "core.app_candidate_reports": noPerson,
   "core.app_default_stores": noPerson,
   "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
@@ -511,10 +512,30 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "a trigger's held events, by their keys",
   },
   // Their workspace: the object is theirs alone, emptied whole. So is each
-  // chat's `ChatSession` object (chat-session.ts), the chat's transcript as
-  // pi-durable keeps it in tables of its own (`pi_`, no schema of ours):
-  // the workspace area erases every one of its chats' (`erasePerson`).
+  // chat's `ChatSession` object (chat-session.ts): the chat's transcript as
+  // pi-durable keeps it in tables of its own (`pi_`, no schema of ours),
+  // and the chat's own tables (`chat.`, db/chat/schema.ts), whose files'
+  // bytes are under the chat's prefix in `FILES`. The workspace area
+  // erases every one of its chats' (`erasePerson`).
+  "chat.files": { erased: "workspace" },
+  "chat.messages": { erased: "workspace" },
+  "chat.held_app_calls": { erased: "workspace" },
+  "chat.sources": { erased: "workspace" },
+  "chat.run_sources": { erased: "workspace" },
+  "chat.code_runs": { erased: "workspace" },
+  "chat.tool_events": { erased: "workspace" },
+  "chat.work": { erased: "workspace" },
+  // Its audit events until delivered: the chat's erasure delivers them first.
+  "chat.audit_outbox": { erased: "workspace" },
   "workspace.chats": { erased: "workspace" },
+  // The names of their search index's rows: chat and message IDs only.
+  "workspace.chat_search_rows": { erased: "workspace" },
+  // The IDs of their deleted chats, kept so none is taken again: in their
+  // own object alone, erased with it.
+  "workspace.deleted_chats": { erased: "workspace" },
+  // A chat being deleted, with who asked, as connect knows them: goes
+  // with the chat, or with the whole object.
+  "workspace.chat_deletes": { erased: "workspace" },
   "workspace.dashboards": { erased: "workspace" },
   "workspace.custom_widgets": { erased: "workspace" },
   "workspace.dashboard_widgets": { erased: "workspace" },
@@ -543,9 +564,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "workspace.chat_tool_events": { erased: "workspace" },
   "workspace.held_app_calls": { erased: "workspace" },
   "workspace.memory_uses": { erased: "workspace" },
-  "workspace.preview_release_artifacts": { erased: "workspace" },
-  "workspace.preview_releases": { erased: "workspace" },
-  "workspace.preview_stores": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -852,9 +870,6 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
-  "core.app_candidates": ["created_by"],
-  "core.app_draft_points": ["person_id"],
-  "core.app_drafts": ["updated_by"],
   "core.app_integrations": ["added_by"],
   "core.app_members": ["added_by", "member_id", "member_type"],
   "core.app_pointers": ["changed_by"],
@@ -874,7 +889,15 @@ export const reviewedPersonColumns: Readonly<
   "core.app_webhook_deliveries": ["person_id"],
   "core.app_webhooks": ["approved_by", "created_by"],
   "core.app_workflow_bindings": ["bound_by", "removed_by"],
-  "core.apps": ["archived_by", "owner_id", "removed_by", "status_changed_by"],
+  // `draft_made_live_by`: who made its live version live, the company's
+  // record as its publish's audit event is.
+  "core.apps": [
+    "archived_by",
+    "draft_made_live_by",
+    "owner_id",
+    "removed_by",
+    "status_changed_by",
+  ],
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
@@ -887,7 +910,6 @@ export const reviewedPersonColumns: Readonly<
   "core.channel_conversations": ["user_id"],
   "core.channel_links": ["platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
-  "core.chat_ids": ["person_id"],
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
@@ -981,7 +1003,6 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_item_tests": ["principal_id"],
   "core.workflow_model_waits": ["owner"],
   "core.model_usage": ["person_id"],
-  "core.workflow_resource_drafts": ["edited_by"],
   "core.workflow_resource_lifecycles": [
     "go_live_requested_by",
     "live_approved_by",
@@ -993,7 +1014,12 @@ export const reviewedPersonColumns: Readonly<
   "core.workflow_resource_run_controls": ["principal_id"],
   "core.workflow_resource_runs": ["principal_id"],
   "core.workflow_resource_versions": ["author_id"],
-  "core.workflow_resources": ["name_released_by", "owner_id"],
+  // `draft_made_live_by`: as `core.apps`'.
+  "core.workflow_resources": [
+    "draft_made_live_by",
+    "name_released_by",
+    "owner_id",
+  ],
   "core.workflow_run_controls": ["requested_by"],
   "core.workflow_run_files": ["opened_by"],
   "core.workflow_runs": ["started_by"],
@@ -1010,6 +1036,8 @@ export const reviewedPersonColumns: Readonly<
   "dataStore.sdk_records": ["owner_id"],
   "dataStore.sdk_schema_backfills": ["cursor_owner"],
   "dataStore.sdk_store": ["deleted_by"],
+  "draftStore.checkpoints": ["person_id"],
+  "draftStore.draft": ["updated_by"],
   "onboarding.approvals": ["person"],
   "onboarding.asked_about": ["person"],
   "onboarding.brain_interviews": ["person", "user_id"],
@@ -1029,9 +1057,13 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.people": ["email"],
   "onboarding.readbacks": ["person"],
   "onboarding.referrals": ["person"],
+  "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
   "workspace.custom_widgets": ["person_id"],
   "workspace.dashboard_widgets": ["person_id"],
   "workspace.dashboards": ["person_id"],
+  "chat.held_app_calls": ["person_id"],
+  // An App or a workflow, never a person.
+  "chat.work": ["subject_id", "subject_kind"],
   "workspace.held_app_calls": ["person_id"],
 };

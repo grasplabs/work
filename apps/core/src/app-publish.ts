@@ -5,13 +5,14 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { pageErrors } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { checkFiles } from "./agent-builds.ts";
 import type { DraftCheck } from "./agent-builds.ts";
-import { sealedEvidence, sealRelease } from "./app-releases.ts";
+import { sealedEvidence, sealedPage, sealRelease } from "./app-releases.ts";
 import { requireAppTestsPass } from "./app-tests.ts";
 import {
   activateVersion,
@@ -22,23 +23,26 @@ import {
   isPublished,
   nextVersion,
   publishedSql,
+  requireContentUnrevoked,
   versionFiles,
 } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { appVersions } from "./db/core/schema.ts";
+import type { DraftState } from "./drafts.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
 import type { PublishSteps } from "./publish.ts";
+import { outlastedWait } from "./save-builds.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of publish.ts's
-// publish and roll back (`appSteps`). Building a version seals its
+// publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (app-releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (app-tests.ts), and marks it `published` (`buildRelease`);
 // activating it makes it current (apps.ts, `activateVersion`), which
 // applies its schema to the store, its migrations with it, in one
-// transaction (app-schema.ts), each step audited. A version built already
-// is only made current: a rollback runs no tests again, and its schema is
-// applied as any other.
+// transaction (app-schema.ts), each step audited. Every publish builds a
+// new version, an older one restored from History included: its tests run
+// again, and its schema is applied as any other.
 //
 // Threat model: no path makes code current that didn't pass. How each way
 // it could fail is closed:
@@ -74,9 +78,9 @@ import type { PublishSteps } from "./publish.ts";
 //   new access a version declares waits for an admin (permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
-//   App (data-stores.ts, `appStoreFor`), and a rollback to a published
-//   version seals nothing; one whose release went is sealed again on that
-//   same store, or on its replacement once an admin deleted it.
+//   App (data-stores.ts, `appStoreFor`); a version whose release went is
+//   sealed again on that same store, or on its replacement once an admin
+//   deleted it.
 
 /**
  * Seals `version` of `app` on the App's one store (data-stores.ts,
@@ -150,6 +154,8 @@ const buildRelease = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   try {
+    // The exact code of a revoked version isn't published again.
+    await requireContentUnrevoked(env, app, version);
     const files = await versionFiles(env, app, version);
     const manifestHash = await sealed(env, by, app, version);
     requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
@@ -204,6 +210,27 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
 ];
 
 /**
+ * The draft's `files` checked as a chat's agent's turn checks them
+ * (`checkFiles`), but for a build that outlasted the build wait: that is
+ * `page.build_slow`, to check again in a moment, never a check that fails
+ * with nothing to fix. A check is no reason for that wait to grow (pages.ts,
+ * `buildWaitMs`): the build runs on and keeps what it made, so the next
+ * check finds it.
+ */
+const checkedFiles = async (
+  env: Env,
+  app: AppId,
+  draft: DraftState,
+  files: Map<string, string>
+): Promise<DraftCheck> => {
+  const checked = await checkFiles(env, app, draft, Object.fromEntries(files));
+  if ([checked.pages, checked.server, checked.lint].some(outlastedWait)) {
+    throw pageErrors.create("page.build_slow");
+  }
+  return checked;
+};
+
+/**
  * How an App's draft is published (publish.ts): checked as
  * a chat's agent's turn checks it (`checkFiles`, with what the App's
  * preview of it ran into), committed as it was checked as the App's next
@@ -214,11 +241,11 @@ const problemsOf = (check: DraftCheck): DraftProblem[] => [
  */
 export const appSteps: PublishSteps = {
   check: async (env, _by, id, { draft, files }) => {
-    const checked = await checkFiles(
+    const checked = await checkedFiles(
       env,
       appIdSchema.parse(id),
       draft,
-      Object.fromEntries(files)
+      files
     );
     return { passed: checked.passed, problems: problemsOf(checked) };
   },
@@ -226,10 +253,10 @@ export const appSteps: PublishSteps = {
   // of two publishes of one draft at once, the second finds it taken as
   // it commits (`draft.conflict`), never committing a version that
   // can't go live.
-  build: async (env, by, id, { draft, files }) => {
+  build: async (env, by, id, { draft, files, outdated }) => {
     const app = appIdSchema.parse(id);
     const version = await nextVersion(env, app);
-    const check = await checkFiles(env, app, draft, Object.fromEntries(files));
+    const check = await checkedFiles(env, app, draft, files);
     if (!check.passed) {
       throw appErrors.create("app.draft_failed");
     }
@@ -239,11 +266,12 @@ export const appSteps: PublishSteps = {
       version,
       files,
       definition: defined?.definition ?? null,
+      again: outdated,
     });
     await buildRelease(env, by, app, version);
     return version;
   },
-  activate: async (env, by, id, { version, basedOn, action, alongside }) => {
+  activate: async (env, by, id, { version, basedOn, alongside }) => {
     const app = appIdSchema.parse(id);
     if (!(await isPublished(env, app, version))) {
       await findVersion(env, app, version);
@@ -255,12 +283,25 @@ export const appSteps: PublishSteps = {
       app,
       version,
       basedOn,
-      action,
       alongside
     );
     if (live.liveLabel === null) {
       throw new Error("A live App version has no label.");
     }
     return live.liveLabel;
+  },
+  // Its pages sealed in a format this release doesn't read, or its whole
+  // release (`version.format_unsupported`): its pages no longer open, and
+  // nothing but a new version of the same source makes them open again.
+  outdated: async (env, id, version) => {
+    try {
+      await sealedPage(env, appIdSchema.parse(id), version);
+      return false;
+    } catch (error) {
+      if (!isExpectedError(error)) {
+        throw error;
+      }
+      return error.code === "version.format_unsupported";
+    }
   },
 };

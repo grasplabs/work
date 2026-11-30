@@ -323,7 +323,6 @@ const propose = async (
     system: proposeSystem,
     input: `<data>\n${JSON.stringify({ routine: text, apps: listed })}\n</data>`,
     schema: answerSchema,
-    maxTokens: 4000,
   });
   const held = heldOf(
     output,

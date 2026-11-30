@@ -220,6 +220,7 @@ describe("an organization's page", () => {
       name: "Acme",
       rollout: {
         failed: { releaseId: "2026.11.20-1", error: null },
+        retried: null,
         behind: 0,
         channelStopped: null,
       },

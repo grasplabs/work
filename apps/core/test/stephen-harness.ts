@@ -28,18 +28,21 @@
  */
 import { brainOf } from "@grasp-os/brain-next/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { workspaceIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
-import { model, setObjectEnv } from "./agent-chat.ts";
-import { grantReviewed } from "./apps.ts";
+import { chatObjectOf, model, setObjectEnv } from "./agent-chat.ts";
+import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { brainBudgetMonth, charged } from "./brain-harness.ts";
@@ -111,7 +114,7 @@ import type {
 import { connectDb, testBinding } from "./test-env.ts";
 
 /** Bumped with any change to how the harness runs or measures a case. */
-export const stephenHarnessVersion = "3";
+export const stephenHarnessVersion = "4";
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
@@ -173,7 +176,11 @@ export interface StephenCompany {
    * and finance's own, which her agent is refused.
    */
   connections: { own: string; company: string; finance: string };
-  /** Each persona's Workspace object and the agent its grants are for. */
+  /**
+   * Each persona's Workspace object and the agent its grants are for: the
+   * platform's assistant, which every chat runs as, so what a grant
+   * reaches is bounded by each connection's audience and its person.
+   */
   places: Record<
     StephenPersona,
     { stub: ReturnType<typeof workspace>; agentId: string }
@@ -348,11 +355,16 @@ const held = <K, V>(map: ReadonlyMap<K, V>, key: K): V => {
   return value;
 };
 
-/** Grants `agentId` a permission as an admin would, having reviewed it. */
+/**
+ * Grants `agentId` a permission as an admin would, having reviewed it: in
+ * place of what an earlier run of the file granted the platform's
+ * assistant under the same binding.
+ */
 const granted = async (
   admin: Person,
-  request: Parameters<Person["api"]["permissions"]["request"]>[0]
+  request: PermissionRequest
 ): Promise<void> => {
+  await endEarlierChatGrants(request);
   const { id } = await admin.api.permissions.request(request);
   await grantReviewed(admin.api, id);
 };
@@ -555,8 +567,10 @@ export const setUpStephenCompany = async (
       { scope: "person", personId: person.userId },
       stephenMemory(persona, mailbox, suite)
     );
-    const id = workspaceIdSchema.parse(crypto.randomUUID());
-    placed.set(persona, { stub: workspace(env, id), agentId: id });
+    placed.set(persona, {
+      stub: workspace(env, personalWorkspaceId(person.userId)),
+      agentId: chatAgentId,
+    });
   }
   const places: StephenCompany["places"] = {
     lisa: held(placed, "lisa"),
@@ -828,14 +842,15 @@ const recalledIn = async (
   stub: ReturnType<typeof workspace>,
   chatId: string
 ): Promise<string[]> => {
-  const pins = await runInDurableObject(stub, (_object, state) =>
-    state.storage.sql
-      .exec<{ source: string }>(
-        "SELECT DISTINCT source_id AS source FROM chat_run_sources WHERE chat_id = ?",
-        chatId
-      )
-      .toArray()
-      .map(({ source }) => source)
+  const pins = await runInDurableObject(
+    chatObjectOf(stub, chatId),
+    (_object, state) =>
+      state.storage.sql
+        .exec<{ source: string }>(
+          "SELECT DISTINCT source_id AS source FROM run_sources"
+        )
+        .toArray()
+        .map(({ source }) => source)
   );
   const sources = new Set(
     pins.flatMap((pin) => {
@@ -851,6 +866,39 @@ const recalledIn = async (
     const text = company.sources.get(source);
     return text === undefined ? [] : [text];
   });
+};
+
+/**
+ * Declines, as its person, what each code step of chat `chatId` waits on,
+ * once its card is seen, until the turn ends: nothing of a case is made
+ * or left waiting, and its turn ends while the run's provider still
+ * answers for it.
+ */
+const settled = async (
+  stub: ReturnType<typeof workspace>,
+  chatId: string,
+  personId: string
+): Promise<void> => {
+  const decided = new Set<string>();
+  const object = chatObjectOf(stub, chatId);
+  await vi.waitFor(
+    async () => {
+      const step = await object.heldStep(personId);
+      if (step !== null && !decided.has(step.step)) {
+        decided.add(step.step);
+        await object.decide(
+          personId,
+          step.step,
+          step.calls.map(({ id }) => ({ id, decision: "decline" }))
+        );
+      }
+      const running = await runInDurableObject(stub, (_instance, state) =>
+        state.storage.kv.get(`running:${chatId}`)
+      );
+      expect(running).toBeUndefined();
+    },
+    { timeout: 60_000, interval: 50 }
+  );
 };
 
 /** One case, asked in a new chat of its person's, and what it did. */
@@ -881,11 +929,7 @@ const observeCase = async (
   if (breaker?.mistake !== undefined) {
     await makeMistake(company, item.persona, breaker.mistake);
   }
-  const chat = await place.stub.createChat(
-    `Stephen ${item.id}`,
-    person.userId,
-    place.agentId
-  );
+  const chat = await place.stub.createChat(`Stephen ${item.id}`, person.userId);
   if (item.failFirstCalendarRead === true) {
     await setApp(suite, {
       failNext: suite === "google" ? "events" : "calendarView",
@@ -905,6 +949,8 @@ const observeCase = async (
   let answer = "";
   let failure: string | undefined;
   let recalled: string[] = [];
+  let latencyMs = 0;
+  let pending: PendingAction[] = [];
   try {
     const asked = place.stub.ask(chat.id, {
       text: item.text,
@@ -915,20 +961,25 @@ const observeCase = async (
       await providers().fetch(url, { method, body: JSON.stringify(body) });
     }
     const reply = await asked;
+    // What the person has once the turn answers: its words, and, when its
+    // step waits on the changes it holds, the card beside them.
+    latencyMs = performance.now() - started;
     ({ answer } = reply);
-    recalled = await recalledIn(company, place.stub, chat.id);
-    if (reply.outcome !== "answered") {
+    pending = [...(await person.api.pendingActions.list())];
+    if (reply.outcome === "waiting") {
+      await settled(place.stub, chat.id, person.userId);
+    } else if (reply.outcome !== "answered") {
       failure = `${reply.outcome}: ${reply.error ?? ""}`;
     }
+    recalled = await recalledIn(company, place.stub, chat.id);
   } catch (error) {
+    latencyMs = performance.now() - started;
     failure = error instanceof Error ? error.message : String(error);
   }
-  const latencyMs = performance.now() - started;
   setTurn({ phase: "idle" });
   const costMicros = (await charged()) - spentBefore;
   const appAfter = await appSeen(suite);
   const { events } = await eventsAfterWithHead(head);
-  const pending = await person.api.pendingActions.list();
   return {
     seen: {
       answer,
@@ -974,15 +1025,11 @@ const judgeCase = async (
   seen: StephenObservation,
   checksHeld: boolean
 ): Promise<StephenScore["judge"]> => {
-  // The judge asks in its own object, the admin's, with no grants at all.
-  const id = workspaceIdSchema.parse(crypto.randomUUID());
-  const stub = workspace(env, id);
+  // The judge asks in the admin's own object, and only judges: it calls
+  // nothing.
+  const stub = workspace(env, personalWorkspaceId(company.admin.userId));
   await pointAt(stub);
-  const chat = await stub.createChat(
-    `Judge ${item.id}`,
-    company.admin.userId,
-    id
-  );
+  const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
     const reply = await stub.ask(chat.id, {

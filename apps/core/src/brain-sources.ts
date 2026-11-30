@@ -68,8 +68,8 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   one text with its credentials redacted (`redact`, once, over exactly
 //   that text: a result is often a copy of what a connection answered;
 //   not yet behind an escaped newline in a JSON string, GRA-1880), for
-//   the person it acted for alone; nothing from a run started in
-//   restricted mode, or whose details are past their retention. A run
+//   the person it acted for alone; nothing from a run whose details are
+//   past their retention. A run
 //   reads only what its person may read, so its person never reads more
 //   through the Brain than the run read for them. Core shows a run's raw
 //   result only while that person still holds the workflow's role, and so
@@ -95,9 +95,10 @@ import { readAnything } from "./workflows/run-evidence.ts";
 //   skills), and its copy here would outlive that being erased or the
 //   person losing it, until GRA-1855 gives an answer a record of what it
 //   used. Only while the chat is still theirs, in Grasp's
-//   own app, shared with no one, not restricted and not being deleted, as
-//   their Workspace holds it now (workspace.ts `turnForBrain`); a turn
-//   nobody asked for there and then is never noted. Deleting the chat
+//   own app, shared with no one and not being deleted, as
+//   their Workspace holds it now (workspace.ts `turnForBrain`), which reads
+//   the question from the chat's own transcript by its own message ID; a
+//   turn nobody asked for there and then is never noted. Deleting the chat
 //   erases them all in one call before its rows go (`eraseChat`).
 //
 // Nothing for a person whose erasure has begun (core's `personErasures`):
@@ -140,9 +141,6 @@ const runOfId = async (env: Env, id: string): Promise<Handed> => {
     // Only a run's end notes it, and an ended run never runs again: tried
     // again by the queue's rules, never read as gone.
     throw new Error("The run has not ended: handed over later");
-  }
-  if (row.restricted) {
-    return { kind: "gone", skipped: "restricted" };
   }
   const readers = { kind: "owner", personId: row.principalId } as const;
   if (await erasureBegun(env, row.principalId)) {

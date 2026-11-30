@@ -19,8 +19,8 @@ import { useCore } from "../use-core.ts";
 
 // The files an independent workflow's run finished writing, to download
 // from its panel (`workflowResources.runFiles`). Core lists them only
-// to whoever may download them, the run's person and, unless the run is
-// restricted, the organization's admins, and checks again as each
+// to whoever may download them, the run's person and the organization's
+// admins, and checks again as each
 // download streams (core's workflows/run-file-downloads.ts); anyone else
 // is shown nothing here, as they see nothing of what the run returned.
 
@@ -88,7 +88,9 @@ export const RunFilesReader = ({
       try {
         const listed = await core.withSession(
           async (session) =>
-            await session.workflowResources.runFiles(workflow, run)
+            await session.workflowResources.runFiles(workflow, run),
+          undefined,
+          { repeatable: true }
         );
         if (!stopped) {
           told({ files: listed, failure: undefined });

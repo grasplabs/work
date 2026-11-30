@@ -8,6 +8,7 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
@@ -712,13 +713,11 @@ export const holdsAnySource = async (
 };
 
 /**
- * Whether any grant to read the Brain naming teams was ever granted: one
- * statement, through `permissions_object_idx` (object type first), so it
- * reads only the platform's grants, a few per App. Until one is, no App
- * holds a team's content and nobody's access depends on teams.
+ * Whether any grant to read the Brain naming teams was ever granted, as a
+ * statement to batch with others (`anyTeamGrant`): one row, or none.
  */
-export const anyTeamGrant = async (env: Env): Promise<boolean> =>
-  (await drizzle(env.DB)
+export const teamGrantRead = (db: DrizzleD1Database) =>
+  db
     .select({ id: permissions.id })
     .from(permissions)
     .where(
@@ -728,8 +727,18 @@ export const anyTeamGrant = async (env: Env): Promise<boolean> =>
         isNotNull(permissions.grantedAt)
       )
     )
-    .limit(1)
-    .get()) !== undefined;
+    .limit(1);
+
+/**
+ * Whether any grant to read the Brain naming teams was ever granted: one
+ * statement, through `permissions_object_idx` (object type first), so it
+ * reads only the platform's grants, a few per App. Until one is, no App
+ * holds a team's content and nobody's access depends on teams.
+ */
+export const anyTeamGrant = async (env: Env): Promise<boolean> => {
+  const granted = await teamGrantRead(drizzle(env.DB));
+  return granted.length > 0;
+};
 
 /**
  * The teams whose Brain content each of `apps` may hold (`brainTeams`):
@@ -742,11 +751,13 @@ export const anyTeamGrant = async (env: Env): Promise<boolean> =>
  */
 export const brainTeamsOfApps = async (
   env: Env,
-  apps: readonly AppId[]
+  apps: readonly AppId[],
+  /** Whether any grant names teams, read already in the same check (`anyTeamGrant`). */
+  teamGrant?: boolean
 ): Promise<Map<AppId, string[]>> => {
   // Most deployments have no team grant: then no App holds a team's
   // content, and nothing is walked.
-  if (apps.length === 0 || !(await anyTeamGrant(env))) {
+  if (apps.length === 0 || !(teamGrant ?? (await anyTeamGrant(env)))) {
     return new Map();
   }
   const reach = await reachedThroughCalls(env, apps);
@@ -832,9 +843,11 @@ export const unreadableTeamsBy = (
 export const mayReadBrainTeamsOf = async (
   env: Env,
   app: AppId,
-  teamIds: readonly string[]
+  teamIds: readonly string[],
+  /** Whether any grant names teams, read already in the same check (`anyTeamGrant`). */
+  teamGrant?: boolean
 ): Promise<boolean> => {
-  const teams = await brainTeamsOfApps(env, [app]);
+  const teams = await brainTeamsOfApps(env, [app], teamGrant);
   return unreadableTeamsBy(teams.get(app) ?? [], { teamIds }).length === 0;
 };
 

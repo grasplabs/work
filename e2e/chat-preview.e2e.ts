@@ -1,5 +1,10 @@
 import { expect } from "@playwright/test";
-import type { FrameLocator, Locator, Page } from "@playwright/test";
+import type {
+  FrameLocator,
+  Locator,
+  Page,
+  WebSocketRoute,
+} from "@playwright/test";
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
 import { test } from "./csp.ts";
@@ -211,7 +216,12 @@ test("an App's own chat writes its page and server code, and its workspace previ
       "server code doesn't build",
       { timeout: 10_000 }
     );
-    await expect(preview.getByText("Fixing a problem…")).toBeVisible();
+    // Said in the bar beside the preview's controls, never over the App.
+    const fixing = page
+      .getByRole("status")
+      .filter({ hasText: "Fixing a problem…" });
+    await expect(fixing).toBeVisible();
+    await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
 
     // Once it builds, the frame takes it: started afresh, as the error the
     // page showed can't be taken back in place, its data kept.
@@ -223,7 +233,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
       timeout: 10_000,
     });
     await expect(frame.getByRole("button", { name: "Add more" })).toBeVisible();
-    await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
+    await expect(fixing).toHaveCount(0);
 
     // The Code view shows the draft the preview does, before anything is
     // published: the App's project as the agent wrote it, its last write
@@ -240,6 +250,75 @@ test("an App's own chat writes its page and server code, and its workspace previ
       name: "Code of src/routes/index.tsx",
     });
     await expect(code).toContainText("Add more");
+  } finally {
+    core[Symbol.dispose]();
+  }
+});
+
+/** The tally App's server code, its count labelled `label`. */
+const tallyServer = (label: string): string =>
+  tallyFiles(label).files["server/tally.ts"] ?? "";
+
+test("an App's workspace previews its draft over the tab's one connection, and takes a write made while that connection was down once it is back, opening it once", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const name = `Tally ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const app = await api.apps.create({ name });
+    await publishApp(api, app.id, tallyFiles("in the App"));
+    const subject = { kind: "app" as const, id: app.id };
+    const unwritten = await api.drafts.get(subject);
+    const { revision } = await api.drafts.write(subject, unwritten.revision, {
+      "server/tally.ts": tallyServer("in the preview"),
+    });
+
+    // Every connection the page opens to core, and each preview it opens.
+    const sockets: WebSocketRoute[] = [];
+    let opens = 0;
+    const page = await pageOf(builder);
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const toCore = socket.connectToServer();
+      sockets.push(socket);
+      socket.onMessage((message) => {
+        if (String(message).includes('"apps","preview","open"')) {
+          opens += 1;
+        }
+        toCore.send(message);
+      });
+      toCore.onMessage((message) => {
+        socket.send(message);
+      });
+    });
+    await page.goto(`/apps/${app.id}`);
+    const frame = page
+      .getByRole("region", { name: `${name}, your version` })
+      .frameLocator("iframe");
+    await expect(frame.getByRole("status")).toHaveText("0 in the preview", {
+      timeout: 30_000,
+    });
+    await frame.getByRole("button", { name: "Add one" }).click();
+    await expect(frame.getByRole("status")).toHaveText("1 in the preview");
+    expect({ sockets: sockets.length, opens }).toStrictEqual({
+      sockets: 1,
+      opens: 1,
+    });
+
+    // The tab's connection drops, and the draft is written meanwhile: once
+    // the tab is connected again, the preview follows the draft again and
+    // takes the write in place, its count kept, opening nothing again.
+    await sockets[0]?.close();
+    await api.drafts.write(subject, revision, {
+      "server/tally.ts": tallyServer("again"),
+    });
+    await expect(frame.getByRole("status")).toHaveText("1 again", {
+      timeout: 30_000,
+    });
+    expect({ sockets: sockets.length, opens }).toStrictEqual({
+      sockets: 2,
+      opens: 1,
+    });
   } finally {
     core[Symbol.dispose]();
   }

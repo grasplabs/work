@@ -1,3 +1,4 @@
+import { lazy } from "@grasp-os/shared/lazy";
 import { Temporal } from "temporal-polyfill";
 
 // The calendar days a text mentions, however it writes them (GRA-1798):
@@ -174,9 +175,11 @@ interface Pattern {
  * that differ only in their month names (English's long and short, US
  * and UK) are one pattern with all of them. A name two months share in a
  * pattern is no month's. A name's trailing dot is the pattern's to match
- * or not ("mrt" and "mrt.", "Sept" and "sept.").
+ * or not ("mrt" and "mrt.", "Sept" and "sept."). Built on first use, not
+ * at import: it was the most work any one module did as core started
+ * (November 2026).
  */
-const patterns: readonly Pattern[] = (() => {
+const patterns = lazy((): readonly Pattern[] => {
   const shapes = new Map<string, Map<string, Set<number>>>();
   /** Per shape without a year, the words its locales write before a year. */
   const yearWords = new Map<string, Set<string>>();
@@ -250,7 +253,7 @@ const patterns: readonly Pattern[] = (() => {
       months,
     };
   });
-})();
+});
 
 /** Whether two days are the same day: one without a year is any year's. */
 export const sameDay = (a: Day, b: Day): boolean =>
@@ -317,7 +320,7 @@ export const datesIn = (text: string): Dated[] => {
     }
   };
   read(isoDate);
-  for (const { expression, months } of patterns) {
+  for (const { expression, months } of patterns()) {
     read(expression, months);
   }
   const all = [...found.values()];

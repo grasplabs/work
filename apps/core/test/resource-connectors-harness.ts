@@ -20,6 +20,7 @@ import {
   recordedControlUrl,
 } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
+import { makeLive } from "./live-version.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -317,7 +318,7 @@ export const mailerApp = async (
     created.id,
     options.files ?? mailFiles(options.contract)
   );
-  await builder.api.versions.rollback({ kind: "app", id: created.id }, 1);
+  await makeLive(env, await builder.api.whoami(), created.id, 1);
   const connectionId = await connectShared(admin);
   const requested = await builder.api.permissions.request({
     subject: { type: "app", appId: created.id },
@@ -715,7 +716,7 @@ export const contactsApp = async (
   const builder = await signedInApi(idp, "builder");
   const created = await builder.api.apps.create({ name: "Contacts" });
   await commitApp(builder.api, created.id, crmFiles());
-  await builder.api.versions.rollback({ kind: "app", id: created.id }, 1);
+  await makeLive(env, await builder.api.whoami(), created.id, 1);
   const crm = await crmConnection();
   await options.before?.(crm);
   const requested = await builder.api.permissions.request({

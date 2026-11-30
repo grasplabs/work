@@ -11,6 +11,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { defineDraft, writeAppDraft } from "../src/app-review.ts";
 import {
   appKind,
@@ -18,14 +19,17 @@ import {
   commitDraft,
   draftDefinition,
   editableApp,
+  findApp,
   latestVersion,
 } from "../src/apps.ts";
 import { draftOf, filesOf } from "../src/drafts.ts";
-import { publish, rollback } from "../src/publish.ts";
+import { appPreview } from "../src/durable-objects.ts";
+import { publish } from "../src/publish.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { definitionInput, sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import type { Idp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { signedInApi } from "./sign-in.ts";
 
 /**
@@ -66,7 +70,7 @@ export const publishDefined = async (
  * definition when it is a test's App (else the latest version's), over
  * the App's latest version. Leaves the draft alone, and is neither
  * checked nor built nor live: for tests whose Apps aren't about
- * publishing, which make the version live as a roll back does
+ * publishing, which make the version live as a publish does
  * (`release`), or run it as they need. Answers the version.
  */
 export const commitDefined = async (
@@ -93,6 +97,7 @@ export const commitDefined = async (
     version: (parent ?? 0) + 1,
     files,
     definition: defined,
+    again: false,
   });
   return { version };
 };
@@ -195,7 +200,7 @@ export const appVersionOf = (version: Version): AppVersion => {
 /**
  * Makes the App open to the people it is shared with, as its first
  * publish does: its latest version, an empty first one for an App with
- * none, made live by its owner (publish.ts, `rollback`). For
+ * none, made live by its owner (live-version.ts, `makeLive`). For
  * tests of what those people do, which aren't about publishing
  * (draft-publish.test.ts and app-publish.test.ts are).
  */
@@ -219,13 +224,17 @@ export const published = async (app: string): Promise<void> => {
   };
   const latest = await latestVersion(env, appIdSchema.parse(app));
   if (latest !== null) {
-    await rollback(env, appKind, by, app, latest);
+    // Live already, as its test may have made it.
+    const { currentVersion } = await findApp(env, app);
+    if (currentVersion !== latest) {
+      await makeLive(env, by, app, latest);
+    }
     return;
   }
   const { version } = await commitDefined(env, by, app, {
     "README.md": "An App.\n",
   });
-  await rollback(env, appKind, by, app, version);
+  await makeLive(env, by, app, version);
 };
 
 /**
@@ -248,7 +257,7 @@ export const standInLive = async (app: string): Promise<void> => {
 /**
  * A fixture that seeds a live version directly, never a publish: commits
  * `files` as the App's next version (`commitApp`: no draft, no check)
- * and makes it live as a roll back does, with its data classified as
+ * and makes it live as a publish does (`makeLive`), with its data classified as
  * ordinary (`ordinaryData`), so a call without a page's lease reaches it
  * too. For tests about anything but publishing, versions, bindings or
  * approvals, which publish from the draft (`publishApp`).
@@ -259,7 +268,10 @@ export const release = async (
   files: TestSource
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
+  // The build of its preview (drafts.ts `preparePreview`), waited for:
+  // nothing of it runs on past the test.
+  await appPreview(env, appIdSchema.parse(app)).prepare();
   await ordinaryData(app);
   return version;
 };
@@ -315,6 +327,28 @@ export const grantReviewed = async (
   await api.permissions.grant(id, await reviewedOf(api, id));
 
 /**
+ * Ends the grants of the platform's assistant (`chatAgentId`, every chat's
+ * agent) under `binding` that an earlier test of the file left: each test
+ * grants it afresh, as one admin's change, and one name is one binding.
+ */
+export const endEarlierChatGrants = async (
+  request: Pick<PermissionRequest, "subject" | "binding">
+) => {
+  if (
+    request.subject.type !== "agent" ||
+    request.subject.agentId !== chatAgentId ||
+    request.binding === undefined
+  ) {
+    return;
+  }
+  await env.DB.prepare(
+    "UPDATE permissions SET status = 'revoked', revoked_at = ? WHERE subject_type = 'agent' AND subject_id = ? AND binding = ? AND status <> 'revoked'"
+  )
+    .bind(Date.now(), chatAgentId, request.binding)
+    .run();
+};
+
+/**
  * Asks for `request` as `requester`, who may be a builder, and has an
  * admin, signed in for it, grant it. Returns its ID.
  */
@@ -323,6 +357,7 @@ export const requestGranted = async (
   requester: Builder,
   request: PermissionRequest
 ): Promise<string> => {
+  await endEarlierChatGrants(request);
   const { id } = await requester.api.permissions.request(request);
   const admin = await signedInApi(idp, "admin");
   try {

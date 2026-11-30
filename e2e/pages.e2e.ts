@@ -84,6 +84,12 @@ test("two people see each other's notes live, and a failing page lands in the Ap
   // chrome around the frame.
   await expect(first.getByRole("heading", { name: "Notes" })).toBeVisible();
 
+  // Its icon, drawn from the build's own icons module.
+  await expect(
+    firstPage
+      .getByRole("button", { name: "Add a note" })
+      .locator("svg.lucide-plus")
+  ).toBeVisible();
   await firstPage.getByRole("button", { name: "Add a note" }).click();
   const note = `Call Acme by ${one.userId}`;
   await expect(

@@ -13,16 +13,6 @@ import { defineConfig } from "vite-plus";
 import { serverOnlyCheck } from "./server-only-check.ts";
 
 /**
- * The build the admin's pages run, in the errors they report
- * (src/admin/page-errors.ts): the commit CI built it from, or `local`.
- */
-export const adminDefine = {
-  "import.meta.env.VITE_GRASP_BUILD": JSON.stringify(
-    process.env.GITHUB_SHA ?? "local"
-  ),
-};
-
-/**
  * Damsko's tokens give a colour's light and dark values in one
  * `light-dark()`, which every browser staff use reads: kept as written by
  * both CSS passes, StyleX's and Vite's, as in apps/web, whose config says
@@ -80,7 +70,6 @@ export const adminPlugins = (worker: PluginConfig = {}) => [
   {
     name: "grasp-admin-build",
     config: () => ({
-      define: adminDefine,
       css: { lightningcss: keepLightDark },
     }),
   },
@@ -105,10 +94,22 @@ export const localEnv = Object.fromEntries(
   Object.entries(localVars).map(([name, value]) => [name, bindings.text(value)])
 );
 
-/** The admin's Worker as `command` runs it: local vars for `serve` alone. */
+/**
+ * The admin's Worker as `command` runs it: local vars for `serve` alone.
+ * The plugin's `config` takes the whole loaded config and returns the
+ * whole config to use, so everything else is carried over.
+ */
 export const adminWorker = (command: "serve" | "build"): PluginConfig =>
   command === "serve"
-    ? { config: (worker) => ({ env: { ...worker.env, ...localEnv } }) }
+    ? {
+        config: (loaded) => ({
+          ...loaded,
+          worker: {
+            ...loaded.worker,
+            env: { ...loaded.worker.env, ...localEnv },
+          },
+        }),
+      }
     : {};
 
 export default defineConfig(({ command }) => ({

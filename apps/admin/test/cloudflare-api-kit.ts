@@ -53,6 +53,8 @@ export interface ScriptState {
   subdomain?: { enabled: boolean; previews_enabled: boolean };
   /** The last Durable Object migration a script upload ran. */
   migrationTag?: string;
+  /** When it was last changed, an upload or a secret (ISO, as the API's `modified_on`). */
+  modifiedOn?: string;
 }
 
 export interface AccountState {
@@ -94,6 +96,8 @@ export interface AccountState {
   sessions: Map<string, Set<string>>;
   /** Assets completion tokens it issued. */
   completions: Set<string>;
+  /** The completion tokens an upload took: each names one upload's files. */
+  spent: Set<string>;
   /**
    * Each script upload as it landed: the script, and the version each of
    * the account's scripts was live on at that moment.
@@ -158,7 +162,19 @@ export interface CoreState {
         noConnectVersion?: boolean;
         /** As a core from before a company could start closed: it says nothing of it. */
         beforeStartingClosed?: boolean;
+        /** As a core from before the probe named its release and schema: it names neither. */
+        beforeRelease?: boolean;
+        /** The release it names instead of the one its deploy set, as a misdeployed core would; null for none. */
+        asRelease?: string | null;
+        /** What it names as each database's last migration instead of what the database has. */
+        schemaAt?: Readonly<Record<string, string | null>>;
       };
+  /**
+   * How many more requests for its frontend (`/`) its core answers with
+   * Cloudflare's stub for static files not deployed yet, as one just
+   * uploaded can for a moment.
+   */
+  assetsStub?: number;
   /**
    * What its core answers the admin's signed onboarding summary request
    * with (@grasp-os/shared/onboarding-summary): none begun unless set, or

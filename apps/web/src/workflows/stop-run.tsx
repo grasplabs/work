@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,6 +13,7 @@ import { Icon, SquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useHeldDialog } from "./held-dialog.ts";
 
@@ -39,7 +39,7 @@ export const StopRun = ({
     await dialog.hold(async () => {
       await stop().catch((error: unknown) => {
         // The question stays open, saying why.
-        setFailure(failureText(error));
+        setFailure(changeFailureText(error));
         throw error;
       });
     });

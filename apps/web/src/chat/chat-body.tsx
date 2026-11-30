@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {
@@ -15,9 +14,10 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 
 import { notLoadedText } from "../load-from-core.tsx";
-import { AgentName, agentModelOf } from "./agent-choice.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import { useOlder } from "./chat-watch.ts";
+import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
@@ -123,6 +123,10 @@ const Loading = () => {
   );
 };
 
+/** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
+const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
+  showsThinking(composer);
+
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
@@ -155,11 +159,12 @@ export const ChatConversation = ({
     ask,
     sendNow,
     composer,
-    offered,
     sourceNames,
   } = chat;
   // Read as it opens here; the New line over what the person hadn't seen.
   const newLine = useNewLine(chatId, view, seen);
+  // Its earlier messages, read as the person scrolls back to them.
+  const older = useOlder(chatId);
   // The question on its way here, drawn at once.
   const pending = shownPending(usePending(chatId), view.messages, view.queued);
   // A subject's chat, while core finds it, or why it gave none.
@@ -191,7 +196,6 @@ export const ChatConversation = ({
   return (
     <Suspense fallback={<Loading />}>
       <ChatThread
-        agents={offered?.agents}
         chatId={chatId}
         compact={compact}
         // As soon as the chat's view is there: kept from before, its line
@@ -206,6 +210,7 @@ export const ChatConversation = ({
         }
         messages={view.messages}
         newLineBefore={newLine.before}
+        older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken
         // to the box, not left on the page.
@@ -215,6 +220,7 @@ export const ChatConversation = ({
             void ask(lastQuestion.text);
           }
         }}
+        thinkingControl={thinkingShownIn(chat)}
         output={view.output}
         partial={view.partial}
         queued={view.queued}
@@ -272,14 +278,18 @@ export const ChatConversation = ({
               void ask(t`The packages are approved. Carry on.`);
             }
           }}
-          // Confirmed, the agent reads how it ended and goes on, in a turn
-          // the person's own message starts, as for approved packages:
-          // the decision itself reaches it as a note (GRA-2224).
+          // A held App write confirmed: the agent reads how it ended and
+          // goes on, in a turn the person's own message starts, as for
+          // approved packages: the decision itself reaches it as a note
+          // (GRA-2224). A held connection write needs none: the step that
+          // held it waits for it and goes on in the same turn.
           onConfirmed={() => {
             if (!view.running) {
               void ask(t`Confirmed. Carry on.`);
             }
           }}
+          running={view.running}
+          sourceNames={sourceNames}
           version={view.held}
         />
       </ChatThread>
@@ -313,23 +323,15 @@ export const ChatFooter = ({
     ask,
     modelsUnavailable,
     retry,
-    summary,
-    offered,
     box,
   } = chat;
   const work = workOf(builds);
   const unavailable = unavailableText(modelsUnavailable);
-  // Which of the company's agents answers here, where there are several.
-  const agents = offered?.agents ?? [];
-  // Under a card that waits for the person, the box is where to change it.
-  const waiting = pendingCard(view.messages, view.running)?.kind;
-  const changeWords = {
-    planned: t`Change something about the plan`,
-    agentDraft: t`Change something about the agent`,
-    agentChange: t`Change something about the change`,
-  };
+  // Under a plan that waits for the person, the box is where to change it.
   const placeholder =
-    waiting === undefined ? words.placeholder : changeWords[waiting];
+    pendingCard(view.messages, view.running) === undefined
+      ? words.placeholder
+      : t`Change something about the plan`;
   // When the running turn began: its question's time.
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
@@ -348,22 +350,9 @@ export const ChatFooter = ({
   return (
     <div {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}>
       <BuildsFailure read={builds} />
-      {/* A restricted chat stays so for good: said over the box, where the
-        next question is asked, whatever the thread is doing. */}
-      {view.provenance.restricted ? (
-        <div>
-          <Badge variant="warning">{t`Restricted`}</Badge>
-        </div>
-      ) : null}
       <AskOrCompose
         {...composer}
         {...(unavailable === undefined ? {} : { unavailable })}
-        agent={
-          summary === undefined ? undefined : (
-            <AgentName agentId={summary.agentId} agents={agents} />
-          )
-        }
-        agentModel={agentModelOf(agents, summary?.agentId)}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}
         dictates={listening}

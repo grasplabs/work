@@ -46,7 +46,9 @@ export const useWorkflowDraft = (
     const reread = async (): Promise<void> => {
       try {
         const next = await core.withSession(
-          async (session) => await session.workflowResources.draft(workflow)
+          async (session) => await session.workflowResources.draft(workflow),
+          undefined,
+          { repeatable: true }
         );
         if (!left) {
           setHeld((before) => later(before, next));

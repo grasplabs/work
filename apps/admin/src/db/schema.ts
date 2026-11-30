@@ -7,6 +7,7 @@
 
 import "@tanstack/react-start/server-only";
 import { flowPresetNames } from "@grasp-os/shared/onboarding-flow";
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -16,6 +17,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import { alertChannelIds } from "../alerts/alert-channels.ts";
 import { channelIds } from "../rollout/channel-ids.ts";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -32,21 +34,20 @@ export const releases = sqliteTable("releases", {
   builtAt: timestamp("built_at").notNull(),
   importedAt: timestamp("imported_at").notNull(),
   /**
-   * When its bundle files left the releases bucket: a release never
-   * promoted past Edge, 14 days on (src/releases/retention.ts). Null while
-   * they're kept; the record itself is kept for good.
+   * When its bundle files left the releases bucket, before the admin kept
+   * every release's: some never promoted past Edge lost theirs 14 days on.
+   * Nothing writes it any more; such a release is refused for a channel
+   * or a pin (src/rollout/channels.ts). Null for every other release; the
+   * record itself is kept for good.
    */
   bundleDeletedAt: timestamp("bundle_deleted_at"),
 });
 
 /**
- * Which blobs each published release names (src/releases/blobs.ts): one
- * row a blob, written when the import reads the release's manifest,
- * imported yet or not, and replaced when that manifest is. Blobs are content-addressed and shared, so a blob
- * may leave the releases bucket only once no release still holding its
- * bundle names it (src/releases/retention.ts): an indexed look-up, never
- * a read of every manifest. No foreign key: a release still being
- * imported has no record yet, and its blobs are kept all the same.
+ * Which blobs each published release named, for the bundle deletion the
+ * admin no longer does. Neither read nor written: kept only for the admin
+ * before, which writes it in the minutes it still runs after a deploy,
+ * and dropped in the release after (expand, then contract).
  */
 export const releaseBlobs = sqliteTable(
   "release_blobs",
@@ -61,23 +62,26 @@ export const releaseBlobs = sqliteTable(
 );
 
 /**
- * A published release that didn't verify, and when the import tries it
- * again (src/releases/import.ts). Gone once it's imported.
+ * A published release the import has tried and not imported yet, and when
+ * it tries it again (src/releases/import.ts): each attempt is counted as
+ * it starts, so one a run died in counts too. Gone once it's imported.
  */
 export const releaseImportFailures = sqliteTable("release_import_failures", {
   /** The release's id, as its R2 prefix names it. */
   releaseId: text("release_id").primaryKey(),
-  /** Failed attempts so far: the wait before the next one doubles each time. */
+  /** Attempts so far: the wait before the next one doubles each time. */
   attempts: integer().notNull(),
+  /** When the last attempt started. */
   failedAt: timestamp("failed_at").notNull(),
   nextAttemptAt: timestamp("next_attempt_at").notNull(),
 });
 
 /**
- * How far the import has checked a published release whose blobs don't fit
- * in one run's reads (src/releases/import.ts): the first `verifiedBlobs`
- * of them, in its manifest's order, for the manifest with that sha256.
- * Gone once it's imported, or once an attempt fails.
+ * How far the import has checked a published release it didn't finish,
+ * as a run's requests ran out or an attempt failed partway
+ * (src/releases/import.ts): the first `verifiedBlobs` of them, in its
+ * manifest's order, for the manifest with that sha256, where the next
+ * attempt goes on. Gone once it's imported.
  */
 export const releaseImportProgress = sqliteTable("release_import_progress", {
   releaseId: text("release_id").primaryKey(),
@@ -89,7 +93,7 @@ export const releaseImportProgress = sqliteTable("release_import_progress", {
 
 /**
  * The release each channel points at (src/rollout/channels.ts): the
- * desired state the reconciler deploys (src/rollout/reconciler.ts). No
+ * desired state the rollout pass deploys (src/rollout/scheduler.ts). No
  * row yet: no release promoted to it. How it got there is in the audit
  * log (`channel.promote`).
  */
@@ -100,26 +104,95 @@ export const channels = sqliteTable("channels", {
     .references(() => releases.id),
   updatedAt: timestamp("updated_at").notNull(),
   /**
-   * Why the reconciler couldn't act on the channel at its last tick (an
-   * error code), so no deploy starts on it; null once a tick acts on it
-   * again (src/rollout/reconciler.ts). Shown in "Needs Grasp today" at
-   * each of its organizations.
+   * Why nothing new deploys on the channel: its rollout's halt reason
+   * (src/rollout/scheduler.ts), or, from an older admin, an error code;
+   * null once it's resumed or the channel moves. Shown in "Needs Grasp
+   * today" at each of its organizations. Kept while an older admin may
+   * read it.
    */
   stoppedBy: text("stopped_by"),
 });
 
 /**
- * Who runs the reconciler's tick now (src/rollout/reconciler.ts): one
- * row while a tick runs, taken with a compare-and-set, so ticks that
- * overlap never act side by side. Taken over only once it expired, from
- * a tick that died before giving it back.
+ * Who runs a piece of the admin's background work now (src/db/lease.ts):
+ * one row a lease while it's held, taken with a compare-and-set, so runs
+ * that overlap never act side by side. Taken over only once it expired,
+ * from a run that died before giving it back. Named for its first lease,
+ * the reconciler's.
  */
-export const reconcilerLease = sqliteTable("reconciler_lease", {
-  /** Always `reconciler`: the one lease. */
+export const leases = sqliteTable("reconciler_lease", {
+  /** The lease: `reconciler` (src/rollout/scheduler.ts), `releases` (src/releases/import.ts) or `alerts` (src/alerts/alert.ts). */
   id: text().primaryKey(),
-  /** The tick holding it: a random id of its own. */
+  /** The run holding it: a random id of its own. */
   holder: text().notNull(),
   expiresAt: timestamp("expires_at").notNull(),
+});
+
+/**
+ * One channel's rollout of one release: started by a promotion, a
+ * rollback or an import, it takes the channel's organizations to the
+ * release, smallest to largest, the late ones last (src/rollout/plan.ts).
+ * It halts by itself when 3 have failed since it started or was last
+ * resumed; only staff resume it. Done once every organization
+ * on the channel runs the release; superseded once the channel points at
+ * another. At most one per channel is running or halted.
+ */
+export const rollouts = sqliteTable(
+  "rollouts",
+  {
+    /** A random id of its own. */
+    id: text().primaryKey(),
+    channel: text({ enum: channelIds }).notNull(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => releases.id),
+    status: text({
+      enum: ["running", "halted", "done", "superseded"],
+    }).notNull(),
+    /**
+     * Who approved it: the staff member who promoted or rolled back, or
+     * `system` for an import's Edge rollout.
+     */
+    startedBy: text("started_by").notNull(),
+    startedAt: timestamp("started_at").notNull(),
+    /** When it was done or superseded; null while it runs or is halted. */
+    endedAt: timestamp("ended_at"),
+    /**
+     * Why it halted: `failed`, 3 failed. Null while it never halted.
+     * `own_failed` is no longer written: a later contract can drop it.
+     */
+    haltedReason: text("halted_reason", { enum: ["own_failed", "failed"] }),
+    /** When staff last resumed it; null while they never did. */
+    resumedAt: timestamp("resumed_at"),
+    /** Organizations it took to the release. */
+    done: integer().notNull().default(0),
+    /** Organizations it failed on since it started or was last resumed. */
+    failed: integer().notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("rollouts_live_channel_idx")
+      .on(table.channel)
+      .where(sql`${table.status} in ('running', 'halted')`),
+    index("rollouts_release_channel_idx").on(table.releaseId, table.channel),
+  ]
+);
+
+/**
+ * What is left of the deployer token's Cloudflare API budget, as the
+ * API's last `Ratelimit` header said, and until when nothing may start
+ * after a 429. One row a token: every client of a stage is deployed with
+ * the one token, so one budget covers the whole fleet.
+ */
+export const apiBudget = sqliteTable("api_budget", {
+  /** The token, by its binding: `DEPLOYER_API_TOKEN`. */
+  token: text().primaryKey(),
+  /** Requests left in the window. */
+  remaining: integer().notNull(),
+  /** When the window resets. */
+  resetAt: timestamp("reset_at").notNull(),
+  /** Until when nothing may start, after a 429; null while not blocked. */
+  blockedUntil: timestamp("blocked_until"),
+  updatedAt: timestamp("updated_at").notNull(),
 });
 
 /**
@@ -242,8 +315,27 @@ export const clients = sqliteTable(
      * open, and for one that goes through no onboarding.
      */
     closedFrom: timestamp("closed_from"),
+    /**
+     * When a rollout reaches it: `normal`, smallest first; `late`, last
+     * (src/rollout/plan.ts). `own` reads as `normal` and is no longer
+     * offered: a later contract can drop it.
+     */
+    rolloutGroup: text("rollout_group", { enum: ["own", "normal", "late"] })
+      .notNull()
+      .default("normal"),
     /** The release it stays on while pinned: promotions skip it. */
     pinnedReleaseId: text("pinned_release_id").references(() => releases.id),
+    /**
+     * When it takes deploys, if only then: a weekly window in its own time
+     * zone, JSON (`MaintenanceWindow`, src/rollout/windows.ts). Outside it
+     * a rollout passes it over until it opens. Null for any time.
+     */
+    maintenanceWindow: text("maintenance_window"),
+    /**
+     * The one release staff let deploy outside its window, by hand
+     * (`deployOutsideWindow`); null for none. Stale once it runs another.
+     */
+    outsideWindowReleaseId: text("outside_window_release_id"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },
@@ -279,10 +371,12 @@ export const clientRuns = sqliteTable("client_runs", {
   /**
    * Which Workflow the runner is an instance of: `provision_placed`
    * provisions a client placed in a hosting destination
-   * (src/hosting/workflow.ts).
+   * (src/hosting/workflow.ts); `rollout` takes it to a release, a step a
+   * phase (src/rollout/org-rollout.ts); `deploy`, the same in one step
+   * (src/rollout/deploy.ts), until that goes.
    */
   kind: text({
-    enum: ["deploy", "apply", "provision_placed"],
+    enum: ["deploy", "apply", "provision_placed", "rollout"],
   }).notNull(),
   /**
    * The runner's attempt that holds the client, for a runner on Workerflow
@@ -297,6 +391,13 @@ export const clientRuns = sqliteTable("client_runs", {
    * (src/runners.ts, `takeAttempt`). Null until one takes it.
    */
   attemptKey: text("attempt_key"),
+  /**
+   * The ordinal of the step that attempt is of, in its run: with
+   * `attempt`, the fence a later step of the same run passes too
+   * (src/runners.ts, `takeAttempt`). 0 for a runner that doesn't fence its
+   * steps.
+   */
+  step: integer().notNull().default(0),
 });
 
 /**
@@ -315,12 +416,18 @@ export const clientWorkers = sqliteTable(
     releaseId: text("release_id").references(() => releases.id),
     versionId: text("version_id"),
     deployedAt: timestamp("deployed_at"),
+    /**
+     * How long the script last uploaded took to start, in milliseconds, as
+     * Cloudflare measured it on that upload (`uploadTargetScript`); null
+     * when its answer didn't say.
+     */
+    startupTimeMs: integer("startup_time_ms"),
   },
   (table) => [primaryKey({ columns: [table.clientId, table.worker] })]
 );
 
 /**
- * Each client's last deploy by the reconciler (src/rollout/reconciler.ts),
+ * Each client's last deploy by the rollout pass (src/rollout/scheduler.ts),
  * and its claim while it runs: a deploy starts only by replacing the row
  * as it was read (its `runId`), in the same batch as the client's runner
  * claim (src/runners.ts), so two ticks never deploy one client twice.
@@ -343,6 +450,19 @@ export const clientDeploys = sqliteTable("client_deploys", {
   startedAt: timestamp("started_at").notNull(),
   /** When it ended; null while it runs. */
   endedAt: timestamp("ended_at"),
+  /**
+   * The rollout it deploys for; null for a deploy that brings a client
+   * back to its target without a release change (settings, secrets, a
+   * pin), which never counts toward a rollout.
+   */
+  rolloutId: text("rollout_id").references(() => rollouts.id),
+  /**
+   * How many of the client's deploys for this rollout, right before this
+   * one, ended in a platform fault (a 429, a run never created): after a
+   * few in a row the rollout sets the client aside, alerted, and moves on
+   * (src/rollout/plan.ts). 0 outside a rollout.
+   */
+  platformFaults: integer("platform_faults").notNull().default(0),
 });
 
 /**
@@ -620,4 +740,37 @@ export const clientWatch = sqliteTable("client_watch", {
   readAt: timestamp("read_at").notNull(),
   /** `WatchedSignals` (src/clients/watch.ts), as JSON. */
   signals: text().notNull(),
+});
+
+/**
+ * Whether each alert channel is on (src/alerts/alert.ts), as staff set it
+ * on Platform's Maintenance page: one without a row is off. How it got
+ * there is in the audit log (`alerts.on`, `alerts.off`).
+ */
+export const alertChannels = sqliteTable("alert_channels", {
+  channel: text({ enum: alertChannelIds }).primaryKey(),
+  on: integer({ mode: "boolean" }).notNull(),
+});
+
+/**
+ * What alerts staff while it fails, one row a thing (src/alerts/alert.ts):
+ * whether it fails now, the event that last changed that, the channels
+ * still to tell of the change, and those its failure reached. A change is
+ * told once; the same state again changes nothing, so the every-minute
+ * cron never repeats it. Gone once it recovered and every channel its
+ * failure reached was told, or at once when its failure reached none.
+ */
+export const alerts = sqliteTable("alerts", {
+  /** What it is about, such as `import:<release>` or `deploy:<client>`. */
+  key: text().primaryKey(),
+  failing: integer({ mode: "boolean" }).notNull(),
+  /** `AlertEvent` (src/alerts/alert.ts), as JSON: identifiers and a code only. */
+  event: text().notNull(),
+  changedAt: timestamp("changed_at").notNull(),
+  /** The channels still to tell, as a JSON array, until each took it or the attempts ran out. */
+  pending: text().notNull(),
+  /** Delivery passes that tried since the change. */
+  attempts: integer().notNull(),
+  /** The channels that took its failure, as a JSON array: those its recovery goes to. */
+  told: text().notNull(),
 });

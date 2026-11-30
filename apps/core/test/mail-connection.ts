@@ -219,6 +219,15 @@ export const mailConnection = async (
         body: JSON.stringify({ answers: { [tool]: result } }),
       });
     },
+    /** The calls that reached a tool `answers` set, in order. */
+    ran: async () => {
+      const response = await providers().fetch(mailControlUrl(name));
+      return z
+        .object({
+          ran: z.array(z.object({ tool: z.string(), arguments: z.unknown() })),
+        })
+        .parse(await response.json()).ran;
+    },
     /** The queries `mail.search` ran for, in order. */
     searched: async () => {
       const response = await providers().fetch(mailControlUrl(name));

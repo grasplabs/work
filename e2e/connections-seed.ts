@@ -82,6 +82,46 @@ export const execute = async (
   }
 };
 
+/** The Durable Object namespaces the dev server lists, as far as this reads. */
+const namespacesSchema = z.object({
+  result: z.array(z.object({ id: z.string(), class: z.string() })),
+});
+
+/**
+ * Runs `queries` on the SQLite of core's Durable Object of class
+ * `className` named `name`, in order, through the dev server's own API
+ * (miniflare's local explorer, as `execute` reaches D1): the object
+ * started first, so its own tables are made as it makes them.
+ */
+export const executeInObject = async (
+  className: string,
+  name: string,
+  queries: { sql: string; params: unknown[] }[]
+): Promise<void> => {
+  const api = new URL(
+    "/cdn-cgi/local/explorer/api/workers/durable_objects/namespaces",
+    origin
+  );
+  const namespaces = await fetch(api);
+  const listed = namespacesSchema.parse(await namespaces.json());
+  const namespace = listed.result.find((each) => each.class === className);
+  if (namespace === undefined) {
+    throw new Error(`No Durable Object namespace of class ${className}`);
+  }
+  const response = await fetch(`${api.href}/${namespace.id}/query`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ durable_object_name: name, queries }),
+  });
+  const body = await response.text();
+  const answer = answerSchema.safeParse(jsonOrNull(body));
+  if (!response.ok || !answer.success || !answer.data.success) {
+    throw new Error(
+      `SQL in ${className} ${name} failed (${response.status}): ${body}`
+    );
+  }
+};
+
 export interface SeededConnection {
   id: string;
   /** Its account at the provider, unique to the attempt. */

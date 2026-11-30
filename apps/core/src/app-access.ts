@@ -8,6 +8,7 @@ import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
   brainTeamsOfApps,
@@ -16,11 +17,12 @@ import {
   readerOf,
   sourcesOf,
   sourcesOfApps,
+  teamGrantRead,
   unreadableBy,
   unreadableTeamsBy,
 } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
-import { teamsOf } from "./auth/identity.ts";
+import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import { apps, appMembers, teamMembers } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -164,14 +166,95 @@ export const decidedAppRole = (
 };
 
 /**
+ * The shares of App `app` that may be `userId`'s, as a statement to batch
+ * with others: theirs as a person, those of a project they are in, and
+ * every team's, of which `theirShares` keeps those of the teams they are
+ * in. Each with whether `userId` is a guest when it runs.
+ */
+export const appSharesRead = (
+  db: DrizzleD1Database,
+  userId: string,
+  app: AppId
+) =>
+  db
+    .select({
+      memberType: appMembers.memberType,
+      memberId: appMembers.memberId,
+      role: appMembers.role,
+      // Read too, so a guest's identity that lost its mark is still
+      // held to a guest's rule.
+      guestNow: sql<number>`${guestNow(userId)}`,
+    })
+    .from(appMembers)
+    .where(
+      and(
+        eq(appMembers.appId, app),
+        or(
+          and(
+            eq(appMembers.memberType, "person"),
+            eq(appMembers.memberId, userId)
+          ),
+          viaProjectSql(appMembers.memberType, appMembers.memberId, userId),
+          eq(appMembers.memberType, "team")
+        )
+      )
+    );
+
+/** An App's shares as `appSharesRead` reads them. */
+type ShareRow = Awaited<ReturnType<typeof appSharesRead>>[number];
+
+/**
+ * Of `rows`, the shares that are `by`'s (`rowsOf`): as a person, through
+ * a project they are in, or through one of their teams (`by.teams`); a
+ * guest's, only a share with them as a person.
+ */
+const theirShares = (
+  rows: readonly ShareRow[],
+  by: Pick<Person, "userId" | "teams">,
+  guest: boolean
+): ShareRow[] =>
+  rows.filter(({ memberType, memberId }) => {
+    if (guest) {
+      return memberType === "person" && memberId === by.userId;
+    }
+    return memberType !== "team" || by.teams.some(({ id }) => id === memberId);
+  });
+
+/**
+ * What `requireAppRole` decides from besides the App and who asks, read
+ * already in the same round trip as the rest of its check (`appSharesRead`,
+ * `teamGrantRead`): the App's shares that may be theirs, and whether any
+ * grant to read the Brain names teams.
+ */
+export interface AppRoleRead {
+  shares: readonly ShareRow[];
+  teamGrant: boolean;
+}
+
+/** The reads `AppRoleRead` holds, as statements for one batch. */
+export const appRoleReads = (
+  db: DrizzleD1Database,
+  userId: string,
+  app: AppId
+) => [appSharesRead(db, userId, app), teamGrantRead(db)] as const;
+
+/** What `appRoleReads` read, as `requireAppRole` takes it. */
+export const appRoleRead = (
+  shares: readonly ShareRow[],
+  grants: readonly unknown[]
+): AppRoleRead => ({ shares, teamGrant: grants.length > 0 });
+
+/**
  * `by`'s role in `app`, and whether it comes from whom the App is shared
  * with (`shared`), rather than from being an admin or its owner; undefined
- * when they have none.
+ * when they have none. From the App's shares `read` holds, when the
+ * caller read them in the same round trip as the rest of its check.
  */
 const appRole = async (
   env: Env,
   by: Person,
-  app: Pick<App, "id" | "owner"> & AppOpening
+  app: Pick<App, "id" | "owner"> & AppOpening,
+  read?: AppRoleRead
 ): Promise<
   | {
       role: MemberRole;
@@ -190,25 +273,12 @@ const appRole = async (
   const rows =
     admin || owns
       ? []
-      : await drizzle(env.DB)
-          .select({
-            role: appMembers.role,
-            // Read too, so a guest's identity that lost its mark is still
-            // held to a guest's rule.
-            guestNow: sql<number>`${guestNow(by.userId)}`,
-          })
-          .from(appMembers)
-          .where(
-            and(
-              eq(appMembers.appId, app.id),
-              guest
-                ? and(
-                    eq(appMembers.memberType, "person"),
-                    eq(appMembers.memberId, by.userId)
-                  )
-                : rowsOf(by)
-            )
-          );
+      : theirShares(
+          read?.shares ??
+            (await appSharesRead(drizzle(env.DB), by.userId, app.id)),
+          by,
+          guest
+        );
   const found = decidedAppRole(guest ? { role: "user" } : by, {
     owns,
     shares: rows.map((row) => row.role),
@@ -237,6 +307,7 @@ export const requireAppRole = async (
   {
     managing = false,
     sources,
+    read,
   }: {
     /**
      * For what manages the App without reading its data (archive, restore,
@@ -249,9 +320,15 @@ export const requireAppRole = async (
      * this same check (app-provenance.ts `holdingsOf`): not read again.
      */
     sources?: AppSources;
+    /**
+     * The App's shares and the team grants, when the caller read them in
+     * the same round trip as the rest of this check (`appRoleReads`): not
+     * read again.
+     */
+    read?: AppRoleRead;
   } = {}
 ): Promise<MemberRole> => {
-  const found = await appRole(env, by, app);
+  const found = await appRole(env, by, app, read);
   if (found === undefined) {
     throw appErrors.create("app.not_found");
   }
@@ -284,59 +361,13 @@ export const requireAppRole = async (
     !(await mayReadBrainTeamsOf(
       env,
       app.id,
-      by.teams.map(({ id }) => id)
+      by.teams.map(({ id }) => id),
+      read?.teamGrant
     ))
   ) {
     throw appErrors.create("app.unreadable");
   }
   return role;
-};
-
-/**
- * Refuses `by` unless they still have a role in the App `app` names, as
- * `requireAppRole` decides it: for checking again, on each step of
- * something already under way, that someone let in on their role still
- * has it. Whom the App is shared with, its owner and the teams `by` is in
- * are read now; their role in the organization is the session's that let
- * them in (Grasp staff are admins only by their session), which the
- * session's own checks follow within seconds. Not `appFor` (apps.ts):
- * apps.ts imports this file, and the workflow runs that call this
- * (workflows/runs.ts) are reached from apps.ts through its workflow
- * imports, so it would close a cycle. The role check is the same
- * `requireAppRole`; only the App's row is read here.
- */
-export const requireStillOpen = async (
-  env: Env,
-  by: Person,
-  app: AppId
-): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({
-      id: apps.id,
-      owner: apps.ownerId,
-      currentVersion: apps.currentVersion,
-      archivedAt: apps.archivedAt,
-    })
-    .from(apps)
-    .where(eq(apps.id, app))
-    .get();
-  if (row === undefined) {
-    throw appErrors.create("app.not_found");
-  }
-  await requireAppRole(
-    env,
-    { ...by, teams: await teamsOf(env.DB, by.userId) },
-    {
-      id: appIdSchema.parse(row.id),
-      owner: row.owner,
-      currentVersion: row.currentVersion,
-      archived: row.archivedAt !== null,
-    },
-    "user"
-  );
-  if (row.archivedAt !== null) {
-    throw appErrors.create("app.archived");
-  }
 };
 
 /**
@@ -536,6 +567,80 @@ export const stillBuiltBy = (by: Person, app: AppId): SQL => {
   return sql`((${buildRole(by, app)}) AND ${kept(app)})`;
 };
 
+/** What `functionRoles` answers. */
+export interface FunctionRoles {
+  appMember: boolean;
+  appBuilder: boolean;
+  teams: string[];
+}
+
+/** What of App `app` its functions' roles are decided by. */
+const functionAppRead = (db: DrizzleD1Database, app: AppId) =>
+  db
+    .select({
+      id: apps.id,
+      owner: apps.ownerId,
+      currentVersion: apps.currentVersion,
+      archivedAt: apps.archivedAt,
+    })
+    .from(apps)
+    .where(eq(apps.id, app));
+
+/**
+ * Everything `functionRoles` decides from, for `userId` in `app`, as
+ * statements for one batch, so it is of one snapshot and one round trip:
+ * the App's row, the teams they are in now, its shares that may be theirs
+ * and whether any grant to read the Brain names teams.
+ */
+const functionRoleReads = (db: DrizzleD1Database, userId: string, app: AppId) =>
+  [
+    functionAppRead(db, app),
+    memberReads(db, userId)[1],
+    ...appRoleReads(db, userId, app),
+  ] as const;
+
+/** What `functionRoleReads` read, in its order. */
+type FunctionRoleRows = readonly [
+  Awaited<ReturnType<typeof functionAppRead>>,
+  Identity["teams"],
+  readonly ShareRow[],
+  readonly unknown[],
+];
+
+/** `functionRoles`, from what `functionRoleReads` read. */
+const decidedFunctionRoles = async (
+  env: Env,
+  by: Pick<Identity, "userId" | "role" | "guest">,
+  app: AppId,
+  [rows, teams, shares, grants]: FunctionRoleRows
+): Promise<FunctionRoles> => {
+  const [row] = rows;
+  if (row === undefined) {
+    throw appErrors.create("app.not_found");
+  }
+  const role = await requireAppRole(
+    env,
+    { ...by, teams },
+    {
+      id: appIdSchema.parse(row.id),
+      owner: row.owner,
+      currentVersion: row.currentVersion,
+      archived: row.archivedAt !== null,
+    },
+    "user",
+    { read: appRoleRead(shares, grants) }
+  );
+  // Nobody calls an archived App's functions, its builders included.
+  if (row.archivedAt !== null) {
+    throw appErrors.create("app.archived");
+  }
+  return {
+    appMember: true,
+    appBuilder: role === "builder",
+    teams: teams.map(({ id }) => id),
+  };
+};
+
 /**
  * What `by` may do through the functions of App `app`, read now, as
  * `requireStillOpen` reads it: a member of the App with any role in it, a
@@ -551,39 +656,56 @@ export const functionRoles = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "guest">,
   app: AppId
-): Promise<{ appMember: boolean; appBuilder: boolean; teams: string[] }> => {
-  const row = await drizzle(env.DB)
-    .select({
-      id: apps.id,
-      owner: apps.ownerId,
-      currentVersion: apps.currentVersion,
-      archivedAt: apps.archivedAt,
-    })
-    .from(apps)
-    .where(eq(apps.id, app))
-    .get();
-  if (row === undefined) {
-    throw appErrors.create("app.not_found");
-  }
-  const teams = await teamsOf(env.DB, by.userId);
-  const role = await requireAppRole(
+): Promise<FunctionRoles> => {
+  const db = drizzle(env.DB);
+  return await decidedFunctionRoles(
     env,
-    { ...by, teams },
-    {
-      id: appIdSchema.parse(row.id),
-      owner: row.owner,
-      currentVersion: row.currentVersion,
-      archived: row.archivedAt !== null,
-    },
-    "user"
+    by,
+    app,
+    await db.batch(functionRoleReads(db, by.userId, app))
   );
-  // Nobody calls an archived App's functions, its builders included.
-  if (row.archivedAt !== null) {
-    throw appErrors.create("app.archived");
-  }
-  return {
-    appMember: true,
-    appBuilder: role === "builder",
-    teams: teams.map(({ id }) => id),
-  };
+};
+
+/**
+ * `functionRoles` for `userId`, with their role in the organization read
+ * now in the same round trip, as their session would be read: undefined
+ * once they have no current membership, without deciding anything of the
+ * App. What a draft preview's gate reads before a call and each commit.
+ */
+export const memberFunctionRoles = async (
+  env: Env,
+  userId: string,
+  app: AppId
+): Promise<FunctionRoles | undefined> => {
+  const db = drizzle(env.DB);
+  const [membership, ...read] = await db.batch([
+    memberReads(db, userId)[0],
+    ...functionRoleReads(db, userId, app),
+  ]);
+  const [, teams] = read;
+  const member = memberFrom(userId, membership, teams);
+  return member === undefined
+    ? undefined
+    : await decidedFunctionRoles(env, member, app, read);
+};
+
+/**
+ * Refuses `by` unless they still have a role in the App `app` names, as
+ * `requireAppRole` decides it: for checking again, on each step of
+ * something already under way, that someone let in on their role still
+ * has it. Whom the App is shared with, its owner and the teams `by` is in
+ * are read now; their role in the organization is the session's that let
+ * them in (Grasp staff are admins only by their session), which the
+ * session's own checks follow within seconds. Not `appFor` (apps.ts):
+ * apps.ts imports this file, and the workflow runs that call this
+ * (workflows/runs.ts) are reached from apps.ts through its workflow
+ * imports, so it would close a cycle. The check is `functionRoles`': the
+ * same `requireAppRole`, on what one round trip reads.
+ */
+export const requireStillOpen = async (
+  env: Env,
+  by: Person,
+  app: AppId
+): Promise<void> => {
+  await functionRoles(env, by, app);
 };

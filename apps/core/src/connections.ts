@@ -1,7 +1,6 @@
 import type {
   Agent,
   AgentApp,
-  AgentAppsWorkedOut,
   AgentDocument,
   AgentSettings,
   AgentUsage,
@@ -67,6 +66,7 @@ import {
   isAdmin,
   requireAdmin,
   roleErrors,
+  roleSchema,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
@@ -75,11 +75,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  listAgentApps,
-  setAgentApp,
-  workOutAgentApps,
-} from "./agent-app-access.ts";
+import { listAgentApps, setAgentApp } from "./agent-app-access.ts";
 import {
   adoptAgent,
   changeAgent,
@@ -114,6 +110,7 @@ import {
   keepAuditEvent,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
+import { activeMember, organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify } from "./auth/identity.ts";
 import { eraseCaptures } from "./brain-next-origins.ts";
@@ -291,6 +288,43 @@ export const personOf = async (
     }
   }
   return { userId, role, staff, email, accounts: accountsOf };
+};
+
+/**
+ * The member `userId` as core's decisions take them (`identity`, as a
+ * session would give it, with only what a decision reads) and as connect
+ * names them (`person`), while they are a member; null otherwise.
+ */
+export const memberOf = async (
+  env: Env,
+  userId: string
+): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
+  const [row] = await drizzle(env.DB)
+    .select({ role: members.role, email: users.email, name: users.name })
+    .from(members)
+    .innerJoin(users, eq(users.id, members.userId))
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.userId, userId),
+        activeMember(members.userId)
+      )
+    )
+    .limit(1);
+  const role = roleSchema.safeParse(row?.role);
+  if (row === undefined || !role.success) {
+    return null;
+  }
+  const identity: Identity = {
+    userId,
+    email: row.email,
+    name: row.name,
+    role: role.data,
+    teams: [],
+    staff: false,
+    expiresAt: new Date().toISOString(),
+  };
+  return { identity, person: await personOf(env, identity) };
 };
 
 /**
@@ -1267,13 +1301,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     await withPerson(this.#check, async (identity) => {
       await setAgentApp(this.#env, identity, agentId, app, on);
     });
-  }
-
-  async workOutAgentApps(agentId: unknown): Promise<AgentAppsWorkedOut> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await workOutAgentApps(this.#env, identity, agentId)
-    );
   }
 
   async makeAgent(input: unknown): Promise<Agent> {

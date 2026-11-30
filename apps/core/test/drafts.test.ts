@@ -4,13 +4,17 @@ import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { turnCheck } from "../src/agent-builds.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { appKind } from "../src/apps.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { agentWriting } from "./draft-writers.ts";
+import { agentWriting, chatWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { loadFrame, modulePartsOf } from "./page-frames.ts";
 import type { Framed } from "./page-frames.ts";
@@ -124,8 +128,17 @@ const agentWrites = async (
     app,
     { ...now, base: 1, revision: revision ?? now.revision },
     { changes: { "src/routes/index.tsx": desk(marker) }, unchanged: [] },
-    await agentWriting(person, chatId, { turnId, callId: `call-${turnId}` })
+    await chatWriting(person, chatId, { kind: "app", id: app }, turnId)
   );
+  // The build of its preview the write starts (drafts.ts `preparePreview`),
+  // waited for: the test's next open finds it.
+  await appPreview(env, app).prepare();
+};
+
+/** The revision `app`'s draft is at. */
+const revisionOf = async (app: AppId): Promise<number> => {
+  const { revision } = await readDraft(env, { kind: "app", id: app });
+  return revision;
 };
 
 /** How many rows of `app`'s checkpoints, their files and contents there are. */
@@ -343,6 +356,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       1,
       before.revision
     );
+    // The build of the preview the restore starts, waited for.
+    await appPreview(env, app).prepare();
     const restoredPreview = await apps.preview.open(app);
     await agentWrites(builder, chat, "turn-4", "Six");
     const points = await drafts.checkpoints({ kind: "app", id: app });
@@ -639,8 +654,6 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const quiet = await chatOf(owner);
 
     await agentWrites(owner, { app: first, chatId }, "turn-1", "One");
-    // A moment later, so the two writes don't share their millisecond.
-    await scheduler.wait(5);
     await agentWrites(owner, { app: other, chatId }, "turn-2", "Other");
     const worked = await owner.api.chats.worked(chatId);
 
@@ -657,6 +670,54 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       ],
       quiet: [],
       someoneElse: "agent.chat_not_found",
+    });
+  });
+
+  it("is checked at its chat's turn's answer while it stands, and no more once removed, beside the turn's other App, its ID all that is left of it in the chat", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const app = await deskOf(owner);
+    const other = await deskOf(owner);
+    const chatId = await chatOf(owner);
+    await agentWrites(owner, { app, chatId }, "turn-1", "Mine");
+    await agentWrites(owner, { app: other, chatId }, "turn-1", "Other");
+    const scope = {
+      workspaceId: personalWorkspaceId(owner.userId),
+      chatId,
+      agentId: chatAgentId,
+      personId: owner.userId,
+    };
+    const standing = await turnCheck(env, scope, "turn-1");
+
+    await owner.api.apps.archive(app);
+    await owner.api.apps.remove(app);
+    const removed = await turnCheck(env, scope, "turn-1");
+    const worked = await owner.api.chats.worked(chatId);
+    const listed = await owner.api.apps.list();
+    // Both drafts at their revisions, in the order of their IDs, as the
+    // check names them.
+    const both = [app, other].toSorted();
+    const bothAt = await Promise.all(
+      both.map(async (id) => [id, await revisionOf(id)])
+    );
+
+    expect({
+      standing: standing?.drafts,
+      removed: removed?.drafts,
+      worked: worked.map(({ id }) => id),
+      fields: worked.map((work) => Object.keys(work).toSorted()),
+      named: listed.some(({ id }) => id === app),
+    }).toStrictEqual({
+      standing: JSON.stringify(bothAt),
+      // The removed App left out, the other still checked.
+      removed: JSON.stringify([[other, await revisionOf(other)]]),
+      worked: [other, app],
+      // Its ID alone: its name only ever comes from what the person may
+      // see, which no longer holds it.
+      fields: [
+        ["callId", "id", "kind", "updatedAt"],
+        ["callId", "id", "kind", "updatedAt"],
+      ],
+      named: false,
     });
   });
 });

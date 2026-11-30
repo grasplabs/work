@@ -10,14 +10,12 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind } from "../src/apps.ts";
 import {
   appMembers,
   memberRemovals,
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { rollback } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   chatOf,
@@ -31,6 +29,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { auditedDuring, signedInApi, unique } from "./sign-in.ts";
@@ -154,7 +153,7 @@ type Caller = Fixture["owner"];
 const directoryApp = async (people = true): Promise<Sealed> => {
   const fixture = await appWith(peopleFiles(people), "Directory");
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   return { ...fixture, release };
 };
 
@@ -631,7 +630,7 @@ describe("a chat's agent and who calls an App", { timeout: 180_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const { id } = await builder.api.apps.create({ name: "Directory" });
     const { version } = await commitApp(builder.api, id, peopleFiles());
-    await builder.api.versions.rollback({ kind: "app", id }, version);
+    await makeLive(env, await builder.api.whoami(), id, version);
     const release = await loadRelease(env, appIdSchema.parse(id), version);
     const chat = await chatOf(
       builder.userId,

@@ -5,6 +5,8 @@ import {
   chatToolEventsKept,
 } from "@grasp-os/shared/chat";
 import type {
+  ChatHistoryPage,
+  ChatMade,
   ChatMessage,
   ChatOutput,
   ChatPartial,
@@ -15,6 +17,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { authErrors, failureText } from "@grasp-os/shared/errors";
 import type { ModelWait } from "@grasp-os/shared/models";
+import type { SubscriptionApi } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -53,6 +56,18 @@ export interface ChatView {
   /** Whether the first update has come. */
   loaded: boolean;
   /**
+   * Whether the chat has messages before the first of `messages`: its
+   * watch sends the newest page (`ChatUpdate.older`), and older ones are
+   * read a page at a time as the person scrolls back (`withOlder`).
+   */
+  older: boolean;
+  /**
+   * What each Build it the chat's agent answered made, as core read it
+   * from the whole chat as the tab began to follow it
+   * (`ChatUpdate.answeredBuilds`), whichever page holds it.
+   */
+  answeredBuilds: readonly ChatMade[];
+  /**
    * Where the person had read the chat to as the tab began to follow it
    * (`ChatUpdate.seenUpTo`), from the first update; none before it.
    */
@@ -76,13 +91,15 @@ export const emptyView: ChatView = {
   tools: [],
   running: false,
   queued: [],
-  provenance: { sources: [], restricted: false },
+  provenance: { sources: [] },
   stopped: null,
   held: 0,
   worked: 0,
   checking: false,
   waiting: null,
   loaded: false,
+  older: false,
+  answeredBuilds: [],
 };
 
 /** `kept` with `added` merged by ID, oldest first, the latest core keeps. */
@@ -102,12 +119,23 @@ const mergedTools = (
     .slice(-chatToolEventsKept);
 };
 
-/** `view` with `update` applied: new messages and calls added once, in order. */
+/**
+ * `view` with `update` applied: new messages and calls added once, in
+ * order, and a message it has that core sends again (one an erasure
+ * replaced since) in place of the one it had.
+ */
 export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
   const last = view.messages.at(-1)?.id ?? 0;
+  const again = new Map(
+    update.messages.flatMap((message) =>
+      message.id <= last ? [[message.id, message] as const] : []
+    )
+  );
   return {
     messages: [
-      ...view.messages,
+      ...(again.size === 0
+        ? view.messages
+        : view.messages.map((message) => again.get(message.id) ?? message)),
       ...update.messages.filter(({ id }) => id > last),
     ],
     partial: applyPartial(view.partial, update.partial),
@@ -125,8 +153,35 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     loaded: true,
     // From the first update: a watch started again later says it again.
     seenUpTo: view.loaded ? view.seenUpTo : update.seenUpTo,
+    // From the first update; a watch taken up again sends only what came
+    // since, which leaves it as it was.
+    older: view.loaded ? view.older : (update.older ?? false),
+    answeredBuilds: view.loaded
+      ? view.answeredBuilds
+      : (update.answeredBuilds ?? []),
   };
 };
+
+/**
+ * `view` with an older page of its chat (`ChatsApi.history`) put before
+ * its messages, when it was read before the first of them: one read for
+ * a view replaced since (its first update, over a kept view) is let go.
+ */
+export const withOlder = (
+  view: ChatView,
+  before: number,
+  page: ChatHistoryPage
+): ChatView =>
+  view.messages[0]?.id === before
+    ? {
+        ...view,
+        messages: [
+          ...page.messages.filter(({ id }) => id < before),
+          ...view.messages,
+        ],
+        older: page.older,
+      }
+    : view;
 
 /**
  * The pauses before trying again to start following while core fails: only
@@ -180,17 +235,57 @@ const retryingUntilSignedOut = async <T>(
 };
 
 /**
- * Follows what `watch` subscribes to over `core`, until stopped: again on
- * the next connection whenever the one it was on drops, as `watch` then
- * says to (from where the page got to). `onFailed` gets why following
- * stopped for good, and whether that is because core has no such thing
- * for the person (`agent.chat_not_found`). Returns what stops it.
+ * The pauses before following again once a follow ended by itself (its
+ * connection dropped, or core let go of it): longer each time it ends
+ * soon after it began, so no way a follow can end ever makes a tight
+ * loop; back to the first once a follow lasted `steadyMs`. Each with full
+ * jitter, so tabs that lost core together don't come back together.
+ */
+const followAgainMs = [0, 1000, 2000, 4000, 8000, 15_000] as const;
+
+/** How long a follow must have lasted for its next end to start the pauses over. */
+const steadyMs = 30_000;
+
+/** What a follow's hold is: how it is let go of, and why core let go of it. */
+type Hold = Pick<SubscriptionApi, "release" | "endedBy"> & Disposable;
+
+/** Why core let go of `hold`, if it says; nothing when it can't be asked. */
+const endedBy = async (hold: Hold | null): Promise<"displaced" | null> => {
+  try {
+    return (await hold?.endedBy()) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** Calls `back` once, the next time the page comes back to the front. */
+const onceVisible = (back: () => void): void => {
+  const visible = (): void => {
+    if (document.visibilityState === "visible") {
+      document.removeEventListener("visibilitychange", visible);
+      back();
+    }
+  };
+  document.addEventListener("visibilitychange", visible);
+};
+
+/**
+ * Follows what `watch` subscribes to over `core`, until stopped. `watch`
+ * gets `ended`, which its callback calls once core lets go of it (the
+ * callback's `Symbol.dispose`). Followed again whenever it ends by itself:
+ * the connection it was on dropped, or core let go of it (its object
+ * gone, or more follows than core keeps), after a pause that grows while
+ * it keeps ending soon (`followAgainMs`). One core let go of because the
+ * person follows the same thing in more places than core keeps
+ * (`displaced`) is followed again only once the page comes back to the
+ * front: following again at once would only push out the person's next
+ * oldest, which would do the same. `onFailed` gets why following stopped
+ * for good, and whether that is because core has no such thing for the
+ * person (`agent.chat_not_found`). Returns what stops it.
  */
 export const follow = (
   core: CoreConnection,
-  watch: (
-    session: Session
-  ) => Promise<{ release: () => Promise<void> } & Disposable>,
+  watch: (session: Session, ended: () => void) => Promise<Hold>,
   onFailed: (reason: string, gone: boolean) => void,
   {
     untilSignedOut = false,
@@ -203,7 +298,7 @@ export const follow = (
      * as it takes.
      */
     untilSignedOut?: boolean;
-    /** The connection dropped: what the page has may be behind until the next update. */
+    /** It ended by itself: what the page has may be behind until it follows again. */
     onDropped?: () => void;
   } = {}
 ): (() => void) => {
@@ -211,20 +306,51 @@ export const follow = (
   // Gives up waiting for a connection once following stops.
   const stopping = new AbortController();
   let release: (() => void) | undefined;
-  const attempt = async (again: boolean) =>
-    await core.withSession(
-      watch,
-      again || untilSignedOut ? stopping.signal : undefined
-    );
+  /** Follows in a row that ended soon after they began. */
+  let endedSoon = 0;
   const start = async (again: boolean): Promise<void> => {
+    let current = true;
+    /** The follow's hold, once it was made (none if it wasn't). */
+    const held = Promise.withResolvers<Hold | null>();
+    const startedAt = Date.now();
+    /** It ended by itself: followed again, once, as the header says. */
+    const ended = (): void => {
+      if (!current || closed) {
+        return;
+      }
+      current = false;
+      onDropped?.();
+      endedSoon = Date.now() - startedAt >= steadyMs ? 0 : endedSoon + 1;
+      void (async () => {
+        if ((await endedBy(await held.promise)) === "displaced") {
+          onceVisible(() => {
+            if (!closed) {
+              void start(true);
+            }
+          });
+          return;
+        }
+        const pause =
+          followAgainMs[Math.min(endedSoon, followAgainMs.length - 1)] ?? 0;
+        await wait(Math.random() * pause);
+        if (!closed) {
+          void start(true);
+        }
+      })();
+    };
+    // Not marked safe twice: a follow is a subscription, and a dropped one
+    // is followed again by this loop's own tries (`retrying`), after its
+    // pause, from where the view got to, which a repeat would skip.
+    const attempt = async () =>
+      await core.withSession(
+        async (session) => await watch(session, ended),
+        again || untilSignedOut ? stopping.signal : undefined
+      );
     try {
-      const subscription = untilSignedOut
-        ? await retryingUntilSignedOut(
-            async () => await attempt(again),
-            stopping.signal
-          )
+      const followed = untilSignedOut
+        ? await retryingUntilSignedOut(attempt, stopping.signal)
         : await retrying(
-            async () => await attempt(again),
+            attempt,
             startRetryMs,
             // No connection came in its few seconds: say so, rather than
             // wait on, as a page does when core is out of reach. Stopped:
@@ -234,26 +360,25 @@ export const follow = (
               isTransient(failure) &&
               !(failure instanceof CoreTimeoutError)
           );
+      held.resolve(followed);
       release = () => {
-        void releaseQuietly(subscription);
-        subscription[Symbol.dispose]();
+        current = false;
+        void releaseQuietly(followed);
+        followed[Symbol.dispose]();
       };
       if (closed) {
         release();
         return;
       }
-      // The connection dropped: watch again on the next. Core answers
-      // the watch with a stub.
-      const stub: unknown = subscription;
+      // The connection dropped: followed again on the next. Core answers
+      // the follow with a stub.
+      const stub: unknown = followed;
       if (stub instanceof RpcStub) {
-        stub.onRpcBroken(() => {
-          if (!closed) {
-            onDropped?.();
-            void start(true);
-          }
-        });
+        stub.onRpcBroken(ended);
       }
     } catch (error) {
+      held.resolve(null);
+      current = false;
       if (!closed) {
         onFailed(
           failureText(error),
@@ -296,7 +421,12 @@ export const followChat = (
   };
   return follow(
     core,
-    async (session) => await session.chats.watch(chatId, after, received),
+    async (session, ended) =>
+      await session.chats.watch(
+        chatId,
+        after,
+        Object.assign(received, { [Symbol.dispose]: ended })
+      ),
     onFailed,
     onDropped === undefined ? {} : { onDropped }
   );

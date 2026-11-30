@@ -457,8 +457,7 @@ const ask = async <Output>(
   model: string,
   system: string,
   data: unknown,
-  schema: z.ZodType<Output>,
-  answer: number | undefined
+  schema: z.ZodType<Output>
 ): Promise<Output> => {
   const { env, count } = checks;
   const { output, usage } = await models(env).call({
@@ -470,7 +469,6 @@ const ask = async <Output>(
     system,
     input: `<data>\n${JSON.stringify(data)}\n</data>`,
     schema,
-    ...(answer === undefined ? {} : { maxTokens: answer }),
   });
   count({
     purpose: "drawing",
@@ -557,8 +555,7 @@ export const backingOf = async (
       model,
       system,
       dataOf(run),
-      backingSchema,
-      limits.answer
+      backingSchema
     );
     for (const item of run) {
       const own = new Set(item.lines);
@@ -623,8 +620,7 @@ export const verdictsOf = async <Entry extends { id: string }>(
       model,
       system,
       verdictsDataOf(run),
-      schema,
-      limits.answer
+      schema
     );
     for (const { label } of run) {
       const verdict = said.filter(({ id }) => id.trim() === label);
@@ -735,7 +731,6 @@ export const teamClaims = async (
     system: claimsSystem,
     input: promptOf(facts),
     schema: claimsSchema,
-    maxTokens: 8000,
   });
   count({
     purpose: "drawing",

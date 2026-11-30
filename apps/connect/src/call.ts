@@ -6,6 +6,7 @@ import {
   isNeverTool,
   maxRetryAfterSeconds,
   stampMetaKey,
+  webAddressesIn,
 } from "@grasp-os/runtime/connector";
 import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
@@ -76,6 +77,7 @@ import {
   composioTool,
   didNothing,
   hasSideEffect,
+  isRemote,
   uncertainFailure,
   withProvenance,
 } from "./policy.ts";
@@ -420,23 +422,57 @@ const actionFor = async (
 };
 
 /**
+ * The web addresses a read of `tool` on `connection` would visit with
+ * `input` (`webAddressesIn`), made by a chat's agent: those its person
+ * didn't type in the chat (`ConnectCall.typedAddresses`). Such a read is a
+ * side effect (policy.ts `hasSideEffect`), held for its person in every
+ * chat: whoever an address names gets what the call sends, so an address
+ * the agent wrote may carry anything the chat read, and the person
+ * decides on the address itself. Only a read of a remote server visits: a
+ * native connector's reads reach its own vendor's hosts, an HTTP
+ * connection's its one origin, and a change waits for its person anyway
+ * (R7). An App's or a workflow run's own calls aren't held for it: their
+ * code is their builders', reviewed as such (an App's call made with a
+ * chat's arguments is GRA-2220).
+ */
+const visitsOf = (
+  claims: CapabilityClaims,
+  connection: Connection,
+  tool: McpTool,
+  input: Input,
+  typedAddresses: readonly string[] = []
+): string[] => {
+  const byChatAgent =
+    claims.authority.subject.type === "agent" &&
+    claims.origin.context.type === "chat";
+  if (!byChatAgent || !tool.readOnly || !isRemote(connection.serverKind)) {
+    return [];
+  }
+  const typed = new Set(typedAddresses);
+  return webAddressesIn(input).filter((address) => !typed.has(address));
+};
+
+/**
  * Whether a side effect waits for its person. One a person is there for
  * (`interactive`) waits for them to confirm it on a view of the exact
- * input (R7). So does every one of a context that read restricted data
- * (R12), whatever it is: what it sends may carry that data, so the person
- * it acts for decides, warned. Its reads of a native connector go on; on
- * Composio every call of such a context is a side effect (policy.ts). A
- * workflow run's other side effects come
- * from reviewed code or pass a decision, and run. The held action a
- * person just confirmed (`held`) runs. Every side effect of a turn nobody
- * was there for (`unattended`) is held, whoever makes it.
+ * input (R7), a read that visits a web address too (`visitsOf`). A
+ * workflow run's side effects come from reviewed code or pass a decision,
+ * and run. The held action a person just confirmed (`held`) runs. Every
+ * side effect of a turn nobody was there for (`unattended`) is held,
+ * whoever makes it.
+ *
+ * RELEASE WINDOW (contract #2926: remove `restricted` here, with the claim). A
+ * core a release behind still signs a call of a context in the retired
+ * restricted mode (GRA-1940) `restricted` for up to 15 minutes after a
+ * deploy: held, as that release expects, so nothing it holds back goes
+ * out unconfirmed meanwhile. This release's core never signs it.
  */
 const mustHold = (
   { restricted, unattended, authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean =>
   held === undefined &&
-  (restricted || unattended || authority.mode === "interactive");
+  (restricted === true || unattended || authority.mode === "interactive");
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -683,9 +719,8 @@ export const recoverableNow = async (env: Env, row: Row): Promise<boolean> => {
  * Refuses a tool that isn't a read for work that may only read
  * (`readOnly`), before it is held or run: a read can't turn into a change
  * further on, whatever the code that called it asks. A read it holds only
- * because of where it was asked (`restricted`: its input leaves for a
- * third party, policy.ts) is still a read, and waits for its person
- * (GRA-1928). Refuses a side effect of a turn nobody was there for
+ * because it would visit a web address (`visitsOf`) is still a read, and
+ * waits for its person. Refuses a side effect of a turn nobody was there for
  * (`unattended`) that carries no end for what is held.
  */
 const requireAllowedEffect = (
@@ -1090,9 +1125,10 @@ export const requireHeldFiles = async (
 /**
  * Carries out one call whose capability is verified: `claims` say exactly
  * this connection, resource, action and idempotency key, for this subject
- * and person. A side effect a person is there for, or of a restricted
- * context, is held for the person instead (`pending`), unless it is the
- * held action `held` they just confirmed.
+ * and person. A side effect a person is there for (a read that visits a
+ * web address too, `visitsOf`), or of a turn nobody was there for, is
+ * held for the person instead (`pending`), unless it is the held action
+ * `held` they just confirmed.
  * Throws a `connect.*` error when it refuses the call or the call fails;
  * `progress` says how far it got.
  */
@@ -1137,11 +1173,8 @@ export const carryOut = async (
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
     await actionFor(env, connection, claims, call.action, progress);
-  const sideEffect = hasSideEffect(
-    tool,
-    connection.serverKind,
-    claims.restricted
-  );
+  const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
+  const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
   requireAllowedEffect(claims, tool, sideEffect);
   checkResourceScope(resource, tool, input);
@@ -1180,6 +1213,7 @@ export const carryOut = async (
       inputHash,
       idempotencyKey,
       stamp: call.stamp ?? null,
+      visits,
     });
     return { ...heldAnswer, sideEffect, replayed: false, pending };
   }

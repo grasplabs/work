@@ -1,13 +1,20 @@
-import { kitModuleName, pageRuntime } from "@grasp-os/compiler";
+import {
+  appModuleName,
+  compilerVersion,
+  kitModuleName,
+  pageIcons,
+  pageRuntime,
+} from "@grasp-os/compiler";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageKitPath } from "@grasp-os/shared/pages";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { appHost } from "../src/durable-objects.ts";
 import {
@@ -24,6 +31,7 @@ import {
   allowsScript,
   appModulesOf,
   frameDocument,
+  kitAddressesOf,
   kitModulesOf,
   loadFrame,
   modulePartsOf,
@@ -224,47 +232,32 @@ const sweptAt = async (ahead: number): Promise<void> => {
 };
 
 /**
- * The policy of the frame of a build of `kit` kit modules and `own` of its
- * own, staged as core stages one.
+ * The first `count` of lucide-react's icons the release's kit knows, by
+ * the name a page imports each by (`InboxIcon`).
  */
-const policyOfBuild = async (kit: number, own: number): Promise<string> => {
-  const names = Array.from({ length: own }, (_, index) => `app~m${index}`);
-  const addresses = await Promise.all(
-    names.map(async (name) => await sha256Hex(`${kit}:${own}:${name}`))
+const iconNames = async (count: number): Promise<string[]> => {
+  const response = await env.ASSETS.fetch(
+    `https://assets/_compiler/${compilerVersion}/kit.json`
   );
-  const artifact = await sha256Hex(`build:${kit}:${own}`);
-  await stageFrame(env, artifact, {
-    entry: "app~m0",
-    runtime: "kit~m0",
-    modules: Object.fromEntries(
-      names.map((name) => [name, `export default "${name}";\n`])
-    ),
-    addresses: Object.fromEntries(
-      names.map((name, index) => [name, addresses[index] ?? ""])
-    ),
-    kit: Object.fromEntries(
-      Array.from({ length: kit }, (_, index) => [
-        `kit~m${index}`,
-        `export const m${index} = ${index};\n`,
-      ])
-    ),
-    css: "",
-  });
-  const response = await frameDocument({
-    artifact,
-    frameToken: await frameAccess(env, artifact),
-  });
-  expect(response.status).toBe(200);
-  return response.headers.get("content-security-policy") ?? "";
+  const { icons } = z
+    .object({ icons: z.record(z.string(), z.string()) })
+    .parse(await response.json());
+  return Object.keys(icons)
+    .filter((name) => name.endsWith("Icon") && !name.startsWith("Lucide"))
+    .toSorted()
+    .slice(0, count);
 };
 
-/** How many sources a policy's `script-src` names, the directive's name included. */
-const sourcesOf = (header: string): number =>
-  header
-    .split(";")
-    .find((directive) => directive.trim().startsWith("script-src"))
-    ?.trim()
-    .split(" ").length ?? 0;
+/** A page that draws each of `icons`. */
+const iconsPage = (icons: readonly string[]): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+import { ${icons.join(", ")} } from "lucide-react";
+
+function Icons() {
+  return <main>${icons.map((icon) => `<${icon} />`).join("")}</main>;
+}
+export const Route = createFileRoute("/")({ component: Icons });
+`;
 
 /** The App's own modules' addresses of `frame`. */
 const appAddresses = (frame: LoadedFrame): string[] =>
@@ -335,12 +328,7 @@ describe("pages", { timeout: 60_000 }, () => {
     }
     const scripts = frame.policy.get("script-src") ?? [];
     const { origin } = new URL(frame.page.entry);
-    const kitDirectory = new URL(
-      "./",
-      Object.values(frame.addresses).find((address) =>
-        new URL(address).pathname.startsWith("/page-modules/kit-")
-      )
-    ).href;
+    const kitAddresses = [...new Set(Object.values(kitAddressesOf(frame)))];
     const unknown = { artifact: "0".repeat(64) };
     const missing = await frameDocument({
       ...unknown,
@@ -348,13 +336,14 @@ describe("pages", { timeout: 60_000 }, () => {
     });
 
     expect({
-      // The document's own inline scripts by hash, the build's modules
-      // by the two directories that hold them (its own, by its artifact,
-      // and its kit set's), and nothing else: no inline script or handler
-      // the page writes, no data: or blob: module, no eval.
+      // The document's own inline scripts by hash, the build's App
+      // modules by the directory that holds them (its own, by its
+      // artifact), the kit's files by theirs, and nothing else: no
+      // inline script or handler the page writes, no data: or blob:
+      // module, no eval.
       scripts: scripts.toSorted(),
-      kit: /^\/page-modules\/kit-[0-9a-f]{64}\/$/u.test(
-        new URL(kitDirectory).pathname
+      kit: kitAddresses.every((address) =>
+        /^\/_kit\/[0-9a-f]{64}\.js$/u.test(new URL(address).pathname)
       ),
       served: Object.values(frame.addresses).every((address) =>
         allowsScript(frame, address)
@@ -369,7 +358,7 @@ describe("pages", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       scripts: [
         ...frame.inline,
-        kitDirectory,
+        `${origin}${pageKitPath}/`,
         `${origin}/page-modules/${bundle.artifact}/`,
       ].toSorted(),
       kit: true,
@@ -382,20 +371,48 @@ describe("pages", { timeout: 60_000 }, () => {
     });
   });
 
-  it("names the same few script sources however many modules a build loads", async () => {
-    // A page with the data grid or a chart loads about 150 of the kit's.
-    const small = await policyOfBuild(1, 1);
-    const large = await policyOfBuild(150, 60);
+  it("names the kit by its directory, a policy of a few hundred bytes however many kit files a page loads", async () => {
+    const builder = await personApi("builder");
+    const small = await loadFrame(
+      await builder.api.pages.open(await sampleApp(builder))
+    );
+    const icons = await iconNames(400);
+    const { id: drawn } = await builder.api.apps.create({ name: "Icons" });
+    await release(builder, drawn, { "src/routes/index.tsx": iconsPage(icons) });
+    const bundle = await builder.api.pages.open(drawn);
+    const large = await loadFrame(bundle);
+    const document = await frameDocument(bundle);
+    const header = document.headers.get("content-security-policy");
+    if (small === null || large === null || header === null) {
+      throw new Error("Opened pages have frames");
+    }
+    const files = [...new Set(Object.values(kitAddressesOf(large)))];
+    const { origin } = new URL(large.page.entry);
     expect({
-      sameLength: large.length === small.length,
-      // Far under what proxies and Node take of a header (16 KB).
-      bounded: large.length < 1024,
-      // `script-src`, two inline scripts' hashes and two directories.
-      sources: [sourcesOf(small), sourcesOf(large)],
-    }).toStrictEqual({ sameLength: true, bounded: true, sources: [5, 5] });
+      // Every icon in one module of the build's own, none a file.
+      icons: [
+        ...(large.modules[appModuleName(pageIcons.path)] ?? "").matchAll(
+          /i\d+ as \w+/gu
+        ),
+      ].length,
+      served: files.every((address) => allowsScript(large, address)),
+      // The same sources as a page of one button, and far under what
+      // proxies (4 KB) and Node (16 KB) take of a header.
+      scripts: large.policy.get("script-src")?.length,
+      kit: large.policy
+        .get("script-src")
+        ?.filter((source) => source.startsWith(`${origin}${pageKitPath}`)),
+      bounded: header.length < 1024,
+    }).toStrictEqual({
+      icons: 400,
+      served: true,
+      scripts: small.policy.get("script-src")?.length,
+      kit: [`${origin}${pageKitPath}/`],
+      bounded: true,
+    });
   });
 
-  it("lets a frame run no other build's module: an older version's, another App's, another kit set's or a file's", async () => {
+  it("lets a frame run no other build's module and nothing on its origin outside the kit: an older version's, another App's, a file's", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const older = await loadFrame(await builder.api.pages.open(app));
@@ -425,23 +442,29 @@ export const Route = createFileRoute("/")({ component: Plain });
     expect({
       own: allowed(Object.values(current.addresses)).every(Boolean),
       older: allowed(appAddresses(older)).some(Boolean),
-      // Another App's, whose kit set is another (no button): its own kit
-      // directory, which this frame doesn't name.
-      another: allowed(Object.values(another.addresses)).some(Boolean),
-      // Up out of its directory, as the URL parser resolves it before a
-      // browser matches the policy.
+      another: allowed(appAddresses(another)).some(Boolean),
+      // Any file of the kit's: the platform's own public code
+      // (page-frame.ts), what core serves under it.
+      kit: allowed([
+        ...Object.values(kitAddressesOf(another)),
+        `${origin}${pageKitPath}/${"0".repeat(64)}.js`,
+      ]).every(Boolean),
+      // Up out of its directory, or the kit's, as the URL parser resolves
+      // it before a browser matches the policy.
       dotSegments: allowed(
-        ["%2e%2e", "%2E%2E", ".%2e", "%2e."].map(
-          (dots) => `${own}${dots}/${scope}/${hash}.js`
-        )
+        ["%2e%2e", "%2E%2E", ".%2e", "%2e."].flatMap((dots) => [
+          `${own}${dots}/${scope}/${hash}.js`,
+          `${origin}${pageKitPath}/${dots}/page-modules/${scope}/${hash}.js`,
+        ])
       ).some(Boolean),
-      // Where the kit was kept for every build, before each set had its own.
-      sharedKit: allowed(
-        Object.values(current.addresses).map(
-          (address) =>
-            `${origin}/page-modules/kit/${modulePartsOf(address).hash}.js`
-        )
-      ).some(Boolean),
+      // Beside the kit's directory: the kit's code where the release
+      // keeps it, a path that only starts as the kit's, the kit's path
+      // without its slash.
+      besideKit: allowed([
+        `${origin}/_compiler/${"0".repeat(16)}/kit/${"0".repeat(64)}.js`,
+        `${origin}${pageKitPath}x/${"0".repeat(64)}.js`,
+        `${origin}${pageKitPath}`,
+      ]).some(Boolean),
       file: allowed([
         `${origin}${appFilesPath}/${"e".repeat(32)}/content`,
       ]).some(Boolean),
@@ -449,8 +472,9 @@ export const Route = createFileRoute("/")({ component: Plain });
       own: true,
       older: false,
       another: false,
+      kit: true,
       dotSegments: false,
-      sharedKit: false,
+      besideKit: false,
       file: false,
     });
   });
@@ -540,12 +564,6 @@ export const Route = createFileRoute("/")({ component: Plain });
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
-    // A kit module, and the page's own, each under its scope's token.
-    const [first] = Object.values(frame.addresses);
-    const second = frame.addresses[frame.entry];
-    if (first === undefined || second === undefined) {
-      throw new Error("The page loads modules");
-    }
     const frameWith = async (frameToken: string): Promise<number> =>
       await frameStatus({ artifact: bundle.artifact, frameToken });
     const { id: otherApp } = await builder.api.apps.create({ name: "Other" });
@@ -555,6 +573,14 @@ export const Route = createFileRoute("/")({ component: Plain });
       "src/routes/index.tsx": `${pageCode}export const another = "build";\n`,
     });
     const other = await builder.api.pages.open(otherApp);
+    // The page's own module, and the other build's, each under its
+    // scope's token.
+    const first = frame.addresses[frame.entry];
+    const otherFrame = await loadFrame(other);
+    const second = otherFrame?.addresses[otherFrame.entry];
+    if (first === undefined || second === undefined) {
+      throw new Error("The pages load modules");
+    }
 
     const now = {
       frame: await frameWith(bundle.frameToken),
@@ -602,7 +628,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     const app = await sampleApp(builder);
     const bundle = await builder.api.pages.open(app);
     const frame = await loadFrame(bundle);
-    const [address] = Object.values(frame?.addresses ?? {});
+    const [address] = frame === null ? [] : appAddresses(frame);
     if (address === undefined) {
       throw new Error("The page loads modules");
     }
@@ -637,7 +663,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     const app = await sampleApp(builder);
     const bundle = await builder.api.pages.open(app);
     const frame = await loadFrame(bundle);
-    const [address] = Object.values(frame?.addresses ?? {});
+    const [address] = frame === null ? [] : appAddresses(frame);
     if (address === undefined) {
       throw new Error("The page loads modules");
     }
@@ -728,7 +754,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
-    const [module] = Object.values(frame.addresses);
+    const [module] = appAddresses(frame);
     if (module === undefined) {
       throw new Error("The page loads modules");
     }
@@ -771,14 +797,16 @@ export const Route = createFileRoute("/")({ component: Notes });
     const raced = await frameDocument(bundle);
     const afterRace = await builder.api.pages.open(app);
     const healed = await loadFrame(afterRace);
-    const healedModule = Object.values(healed?.addresses ?? {})[0] ?? "";
+    const healedModule =
+      (healed === null ? undefined : appAddresses(healed)[0]) ?? "";
 
-    // A module gone under a fresh manifest is put back at the next open,
-    // before any frame asks for it.
-    const hash = new URL(module).pathname.split("/").at(-1) ?? "";
-    await env.FILES.delete(`page-modules/${hash}`);
-    await builder.api.pages.open(app);
-    const putBack = await status(pathOf(module));
+    // A module gone under a fresh manifest: the open finds the build
+    // staged, by its manifest alone, but the frame's document finds the
+    // module missing and drops the manifest, so the next open stages it
+    // all again.
+    await env.FILES.delete(without(healedModule).slice(1));
+    const missing = await frameStatus(await builder.api.pages.open(app));
+    const putBack = await loadFrame(await builder.api.pages.open(app));
 
     expect({
       young,
@@ -790,7 +818,8 @@ export const Route = createFileRoute("/")({ component: Notes });
       },
       healed: healed !== null,
       healedModule: await status(pathOf(healedModule)),
-      putBack,
+      missing,
+      putBack: putBack !== null,
     }).toStrictEqual({
       young: { frame: 200, module: 200 },
       old: { frame: 404, module: 404 },
@@ -798,7 +827,8 @@ export const Route = createFileRoute("/")({ component: Notes });
       raced: { status: 404, cache: "no-store" },
       healed: true,
       healedModule: 200,
-      putBack: 200,
+      missing: 404,
+      putBack: true,
     });
   });
 

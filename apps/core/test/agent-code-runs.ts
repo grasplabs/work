@@ -3,11 +3,13 @@
  * the code steps they run, and what those runs leave behind.
  */
 import { applyOutput } from "@grasp-os/shared/chat";
-import type { ChatOutput, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatOutput } from "@grasp-os/shared/chat";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStatuses,
@@ -18,6 +20,7 @@ import {
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import type { Idp } from "./idp.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -44,7 +47,10 @@ export const refusalsIn = async (chatId: string, reason: string) => {
 };
 
 /** Points the object's database at `db` (objects may share their env). */
-export const setObjectDb = async (stub: WorkspaceStub, db: D1Database) => {
+export const setObjectDb = async <O extends Rpc.DurableObjectBranded>(
+  stub: DurableObjectStub<O>,
+  db: D1Database
+) => {
   await runInDurableObject(stub, (instance) => {
     const objectEnv: unknown = Reflect.get(instance, "env");
     if (typeof objectEnv === "object" && objectEnv !== null) {
@@ -57,10 +63,10 @@ export const setObjectDb = async (stub: WorkspaceStub, db: D1Database) => {
  * Runs `during` with every read of revocations the object makes (the
  * permissions query `revokedSince` sends) first going through `before`:
  * a wait, or a throw. The rest of its database is untouched. Set back
- * however it ends.
+ * however it ends. A chat's code runs read them in its own object.
  */
-export const withRevocationReads = async (
-  stub: WorkspaceStub,
+export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
+  stub: DurableObjectStub<O>,
   before: () => Promise<void>,
   during: () => Promise<void>
 ): Promise<void> => {
@@ -113,13 +119,13 @@ export const withRevocationReads = async (
  */
 export const revokedRow = async (
   agentId: string,
-  { granted, chatId }: { granted: boolean; chatId: string | null }
+  { granted, chat }: { granted: boolean; chat: ChatRef | null }
 ) => {
   await env.DB.prepare(
     `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id,
       actions, binding, status, requested_by, requested_at, granted_by, granted_at,
-      revoked_by, revoked_at, chat_id)
-     VALUES (?, 'agent', ?, 'collection', ?, '["read"]', ?, 'revoked', 'test', 0, ?, ?, 'test', ?, ?)`
+      revoked_by, revoked_at, workspace_id, chat_id)
+     VALUES (?, 'agent', ?, 'collection', ?, '["read"]', ?, 'revoked', 'test', 0, ?, ?, 'test', ?, ?, ?)`
   )
     .bind(
       crypto.randomUUID(),
@@ -129,20 +135,20 @@ export const revokedRow = async (
       granted ? "test" : null,
       granted ? 0 : null,
       Date.now(),
-      chatId
+      chat?.workspaceId ?? null,
+      chat?.chatId ?? null
     )
     .run();
 };
 
-/** The chat's code run records, oldest first, as the object keeps them. */
+/** The chat's code run records, oldest first, as its own object keeps them. */
 export const runRecords = async (stub: WorkspaceStub, chatId: string) =>
-  await runInDurableObject(stub, (_instance, state) =>
+  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) =>
     state.storage.sql
       .exec<Record<string, string | number | null>>(
         // Never the recall before a question, which every turn runs as a
         // run of its own (turn-recall.ts names its calls `recall_…`).
-        "SELECT id, tool_call_id, source_hash, source_chars, agent, compatibility_date, runtime, cpu_limit, status FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\' ORDER BY started_at",
-        chatId
+        "SELECT id, tool_call_id, source_hash, source_chars, agent, compatibility_date, runtime, cpu_limit, status FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\' ORDER BY started_at"
       )
       .toArray()
   );
@@ -162,8 +168,9 @@ export const toolCallIds = async (stub: WorkspaceStub, chatId: string) => {
 };
 
 /**
- * Follows a chat's running step output as the page does: every update's
- * output so far, whether it carried a step's result, and the latest.
+ * Follows a chat's running step output as the page does, on the chat's
+ * own object: every update's output so far, whether it carried a step's
+ * result, and the latest.
  */
 export const watchOutput = async (
   stub: WorkspaceStub,
@@ -172,14 +179,19 @@ export const watchOutput = async (
 ) => {
   let output: ChatOutput | null = null;
   const seen: { output: ChatOutput | null; result: boolean }[] = [];
-  await stub.watch(chatId, personId, null, async (update: ChatUpdate) => {
-    output = applyOutput(output, update.output);
-    seen.push({
-      output,
-      result: update.messages.some(({ role }) => role === "result"),
-    });
-    await Promise.resolve();
-  });
+  await followedChat(
+    chatObjectOf(stub, chatId),
+    personId,
+    null,
+    null,
+    (update) => {
+      output = applyOutput(output, update.output);
+      seen.push({
+        output,
+        result: update.messages.some(({ role }) => role === "result"),
+      });
+    }
+  );
   return { seen, latest: () => seen.at(-1)?.output ?? null };
 };
 

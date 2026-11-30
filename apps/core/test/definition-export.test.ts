@@ -9,15 +9,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { exportAppDefinition } from "../src/definition-export.ts";
-import { rollback } from "../src/publish.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { boundIn, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { published as publishedApp } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import { auditedDuring, outcome, refusal, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -125,7 +124,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     );
     const { app, store } = fixture;
     const release = await seal(fixture);
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
 
     let exported: Awaited<ReturnType<typeof exportAppDefinition>> | undefined;
     const audited = await auditedDuring(async () => {
@@ -287,7 +286,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     );
     const { app } = fixture;
     await seal(fixture);
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
 
     const exported = await exportAppDefinition(env, owner, app);
     expect({
@@ -311,7 +310,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
   it("refuses a package past its byte budget, or one whose files hold a known secret format, naming the file and never the match", async () => {
     const budgeted = await appWith(files(), "Requests");
     await seal(budgeted);
-    await rollback(env, appKind, budgeted.owner, budgeted.app, 1);
+    await makeLive(env, budgeted.owner, budgeted.app, 1);
     // Built here, so no file of the repository holds one.
     const token = ["ghp", "_", "Q".repeat(36)].join("");
     const leaky = await appWith(
@@ -321,7 +320,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
       "Requests"
     );
     await seal(leaky);
-    await rollback(env, appKind, leaky.owner, leaky.app, 1);
+    await makeLive(env, leaky.owner, leaky.app, 1);
 
     const refused = await refusal(
       exportAppDefinition(env, leaky.owner, leaky.app)
@@ -354,7 +353,7 @@ describe("exporting an App's definition", { timeout: 120_000 }, () => {
     const fixture = await appWith(files(), "Requests");
     const { owner, app } = fixture;
     await seal(fixture);
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     await publishedApp(app);
     const user = await person("user");
     await env.DB.prepare(

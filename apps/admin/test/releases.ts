@@ -26,7 +26,7 @@ const encoder = new TextEncoder();
 
 /**
  * A test release's packages with core on pi-durable `version`, whose minor
- * is how it stores chats (`readsChatsOf`).
+ * is how it stores chats (`canMove`, @grasp-os/shared/release-apply).
  */
 export const onPi = (version: string) => ({
   packages: { "@earendil-works/pi-durable": version },
@@ -35,6 +35,11 @@ export const onPi = (version: string) => ({
 /** What a test release holds; everything else is fixed. */
 export interface ReleaseSpec {
   notes: string;
+  /**
+   * The commits on main before its own it names, newest first: none by
+   * default. Its own comes first, with `notes` as its subject.
+   */
+  earlier?: { commit: string; subject: string }[];
   /** core's entry module. */
   core?: string;
   /** connect's entry module. */
@@ -186,6 +191,7 @@ export const buildRelease = async (
       firstBuild + (parsePublishedReleaseId(id)?.n ?? 0) * 60_000
     ).toISOString(),
     notes: spec.notes,
+    commits: [{ commit, subject: spec.notes }, ...(spec.earlier ?? [])],
     wranglerVersion: "4.0.0",
     compatibilityDate: "2026-09-15",
     packages: spec.packages ?? { zod: "4.0.0" },

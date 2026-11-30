@@ -99,9 +99,9 @@ export const reauthorizedCapability = async (
   };
   const scope = { action: call.action, idempotencyKey: call.idempotencyKey };
   // A call with no grant (ungranted-reads.ts): a write through a shared
-  // connection, or a read held in a chat that read something only its
-  // person may read (GRA-1928), decided only while the person still uses
-  // that connection so, by the same rule as the call itself.
+  // connection, or a read held because it would visit a web address,
+  // decided only while the person still uses that connection so, by the
+  // same rule as the call itself.
   const { capability } =
     call.permissionId === null
       ? await signedUngrantedCall(env, allowed, scope, decision)

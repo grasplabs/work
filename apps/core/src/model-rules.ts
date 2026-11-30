@@ -1,9 +1,9 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { Authority } from "@grasp-os/shared/permissions";
+import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 
-import { isRestricted } from "./restricted.ts";
-import type { RestrictedEnv, WorkContext } from "./restricted.ts";
+import { requireWorkContext } from "./work-contexts.ts";
+import type { WorkContextEnv } from "./work-contexts.ts";
 
 // What the gateway checks every model call against before anything is
 // sent (models.ts), beyond the allowlist, which always applies: that the
@@ -22,9 +22,8 @@ export interface RulesInput {
   /** IDs of the resources that fed the prompt. */
   provenance: readonly string[];
   /**
-   * Where the call works, whose restricted mode it has. The type lets it
-   * be missing only for a caller that isn't type-checked: the gateway
-   * refuses such a call.
+   * Where the call works. The type lets it be missing only for a caller
+   * that isn't type-checked: the gateway refuses such a call.
    */
   work?:
     | { authority: Authority; context: WorkContext }
@@ -60,7 +59,7 @@ export interface Refusal {
  * Core's own onboarding and platform features always have theirs.
  */
 export const judgeCall = async (
-  env: RestrictedEnv,
+  env: WorkContextEnv,
   { work }: RulesInput
 ): Promise<{ ok: true } | ({ ok: false } & Refusal)> => {
   if (work === undefined) {
@@ -70,9 +69,7 @@ export const judgeCall = async (
     return { ok: true };
   }
   try {
-    // Reading its restricted mode checks the context is one the authority
-    // can work in.
-    await isRestricted(env, work.authority, work.context);
+    await requireWorkContext(env, work.authority, work.context);
   } catch (error) {
     if (permissionErrors.codeOf(error) === "permission.context_invalid") {
       return { ok: false, code: "permission.context_invalid" };

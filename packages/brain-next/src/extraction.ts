@@ -1,4 +1,5 @@
 import { withinTime } from "@grasp-os/shared/deadline";
+import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -98,15 +99,15 @@ const nameSchema = newEntitySchema.shape.names.unwrap().element;
 const extractKind = "extract";
 
 /**
- * The part of a model's context window the piece may take: a call's
- * answer may take a quarter of the window (core's gateway), and the
+ * The part of a model's context window the piece may take: a call
+ * leaves a quarter of the window for its answer, and the
  * check's message holds the piece and the first call's answer and gets
  * an answer of its own, so the piece and the instructions take at most
  * half.
  */
 const windowShareOfPiece = 2;
 
-/** A call's answer takes at most this share of the window: core's gateway (`windowPerAnswer`). */
+/** The share of the window a call leaves for its answer. */
 const answerShareOfWindow = 4;
 
 /**
@@ -567,7 +568,7 @@ const drawnKeeping = (
 
 /**
  * The most tokens one checker message may hold: the window less the
- * answer's share (a quarter, core's gateway) and the checker's
+ * answer's share (a quarter) and the checker's
  * instructions; none when the window is unknown.
  */
 const checkTokensOf = (contextTokens: number | null): number | null =>
@@ -878,8 +879,14 @@ interface Piece {
   last: boolean;
 }
 
-/** Sentences, as Unicode's rules cut them (`Intl.Segmenter`), for cutting pieces. */
-const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+/**
+ * Sentences, as Unicode's rules cut them (`Intl.Segmenter`), for cutting
+ * pieces. On first use: making the first segmenter of a kind loads its
+ * break rules.
+ */
+const sentences = lazy(
+  () => new Intl.Segmenter("en", { granularity: "sentence" })
+);
 
 /** `text`'s length as a JSON string holds it, its escapes included, less the quotes. */
 const escapedLength = (text: string): number => JSON.stringify(text).length - 2;
@@ -934,7 +941,7 @@ export const pieceOf = (
   let end = 0;
   let usedTokens = 0;
   let usedChars = 0;
-  for (const { segment, index } of sentences.segment(rest)) {
+  for (const { segment, index } of sentences().segment(rest)) {
     const cost = tokensOf(segment);
     const length = escapedLength(segment);
     if (!fits(usedTokens + cost, usedChars + length)) {

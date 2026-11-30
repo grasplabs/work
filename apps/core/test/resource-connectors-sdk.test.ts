@@ -6,6 +6,7 @@ import { personOf } from "../src/connections.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdpWith } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   call,
   idp,
@@ -80,7 +81,7 @@ const boardsApp = async () => {
   const builder = await signedInApi(idp, "builder");
   const created = await builder.api.apps.create({ name: "Boards" });
   await commitApp(builder.api, created.id, boardsFiles());
-  await builder.api.versions.rollback({ kind: "app", id: created.id }, 1);
+  await makeLive(env, await builder.api.whoami(), created.id, 1);
   const key = `key-${crypto.randomUUID()}`;
   // Core has no route yet that connects an app signing in with an API
   // key: the admin's connection is made at connect, as core would ask it.

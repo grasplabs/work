@@ -4,11 +4,6 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
-import {
-  agentChangeDraftSchema,
-  agentDraftSchema,
-} from "@grasp-os/shared/agents";
-import type { AgentChangeDrafted, AgentDrafted } from "@grasp-os/shared/agents";
 import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
@@ -19,6 +14,8 @@ import {
 import type {
   ChatAsked,
   ChatCode,
+  ChatPlan,
+  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatPlanned,
@@ -166,6 +163,13 @@ const askedOf = (message: AssistantMessage): ChatAsked | undefined => {
 };
 
 /**
+ * What a plan names its chat after, as a first question names it after
+ * its words: the App it makes, else its first part; none for no parts.
+ */
+export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
+  (parts.find(({ kind }) => kind === "app") ?? parts[0])?.name;
+
+/**
  * The plan a response proposed (`proposePlan`), as the tool took it: its
  * first call the tool took; none when it proposed none.
  */
@@ -182,55 +186,17 @@ const plannedOf = (message: AssistantMessage): ChatPlanned | undefined => {
 };
 
 /**
- * The agent a response drafted (`draftAgent`), as the tool took it: its
- * first call the schema takes; none when it drafted none.
- */
-const draftedOf = (message: AssistantMessage): AgentDrafted | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "draftAgent") {
-      const draft = agentDraftSchema.safeParse(part.arguments);
-      if (draft.success) {
-        return { callId: part.id, ...draft.data };
-      }
-    }
-  }
-  return undefined;
-};
-
-/** The change to an agent a response drafted (`draftAgentChange`), as the tool took it. */
-const changeDraftedOf = (
-  message: AssistantMessage
-): AgentChangeDrafted | undefined => {
-  for (const part of message.content) {
-    if (part.type === "toolCall" && part.name === "draftAgentChange") {
-      const change = agentChangeDraftSchema.safeParse(part.arguments);
-      if (change.success) {
-        return { callId: part.id, ...change.data };
-      }
-    }
-  }
-  return undefined;
-};
-
-/**
- * What a response ended on for the person to answer: questions, a plan,
- * a drafted agent or a change to one; each only where it was offered.
+ * What a response ended on for the person to answer: questions or a
+ * plan; each only where it was offered.
  */
 const cardsOf = (
   message: AssistantMessage
-): Pick<
-  Extract<ChatMessage, { role: "assistant" }>,
-  "asked" | "planned" | "agentDraft" | "agentChange"
-> => {
+): Pick<Extract<ChatMessage, { role: "assistant" }>, "asked" | "planned"> => {
   const asked = askedOf(message);
   const planned = plannedOf(message);
-  const agentDraft = draftedOf(message);
-  const agentChange = changeDraftedOf(message);
   return {
     ...(asked === undefined ? {} : { asked }),
     ...(planned === undefined ? {} : { planned }),
-    ...(agentDraft === undefined ? {} : { agentDraft }),
-    ...(agentChange === undefined ? {} : { agentChange }),
   };
 };
 
@@ -319,8 +285,7 @@ export const partialOf = (message: AssistantMessage): ChatPartial => ({
  * plan (`proposePlan`) only there too: one a chat app's
  * model calls anyway was never offered, so it shows as the failed call it
  * is, never as questions. The person's Build it shows what it built
- * (`built`). An answer names the agent that gave it (`agentId`), a
- * question the key the page sent it with (`key`).
+ * (`built`). A question carries the key the page sent it with (`key`).
  */
 export const chatMessageOf = (
   id: number,
@@ -329,7 +294,6 @@ export const chatMessageOf = (
   thinkingMs: number | null = null,
   asking = false,
   built?: ShownBuilt,
-  agentId?: string,
   key?: string
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
@@ -350,7 +314,6 @@ export const chatMessageOf = (
     return {
       id,
       role: "assistant",
-      ...(agentId === undefined ? {} : { agentId }),
       text,
       code: codeOf(message),
       tools: toolsOf(message),
@@ -379,4 +342,19 @@ export const chatMessageOf = (
     };
   }
   return undefined;
+};
+
+/**
+ * `shown` with the files its question carried, by its ID in `carried`;
+ * as it is for any other message, or a question that carried none.
+ */
+export const withFiles = (
+  shown: ChatMessage | undefined,
+  carried: ReadonlyMap<number, ChatFile[]> | undefined
+): ChatMessage | undefined => {
+  if (shown?.role !== "user") {
+    return shown;
+  }
+  const files = carried?.get(shown.id);
+  return files === undefined ? shown : { ...shown, files };
 };

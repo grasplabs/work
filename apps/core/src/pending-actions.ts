@@ -23,15 +23,17 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import type { HeldOutcome } from "./chat-held-calls.ts";
 import { personOf } from "./connections.ts";
 import { workflowResourceRuns } from "./db/core/schema.ts";
 import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import { callObject, workspace } from "./durable-objects.ts";
+import { mustConfirmForOthers } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
-import { isRestricted } from "./restricted.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 import { loadWorkflowBuild } from "./workflow-builds.ts";
 import { runEngine } from "./workflows/engine.ts";
 import {
@@ -47,18 +49,17 @@ import {
 import { attachedAgain } from "./workflows/run-files.ts";
 import { sealedStepOf } from "./workflows/sealed-steps.ts";
 import { wakingHeld } from "./workflows/wakes.ts";
-import type { HeldOutcome } from "./workspace.ts";
 
-// Side effects that connect holds for their person (threat model R7, R12):
-// from chat, from a person using an App, and every one of a context that
-// read restricted data; as core shows them to that person and lets them
-// decide. Connect keeps the held actions; core names the person from their session, read
+// Side effects that connect holds for their person (threat model R7):
+// from chat, from a person using an App, and from a turn nobody was there
+// for; as core shows them to that person and lets them decide. Connect keeps
+// the held actions; core names the person from their session, read
 // fresh on every call, as it does for connecting accounts. Confirming is
 // the one way a held action runs: core checks the App's or agent's
-// permission and its context's restricted mode again, as for any call, and
-// signs a capability that confirms exactly that action for that person. A
-// held action of a context that read restricted data runs on confirmation
-// too; the list warns of it, and connect records it on every event.
+// permission and its context again, as for any call, and signs a
+// capability that confirms exactly that action for that person. A held
+// action of a chat that read what only its person may read runs on
+// confirmation too; the list warns of it.
 // Nothing an App or agent holds reaches this: it is only on `/rpc`, behind
 // the person's session (CN8).
 
@@ -174,6 +175,8 @@ const requireHeldFilesAllowed = async (
  * (`requireResourceRunEvidenceReadable`, `brain.revoked`): connect sends
  * the input it holds, which can carry what the run read (GRA-1999).
  */
+// RELEASE WINDOW (contract #2926: removes the run-held path, this check
+// with it). Nothing may change it until then.
 const requireHeldRunCallAllowed = async (
   env: Env,
   held: {
@@ -247,11 +250,13 @@ const heldWaitOf = (held: PendingAction) => ({
 });
 
 /**
- * Tells the chat a held action came from how it ended, for its agent's
- * next turn (`Workspace.heldDecided`): only the agent that asked for it, in
- * the chat it asked from, and only that chat's own person's decision. Right
- * after the decision, which connect keeps: the two can't be one write. A
- * failure is logged, and the decision stands.
+ * Tells the chat a held action came from that connect decided it
+ * (`Workspace.heldDecided`), so the step that waits on it reads how it
+ * ended and goes on (held-steps.ts): only that chat's own person's
+ * decision. Right after the decision, which connect keeps: the two can't
+ * be one write. A failure is logged, and the decision stands. Only for a
+ * decision made outside the chat: a Teams card, the Inbox, or a page of
+ * the release before, which confirms through `pendingActions.confirm`.
  */
 const tellChat = async (
   env: Env,
@@ -264,9 +269,11 @@ const tellChat = async (
   }
   const { workspaceId, chatId } = held.context;
   try {
-    // Again should the object reset under the call (`callObject`): a
-    // second notice of the same outcome tells the agent nothing new.
+    // Again should the object reset under the call (`callObject`): told
+    // twice, the step reads the same decision once (`Workspace.heldDecided`).
     await callObject(async () => {
+      // As the release before told it, whose Workspace may take it for 15
+      // minutes after a deploy: the outcome only it reads.
       await workspace(env, workspaceId).heldDecided(
         chatId,
         userId,
@@ -275,12 +282,23 @@ const tellChat = async (
       );
     });
   } catch (error) {
-    log.warn("chat.held_outcome_failed", { chatId, ...errorFields(error) });
+    log.warn("chat.held_outcome_failed", {
+      workspaceId,
+      chatId,
+      ...errorFields(error),
+    });
   }
 };
 
-/** `confirmPendingAction`, for the held action connect found (`held`). */
-const confirmHeld = async (
+/**
+ * Runs the held action connect found (`held`) for `identity`, its person,
+ * with the input they were shown (`request.inputHash`): refused like any
+ * call once the App's or agent's permission is gone, its context is
+ * gone, or the person has left, and the action keeps waiting
+ * (unless its binding is stale). What `confirmPendingAction` and a step
+ * whose held calls its person decided in the chat (held-steps.ts) run.
+ */
+export const confirmHeld = async (
   env: Env,
   identity: Identity,
   held: PendingAction,
@@ -349,13 +367,23 @@ const confirmHeld = async (
     }
     throw error;
   }
+  return await env.CONNECT.confirmAction({
+    ...request,
+    capability,
+    ...(attachments === undefined ? {} : { attachments }),
+  });
+};
+
+/** `confirmHeld`, its chat told how it ended (`tellChat`). */
+const confirmTelling = async (
+  env: Env,
+  identity: Identity,
+  held: PendingAction,
+  request: Parameters<typeof confirmHeld>[3]
+): Promise<ConnectResult> => {
   let result: ConnectResult;
   try {
-    result = await env.CONNECT.confirmAction({
-      ...request,
-      capability,
-      ...(attachments === undefined ? {} : { attachments }),
-    });
+    result = await confirmHeld(env, identity, held, request);
   } catch (error) {
     // Only when this confirmation took it (`markTaken`): a refused one
     // tells nothing, whatever another decision did meanwhile.
@@ -385,9 +413,9 @@ const confirmHeld = async (
  * Runs the held action `id` for the signed-in person it waits for, with
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
- * is gone, its context is restricted, or the person has left; and by
+ * is gone, its context is gone, or the person has left; and by
  * connect for anyone the action doesn't wait for, Grasp staff included,
- * which it records. A chat's agent is told how it ended (`tellChat`).
+ * which it records. The chat's step that waits on it is told (`tellChat`).
  */
 export const confirmPendingAction = async (
   env: Env,
@@ -427,7 +455,7 @@ export const confirmPendingAction = async (
   return await wakingHeld(
     env,
     heldWaitOf(held),
-    async () => await confirmHeld(env, identity, held, request),
+    async () => await confirmTelling(env, identity, held, request),
     async () => await stillHeld(env, person, held.id)
   );
 };
@@ -436,7 +464,7 @@ export const confirmPendingAction = async (
  * Drops the held action `id` for the signed-in person it waits for: it
  * never runs. Connect refuses anyone the action doesn't wait for, and
  * records it, on the chat platform the person declined on (`via`) if any.
- * A chat's agent is told (`tellChat`).
+ * The chat's step that waits on it is told (`tellChat`).
  */
 export const declinePendingAction = async (
   env: Env,
@@ -465,42 +493,51 @@ export const declinePendingAction = async (
   }
 };
 
-/** `isRestricted`, or `true` for a context that can no longer be read. */
-const restrictedOrUnknown = async (
+/**
+ * What to warn of a held action from `context` (`PendingAction.warning`):
+ * `privateRead` for a chat that read what only its person may read
+ * (private-reads.ts `mustConfirmForOthers`), `unknown` for a context that
+ * couldn't be checked (work-contexts.ts), nothing otherwise.
+ */
+const warningFor = async (
   env: Env,
   authority: Authority,
   context: WorkContext
-): Promise<boolean> => {
+): Promise<PendingAction["warning"]> => {
   try {
-    return await isRestricted(env, authority, context);
+    await requireWorkContext(env, authority, context);
+    return context.type === "chat" && (await mustConfirmForOthers(env, context))
+      ? "privateRead"
+      : undefined;
   } catch {
-    return true;
+    return "unknown";
   }
 };
 
 /**
- * `waiting`, each marked restricted also when its context has read
- * restricted data since it was held: the person is warned before
- * confirming what would now go out from there. A context that can no
- * longer be read is shown as restricted too. Each context (and the App or
- * agent in it) is looked up once, however many actions it holds.
+ * `waiting`, each with the warning its context calls for (`warningFor`),
+ * so the person is warned before confirming what would now go out from
+ * there. Each context (and the App or agent in it) is looked up once,
+ * however many actions it holds.
  */
-const withRestricted = async (
+const withWarnings = async (
   env: Env,
   userId: string,
   waiting: PendingAction[]
 ): Promise<PendingAction[]> => {
-  const lookups = new Map<string, Promise<boolean>>();
-  const restrictedNow = async (held: PendingAction): Promise<boolean> => {
+  const lookups = new Map<string, Promise<PendingAction["warning"]>>();
+  const warningNow = async (
+    held: PendingAction
+  ): Promise<PendingAction["warning"]> => {
     const key = JSON.stringify([held.subject, held.context, held.appVersion]);
     let lookup = lookups.get(key);
     if (lookup === undefined) {
       // An App's action names the version whose code asked for it; one
-      // that doesn't can't be confirmed, and counts as restricted.
+      // that doesn't can't be confirmed, nor checked.
       lookup =
         held.subject.type === "app" && held.appVersion === null
-          ? Promise.resolve(true)
-          : restrictedOrUnknown(
+          ? Promise.resolve("unknown" as const)
+          : warningFor(
               env,
               authoritySchema.parse({
                 subject: held.subject,
@@ -517,18 +554,18 @@ const withRestricted = async (
     return await lookup;
   };
   return await Promise.all(
-    waiting.map(async (held) =>
-      held.restricted
-        ? held
-        : { ...held, restricted: await restrictedNow(held) }
-    )
+    waiting.map(async (held) => {
+      const warning = await warningNow(held);
+      return warning === undefined ? held : { ...held, warning };
+    })
   );
 };
 
 /**
  * `waiting`, each a run made shown only while its run may still read what
  * it read (`callRunsEvidence`, checked together): otherwise `withheld`,
- * with nothing of its input (its description, input, hash or files), as
+ * with nothing of its input (its description, input, hash, files or the
+ * web addresses it would visit), as
  * a decision's ask is withheld (GRA-1999). Its confirmation is refused
  * then too (`requireHeldRunCallAllowed`); declining sends nothing.
  */
@@ -550,6 +587,7 @@ const withInputsChecked = async (
     const {
       description: _description,
       attachments: _attachments,
+      visits: _visits,
       ...shown
     } = held;
     return {
@@ -588,7 +626,7 @@ export class PendingActionsRpc
       );
       return await withInputsChecked(
         this.#env,
-        await withRestricted(this.#env, person.userId, waiting)
+        await withWarnings(this.#env, person.userId, waiting)
       );
     });
   }

@@ -5,10 +5,13 @@ import type { RpcStub } from "capnweb";
 
 import { forgetActiveChats } from "./chat/active-chat.ts";
 import { forgetDrafts } from "./chat/drafts.ts";
+import { CoreDroppedError } from "./core-dropped-error.ts";
 import {
   connectCore,
   CoreTimeoutError,
   deadline,
+  endedBySignOut,
+  isConnectionFailure,
   isTransient,
   reconnectDelay,
   retrying,
@@ -124,6 +127,39 @@ export interface Waiting {
   patient?: boolean;
 }
 
+/**
+ * Whether a call is safe to make twice (`CoreConnection.withSession`): a
+ * read, or a change core takes once by a key it carries.
+ */
+export interface Repeat {
+  repeatable?: boolean;
+}
+
+/**
+ * `attempt`, and, when it is `repeatable` and its connection dropped under
+ * it (`CoreDroppedError`), once more (`again`); dropped there too, it says
+ * Grasp can't be reached. Each attempt waits for a connection of its own.
+ */
+export const onceMoreIfDropped = async <T>(
+  attempt: (again: boolean) => Promise<T>,
+  { repeatable = false }: Repeat
+): Promise<T> => {
+  try {
+    return await attempt(false);
+  } catch (error) {
+    if (!repeatable || !(error instanceof CoreDroppedError)) {
+      throw error;
+    }
+  }
+  try {
+    return await attempt(true);
+  } catch (error) {
+    throw error instanceof CoreDroppedError
+      ? new CoreTimeoutError(timeoutMs)
+      : error;
+  }
+};
+
 /** What a tab's connection is made with. */
 export interface CoreConnectionOptions {
   /**
@@ -145,6 +181,11 @@ export interface CoreConnectionOptions {
   clock?: PageClock;
   /** Asks core over a fresh request whether it answers: a stand-in in tests. */
   checkHost?: () => Promise<HostCheck>;
+  /**
+   * Whether core closed a connection because its session ended
+   * (`endedBySignOut`): a stand-in in tests.
+   */
+  signedOut?: (api: RpcStub<CoreApi>) => boolean;
 }
 
 /** The page's time, and whether the tab is in front, for the heartbeat. */
@@ -191,19 +232,24 @@ const stallMs = 1000;
 /**
  * The tab's one connection to core (spec 11.2), which everything the page
  * asks of core goes over: loaders, actions, its status, followed chats,
- * notifications, and the App frames it runs (pages/tab-link.ts), each
- * of which reaches its App through a capability of its own on it (core's
- * `pages.frame`). (A draft's preview alone keeps a connection of its
- * own, pages/core-link.ts.) It opens when first used and connects again
- * whenever it drops, for as long as it takes, after a pause of up to 1
- * to 30 s (`reconnectDelay`), cut short when the page comes back to the
- * tab or online, or a person asks for it (trying again need not wait out
- * the pause; an App frame never cuts it, `Waiting`). Once per pause at
- * most: an attempt starts the next, longer one. Whoever asks for it
+ * notifications, and the App frames it runs, a draft's preview among
+ * them (pages/tab-link.ts), each of which reaches its App through a
+ * capability of its own on it (core's `pages.frame`). It opens when first
+ * used and connects again whenever it drops, for as long as it takes,
+ * after a pause of up to 1 to 30 s (`reconnectDelay`), cut short when the
+ * page comes back to the tab or online, or a person asks for it (trying
+ * again need not wait out the pause; an App frame never cuts it,
+ * `Waiting`). Once per pause at most: an attempt starts the next, longer
+ * one. Whoever asks for it
  * meanwhile waits for the next connection, in the order they asked: the
  * shell for a few seconds per call (`deadline()`), App frames for as long
- * as it takes. A call already on its way when the connection drops fails,
- * and is never made twice. Stubs passed over a connection that dropped
+ * as it takes. A call already on its way when the connection drops is
+ * made once more on the next connection when it is safe twice (a read, or
+ * a change core takes once by its key: `Repeat`); any other fails with
+ * `CoreDroppedError`, as it may have gone through, and is never made twice.
+ * Drops are expected, not rare: the platform may end the invocation that
+ * holds the socket at any moment (core's rpc.ts). Stubs passed over a
+ * connection that dropped
  * (a followed chat's updates, a frame's capability) break with it; their
  * owners subscribe again on the next.
  *
@@ -232,6 +278,7 @@ export class CoreConnection {
   readonly #watchPage: (back: () => void, offline: () => void) => void;
   readonly #clock: PageClock;
   readonly #checkHost: () => Promise<HostCheck>;
+  readonly #signedOut: (api: RpcStub<CoreApi>) => boolean;
   #closed = false;
   /** Refuses whoever waits for a connection once the connection closed. */
   readonly #closing = new AbortController();
@@ -239,6 +286,11 @@ export class CoreConnection {
   #person: Identity | undefined;
   /** The open connection; none while connecting. */
   #live: RpcStub<CoreApi> | undefined;
+  /**
+   * What each connection that broke failed with, as Cap'n Web told it: what
+   * every call on it is failed with (`#droppedUnder`).
+   */
+  readonly #brokenWith = new WeakMap<RpcStub<CoreApi>, { error: unknown }>();
   #connected: Promise<Connected> | undefined;
   /** Cuts the current reconnect wait short, while there is one. */
   #wake: (() => void) | undefined;
@@ -265,12 +317,14 @@ export class CoreConnection {
     watchPage = onPageBack,
     clock = pageClock,
     checkHost = fetchHost,
+    signedOut = endedBySignOut,
   }: CoreConnectionOptions) {
     this.#onSessionEnded = onSessionEnded;
     this.#connectCore = connect;
     this.#watchPage = watchPage;
     this.#clock = clock;
     this.#checkHost = checkHost;
+    this.#signedOut = signedOut;
   }
 
   /** Whether core answers, as the connection last found ({@link CoreReach}). */
@@ -330,13 +384,40 @@ export class CoreConnection {
   /**
    * Runs `run` with the signed-in person's API ({@link session}). Given up
    * on while it waits for the connection, `run` never runs, so nothing it
-   * would call is sent once core is back.
+   * would call is sent once core is back. Failed because its connection
+   * dropped under it (or was let go of as dead, `keepAlive`, which may
+   * have been wrong), it fails with `CoreDroppedError`, unless the caller
+   * says it is safe twice (`repeatable`: a read, or a change core takes
+   * once by a key it carries, such as a chat's question): then it runs
+   * once more on the next connection, so a drop costs the person nothing,
+   * and a drop there too says Grasp can't be reached. Each try waits for
+   * its connection as long as `signal` allows, or a few seconds of its
+   * own: a first try that took long (a question's files going up) leaves
+   * the next its own wait. The second waits out the reconnect's pause, as
+   * an App frame does (`Waiting`), never cutting it short: when core
+   * restarts, every tab with a read on its way would come back at once.
    */
   async withSession<T>(
     run: (session: Session) => Promise<T>,
-    signal = deadline()
+    signal?: AbortSignal,
+    repeat: Repeat = {}
   ): Promise<T> {
-    const session = await this.session(signal);
+    return await onceMoreIfDropped(
+      async (again) =>
+        await this.#withSessionOnce(run, signal ?? deadline(), {
+          patient: again,
+        }),
+      repeat
+    );
+  }
+
+  /** `withSession`, on one connection, waited for as `waiting` says. */
+  async #withSessionOnce<T>(
+    run: (session: Session) => Promise<T>,
+    signal: AbortSignal,
+    waiting: Waiting
+  ): Promise<T> {
+    const { api, session } = await this.#signedIn(signal, waiting);
     try {
       return await run(session);
     } catch (error) {
@@ -347,8 +428,34 @@ export class CoreConnection {
           refused();
         }
       }
-      throw error;
+      throw this.#droppedUnder(api, error);
     }
+  }
+
+  /**
+   * What a call on `api` that failed with `error` fails with: core's
+   * answer, or the page's own failure, as it is; the connection dropping
+   * under it as `CoreDroppedError`, never the socket's own words; and, the
+   * connection closed for good meanwhile, the ending's own error. A drop
+   * only when the failure is the connection's own: Cap'n Web fails every
+   * call on a session that broke (or was let go of as dead, `keepAlive`)
+   * with the very error it tells `onRpcBroken`, before it fails them
+   * (`#brokenWith`). Anything else `run` throws meanwhile, the page's own
+   * fault, stays as it is.
+   */
+  #droppedUnder(api: RpcStub<CoreApi>, error: unknown): unknown {
+    const broken = this.#brokenWith.get(api);
+    if (
+      broken === undefined ||
+      error !== broken.error ||
+      !isConnectionFailure(error)
+    ) {
+      return error;
+    }
+    if (this.#closed) {
+      return this.#closing.signal.reason;
+    }
+    return new CoreDroppedError(error);
   }
 
   /**
@@ -500,12 +607,12 @@ export class CoreConnection {
   async #signedIn(
     signal: AbortSignal,
     waiting: Waiting
-  ): Promise<{ session: Session; person: Identity }> {
-    const { session, person } = await this.#current(signal, waiting);
+  ): Promise<{ api: RpcStub<CoreApi>; session: Session; person: Identity }> {
+    const { api, session, person } = await this.#current(signal, waiting);
     if (session === undefined || person === undefined) {
       throw authErrors.create("auth.unauthenticated");
     }
-    return { session, person };
+    return { api, session, person };
   }
 
   /**
@@ -622,7 +729,10 @@ export class CoreConnection {
       this.#live = api;
       this.#setReach("reachable");
       // Registered after the answer, it still hears of a break before it.
-      api.onRpcBroken(() => {
+      api.onRpcBroken((reason) => {
+        if (!this.#brokenWith.has(api)) {
+          this.#brokenWith.set(api, { error: reason });
+        }
         this.#lost(api);
       });
       for (const onAnswered of this.#answered) {
@@ -640,6 +750,13 @@ export class CoreConnection {
     if (this.#closed || this.#live !== api) {
       return;
     }
+    // Core closed it as the session ended: the page ends now, every App
+    // frame stopped and what it showed gone, never after a reconnect's
+    // pause and a look.
+    if (this.#signedOut(api)) {
+      this.end("signed-out");
+      return;
+    }
     this.#live = undefined;
     this.#setReach("unreachable");
     this.#connected = this.#connect(0);
@@ -654,7 +771,24 @@ export class CoreConnection {
    */
   #back(): void {
     this.#wake?.();
-    void this.#probe();
+    void this.#probeOrDrop();
+  }
+
+  /**
+   * Looks whether the open connection still answers (`#probe`). A look
+   * that itself fails (the socket couldn't even be asked) finds no socket
+   * that answers: it is let go of as one that broke, and the page
+   * connects again.
+   */
+  async #probeOrDrop(): Promise<void> {
+    const api = this.#live;
+    try {
+      await this.#probe();
+    } catch {
+      if (api !== undefined) {
+        this.#drop(api);
+      }
+    }
   }
 
   /**
@@ -763,7 +897,8 @@ const signedInAs = async (
   try {
     return await core.withSession(
       async (session) => await session.whoami(),
-      signal
+      signal,
+      { repeatable: true }
     );
   } catch (error) {
     if (authErrors.codeOf(error) === "auth.unauthenticated") {
@@ -914,15 +1049,21 @@ export const shellStatus = async (
 /**
  * `read` on the signed-in person's API over `core`, within a few seconds
  * all told (or as long as `signal` allows): the wait for a connection and
- * for the answer. Given up on while it waits for the connection, `read`
- * never runs, so it is never sent once core is back; sent already, only
- * its answer is no longer waited for.
+ * for the answer, and, the connection dropping under it, the wait for the
+ * next and its answer there, as a read is safe twice (`repeatable`); a
+ * page's loader is made again on every reload anyway. Given up on while it
+ * waits for a connection, `read` isn't sent, once core is back; sent
+ * already, only its answer is no longer waited for.
  */
 export const readWithin = async <T>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session) => Promise<T>,
   signal = deadline()
-): Promise<T> => await unlessAborted(core.withSession(read, signal), signal);
+): Promise<T> =>
+  await unlessAborted(
+    core.withSession(read, signal, { repeatable: true }),
+    signal
+  );
 
 /**
  * Ends this browser's session and the tab's connection, which stops every

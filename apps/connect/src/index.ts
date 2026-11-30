@@ -289,12 +289,19 @@ const callOutcome = ({
   return failed ? "failed" : "ok";
 };
 
-type StatedCall = Omit<ConnectCall, "capability" | "input" | "attachments">;
+type StatedCall = Omit<
+  ConnectCall,
+  "capability" | "input" | "attachments" | "typedAddresses"
+>;
 
-/** The call as the audit log states it: never its input or its files. */
+/**
+ * The call as the audit log states it: never its input, its files or the
+ * addresses of it its person typed.
+ */
 const statedOf = ({
   input: _input,
   attachments: _attachments,
+  typedAddresses: _typedAddresses,
   ...stated
 }: Omit<ConnectCall, "capability">): StatedCall => stated;
 
@@ -966,7 +973,6 @@ export default class Connect
       person,
       await heldFor(this.env, person, id, "decline", via),
       "decline",
-      false,
       via
     );
   }
@@ -1024,12 +1030,11 @@ export default class Connect
         id,
         codeOf(error) ?? "internal",
         held,
-        claims?.restricted,
         via
       );
       throw error;
     }
-    await take(this.env, person, held, "confirm", claims.restricted, via);
+    await take(this.env, person, held, "confirm", via);
     try {
       return await this.#carryOutAudited(
         attachments === undefined ? call : { ...call, attachments },
@@ -1168,6 +1173,9 @@ export default class Connect
     // as held, and core waits for the person's decision before running it
     // again under the same key (workflows/host.ts), which then finds the
     // answer, or `connect.declined`.
+    // RELEASE WINDOW (contract #2926: what a run's held call feeds goes;
+    // this answer stays for a call signed as a run's). Nothing may change
+    // the run-held path until then.
     if (claims.authority.mode === "workflow") {
       throw connectErrors.create("connect.held", {
         pendingActionId: done.pending.id,

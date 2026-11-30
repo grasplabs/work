@@ -14,13 +14,19 @@
  *   cf's `domains`, any other route as a fetch trigger, so every deploy
  *   applies them (without them it is uploaded and served nowhere);
  * - fills in what a deploy passes (the account's Secrets Store, the
- *   stage's hostname map and the store's secrets, `DeployInputs`), leaving
- *   out bindings to optional secrets the store doesn't have yet, and
- *   stopping on a required one;
+ *   stage's hostname map, the store's secrets and the account's queues,
+ *   `DeployInputs`), leaving out bindings to optional secrets the store
+ *   doesn't have yet, and stopping on a required one, and leaving out the
+ *   consumer of a queue the account doesn't have yet;
+ * - passes the Durable Objects' `code_update_strategy` as upload metadata,
+ *   cf's `unsafe.metadata`, as cf's config has no field of its own for it
+ *   and its deploy takes the strategy from there;
  * - stops a deploy whose stage sets no Access application in its vars
  *   (`CF_ACCESS_AUD`, `CF_ACCESS_ISS`): every request would be refused.
  *
  * Pure: the deploy (deploy-platform) passes what it looked up in `inputs`.
+ * The alert mail (`ALERTS_MAIL`) is bound only once the deploy passes who
+ * it's from and the one staff mailbox it goes to, and to those alone.
  */
 import { bindings, exports, triggers } from "cf/config";
 import type { WorkerConfig } from "cf/config";
@@ -36,6 +42,15 @@ export interface DeployInputs {
   ROUTER_HOSTS_ID?: string;
   /** The names of the secrets the store has, comma-separated. */
   STORED_SECRETS?: string;
+  /** The names of the account's queues, comma-separated. */
+  QUEUES?: string;
+  /**
+   * Who the admin's alert mail is from (an address on a domain onboarded
+   * to Cloudflare's Email Sending) and the one staff mailbox it goes to,
+   * from the stage's 1Password Environment: kept out of this public repo.
+   */
+  ALERTS_MAIL_FROM?: string;
+  ALERTS_MAIL_TO?: string;
 }
 
 /** The vars without which the admin refuses every request (src/access.ts). */
@@ -83,6 +98,7 @@ const notInherited = new Set([
   "secrets_store_secrets",
   "ratelimits",
   "services",
+  "queues",
 ]);
 
 /** `config`'s view for `stage`: an environment over the top level, as Wrangler merges them. */
@@ -165,20 +181,52 @@ const storageBindings = (config: Json, inputs: DeployInputs): Env => {
   return env;
 };
 
+/** The names a deploy passed in `names`, comma-separated; undefined when it passed none (a build). */
+const namesIn = (names: string | undefined): Set<string> | undefined =>
+  names === undefined
+    ? undefined
+    : new Set(
+        names
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+      );
+
+/**
+ * Its queue consumers: one of a queue the account doesn't have is left
+ * out, as a deploy that names it stops. Without QUEUES (a build), each
+ * stays.
+ */
+const queueTriggers = (
+  config: Json,
+  inputs: DeployInputs
+): NonNullable<WorkerConfig["triggers"]> => {
+  const queues = namesIn(inputs.QUEUES);
+  return list(objectOf(config.queues).consumers)
+    .filter((consumer) => queues?.has(text(consumer.queue)) ?? true)
+    .map((consumer) =>
+      triggers.queue({
+        name: text(consumer.queue),
+        ...(consumer.max_batch_timeout === undefined
+          ? {}
+          : { maxBatchTimeout: Number(consumer.max_batch_timeout) }),
+        ...(consumer.max_concurrency === undefined
+          ? {}
+          : { maxConcurrency: Number(consumer.max_concurrency) }),
+        ...(consumer.max_retries === undefined
+          ? {}
+          : { maxRetries: Number(consumer.max_retries) }),
+      })
+    );
+};
+
 /**
  * Its Secrets Store bindings, in the deploy's store: one to an optional
  * secret the store lacks is left out; a required one it lacks stops it.
  * Without STORED_SECRETS (a build), every binding stays.
  */
 const secretBindings = (config: Json, inputs: DeployInputs): Env => {
-  const stored =
-    inputs.STORED_SECRETS === undefined
-      ? undefined
-      : new Set(
-          inputs.STORED_SECRETS.split(",")
-            .map((name) => name.trim())
-            .filter(Boolean)
-        );
+  const stored = namesIn(inputs.STORED_SECRETS);
   const env: Env = {};
   const missing: string[] = [];
   for (const secret of list(config.secrets_store_secrets)) {
@@ -205,6 +253,28 @@ const secretBindings = (config: Json, inputs: DeployInputs): Env => {
     );
   }
   return env;
+};
+
+/**
+ * The alert mail's binding (src/alerts/senders.ts), once the deploy passes
+ * who it's from and the one staff mailbox it goes to: it may send from
+ * that address and to that mailbox alone, which the Worker reads as
+ * `ALERTS_MAIL_FROM` and `ALERTS_MAIL_TO`. Without both, no binding: the
+ * mail channel says it isn't set up.
+ */
+const mailBindings = (inputs: DeployInputs): Env => {
+  const from = inputs.ALERTS_MAIL_FROM ?? "";
+  const to = inputs.ALERTS_MAIL_TO ?? "";
+  return from === "" || to === ""
+    ? {}
+    : {
+        ALERTS_MAIL: bindings.sendEmail({
+          destinationAddress: to,
+          allowedSenderAddresses: [from],
+        }),
+        ALERTS_MAIL_FROM: bindings.text(from),
+        ALERTS_MAIL_TO: bindings.text(to),
+      };
 };
 
 /** Where it answers: its Custom Domains, and its other routes. */
@@ -294,6 +364,7 @@ export const cfWorker = (
     );
   }
   const observability = objectOf(config.observability);
+  const codeUpdate = objectOf(config.durable_objects).code_update_strategy;
   const classes = classBindings(config, name);
   const { domains, routes } = addresses(config);
   return {
@@ -317,11 +388,19 @@ export const cfWorker = (
       ...strings(objectOf(config.triggers).crons).map((schedule) =>
         triggers.scheduled({ schedule })
       ),
+      ...queueTriggers(config, inputs),
     ],
+    ...(objectOf(config.limits).cpu_ms === undefined
+      ? {}
+      : { limits: { cpuMs: Number(objectOf(config.limits).cpu_ms) } }),
+    ...(codeUpdate === undefined
+      ? {}
+      : { unsafe: { metadata: { code_update_strategy: codeUpdate } } }),
     env: {
       ...textBindings(config),
       ...storageBindings(config, inputs),
       ...secretBindings(config, inputs),
+      ...mailBindings(inputs),
       ...classes.env,
     },
     exports: classes.exports,

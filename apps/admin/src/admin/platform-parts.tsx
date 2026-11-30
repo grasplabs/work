@@ -17,6 +17,8 @@ export const clientStateWords: Record<ClientProgress["state"], string> = {
   up_to_date: "Up to date",
   deploying: "Deploying",
   waiting: "Waiting",
+  window: "Waiting for its window",
+  set_aside: "Set aside",
   failed: "Failed",
   pinned: "Pinned",
   no_release: "No release yet",
@@ -104,12 +106,17 @@ export const eventWords = (
     "client.channel": `moved ${company} to another channel`,
     "client.pin": `pinned ${company} to ${target}`,
     "client.unpin": `unpinned ${company}`,
+    "client.maintenance_window": `changed ${company}'s maintenance window`,
+    "client.outside_window": `let ${company} take ${target} outside its maintenance window`,
     "client.rotate_secrets": `rotated ${company}'s secrets`,
     "client.apply_settings": `applied ${company}'s settings`,
     "client.sign_in": `changed how ${company}'s people sign in`,
     "client.sealed_secret": `set one of ${company}'s secrets`,
     "client.teams_bot": `changed ${company}'s Teams bot`,
     "client.staff_window": `opened or closed Grasp's staff window at ${company}`,
+    "alerts.on": `switched the alerts to ${target} on`,
+    "alerts.off": `switched the alerts to ${target} off`,
+    "alerts.test": `sent a test alert to ${target}`,
   };
   return `${event.actor} ${what[event.action]}`;
 };

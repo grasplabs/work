@@ -2,6 +2,7 @@ import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import { auditRejectReasons } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatFileType } from "@grasp-os/shared/chat";
 import type { DependencyFinding } from "@grasp-os/shared/dependencies";
 import { modelRoles } from "@grasp-os/shared/deployment-config";
@@ -15,6 +16,7 @@ import {
   directoryGroupKinds,
   directoryGroupMembersFrom,
 } from "@grasp-os/shared/directory";
+import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { knowledgeSignalKinds } from "@grasp-os/shared/knowledge-signals";
 import type {
@@ -46,6 +48,27 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+
+// A chat is unique only within its workspace (each person's own Workspace
+// object names its chats, and a page may name a new one), so every table
+// that names a chat names it by its `ChatRef`: both columns, in every key
+// and index that holds the chat, workspace first (chat-ref.test.ts).
+
+/** The chat a row is of: its workspace and its ID there. */
+const chatColumns = () => ({
+  workspaceId: text("workspace_id").$type<WorkspaceId>().notNull(),
+  chatId: text("chat_id").$type<ChatId>().notNull(),
+});
+
+/** As `chatColumns`, for a row that may be of no chat: both or neither. */
+const optionalChatColumns = () => ({
+  workspaceId: text("workspace_id").$type<WorkspaceId>(),
+  chatId: text("chat_id").$type<ChatId>(),
+});
+
+/** Holds `optionalChatColumns` to both or neither. */
+const wholeChat = (table: string) =>
+  check(`${table}_whole_chat`, sql`(workspace_id IS NULL) = (chat_id IS NULL)`);
 
 /** A person. Found by their IdP account, never by email alone. */
 export const users = sqliteTable("users", {
@@ -452,9 +475,8 @@ export const chatWorkflowOffers = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** The chat whose turn offered it, and its Workspace object. */
-    workspaceId: text("workspace_id").notNull(),
-    chatId: text("chat_id").notNull(),
+    /** The chat whose turn offered it. */
+    ...chatColumns(),
     workflowId: text("workflow_id").notNull(),
     /** Its name when offered, as the card shows it. */
     workflowName: text("workflow_name").notNull(),
@@ -485,7 +507,10 @@ export const chatWorkflowOffers = sqliteTable(
     toldAt: timestamp("told_at"),
   },
   (table) => [
-    index("chat_workflow_offers_chat_idx").on(table.chatId),
+    index("chat_workflow_offers_chat_ref_idx").on(
+      table.workspaceId,
+      table.chatId
+    ),
     index("chat_workflow_offers_run_idx").on(table.runId),
     index("chat_workflow_offers_user_idx").on(table.userId),
   ]
@@ -513,23 +538,6 @@ export const channelSignals = sqliteTable(
 );
 
 /**
- * Every chat's ID, and whose chat it is (workspace.ts, `createChat`): a
- * page names a new chat itself (`ChatStart`), and an ID is taken once in
- * the whole company, so a chat's ID stays unique across Workspace
- * objects, as what core keeps of a chat by its ID alone needs (a
- * permission held in one chat, a draft's checkpoint naming it). Kept once
- * the chat is deleted, so its ID is never taken again: `request_key`, the
- * key of the start that made it (`ChatStart.key`), is cleared then, and
- * is null for a chat core made itself (a chat app's, a wake-up's).
- */
-export const chatIds = sqliteTable("chat_ids", {
-  id: text().primaryKey(),
-  personId: text("person_id").notNull(),
-  requestKey: text("request_key"),
-  createdAt: timestamp("created_at").notNull(),
-});
-
-/**
  * Who is in a chat that others share, a group chat or channel on a chat
  * platform, as its agent reads for it (chat-audiences.ts): kept by the
  * Workspace object that holds the chat, before each turn, from the
@@ -538,15 +546,28 @@ export const chatIds = sqliteTable("chat_ids", {
  * as one of the organization's active members (a guest, another company,
  * someone the roster couldn't say).
  */
-export const chatAudiences = sqliteTable("chat_audiences", {
-  chatId: text("chat_id").primaryKey(),
-  /** The Workspace object that holds the chat. */
-  workspaceId: text("workspace_id").notNull(),
-  /** The members Grasp knows, by user id. */
-  members: text({ mode: "json" }).$type<string[]>().notNull(),
-  outsiders: integer({ mode: "boolean" }).notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+export const chatAudiences = sqliteTable(
+  "chat_audiences",
+  {
+    /**
+     * Its key alone until the next migration moves the key onto the ref:
+     * the release before upserts on it. Written and found by the ref.
+     */
+    chatId: text("chat_id").$type<ChatId>().primaryKey(),
+    /** The Workspace object that holds the chat. */
+    workspaceId: text("workspace_id").$type<WorkspaceId>().notNull(),
+    /** The members Grasp knows, by user id. */
+    members: text({ mode: "json" }).$type<string[]>().notNull(),
+    outsiders: integer({ mode: "boolean" }).notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_audiences_chat_ref_idx").on(
+      table.workspaceId,
+      table.chatId
+    ),
+  ]
+);
 
 /**
  * Part of the organization plugin's model. Invitations aren't offered: people
@@ -958,11 +979,10 @@ export const permissions = sqliteTable(
     }).$type<AgentProposer>(),
     /**
      * The one chat an agent's permission holds in (chat-connections.ts),
-     * by its ID (a random UUID, unique across Workspace objects), and only
-     * for its `requested_by`. Null for a permission that holds wherever
-     * its subject works.
+     * its `requested_by`'s. Null for a permission that holds wherever its
+     * subject works.
      */
-    chatId: text("chat_id"),
+    ...optionalChatColumns(),
     /** Why the chat's agent asked for it, in its words; null otherwise. */
     reason: text(),
     /**
@@ -1003,9 +1023,16 @@ export const permissions = sqliteTable(
     uniqueIndex("permissions_live_binding_idx")
       .on(table.subjectType, table.subjectId, table.binding)
       .where(sql`status <> 'revoked' AND chat_id IS NULL`),
-    uniqueIndex("permissions_live_chat_binding_idx")
-      .on(table.chatId, table.subjectType, table.subjectId, table.binding)
+    uniqueIndex("permissions_live_chat_ref_binding_idx")
+      .on(
+        table.workspaceId,
+        table.chatId,
+        table.subjectType,
+        table.subjectId,
+        table.binding
+      )
       .where(sql`status <> 'revoked' AND chat_id IS NOT NULL`),
+    wholeChat("permissions"),
   ]
 );
 
@@ -1091,6 +1118,25 @@ export const apps = sqliteTable(
      */
     removedAt: timestamp("removed_at"),
     removedBy: text("removed_by"),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, archiving, unarchiving and removal (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
+    /**
+     * Who made its live version live, and from which draft revision, as
+     * its draft's object follows it (draft-store.ts, the fence): set in
+     * the batch that makes a version live, after the trigger that clears
+     * both whenever `current_version` changes, so a release that sets
+     * neither leaves them null.
+     */
+    draftFromRevision: integer("draft_from_revision"),
+    draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
+      personId: string;
+      actor: AuditActor;
+    }>(),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -1456,8 +1502,8 @@ export const appVersions = sqliteTable(
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
      * makes it live (apps.ts, `activateVersion`), so only a version that went
-     * live has one and the count has no gaps; kept when a roll back makes
-     * it live again. Null for a version never live. The integer `version`
+     * live has one and the count has no gaps. Null for a version never
+     * live. The integer `version`
      * stays its ID.
      */
     label: text(),
@@ -1488,129 +1534,6 @@ export const appVersions = sqliteTable(
     primaryKey({ columns: [table.appId, table.version] }),
     uniqueIndex("app_versions_label").on(table.appId, table.label),
   ]
-);
-
-/**
- * Unused since every subject's draft is in `drafts` (src/drafts.ts),
- * which started empty (migration 0250): nothing reads or writes
- * it. Kept while a release that writes it may serve or be rolled back to
- * (expand, then contract); dropped in a later release, as are the four
- * tables after it.
- *
- * Each App's draft: the one every builder of the App
- * and their chats' agents write, over the version it began from (`base`,
- * null for an App with none). Each write is the next `revision`, and
- * lands only over the revision it read, so of two writes made from the
- * same read the second is refused. A draft whose changes are all gone
- * (published or discarded) keeps its row and its revision.
- */
-export const appDrafts = sqliteTable("app_drafts", {
-  appId: text("app_id")
-    .primaryKey()
-    .references(() => apps.id),
-  base: integer(),
-  revision: integer().notNull(),
-  /**
-   * The draft's own App definition, as its text (`definitionText`), next
-   * to its changed files: what the definition tools change. Null while it
-   * is its base's (none for an App without a version).
-   */
-  definition: text(),
-  updatedAt: timestamp("updated_at").notNull(),
-  /** Who wrote it last: the person, themselves or through their chat's agent. */
-  updatedBy: text("updated_by").notNull(),
-});
-
-/**
- * Unused (as `appDrafts`): a draft's changes, a file's new content by
- * path, or null to delete it, a row each. Dropped in a later release.
- */
-export const appDraftFiles = sqliteTable(
-  "app_draft_files",
-  {
-    appId: text("app_id")
-      .notNull()
-      .references(() => appDrafts.appId),
-    path: text().notNull(),
-    content: text(),
-  },
-  (table) => [primaryKey({ columns: [table.appId, table.path] })]
-);
-
-/**
- * Unused (as `appDrafts`), dropped in a later release: the undo points of
- * each App's draft, now `draft_checkpoints`. One per agent turn that wrote it,
- * kept as the turn left the draft, one per person's own edit, and one per
- * restore. `number` counts up from 1 per App in the order they landed;
- * `revision` is the draft's revision it made, `base` the version it is
- * over, `definition` its own definition (as `app_drafts.definition`), and
- * `contentHash` the SHA-256 of what it holds (the canonical JSON of
- * `base`, each path's content hash and its definition). Who wrote it:
- * `personId`, through the agent of chat `chatId` in turn `turnId` (its
- * last write in the code step `callId`), or themselves, restoring point
- * `restoredFrom`. The draft's own rows hold only the latest; these hold
- * every one, to list, preview and restore, and to say what a chat worked
- * on.
- */
-export const appDraftPoints = sqliteTable(
-  "app_draft_points",
-  {
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id),
-    number: integer().notNull(),
-    revision: integer().notNull(),
-    base: integer(),
-    definition: text(),
-    contentHash: text("content_hash").notNull(),
-    personId: text("person_id").notNull(),
-    chatId: text("chat_id"),
-    turnId: text("turn_id"),
-    callId: text("call_id"),
-    restoredFrom: integer("restored_from"),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.appId, table.number] }),
-    // What a chat worked on, and what its turn wrote, without a scan.
-    index("app_draft_points_chat").on(table.chatId, table.turnId),
-  ]
-);
-
-/**
- * Unused (as `appDrafts`), dropped in a later release, now
- * `draft_checkpoint_files`: what an undo point (`appDraftPoints`) changes over its base: each
- * path's content by its SHA-256 (`appDraftContents`), or null to delete
- * the file, a row each.
- */
-export const appDraftPointFiles = sqliteTable(
-  "app_draft_point_files",
-  {
-    appId: text("app_id").notNull(),
-    number: integer().notNull(),
-    path: text().notNull(),
-    sha256: text(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.appId, table.number, table.path] }),
-    index("app_draft_point_files_content").on(table.appId, table.sha256),
-  ]
-);
-
-/**
- * Unused (as `appDrafts`), dropped in a later release, now `draft_blobs`:
- * the contents an App's undo points name, each once, by its SHA-256.
- */
-export const appDraftContents = sqliteTable(
-  "app_draft_contents",
-  {
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id),
-    sha256: text().notNull(),
-    content: text().notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.appId, table.sha256] })]
 );
 
 /**
@@ -1665,14 +1588,14 @@ export const draftFiles = sqliteTable(
 /**
  * The checkpoints of each draft: one per agent turn that wrote it, kept
  * as the turn left the draft, one per person's own edit, and one per
- * restore, discard, publish and roll back. `number` counts up from 1 per
+ * restore, discard and publish. `number` counts up from 1 per
  * subject in the order they landed; `revision` is the draft's revision
  * it made, `base` the version it is over, `definition` its own definition
  * (as `drafts.definition`), and `content_hash` the SHA-256 of what it
  * holds (the canonical JSON of `base`, each path's content hash and its
- * definition). Who wrote it: `person_id`, through the agent of chat
- * `chat_id` in turn `turn_id` (its last write in the code step
- * `call_id`), or themselves, restoring checkpoint `restored_from`. The
+ * definition). Who wrote it: `person_id`, through the agent of their chat
+ * (`workspace_id`, `chat_id`) in turn `turn_id` (its last write in the
+ * code step `call_id`), or themselves, restoring checkpoint `restored_from`. The
  * draft's own rows hold only the latest; these hold every one, to list,
  * preview and restore, and to say what a chat worked on.
  */
@@ -1687,7 +1610,7 @@ export const draftCheckpoints = sqliteTable(
     definition: text(),
     contentHash: text("content_hash").notNull(),
     personId: text("person_id").notNull(),
-    chatId: text("chat_id"),
+    ...optionalChatColumns(),
     turnId: text("turn_id"),
     callId: text("call_id"),
     restoredFrom: integer("restored_from"),
@@ -1698,7 +1621,12 @@ export const draftCheckpoints = sqliteTable(
       columns: [table.subjectKind, table.subjectId, table.number],
     }),
     // What a chat worked on, and what its turn wrote, without a scan.
-    index("draft_checkpoints_chat").on(table.chatId, table.turnId),
+    index("draft_checkpoints_chat_ref").on(
+      table.workspaceId,
+      table.chatId,
+      table.turnId
+    ),
+    wholeChat("draft_checkpoints"),
   ]
 );
 
@@ -1746,61 +1674,6 @@ export const draftBlobs = sqliteTable(
     }),
   ]
 );
-
-/**
- * Unused: candidates were replaced by one publish (src/app-publish.ts) and
- * a version's `status`. Kept, unread and unwritten, while a release that
- * still writes it may serve or be rolled back to (expand, then contract);
- * dropped in a later release, with its reports and triggers.
- */
-export const appCandidates = sqliteTable(
-  "app_candidates",
-  {
-    id: text().primaryKey(),
-    appId: text("app_id")
-      .notNull()
-      .references(() => apps.id),
-    version: integer().notNull(),
-    sourceTree: text("source_tree").notNull(),
-    basedOn: integer("based_on").notNull(),
-    /** The candidate this one repairs, if it does. */
-    previousCandidate: text("previous_candidate"),
-    state: text().notNull(),
-    /** How many runs claimed it, the one running included. */
-    attempt: integer().notNull().default(0),
-    /** Whose run holds it, and until when; null while none does. */
-    lease: text(),
-    leaseUntil: timestamp("lease_until"),
-    /** The code of what ended it, for an outcome. */
-    outcome: text(),
-    /** Its report's SHA-256, once verified (`app_candidate_reports`). */
-    reportHash: text("report_hash"),
-    createdBy: text("created_by").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-    updatedAt: timestamp("updated_at").notNull(),
-  },
-  (table) => [
-    // One open candidate per version and the version it would replace:
-    // freezing it again finds this one.
-    uniqueIndex("app_candidates_open_idx")
-      .on(table.appId, table.version, table.basedOn)
-      .where(
-        sql`${table.state} IN ('frozen', 'checking', 'building', 'verifying', 'verified')`
-      ),
-    // An App's candidates, newest first, and those a commit supersedes.
-    index("app_candidates_app_idx").on(table.appId, table.createdAt),
-  ]
-);
-
-/** Unused, as `app_candidates` is: dropped with it in a later release. */
-export const appCandidateReports = sqliteTable("app_candidate_reports", {
-  candidateId: text("candidate_id")
-    .primaryKey()
-    .references(() => appCandidates.id),
-  report: text().notNull(),
-  hash: text().notNull(),
-  createdAt: timestamp("created_at").notNull(),
-});
 
 /**
  * The sealed release of an App version of spec 8's layout (spec 16;
@@ -3095,8 +2968,7 @@ export const runChatSources = sqliteTable(
   {
     runId: text("run_id").notNull(),
     sourceId: text("source_id").notNull(),
-    workspaceId: text("workspace_id").notNull(),
-    chatId: text("chat_id").notNull(),
+    ...chatColumns(),
     agentId: text("agent_id").notNull(),
     personId: text("person_id").notNull(),
   },
@@ -3437,6 +3309,12 @@ export const dependencyRequests = sqliteTable(
      * clock (src/packages/rescan.ts): null until it was.
      */
     malwareCheckedAt: timestamp("malware_checked_at"),
+    /**
+     * When the clock last tried to scan it, whatever came of it: one whose
+     * scan keeps failing goes behind the others (src/packages/rescan.ts).
+     * Null until it tried.
+     */
+    malwareAttemptedAt: timestamp("malware_attempted_at"),
     /**
      * The IDs of the advisories known of an approval's packages: those its
      * review showed as it was approved, and each a rescan told its
@@ -4141,9 +4019,9 @@ export const agentReach = sqliteTable("agent_reach", {
  * `person_id`, with the opening line an admin wrote as its question. Such
  * a turn only reads (`AgentScope.unattended`). `next_at` is the next time
  * it fires, moved on as it fires, so one time fires once; `retry_at` is
- * set once after a fire that couldn't start. `chat_id` is the chat its
- * turns are in, in the person's own Workspace object, made at its first
- * fire. `last_at` and `last_outcome` say how its last fire went: `started`,
+ * set once after a fire that couldn't start. `workspace_id` and `chat_id`
+ * are the chat its turns are in, in the person's own Workspace object,
+ * made at its first fire. `last_at` and `last_outcome` say how its last fire went: `started`,
  * or the code of why it didn't.
  */
 export const agentWakes = sqliteTable(
@@ -4158,7 +4036,7 @@ export const agentWakes = sqliteTable(
     state: text({ enum: ["on", "paused"] }).notNull(),
     nextAt: timestamp("next_at"),
     retryAt: timestamp("retry_at"),
-    chatId: text("chat_id"),
+    ...optionalChatColumns(),
     lastAt: timestamp("last_at"),
     lastOutcome: text("last_outcome"),
     madeBy: text("made_by").notNull(),
@@ -4174,6 +4052,7 @@ export const agentWakes = sqliteTable(
     index("agent_wakes_next_idx")
       .on(table.nextAt)
       .where(sql`${table.nextAt} IS NOT NULL`),
+    wholeChat("agent_wakes"),
   ]
 );
 
@@ -4978,6 +4857,33 @@ export const workflowResources = sqliteTable(
      * `name` stays the key everything references.
      */
     title: text(),
+    /**
+     * Moves on whenever what its draft is over may have changed: its live
+     * version, and its deletion (a trigger, migration
+     * 0304), so its draft's object follows at its next call
+     * (draft-store.ts, the fence), whichever release made the change.
+     */
+    draftGeneration: integer("draft_generation").notNull().default(0),
+    /**
+     * Who made its live version live, and from which draft revision, as
+     * its draft's object follows it (draft-store.ts, the fence): set in
+     * the batch that makes a version live, after the trigger that clears
+     * both whenever `current_version` changes, so a release that sets
+     * neither leaves them null.
+     */
+    draftFromRevision: integer("draft_from_revision"),
+    draftMadeLiveBy: text("draft_made_live_by", { mode: "json" }).$type<{
+      personId: string;
+      actor: AuditActor;
+    }>(),
+    /**
+     * When its draft's object was erased after its deletion
+     * (workflow-resources.ts, `eraseDeletedDrafts`); null while that is
+     * owed, or for a live workflow.
+     */
+    draftErasedAt: timestamp("draft_erased_at"),
+    /** When the clock last tried and failed to erase it: the others go first. */
+    draftEraseTriedAt: timestamp("draft_erase_tried_at"),
   },
   (table) => [
     // Listing reads a person's own workflows by owner (`listWorkflowResources`).
@@ -5048,8 +4954,7 @@ export const workflowResourceVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N`, as an App's version
      * (`app_versions.label`): given in the batch that first makes it live
-     * (src/workflow-publish.ts) and kept when a roll back makes it live
-     * again. Null for a version never live.
+     * (src/workflow-publish.ts). Null for a version never live.
      */
     label: text(),
   },
@@ -5500,8 +5405,7 @@ export const agentHeldStarts = sqliteTable(
   "agent_held_starts",
   {
     id: text().primaryKey(),
-    workspaceId: text("workspace_id").notNull(),
-    chatId: text("chat_id").notNull(),
+    ...chatColumns(),
     agentId: text("agent_id").notNull(),
     personId: text("person_id").notNull(),
     workflowResourceId: text("workflow_resource_id")
@@ -5531,7 +5435,11 @@ export const agentHeldStarts = sqliteTable(
     refusal: text(),
   },
   (table) => [
-    uniqueIndex("agent_held_starts_key").on(table.chatId, table.key),
+    uniqueIndex("agent_held_starts_ref_key").on(
+      table.workspaceId,
+      table.chatId,
+      table.key
+    ),
     // A person's starts that wait.
     index("agent_held_starts_person")
       .on(table.personId, table.createdAt)
@@ -5657,9 +5565,11 @@ export const workflowStartReceipts = sqliteTable(
     /** When retention removed its input and parameter values. */
     detailsRemovedAt: timestamp("details_removed_at"),
     /**
-     * Whether the start was decided in restricted mode (restricted.ts): an
-     * App's start while the App, or the chat of the agent whose call made
-     * it, had read restricted data. Its run is restricted for good.
+     * RELEASE WINDOW (contract after #2926: drop column
+     * workflow_start_receipts.restricted). Restricted mode is retired
+     * (GRA-1940): nothing reads it, and every receipt is written false. A
+     * core a release behind still writes and reads it while a deploy
+     * rolls out.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
@@ -5768,8 +5678,11 @@ export const workflowResourceRuns = sqliteTable(
      */
     sharesFencedThrough: integer("shares_fenced_through").notNull().default(0),
     /**
-     * Its start's `restricted`, pinned with it: every call of the run reads
-     * it here (restricted.ts), so no step, retry or replay runs without it.
+     * RELEASE WINDOW (contract after #2926: drop column
+     * workflow_resource_runs.restricted). Restricted mode is retired
+     * (GRA-1940): nothing reads it, and every run is written false. A core
+     * a release behind still writes and reads it while a deploy rolls
+     * out.
      */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     /**
@@ -6013,7 +5926,7 @@ export const workflowEmittedEvents = sqliteTable(
     dataschema: text(),
     /** The data, canonical JSON; null once retention removed it. */
     data: text(),
-    /** Whether its run was restricted (restricted.ts), pinned with it. */
+    /** Whether its run was in the retired restricted mode (GRA-1940). */
     restricted: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),
     deliveredAt: timestamp("delivered_at"),
@@ -6321,82 +6234,6 @@ export const workflowStateSnapshots = sqliteTable("workflow_state_snapshots", {
   body: text().notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
-
-/**
- * Unused since a workflow's draft is in `drafts` (src/drafts.ts): nothing
- * reads or writes it. Kept while a release that writes it may serve or be
- * rolled back to (expand, then contract); dropped in a later release.
- *
- * The draft of each independent workflow's next definition, as its
- * builders edited it: one row per accepted edit,
- * `revision` counting them from 1. An edit names the revision it read and
- * inserts the next one, so of two concurrent edits the second is refused
- * and the first stays. `source` is the text as edited, JSON or not;
- * `problems` the profile's diagnostics of it (empty for one that passes),
- * so a row with `checked` set is a checkpoint: a definition that passed,
- * which the editor's diagram shows and which may be published. Only the
- * latest row and the latest checkpoint are kept.
- */
-export const workflowResourceDrafts = sqliteTable(
-  "workflow_resource_drafts",
-  {
-    workflowResourceId: text("workflow_resource_id")
-      .notNull()
-      .references(() => workflowResources.id),
-    revision: integer().notNull(),
-    source: text().notNull(),
-    checked: integer({ mode: "boolean" }).notNull(),
-    problems: text().notNull(),
-    editedBy: text("edited_by").notNull(),
-    editedAt: timestamp("edited_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workflowResourceId, table.revision] }),
-  ]
-);
-
-/**
- * Unused: the modules a draft revision carried, before workflows lost
- * their own modules (GRA-1662). Nothing reads or writes it; kept, as
- * schemas only expand, for a later release to drop.
- */
-export const workflowResourceDraftModules = sqliteTable(
-  "workflow_resource_draft_modules",
-  {
-    workflowResourceId: text("workflow_resource_id")
-      .notNull()
-      .references(() => workflowResources.id),
-    revision: integer().notNull(),
-    path: text().notNull(),
-    source: text().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.workflowResourceId, table.revision, table.path],
-    }),
-  ]
-);
-
-/**
- * Unused: what the sandbox's inspection of a draft revision's modules
- * answered, before workflows lost their own modules (GRA-1662). Nothing
- * reads or writes it; kept, as schemas only expand, for a later release
- * to drop.
- */
-export const workflowResourceDraftInspections = sqliteTable(
-  "workflow_resource_draft_inspections",
-  {
-    workflowResourceId: text("workflow_resource_id")
-      .notNull()
-      .references(() => workflowResources.id),
-    revision: integer().notNull(),
-    modulesHash: text("modules_hash").notNull(),
-    manifest: text().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workflowResourceId, table.revision] }),
-  ]
-);
 
 /**
  * Whether each independent workflow is paused (src/workflow-pause.ts):
@@ -6871,11 +6708,6 @@ export const stephenRequests = sqliteTable(
     place: text().notNull(),
     personId: text("person_id").notNull(),
     teamId: text("team_id"),
-    /**
-     * The person's chat it was answered in, only to find the request a
-     * later press on one of its cards belongs to; never shown.
-     */
-    chatId: text("chat_id"),
     kind: text({
       enum: ["answered", "lookedUp", "changed", "workflow"],
     }).notNull(),
@@ -6892,7 +6724,7 @@ export const stephenRequests = sqliteTable(
   },
   (table) => [
     index("stephen_requests_day_idx").on(table.day),
-    index("stephen_requests_person_idx").on(table.personId, table.chatId),
+    index("stephen_requests_person_idx").on(table.personId),
     index("stephen_requests_question_idx").on(table.questionId),
     index("stephen_requests_topic_idx").on(table.topicId),
   ]
@@ -7154,7 +6986,7 @@ export const chatTurns = sqliteTable(
   {
     /** The turn's ID: its question's request ID, so a record written again is kept once. */
     id: text().primaryKey(),
-    chatId: text("chat_id").notNull(),
+    ...chatColumns(),
     /** Where it was asked: `web`, a chat platform (`slack`, `teams`), or `wake` for a turn nobody asked for there and then. */
     surface: text().notNull(),
     /** `<provider>/<model>`, as the turn asked for it. */

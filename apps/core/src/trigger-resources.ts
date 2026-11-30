@@ -81,8 +81,8 @@ import { quotaLimits } from "./workflows/quotas.ts";
 // - A trigger starting a version nobody made live. A trigger names its
 //   workflow, never a version: each start is of the version live as it
 //   is admitted (workflow-starts.ts), so what is published is what every
-//   trigger runs, and a run keeps the version it started on. A publish or
-//   roll back by someone else changes what runs as the trigger's person:
+//   trigger runs, and a run keeps the version it started on. A publish
+//   by someone else changes what runs as the trigger's person:
 //   allowed, audited for each trigger it affects (`trigger.updated`, by
 //   whoever made it live), and its owner told (`triggersFollowing`).
 // - Creating a trigger grants it something. Nothing: its creator must

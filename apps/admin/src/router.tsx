@@ -85,7 +85,11 @@ export const getRouter = () => {
     await invalidate(options);
   };
   // What the page throws and never catches, reported with the route's
-  // pattern (such as `/organizations/$clientId`), never its URL.
-  reportUncaughtErrors(() => router.state.matches.at(-1)?.fullPath);
+  // pattern (such as `/organizations/$clientId`), never its URL, and the
+  // build: this module's file, the client's entry, which bundles it.
+  reportUncaughtErrors(
+    () => router.state.matches.at(-1)?.fullPath,
+    import.meta.url
+  );
   return router;
 };

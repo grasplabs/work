@@ -31,6 +31,16 @@
  * client's models bucket, at `deployedModelKey`, where core's embedder
  * reads and checks it again.
  *
+ * A release names the commits on main it holds (`commits`): its own and
+ * the ones before it, newest first, as many as `MAX_RELEASE_COMMITS`. A
+ * release can hold several merges, as a merge whose publish found main
+ * moved on gets no release of its own (scripts/release/upload-release.ts):
+ * the admin names those since any earlier release by where that one's
+ * commit is in the list (`commitsSince`), and shows them before a change
+ * to Stable and on a release's page. A description only: the release's
+ * digest leaves it out (scripts/release/release-digest.ts), and nothing is
+ * decided from it.
+ *
  * Nothing but Web APIs, so CI (Node) and the admin (workerd) verify a
  * release with the same code.
  */
@@ -39,8 +49,59 @@ import { z } from "zod";
 import { toHex } from "./encoding.ts";
 import { releaseIdSchema } from "./release-id.ts";
 
+/**
+ * Most commits a release names, its own first: far more than ever land
+ * between two releases (one merge in ten gets none of its own), and a few
+ * kilobytes of its manifest.
+ */
+export const MAX_RELEASE_COMMITS = 50;
+
+/**
+ * Most UTF-16 code units a named commit's subject has: a build cuts a
+ * longer one (`shortSubject`).
+ */
+export const MAX_COMMIT_SUBJECT_LENGTH = 200;
+
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/**
+ * `subject` as a release names it: whole when it fits
+ * `MAX_COMMIT_SUBJECT_LENGTH`, else cut between characters as people see
+ * them, never inside one, an ellipsis where it was cut, the whole within
+ * the limit.
+ */
+export const shortSubject = (subject: string): string => {
+  if (subject.length <= MAX_COMMIT_SUBJECT_LENGTH) {
+    return subject;
+  }
+  let kept = "";
+  for (const { segment } of graphemes.segment(subject)) {
+    if (kept.length + segment.length > MAX_COMMIT_SUBJECT_LENGTH - 1) {
+      break;
+    }
+    kept += segment;
+  }
+  return `${kept}…`;
+};
+
 /** The manifest shape the admin must understand (see the header comment). */
 export const MANIFEST_VERSION = 1;
+
+/**
+ * Largest manifest a release may have, in bytes: the build refuses a
+ * larger one and the admin's import reads none. The admin keeps the
+ * manifest's text in one D1 value, which holds at most 2,000,000 bytes.
+ */
+export const MAX_MANIFEST_BYTES = 1_900_000;
+
+/**
+ * Most blobs a release may name: a bound on a broken manifest, a little
+ * over what a manifest of {@link MAX_MANIFEST_BYTES} can name. The build
+ * refuses more and the admin's import reads no release with more. Today's
+ * release names about 1,260: 168 modules, 349 migrations and 745 static
+ * assets, the App kit's some 60 files among them.
+ */
+export const MAX_BLOBS_PER_RELEASE = 6000;
 
 /** A binding's name, as wrangler.jsonc and the Workers API take it. */
 export const bindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
@@ -205,6 +266,20 @@ export const releaseManifestSchema = z.object({
    * request's Conventional Commit title.
    */
   notes: z.string(),
+  /**
+   * The commits on main up to its own, newest first, at most
+   * `MAX_RELEASE_COMMITS`, each with its subject (see the header comment).
+   * A release built before they were named names none.
+   */
+  commits: z
+    .array(
+      z.object({
+        commit: commitSchema,
+        subject: z.string().max(MAX_COMMIT_SUBJECT_LENGTH),
+      })
+    )
+    .max(MAX_RELEASE_COMMITS)
+    .default([]),
   wranglerVersion: z.string(),
   /** One compatibility date for the whole platform. */
   compatibilityDate: z.iso.date(),
@@ -224,53 +299,24 @@ export const releaseManifestSchema = z.object({
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
 
-/**
- * The package that stores core's chats: pi-durable keeps a chat's records
- * in its Durable Object, each record at a version of its own, and a later
- * minor may write versions an earlier one refuses to read (Pi 1.6 did:
- * `pi.live` 3, `pi.tool` 4 and `pi.generation` 3, none of which Pi 1.4
- * opens). Chord and pi-schema are pinned with it, and move with it.
- */
-const chatStorePackage = "@earendil-works/pi-durable";
-
-/** A release's major and minor of pi-durable, as `packages` records it; null when it names none. */
-const chatStorageOf = (
-  manifest: ReleaseManifest
-): readonly [number, number] | null => {
-  const [major, minor] = (manifest.packages[chatStorePackage] ?? "")
-    .split(".")
-    .map(Number);
-  return major === undefined ||
-    minor === undefined ||
-    !Number.isInteger(major) ||
-    !Number.isInteger(minor)
-    ? null
-    : [major, minor];
-};
+/** One commit a release holds, as its manifest names it. */
+export type ReleaseCommit = ReleaseManifest["commits"][number];
 
 /**
- * Whether a client on release `to` still opens every chat its core stored
- * on release `from`: `to` runs at least `from`'s major and minor of
- * pi-durable. A patch never changes how chats are stored, and every minor
- * may, so each new minor is a boundary a client never goes back across.
- * Read from what every manifest has recorded since the first, the
- * installed versions of its packages, so it holds for releases imported
- * before this rule too. A release that names no pi-durable counts as
- * storing no chats, and one that names it never goes to one without it.
+ * The commits `manifest` holds that came after `since`, newest first: all
+ * it names up to that commit, which isn't among them. `complete` once
+ * `since` was found among them; when it isn't (a release from further
+ * back than they reach, or one built before releases named their
+ * commits), all it names, and older ones may be missing.
  */
-export const readsChatsOf = (
-  to: ReleaseManifest,
-  from: ReleaseManifest
-): boolean => {
-  const stored = chatStorageOf(from);
-  if (stored === null) {
-    return true;
-  }
-  const reads = chatStorageOf(to);
-  if (reads === null) {
-    return false;
-  }
-  return reads[0] === stored[0] ? reads[1] >= stored[1] : reads[0] > stored[0];
+export const commitsSince = (
+  manifest: Pick<ReleaseManifest, "commits">,
+  since: string
+): { commits: ReleaseCommit[]; complete: boolean } => {
+  const at = manifest.commits.findIndex(({ commit }) => commit === since);
+  return at === -1
+    ? { commits: manifest.commits, complete: false }
+    : { commits: manifest.commits.slice(0, at), complete: true };
 };
 
 /** Where a Worker module is stored, in the release directory and in R2. */
@@ -416,6 +462,13 @@ export const mapConcurrently = async <T, R>(
   return results;
 };
 
+/** A blob a release names, and what its bytes must be at each place it's named. */
+export interface ReleaseBlob {
+  /** Its R2 key: its content address. */
+  key: string;
+  expectations: Expectation[];
+}
+
 /** Every blob the manifest names, with what its bytes must be. */
 const expectationsOf = (
   manifest: ReleaseManifest
@@ -518,53 +571,108 @@ const check = async (
 };
 
 /**
- * Checks a release's blobs against its manifest: every module, migration
- * and asset is stored at its content address, is present, and its bytes
- * hash to it (not its model files, which aren't in a build and are each
- * checked where they're stored, without reading 100 MB whole); every entry in the asset index is one a Worker serves. Each
- * blob is read once, through `read`, at most `concurrency` at a time, and
- * checked for every place the manifest names it; a reader that keeps what
- * it returns holds exactly the bytes that were checked. Throws on the
+ * Every blob a release names but its model files (which aren't in a build
+ * and are each checked where they're stored, without reading 100 MB
+ * whole), in the order its manifest names them, the same for the same
+ * manifest, each with what its bytes must be wherever it's named. Throws
+ * unless every module, migration and asset is named by its content
+ * address and every entry in the asset index is one a Worker serves.
+ */
+export const blobsOf = (manifest: ReleaseManifest): ReleaseBlob[] =>
+  [...expectationsOf(manifest)].map(([key, expectations]) => ({
+    key,
+    expectations,
+  }));
+
+/**
+ * The size the manifest gives `blob`. Every place it's named gives one;
+ * they differ only in a broken manifest, which `checkBlob` and
+ * `storedBlobProblem` refuse.
+ */
+export const blobSize = (blob: ReleaseBlob): number =>
+  blob.expectations[0]?.size ?? 0;
+
+/**
+ * Throws unless `bytes`, read from `blob`'s key (undefined: nothing is
+ * stored there), hash to what every place the manifest names it says.
+ */
+export const checkBlob = async (
+  blob: ReleaseBlob,
+  bytes: Bytes | undefined
+): Promise<void> => {
+  if (bytes === undefined) {
+    throw new Error(`${blob.key} is missing from the release`);
+  }
+  for (const expectation of blob.expectations) {
+    // oxlint-disable-next-line no-await-in-loop -- a blob's checks run in turn
+    await check(blob.key, bytes, expectation);
+  }
+};
+
+/**
+ * What checking `blob`'s bytes proves, at each place the manifest names
+ * it, as text: for a module or migration, its SHA-256 and size; for an
+ * entry of the asset index, its size; for a static file a Worker serves,
+ * its content key, the extension that key takes, and its size. A blob is
+ * checked for another manifest by an earlier check of the same key only
+ * where each of its checks is among that one's.
+ */
+export const checksOf = (blob: ReleaseBlob): string[] =>
+  blob.expectations.map((expectation) => {
+    if (expectation.kind === "file") {
+      return `file ${expectation.sha256} ${expectation.size}`;
+    }
+    if (expectation.kind === "asset") {
+      return `asset ${expectation.size}`;
+    }
+    return `served ${expectation.hash} .${extensionOf(expectation.path)} ${expectation.size}`;
+  });
+
+/**
+ * Why what a bucket reports of the object at `blob`'s key (null: there's
+ * none) isn't `blob`, or undefined when nothing it reports says so: it's
+ * there, at the size every place names, and a blob named by its SHA-256
+ * (a module or migration) has that SHA-256 if R2 kept one. CI stores
+ * every blob with its SHA-256, which R2 checks as it takes the bytes
+ * (scripts/release/upload-release.ts). What this can't see, only reading
+ * the bytes does: an asset's (named by Cloudflare's content key, which R2
+ * doesn't compute), or a file's R2 kept no SHA-256 for, of the same size.
+ */
+export const storedBlobProblem = (
+  blob: ReleaseBlob,
+  stored: { size: number; sha256?: string } | null
+): string | undefined => {
+  if (stored === null) {
+    return "is missing from the release";
+  }
+  if (blob.expectations.some(({ size: named }) => named !== stored.size)) {
+    return `is ${stored.size} bytes, not ${blobSize(blob)}`;
+  }
+  const named = blob.expectations.flatMap((expectation) =>
+    expectation.kind === "file" ? [expectation.sha256] : []
+  );
+  return stored.sha256 !== undefined &&
+    named.some((hash) => hash !== stored.sha256)
+    ? "doesn't match its hash"
+    : undefined;
+};
+
+/**
+ * Checks a release's blobs against its manifest (`blobsOf`): each one is
+ * read once, through `read`, at most `concurrency` at a time, and checked
+ * for every place the manifest names it (`checkBlob`); a reader that keeps
+ * what it returns holds exactly the bytes that were checked. Throws on the
  * first mismatch.
- *
- * `from` and `to` check only the blobs at those places, in the order the
- * manifest names them (the same for the same manifest), so a reader with a
- * bound on its reads can check a release a batch at a time.
  */
 export const verifyReleaseBlobs = async (
   manifest: ReleaseManifest,
   read: ReadBlob,
-  {
-    concurrency = VERIFY_CONCURRENCY,
-    from = 0,
-    to,
-  }: { concurrency?: number; from?: number; to?: number } = {}
+  { concurrency = VERIFY_CONCURRENCY }: { concurrency?: number } = {}
 ): Promise<void> => {
-  const verifyOne = async ([key, expectations]: [
-    string,
-    Expectation[],
-  ]): Promise<void> => {
-    // Every place names the blob's size; they differ only in a broken
-    // manifest, which the checks below then refuse.
-    const bytes = await read(key, expectations[0]?.size ?? 0);
-    if (bytes === undefined) {
-      throw new Error(`${key} is missing from the release`);
-    }
-    for (const expectation of expectations) {
-      // oxlint-disable-next-line no-await-in-loop -- a blob's checks run in turn
-      await check(key, bytes, expectation);
-    }
-  };
-  await mapConcurrently(
-    [...expectationsOf(manifest)].slice(from, to),
-    concurrency,
-    verifyOne
-  );
+  await mapConcurrently(blobsOf(manifest), concurrency, async (blob) => {
+    await checkBlob(blob, await read(blob.key, blobSize(blob)));
+  });
 };
-
-/** How many blobs verifying a release reads, besides its manifest (its model files aren't read). */
-export const blobCount = (manifest: ReleaseManifest): number =>
-  expectationsOf(manifest).size;
 
 /**
  * Every blob key the manifest names, its model files' included. Blobs are

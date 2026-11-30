@@ -1,6 +1,5 @@
 import { definitionToolNames } from "@grasp-os/shared/chat";
 import type {
-  ChatAgent,
   ChatAsked,
   ChatCode,
   ChatMessage,
@@ -24,7 +23,6 @@ import {
   MessageContent,
   MessageError,
   MessageFooter,
-  MessageHeader,
   MessageResponse,
   MessageSkeleton,
 } from "@grasp-os/ui/components/message";
@@ -59,14 +57,20 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink, useLocation } from "@tanstack/react-router";
-import { lazy, Suspense, useId, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatList, formatTime } from "../format.ts";
 import { useMemberAdmin } from "../use-member-admin.ts";
-import { ThreadAgentChange } from "./agent-change-card.tsx";
-import { ThreadAgentDraft } from "./agent-draft-card.tsx";
 import { AnswerSteps } from "./answer-steps.tsx";
 import type { AnswerStep } from "./answer-steps.tsx";
 import {
@@ -159,6 +163,13 @@ const styles = stylex.create({
   dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
+  // The earlier messages' row is no row of its own to the log, which keeps
+  // the first row in view in place as a page comes in over it
+  // (MessageScroller): at the very top that is the first message, never
+  // this row, which stays put.
+  olderRow: { display: "contents" },
+  // Its press, over the first message, in the middle.
+  older: { display: "flex", justifyContent: "center" },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   foot: {
     display: "flex",
@@ -705,19 +716,6 @@ const NewLine = () => {
 };
 
 /**
- * Whether a reply by `agentId` goes on `answer`: given by the same agent as
- * its last reply. A question that mentions several agents (`@`) is answered
- * by each in turn, each its own answer.
- */
-const sameAgent = (
-  answer: AnswerTurn,
-  agentId: string | undefined
-): boolean => {
-  const before = answer.replies.at(-1)?.agentId;
-  return before === undefined || agentId === undefined || before === agentId;
-};
-
-/**
  * A question's row ID: the key the page sent it with, where it has one,
  * so the question drawn as it was sent (`pendingRowId`) and core's copy
  * are one row, never drawn twice nor moved. A key a question before it
@@ -813,8 +811,8 @@ const answerRow = (
 });
 
 /**
- * The thread's rows: each question, then its replies as one answer per
- * agent, the reply being written joined to it. A question asked again
+ * The thread's rows: each question, then its replies as one answer, the
+ * reply being written joined to it. A question asked again
  * after it was stopped or failed is drawn once, as the references draw a
  * retry: its new answer follows the one that stopped, under it.
  */
@@ -844,9 +842,7 @@ const rowsOf = (
       });
     } else if (message.role === "assistant") {
       const last = rows.at(-1);
-      const joins =
-        !again && last?.kind === "answer" && sameAgent(last, message.agentId);
-      if (joins) {
+      if (!again && last?.kind === "answer") {
         last.replies.push(message);
       } else {
         const asked = lastAsked(rows);
@@ -868,7 +864,7 @@ const rowsOf = (
   }
   // Grasp works on the last question: its answer goes on, or begins.
   const last = rows.at(-1);
-  if (!again && last?.kind === "answer" && sameAgent(last, partial?.agentId)) {
+  if (!again && last?.kind === "answer") {
     last.partial = partial;
     last.live = true;
   } else {
@@ -1068,20 +1064,20 @@ interface AnswerContext extends StepContext {
   worked: ReadonlyMap<number, number>;
   /** Asks the last question again: offered under its answer only. */
   onRetry: (() => void) | undefined;
+  /** The box shows how hard the model thinks, to choose a lower level. */
+  thinkingControl: boolean;
   /** Its thinking as a small picture, where it showed one. */
   card: ReactNode;
   /** The way to see its thinking again in the brain, on the brain's own page. */
   again: ThinkingOf | undefined;
   build: ThreadBuild | undefined;
-  /** The card waiting for the person (a plan, or an agent's draft or change), by its call. */
+  /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
-  /** Who gave it, named where the chat has answers from more than one agent. */
-  agentName: string | undefined;
   /** What the chat read, folded under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the questions it asked, and the plan or agent it drafted. */
+/** What follows a stored reply: the questions it asked, and the plan it proposed. */
 const AnswerAfter = ({
   reply,
   context,
@@ -1097,22 +1093,6 @@ const AnswerAfter = ({
         chatId={context.chatId}
         plan={reply.planned}
         waiting={context.waiting === reply.planned.callId}
-      />
-    )}
-    {reply.agentDraft === undefined ? null : (
-      <ThreadAgentDraft
-        build={context.build}
-        chatId={context.chatId}
-        draft={reply.agentDraft}
-        waiting={context.waiting === reply.agentDraft.callId}
-      />
-    )}
-    {reply.agentChange === undefined ? null : (
-      <ThreadAgentChange
-        build={context.build}
-        change={reply.agentChange}
-        chatId={context.chatId}
-        waiting={context.waiting === reply.agentChange.callId}
       />
     )}
   </>
@@ -1164,6 +1144,8 @@ const thoughtOf = (
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
 interface Ending {
   cutOff: boolean;
+  /** The reply cut off thought first: a lower level of thinking leaves it more room. */
+  thought: boolean;
   /** No AI provider to call: the way to connect one, never an error. */
   providerMissing: boolean;
   /** The provider refuses the key, said to one of the organization's admins. */
@@ -1173,16 +1155,29 @@ interface Ending {
 /** Under an answer that did not simply finish: why, and the way on. */
 const AnswerEnding = ({
   ending,
+  thinkingControl,
   retry,
 }: {
   ending: Ending;
+  /** The box shows how hard the model thinks (`AnswerContext.thinkingControl`). */
+  thinkingControl: boolean;
   /** Asks the question again, once a provider is connected. */
   retry: (() => void) | undefined;
 }) => (
   <>
     {ending.cutOff ? (
       <Text as="p" color="muted" size="sm">
-        <Trans>The answer was cut off at the model&apos;s limit.</Trans>
+        {ending.thought && thinkingControl ? (
+          <Trans>
+            The model used up its output limit before it finished. Ask it to
+            continue, or choose a lower level under “How hard it thinks”.
+          </Trans>
+        ) : (
+          <Trans>
+            The model used up its output limit before it finished. Ask it to
+            continue.
+          </Trans>
+        )}
       </Text>
     ) : null}
     {ending.providerMissing ? <ConnectAiProvider /> : null}
@@ -1280,7 +1275,11 @@ const AnswerBody = ({
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
       )}
-      <AnswerEnding ending={ending} retry={context.onRetry} />
+      <AnswerEnding
+        ending={ending}
+        retry={context.onRetry}
+        thinkingControl={context.thinkingControl}
+      />
       {context.sources}
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
@@ -1305,6 +1304,7 @@ const answerStateOf = (
   const providerMissing = failed && needsProvider.has(last?.failure);
   const ending: Ending = {
     cutOff: end === "cut_off",
+    thought: last?.reasoning !== undefined,
     providerMissing,
     // The organization's admins get the way to check or replace the key; anyone else, who to ask.
     keyFailedForAdmin:
@@ -1463,11 +1463,8 @@ const AnswerRow = ({
   const thinksNow = thinking || stillThinks(partial);
   const thoughtShown = useThoughtShown(thinksNow, thought.seconds);
   return (
-    <Message aria-label={context.agentName ?? "Grasp"} status={status}>
+    <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {context.agentName === undefined ? null : (
-          <MessageHeader>{context.agentName}</MessageHeader>
-        )}
         {thought.thoughts === undefined || !thoughtShown ? null : (
           <Thoughts
             seconds={thought.seconds}
@@ -1524,34 +1521,6 @@ const noTools: readonly ChatToolEvent[] = [];
 
 /** Where nothing is queued. */
 const noQueued: readonly ChatQueued[] = [];
-
-/** Where the page passes no agents. */
-const noAgents: readonly ChatAgent[] = [];
-
-/**
- * The answers that name their agent, by ID: in a chat more than one agent
- * answered in, each answer whose agent isn't the one before it. A chat one
- * agent answers in names none, as it always did.
- */
-export const answerAgentsOf = (
-  messages: readonly ChatMessage[]
-): ReadonlyMap<number, string> => {
-  const answers = messages.filter(
-    (message): message is Answer => message.role === "assistant"
-  );
-  const named = new Map<number, string>();
-  if (new Set(answers.flatMap(({ agentId }) => agentId ?? [])).size < 2) {
-    return named;
-  }
-  let before: string | undefined;
-  for (const { id, agentId } of answers) {
-    if (agentId !== undefined && agentId !== before) {
-      named.set(id, agentId);
-    }
-    before = agentId ?? before;
-  }
-  return named;
-};
 
 /** The keys of the loading pairs: the same each time. */
 const loadingPairs = ["first", "second"] as const;
@@ -1628,9 +1597,114 @@ const pendingMessage = ({ text, files, at }: PendingQuestion) => ({
   })),
 });
 
+/** What the thread has of the chat's earlier messages (`ChatView.older`). */
+export interface ThreadOlder {
+  /** Whether a page of them is being read now. */
+  reading: boolean;
+  /** Whether the last read failed: pressed, it goes again. */
+  failed: boolean;
+  /** Reads the page before the first message the thread has. */
+  onRead: () => void;
+}
+
+/**
+ * How far before the view the earlier messages' row starts their read: a
+ * screen, so a page is there before the person reaches the top.
+ */
+const olderAhead = "100% 0px 0px 0px";
+
+/**
+ * The row over the thread's first message while the chat has earlier ones
+ * (`ChatView.older`), as T3 Code's "Load earlier": their page is read once
+ * the row comes within a screen of the view (`olderAhead`), so scrolling
+ * up goes on with no wait, and on its press, which a keyboard reaches.
+ * The rows read come in over the ones there, which stay where they were
+ * on the screen, and aren't said as news (MessageScroller).
+ */
+const EarlierMessages = ({
+  older,
+  first,
+}: {
+  older: ThreadOlder;
+  /** The first message the thread has: looked for again once it changes. */
+  first: string | undefined;
+}) => {
+  const { t } = useLingui();
+  const row = useRef<HTMLDivElement>(null);
+  const read = useEffectEvent(older.onRead);
+  useEffect(() => {
+    const element = row.current;
+    const log = element?.closest('[role="log"]');
+    // Nothing to read before while the thread has no row.
+    if (
+      first === undefined ||
+      element === null ||
+      log === null ||
+      log === undefined
+    ) {
+      return () => {
+        // Nothing watched.
+      };
+    }
+    // Watched afresh with each page: one that stays near the top after a
+    // short page is read on as well.
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(({ isIntersecting }) => isIntersecting)) {
+          read();
+        }
+      },
+      { root: log, rootMargin: olderAhead }
+    );
+    near.observe(element);
+    return () => {
+      near.disconnect();
+    };
+  }, [first]);
+  let label = t`Earlier messages`;
+  if (older.reading) {
+    label = t`Loading earlier messages…`;
+  } else if (older.failed) {
+    label = t`Earlier messages didn't load. Try again`;
+  }
+  return (
+    <div ref={row} {...stylex.props(styles.older)}>
+      <Button
+        aria-busy={older.reading || undefined}
+        disabled={older.reading}
+        onClick={() => {
+          older.onRead();
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        {label}
+      </Button>
+    </div>
+  );
+};
+
+/**
+ * The earlier messages' row as the thread's first, while it has any it
+ * hasn't (`older`); nothing else.
+ */
+const OlderRow = ({
+  older,
+  rows,
+  style,
+}: {
+  older: ThreadOlder | undefined;
+  rows: readonly { id: string }[];
+  style?: LayoutStyle | undefined;
+}) =>
+  older === undefined ? null : (
+    <MessageScrollerItem style={[styles.olderRow, style]}>
+      <EarlierMessages first={rows[0]?.id} older={older} />
+    </MessageScrollerItem>
+  );
+
 /** The chat's messages, and the response being written, oldest first. */
 export const ChatThread = ({
-  agents = noAgents,
   chatId,
   loaded,
   messages,
@@ -1643,20 +1717,16 @@ export const ChatThread = ({
   modelWait = null,
   tools = noTools,
   onRetry,
+  thinkingControl = false,
   compact = false,
   build,
   newLineBefore,
   sources,
   pending,
   sourceNames,
+  older,
   children,
 }: {
-  /**
-   * The agents the person may ask, which name each answer that another
-   * agent gave than the one before it; none, and no names, where the page
-   * hasn't them.
-   */
-  agents?: readonly ChatAgent[] | undefined;
   /** The chat, whose answers' sources core is asked for. */
   chatId: string;
   /** Whether core has sent the chat yet: until then, it is loading. */
@@ -1684,6 +1754,11 @@ export const ChatThread = ({
   tools?: readonly ChatToolEvent[];
   /** Asks the last question again. */
   onRetry: () => void;
+  /**
+   * Whether the box under it shows how hard the model thinks: a cut-off
+   * answer that thought then says to choose a lower level there.
+   */
+  thinkingControl?: boolean;
   /** In the chat dock: across its width; full screen, a column in the middle. */
   compact?: boolean;
   /**
@@ -1708,6 +1783,8 @@ export const ChatThread = ({
   pending?: PendingQuestion | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
+  /** The chat's earlier messages, while it has some the thread hasn't. */
+  older?: ThreadOlder | undefined;
   /** Shown after the messages, in the thread: what is held, why it stopped. */
   children?: ReactNode;
 }) => {
@@ -1756,27 +1833,8 @@ export const ChatThread = ({
       ? fallback
       : thinkingStep;
   const recovered = recoveredSteps(messages);
-  // The one card that waits for the person, whichever it is.
+  // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
-  const answerAgents = answerAgentsOf(messages);
-  // Who gave an answer, where the chat has answers from more than one
-  // agent: each that isn't the one before it, the one writing now too.
-  const agentNameOf = (turn: AnswerTurn): string | undefined => {
-    const [first] = turn.replies;
-    const writer =
-      first === undefined ? turn.partial?.agentId : answerAgents.get(first.id);
-    if (
-      writer === undefined ||
-      (first === undefined &&
-        (lastAnswer?.agentId === undefined || writer === lastAnswer.agentId))
-    ) {
-      return undefined;
-    }
-    return (
-      agents.find(({ id }) => id === writer)?.name ??
-      t`An agent you can no longer ask`
-    );
-  };
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -1823,11 +1881,11 @@ export const ChatThread = ({
         turn.replies.includes(lastAnswer)
           ? onRetry
           : undefined,
+      thinkingControl,
       card: cardOf(turn),
       again: inBrain && !turn.live ? thinking : undefined,
       build,
       waiting,
-      agentName: agentNameOf(turn),
       sources:
         turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
     };
@@ -1861,6 +1919,12 @@ export const ChatThread = ({
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
               <MessageScrollerContent aria-busy={running}>
+                <OlderRow
+                  key="older"
+                  older={loaded ? older : undefined}
+                  rows={items}
+                  {...column}
+                />
                 {loaded
                   ? items.map((row) => (
                       <MessageScrollerItem

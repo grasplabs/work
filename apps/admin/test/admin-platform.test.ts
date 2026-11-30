@@ -15,8 +15,7 @@ import {
   clients,
 } from "../src/db/schema.ts";
 import { importReleases } from "../src/releases/import.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { staff } from "./hosting.ts";
 import { publishRelease } from "./releases.ts";
 
@@ -35,7 +34,7 @@ const row = (id: string, input: Partial<GridRow> = {}): GridRow => ({
   pinnedReleaseId: null,
   lastDeploy: null,
   setup: null,
-  rollout: { failed: null, behind: 0, channelStopped: null },
+  rollout: { failed: null, retried: null, behind: 0, channelStopped: null },
   ...input,
 });
 
@@ -48,7 +47,7 @@ const live = (input: Partial<LiveStatus> = {}): LiveStatus => ({
 });
 
 describe("the Platform page's model", () => {
-  it("counts for the sidebar the companies that need a look by what was recorded alone", () => {
+  it("counts for the sidebar the companies that need a look by what was recorded alone, never one whose failed deploy the pass makes again by itself", () => {
     const rows = [
       row("fine"),
       // Behind its channel is the channel's to show, not a company's need.
@@ -59,6 +58,17 @@ describe("the Platform page's model", () => {
       row("gone", {
         status: "offboarded",
         lastDeploy: { releaseId: "r3", status: "failed", at: day(3) },
+      }),
+      // The pass deploys it again by itself (a platform fault, or its
+      // channel moved on): nobody needs to look.
+      row("retrying", {
+        lastDeploy: { releaseId: "r3", status: "failed", at: day(3) },
+        rollout: {
+          failed: null,
+          retried: "r3",
+          behind: 0,
+          channelStopped: null,
+        },
       }),
     ];
 
@@ -224,7 +234,7 @@ describe("the Platform page's data", () => {
     await importReleases(env.RELEASES, db);
     await db.delete(channels);
     await releaseToEdge(env, [older.id]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: older.id });
+    await promote(env, staff, { channel: "beta", releaseId: older.id });
     await releaseToEdge(env, [newer.id]);
 
     const data = await platformData(env);

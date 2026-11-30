@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -14,6 +15,12 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
+import {
+  pageErrors,
+  pageFrameMounted,
+  pageFrameReady,
+} from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import type {
@@ -35,23 +42,27 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcTarget } from "capnweb";
+import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { activeChat, setActiveChat } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { CoreConnection } from "../core-connection.ts";
+import type { SessionEnded, Waiting } from "../core-connection.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
 import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
+import type { PreviewWidth } from "./preview-controls.tsx";
 
 // An App's workspace against core's `apps` as the page reaches it over
 // RPC (the boundary from the web app), faked: only its builders get it,
@@ -93,7 +104,7 @@ const memberOf = (
   addedAt: "2026-10-20T08:00:00.000Z",
 });
 
-/** What a publish or roll back made live, as core answers it. */
+/** What a publish made live, as core answers it. */
 const liveOf = (made: App): LiveVersion => ({
   subject: { kind: "app", id: made.id },
   version: made.currentVersion ?? 0,
@@ -161,25 +172,6 @@ const fakeApps = ({
             label:
               version <= (app.currentVersion ?? 0) ? `26.11.${version}` : null,
           }),
-        // Rolling back to a version: `version` live, over the draft at
-        // `revision`, only over `expected`, the version the person saw live.
-        rollback: async (
-          { id }: Subject,
-          version: number,
-          revision?: number,
-          expected?: number | null
-        ): Promise<LiveVersion> => {
-          calls.push(
-            `rollback ${id} ${version} over ${revision} from ${expected}`
-          );
-          await Promise.resolve();
-          app = {
-            ...app,
-            currentVersion: version,
-            liveLabel: `26.11.${version}`,
-          };
-          return liveOf(app);
-        },
       },
       list: async (): Promise<ViewedApp[]> => await Promise.resolve([app]),
       restore: async (): Promise<App> => {
@@ -333,7 +325,9 @@ const opened = async (
   /** Draft or Live, as the address says. */
   env: WorkspaceEnv = "draft",
   /** A checkpoint or a version History opened read-only, if any. */
-  shown?: ReadOnlyShown
+  shown?: ReadOnlyShown,
+  /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
+  width?: PreviewWidth
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -369,6 +363,14 @@ const opened = async (
     publish: async ({ id }: Subject, revision: number) =>
       liveOf(await publish(id, revision)),
   };
+  const tab = new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    watchPage: () => {
+      // The page never comes back here.
+    },
+  });
   const core = {
     withSession: async <T,>(
       action: (session: {
@@ -386,11 +388,17 @@ const opened = async (
         chats,
         pendingActions,
       }),
-    // The live App's page joins the tab's connection, which never
-    // answers here: it stays on its way.
-    onEnded: () => () => {},
-    session: async () => await Promise.withResolvers<never>().promise,
-    person: async () => await Promise.withResolvers<never>().promise,
+    // What a frame joins (tab-link.ts), the live App's page and the
+    // draft's preview alike: the tab's connection over the page's own
+    // socket, which a test's core answers (`socketsTo`).
+    onEnded: (onEnded: (why: SessionEnded) => void) => tab.onEnded(onEnded),
+    end: (why: SessionEnded) => {
+      tab.end(why);
+    },
+    session: async (signal?: AbortSignal, waiting?: Waiting) =>
+      await tab.session(signal, waiting),
+    person: async (signal?: AbortSignal, waiting?: Waiting) =>
+      await tab.person(signal, waiting),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -409,9 +417,11 @@ const opened = async (
       </SidebarProvider>
     ),
   });
+  // At the App's own address where the address says how wide the
+  // preview is drawn, as the app's route reads it (`usePreviewWidth`).
   const page = createRoute({
     getParentRoute: () => shell,
-    path: "/",
+    path: width === undefined ? "/" : "/apps/$app",
     loader: async () => await apps.get(),
   });
   const Page = () => {
@@ -445,7 +455,11 @@ const opened = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({
+      initialEntries: [
+        width === undefined ? "/" : `/apps/invoice-desk?width=${width}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -619,12 +633,6 @@ const stands = (): string | undefined => factValues()[0];
 /** What Publish's dialog says of the App past where it stands, fact by fact. */
 const facts = (): string[] => factValues().slice(1);
 
-/** Whether the workspace is gone from the page: no Publish in it. */
-const publishGone = (): boolean =>
-  ![...document.querySelectorAll("button")].some(
-    (each) => nameOf(each) === "Publish"
-  );
-
 /** Whether `element` is off, as a button kept focusable while off is. */
 const off = (element: HTMLElement): boolean =>
   element.getAttribute("aria-disabled") === "true" ||
@@ -702,11 +710,25 @@ class PreviewingCore extends RpcTarget {
   readonly reached = this.#reached.promise;
   readonly #refusal: string | undefined;
   readonly #bundle: PreviewBundle | undefined;
+  readonly #held: Promise<unknown> | undefined;
+  readonly #pages: boolean;
+  readonly #neverBuilt = Promise.withResolvers<never>().promise;
 
-  constructor(refusal?: string, bundle?: PreviewBundle) {
+  /**
+   * With `held`, the first open answers only once it settles; with
+   * `pages`, the live App's pages open as its preview does.
+   */
+  constructor(
+    refusal?: string,
+    bundle?: PreviewBundle,
+    held?: Promise<unknown>,
+    pages = false
+  ) {
     super();
     this.#refusal = refusal;
     this.#bundle = bundle;
+    this.#held = held;
+    this.#pages = pages;
   }
 
   authenticate(): this {
@@ -727,9 +749,26 @@ class PreviewingCore extends RpcTarget {
     return this;
   }
 
+  /** The live App's pages, with `pages` (constructor): none otherwise. */
+  get pages(): this {
+    if (!this.#pages) {
+      throw new Error("No pages here.");
+    }
+    return this;
+  }
+
+  /** Core pushes no other version of the App here. */
+  async watchVersion(): Promise<never> {
+    return await this.#neverBuilt;
+  }
+
   async open(...args: unknown[]): Promise<PreviewBundle> {
     this.asked.push(args);
     this.#reached.resolve(true);
+    if (this.asked.length === 1) {
+      await this.#held;
+    }
+
     if (this.#refusal !== undefined) {
       throw Object.assign(new Error("Refused."), { code: this.#refusal });
     }
@@ -738,7 +777,111 @@ class PreviewingCore extends RpcTarget {
     }
     return await Promise.withResolvers<never>().promise;
   }
+
+  /** The build of a newer revision, for an open frame: on its way, and never here. */
+  async update(): Promise<never> {
+    return await this.#neverBuilt;
+  }
 }
+
+/**
+ * What the preview's place shows now: whether it says the preview is
+ * being prepared, and its frame: none yet, there but covered (inert,
+ * under the cover), or shown.
+ */
+const previewShown = () => {
+  const frame = document.querySelector("iframe");
+  const preparing = [...document.querySelectorAll('[role="status"]')].some(
+    (said) => said.textContent === "Preparing the preview"
+  );
+  if (frame === null) {
+    return { preparing, frame: "none" };
+  }
+  return {
+    preparing,
+    frame: frame.closest("[inert]") === null ? "shown" : "covered",
+  };
+};
+
+/** Whether Grasp is shown at work in the preview's place (app-building/). */
+const grasping = (): boolean =>
+  document.querySelector('[aria-label="Grasp is building"]') !== null;
+
+/**
+ * What the App's region (`name`) holds besides its frame, and whether its
+ * frame shows: words said there, or anything over the frame, would cover
+ * the App.
+ */
+const appRegion = (name: string) => {
+  const region = document.querySelector(`section[aria-label="${name}"]`);
+  const frame = region?.querySelector("iframe") ?? null;
+  return {
+    said: region?.textContent ?? null,
+    frame:
+      frame === null || frame.closest("[inert]") !== null ? "covered" : "shown",
+  };
+};
+
+/** The line in the workspace's bar that says what the preview is doing. */
+const barStatus = (): Element | null =>
+  document.querySelector('[data-slot="app-shell-header"] output');
+
+/**
+ * The preview's frame starting as a browser's would: its document says
+ * it listens, then its page says it has mounted, for the start the page
+ * handed it. Gives the frame's end of the page's bridge, as the start
+ * handed it.
+ */
+const startFrame = async (): Promise<MessagePort | undefined> => {
+  // What the page reads of the person's acts, which happy-dom lacks.
+  Object.defineProperty(navigator, "userActivation", {
+    configurable: true,
+    value: { isActive: false },
+  });
+  try {
+    const frame = document.querySelector("iframe");
+    if (frame === null) {
+      throw new Error("The preview has a frame");
+    }
+    // The frame's window, as a browser's would answer: happy-dom loads no
+    // frame's document.
+    const handed =
+      vi.fn<
+        (message: unknown, origin?: string, ports?: MessagePort[]) => void
+      >();
+    const window_ = { postMessage: handed };
+    Object.defineProperty(frame, "contentWindow", { value: window_ });
+    const load =
+      new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
+    const tell = async (data: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        // As the browser sends it: from the frame's window, its origin
+        // opaque.
+        window.dispatchEvent(
+          Object.assign(new Event("message"), {
+            data,
+            source: window_,
+            origin: "null",
+          })
+        );
+        await Promise.resolve();
+      });
+    };
+    await tell({ type: pageFrameReady, load, supported: true });
+    await vi.waitFor(() => {
+      expect(handed).not.toHaveBeenCalledTimes(0);
+    });
+    const [start, , ports] = handed.mock.calls[0] ?? [];
+    const { artifact, generation } = z
+      .object({ artifact: z.string(), generation: z.string() })
+      .parse(start);
+    await tell({ type: pageFrameMounted, load, artifact, generation });
+    await settled();
+    return ports?.[0];
+  } finally {
+    Reflect.deleteProperty(navigator, "userActivation");
+  }
+};
 
 /**
  * Core's preview of the App's `desk` page, of its version 1, as it
@@ -858,7 +1001,7 @@ describe(AppWorkspace, () => {
     );
     const reading = {
       loading: [...document.querySelectorAll('[role="status"]')].some(
-        (live) => live.textContent === "Loading…"
+        (live) => live.textContent === "Preparing the preview"
       ),
       frame: document.querySelector("iframe"),
     };
@@ -1006,6 +1149,66 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("offers Publish again on a version published before a Grasp update once the draft is read with no changes, and publishes the revision read", async () => {
+    const seen: Record<string, unknown> = {};
+    const published: number[] = [];
+    for (const [state, draft] of [
+      // Still being read: nothing to publish yet.
+      ["reading", async () => await Promise.withResolvers<Draft>().promise],
+      // Changes only its builders see: they publish them from the bar.
+      ["changed", async () => await Promise.resolve(draftOf("invoice-desk"))],
+      [
+        "unchanged",
+        async () =>
+          await Promise.resolve({
+            ...draftOf("invoice-desk", []),
+            revision: 4,
+          }),
+      ],
+    ] as const) {
+      socketsTo(
+        new PreviewingCore(
+          "version.format_unsupported",
+          undefined,
+          undefined,
+          true
+        )
+      );
+      const { apps, published: madeLive } = fakeApps();
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        apps,
+        identityOf(false),
+        undefined,
+        undefined,
+        undefined,
+        draft,
+        async (_app, revision) => {
+          published.push(revision);
+          return await Promise.resolve(madeLive(2));
+        },
+        undefined,
+        "live"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      const again = [...document.querySelectorAll("button")].find(
+        (element) => wordsOf(element) === "Publish again"
+      );
+      seen[state] = again !== undefined;
+      if (again !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        await press(again);
+      }
+      takenDown();
+    }
+
+    expect({ seen, published }).toStrictEqual({
+      seen: { reading: false, changed: false, unchanged: true },
+      published: [4],
+    });
+  });
+
   it("showing what the team sees, runs the App's page as the person, never the builders' preview", async () => {
     const core = new PreviewingCore();
     socketsTo(core);
@@ -1031,6 +1234,99 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("covers the preview from the first moment until its frame runs: never a blank frame while its draft is read, its frame opens, or it starts", async () => {
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    const read = Promise.withResolvers<Draft>();
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-previewing",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await read.promise
+    );
+    const steps = [previewShown()];
+    // A load is the spinner's, never Grasp at work.
+    const illustrated = [grasping()];
+    await act(async () => {
+      read.resolve(draftOf("invoice-desk"));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    steps.push(previewShown());
+    illustrated.push(grasping());
+    await startFrame();
+    steps.push(previewShown());
+
+    expect({ steps, illustrated }).toStrictEqual({
+      steps: [
+        { preparing: true, frame: "none" },
+        { preparing: true, frame: "covered" },
+        { preparing: false, frame: "shown" },
+      ],
+      illustrated: [false, false],
+    });
+  });
+
+  it("starts a preview that failed afresh at once when a write came while it started, never waiting for the write after", async () => {
+    const held = Promise.withResolvers<boolean>();
+    const core = new PreviewingCore("page.not_found", undefined, held.promise);
+    socketsTo(core);
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let draft = draftOf("invoice-desk");
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-writing",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft)
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    // The agent writes while the start is on its way, and goes on: the
+    // draft's next revision, which may be the one with the page.
+    draft = { ...draftOf("invoice-desk"), revision: 2 };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: true,
+        stopped: null,
+        held: 0,
+        worked: 1,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+    // The start began at the revision before: it fails now.
+    await act(async () => {
+      held.resolve(true);
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(core.asked).toHaveLength(2);
+    });
+    await settled();
+
+    expect({
+      opens: core.asked.length,
+      // Failed again at the revision it started at, while Grasp works on:
+      // Grasp at work in the App's place, never the error.
+      building: grasping(),
+      line: says("Grasp is still working on it."),
+      failed: says("The preview didn't start"),
+    }).toStrictEqual({ opens: 2, building: true, line: true, failed: false });
+  });
+
   it("says in the preview's place why it didn't start, with Try again, and Fix with Grasp, which asks the App's chat", async () => {
     const core = new PreviewingCore("page.build_failed");
     socketsTo(core);
@@ -1054,6 +1350,7 @@ describe(AppWorkspace, () => {
     const said = {
       why: says("The draft's code doesn't build."),
       details: button("Technical details") instanceof HTMLButtonElement,
+      cover: previewShown().preparing,
     };
     await press(button("Fix with Grasp"));
     await press(button("Try again"));
@@ -1067,7 +1364,7 @@ describe(AppWorkspace, () => {
       })),
       opens: core.asked.length,
     }).toStrictEqual({
-      said: { why: true, details: true },
+      said: { why: true, details: true, cover: false },
       sent: [{ chatId: "chat-broken", asks: true, at: true }],
       opens: 2,
     });
@@ -1232,6 +1529,222 @@ describe(AppWorkspace, () => {
       },
       asked: [["invoice-desk"]],
     });
+  });
+
+  it("keeps the App whole while a newer build comes or a problem is fixed, saying so in the bar beside its controls, on a line that was there all along", async () => {
+    // Opened on the last build that built: the newest on its way, or a
+    // write that doesn't build, the App's version in its place.
+    const cases = {
+      behind: { ...deskOfVersion1, behind: true },
+      fixing: { ...deskOfVersion1, fallback: true },
+    } as const;
+    const seen: Record<string, unknown> = {};
+    for (const [state, bundle] of Object.entries(cases)) {
+      const core = new PreviewingCore(undefined, bundle);
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
+      await opened(
+        fakeApps().apps,
+        identityOf(false),
+        "chat-working",
+        async () => await Promise.resolve(watching())
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        await core.reached;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      const line = barStatus();
+      const quiet = line?.textContent;
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await startFrame();
+      seen[state] = {
+        quiet,
+        said: barStatus()?.textContent,
+        sameLine: line !== null && barStatus() === line,
+        app: appRegion("Invoices, your version"),
+      };
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({
+      behind: {
+        quiet: "",
+        said: "Your changes are coming…",
+        sameLine: true,
+        app: { said: "", frame: "shown" },
+      },
+      fixing: {
+        quiet: "",
+        said: "Fixing a problem…",
+        sameLine: true,
+        app: { said: "", frame: "shown" },
+      },
+    });
+  });
+
+  it("says above the App, in a band of its own, never over it, when a call was refused as the example data doesn't fit the change, with the way to Data", async () => {
+    // Core refuses the App's call: its test data lacks what the draft's
+    // data model now needs (core's store-host.ts).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () =>
+          await Promise.resolve(
+            Response.json({
+              result: {
+                ok: false,
+                error: { code: "migration.required", message: "Reset it." },
+              },
+            })
+          )
+      )
+    );
+    const core = new PreviewingCore(undefined, {
+      ...deskOfVersion1,
+      lease: "lease-1",
+    });
+    socketsTo(core);
+    await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-stale-data",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const port = await startFrame();
+    if (port === undefined) {
+      throw new Error("The frame was handed no bridge");
+    }
+    // The App's page calls, as the runtime does over its bridge.
+    const page = new RpcSession<PageBridge>(
+      portTransport(port)
+    ).getRemoteMain();
+    await act(async () => {
+      await page.callFunction("{}");
+    });
+    await settled();
+    const notice = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
+    ].find((each) =>
+      each.textContent.includes("The example data doesn't fit the change")
+    );
+    const region = document.querySelector(
+      'section[aria-label="Invoices, your version"]'
+    );
+    // The notice and the App's region, in the page's order, top first.
+    const order = [...document.body.querySelectorAll("*")].flatMap((each) => {
+      if (each === notice) {
+        return ["notice"];
+      }
+      return each === region ? ["app"] : [];
+    });
+
+    expect({
+      band: notice?.dataset.appearance,
+      order,
+      app: appRegion("Invoices, your version"),
+      data: notice?.querySelector("a")?.getAttribute("href"),
+    }).toStrictEqual({
+      band: "banner",
+      order: ["notice", "app"],
+      app: { said: "", frame: "shown" },
+      data: "/apps/invoice-desk?view=data",
+    });
+  });
+
+  it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {
+    const shown: Record<string, unknown> = {};
+    for (const width of ["desktop", "tablet", "phone"] as const) {
+      const core = new PreviewingCore(undefined, deskOfVersion1);
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one width after the other
+      await opened(
+        fakeApps().apps,
+        identityOf(false),
+        "chat-widths",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "draft",
+        undefined,
+        width
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        await core.reached;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await startFrame();
+      shown[width] = appRegion("Invoices, your version");
+      takenDown();
+    }
+
+    expect(shown).toStrictEqual({
+      desktop: { said: "", frame: "shown" },
+      tablet: { said: "", frame: "shown" },
+      phone: { said: "", frame: "shown" },
+    });
+  });
+
+  it("keeps the very frame, with what the App holds, as the preview's width changes: it never opens the App again", async () => {
+    const core = new PreviewingCore(undefined, deskOfVersion1);
+    socketsTo(core);
+    const { router } = await opened(
+      fakeApps().apps,
+      identityOf(false),
+      "chat-resized",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    await startFrame();
+    const frame = document.querySelector("iframe");
+    const kept: Record<string, boolean> = {};
+    // How the App's region is drawn at each width: a guard that each
+    // switch took.
+    const drawn = new Set<string>();
+    // As the width control writes it: into the address.
+    for (const width of ["tablet", "phone", "desktop"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one width after the other
+      await act(async () => {
+        router.history.push(`/apps/invoice-desk?width=${width}`);
+        await router.load();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      kept[width] =
+        frame !== null && document.querySelector("iframe") === frame;
+      drawn.add(
+        document.querySelector('section[aria-label="Invoices, your version"]')
+          ?.className ?? ""
+      );
+    }
+
+    expect({ kept, drawn: drawn.size, opens: core.asked.length }).toStrictEqual(
+      {
+        kept: { tablet: true, phone: true, desktop: true },
+        drawn: 3,
+        opens: 1,
+      }
+    );
   });
 
   it("keeps the frame open on the page it shows when the chat's next write changes that page, rather than starting it afresh", async () => {
@@ -1459,10 +1972,13 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("publishes the changes over the revision read from Publish, which says where the App stands, and says it is live", async () => {
+  it("checks the changes once Publish's dialog opens, never before, and publishes them over the revision the check read, saying it is live", async () => {
     const fake = fakeApps({ currentVersion: null });
     let drafted = true;
-    const published: unknown[][] = [];
+    // What core is asked, in order: the check and the review of the
+    // changes (each a read of `changes`), and the publish.
+    const asked: string[] = [];
+    const checked = Promise.withResolvers<Reviewed>();
     await opened(
       fake.apps,
       identityOf(false),
@@ -1474,41 +1990,284 @@ describe(AppWorkspace, () => {
           drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
         ),
       async (app, revision) => {
-        published.push([app, revision]);
+        asked.push(`publish ${app} at ${revision}`);
         await Promise.resolve();
         // Core makes it version 1: its changes are the team's now.
         drafted = false;
         return fake.published(1);
       },
-      async () => await Promise.resolve(changesOf())
+      async () => {
+        asked.push("changes");
+        return await checked.promise;
+      }
     );
     await settled();
-    const before = { status: status(), lime: lime(publishButton()) };
+    const before = {
+      status: status(),
+      lime: lime(publishButton()),
+      asked: [...asked],
+    };
 
     await press(publishButton());
+    const checking = {
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    await act(async () => {
+      checked.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
     const shown = {
       stands: stands(),
       facts: facts(),
+      publish: off(panelButton("Publish")),
     };
     await press(panelButton("Publish"));
 
     expect({
       before,
+      checking,
       shown,
-      published,
+      asked,
       calls: fake.calls,
       after: { panel: panel() !== null, toasts: toasts() },
     }).toStrictEqual({
-      before: { status: "Only you see this", lime: true },
+      // Nobody looks at the check as the workspace opens: core runs none.
+      before: { status: "Only you see this", lime: true, asked: [] },
+      // Publish waits for the check its dialog asked for.
+      checking: {
+        facts: ["None yet", "Only its builders", "Checking it…"],
+        publish: true,
+      },
       shown: {
         stands: "Not live",
         facts: ["None yet", "Only its builders", "Checks pass"],
+        publish: false,
       },
-      published: [["invoice-desk", 1]],
+      asked: ["changes", "changes", "publish invoice-desk at 1"],
       // Publishing shares it with nobody.
       calls: [],
       // A first version has none before it to go back to: no Undo.
       after: { panel: false, toasts: ["Invoices is live"] },
+    });
+  });
+
+  it("starts the check as Publish is pointed at, so the dialog it opens finds it done and reads nothing again", async () => {
+    const asked: string[] = [];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-pointing",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        asked.push("changes");
+        return await Promise.resolve(changesOf());
+      }
+    );
+    await settled();
+    const before = [...asked];
+
+    await act(async () => {
+      publishButton().dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true })
+      );
+      publishButton().dispatchEvent(
+        new PointerEvent("pointerenter", { bubbles: false })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    const pointed = [...asked];
+    await press(publishButton());
+
+    expect({ before, pointed, facts: facts(), asked }).toStrictEqual({
+      before: [],
+      pointed: ["changes", "changes"],
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      asked: ["changes", "changes"],
+    });
+  });
+
+  it("keeps the check of the draft's newest revision when the check of an older one lands after it", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    let draft = draftOf("invoice-desk");
+    // Each read of the changes is two calls (the check and the review):
+    // the first read's, then the second's.
+    const older = Promise.withResolvers<Reviewed>();
+    const newer = Promise.withResolvers<Reviewed>();
+    const answers = [older, older, newer, newer];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-checking",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    await press(publishButton());
+
+    // The agent writes again while the first check is under way.
+    draft = { ...draftOf("invoice-desk"), revision: 2 };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        held: 0,
+        worked: 1,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      newer.resolve(changesOf({ revision: 2 }));
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      older.reject(new Error("The check of revision 1 failed."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+      left: answers.length,
+    }).toStrictEqual({
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      publish: false,
+      left: 0,
+    });
+  });
+
+  it("keeps the check asked for last when one asked for before it, at the same revision, lands after it", async () => {
+    const before = Promise.withResolvers<Reviewed>();
+    const last = Promise.withResolvers<Reviewed>();
+    const answers = [before, before, last, last];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-reopening",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    // Opened, closed while its check runs, and opened again.
+    await press(publishButton());
+    await press(panelButton("Cancel"));
+    await press(publishButton());
+    await act(async () => {
+      last.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      before.reject(new Error("The first check failed."));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+      left: answers.length,
+    }).toStrictEqual({
+      facts: ["None yet", "Only its builders", "Checks pass"],
+      publish: false,
+      left: 0,
+    });
+  });
+
+  it("takes only Try again's check once a check still building failed, never one asked for before it that lands after", async () => {
+    const before = Promise.withResolvers<Reviewed>();
+    const building = Promise.withResolvers<Reviewed>();
+    const retry = Promise.withResolvers<Reviewed>();
+    const answers = [before, before, building, building, retry, retry];
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      identityOf(false),
+      "chat-retrying",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => {
+        const answer = answers.shift();
+        if (answer === undefined) {
+          throw new Error("Read once more than the test expects");
+        }
+        return await answer.promise;
+      }
+    );
+    await settled();
+    // Opened, closed while its check runs, and opened again: that check
+    // is still building.
+    await press(publishButton());
+    await press(panelButton("Cancel"));
+    await press(publishButton());
+    await act(async () => {
+      building.reject(pageErrors.create("page.build_slow"));
+      await Promise.resolve();
+    });
+    await settled();
+    await press(panelButton("Try again"));
+    // The first check lands while Try again's runs.
+    await act(async () => {
+      before.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+    const retrying = {
+      facts: facts(),
+      publish: off(panelButton("Publish")),
+    };
+    await act(async () => {
+      retry.resolve(changesOf());
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      retrying,
+      checked: { facts: facts(), publish: off(panelButton("Publish")) },
+      left: answers.length,
+    }).toStrictEqual({
+      retrying: {
+        facts: ["None yet", "Only its builders", "Checking it…"],
+        publish: true,
+      },
+      checked: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        publish: false,
+      },
+      left: 0,
     });
   });
 
@@ -1586,7 +2345,10 @@ describe(AppWorkspace, () => {
       async () => await Promise.resolve(watching()),
       undefined,
       async () => await Promise.resolve(draftOf("invoice-desk", [])),
-      undefined,
+      async (app, revision) => {
+        fake.calls.push(`publish ${app} at ${revision}`);
+        return await Promise.resolve(fake.published(1));
+      },
       async () => await Promise.resolve(changesOf({ revision: 0 }))
     );
     await settled();
@@ -1594,194 +2356,50 @@ describe(AppWorkspace, () => {
     await press(publishButton());
     await press(panelButton("Publish"));
 
-    expect(fake.calls).toStrictEqual([
-      "rollback invoice-desk 1 over 0 from null",
-    ]);
+    expect(fake.calls).toStrictEqual(["publish invoice-desk at 0"]);
   });
 
-  it("undoes publishing from its toast: the team has the version it had before again, and the changes published are the draft again", async () => {
-    // The draft as published, at revision 1, over version 1.
-    const publishedPoint: DraftCheckpoint = {
-      number: 3,
-      revision: 1,
-      base: 1,
-      contentHash: "shared",
-      personId: "user-1",
-      chatId: null,
-      callId: null,
-      restoredFrom: null,
-      createdAt: "2026-10-20T08:00:00.000Z",
-      touched: ["src/routes/index.tsx"],
-      changes: 1,
-    };
-    const fake = fakeApps({
-      currentVersion: 1,
-      points: [publishedPoint],
-      sharedWith: [memberOf("person", "p-bo")],
-    });
-    let drafted = true;
+  it("says the check is still building when core says so, never a list of no problems, and checks again on Try again", async () => {
+    // Core's build of the check outlasts its wait once, then is kept.
+    let building = true;
     await opened(
-      fake.apps,
+      fakeApps({ currentVersion: null }).apps,
       identityOf(false),
-      "chat-undo-restores",
+      "chat-building",
       async () => await Promise.resolve(watching()),
       undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
       async () =>
-        await Promise.resolve(
-          drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
-        ),
-      async () => {
-        await Promise.resolve();
-        drafted = false;
-        return fake.published(2);
-      },
-      async () =>
-        await Promise.resolve(
-          changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-        )
+        building
+          ? await Promise.reject(pageErrors.create("page.build_slow"))
+          : await Promise.resolve(changesOf())
     );
     await settled();
 
-    // Live, with changes only its builders see.
     await press(publishButton());
-    const standing = stands();
-    await press(panelButton("Publish"));
-    const said = toasts();
-    await press(button("Undo"));
-    await settled();
+    const slow = {
+      said: says("The App's pages are still building. Try again in a moment."),
+      problems: says("It can't be published yet"),
+      publish: off(panelButton("Publish")),
+    };
+    building = false;
+    await press(panelButton("Try again"));
 
-    expect({ stands: standing, said, calls: fake.calls }).toStrictEqual({
-      stands: "Live, 26.11.1; changes not live yet",
-      said: ["Invoices is liveUndo"],
-      calls: [
-        // Its changes emptied over version 2, at revision 0, and version 2
-        // still the team's: a colleague's since would stay.
-        "rollback invoice-desk 1 over 0 from 2",
-        // The changes published are the draft again, as before.
-        "restore point 3 over 0",
-      ],
-    });
-  });
-
-  it.each([
-    {
-      conflicts: 1,
-      restores: 2,
-      said: "Publishing undone",
-    },
-    {
-      conflicts: 2,
-      restores: 2,
-      said: "Your team has the version they had beforeThe changes you published couldn't be put back as the draft. They're in its History, to restore from there.",
-    },
-  ])(
-    "puts the published changes back after Undo, tried again once over someone's write, or says they're in History ($conflicts refused)",
-    async ({ conflicts, restores, said }) => {
-      const publishedPoint: DraftCheckpoint = {
-        number: 3,
-        revision: 1,
-        base: 1,
-        contentHash: "published",
-        personId: "user-1",
-        chatId: null,
-        callId: null,
-        restoredFrom: null,
-        createdAt: "2026-10-20T08:00:00.000Z",
-        touched: ["src/routes/index.tsx"],
-        changes: 1,
-      };
-      const fake = fakeApps({
-        currentVersion: 1,
-        points: [publishedPoint],
-        sharedWith: [memberOf("person", "p-bo")],
-        restoreConflicts: conflicts,
-      });
-      let drafted = true;
-      await opened(
-        fake.apps,
-        identityOf(false),
-        "chat-undo-retries",
-        async () => await Promise.resolve(watching()),
-        undefined,
-        async () =>
-          await Promise.resolve(
-            drafted ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
-          ),
-        async () => {
-          await Promise.resolve();
-          drafted = false;
-          return fake.published(2);
-        },
-        async () =>
-          await Promise.resolve(
-            changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-          )
-      );
-      await settled();
-      await press(publishButton());
-      await press(panelButton("Publish"));
-      await press(button("Undo"));
-      await settled();
-
-      expect({
-        // The team has the version before either way.
-        rolledBack: fake.calls.includes(
-          "rollback invoice-desk 1 over 0 from 2"
-        ),
-        restores: fake.calls.filter((call) => call.startsWith("restore"))
-          .length,
-        said: toasts().includes(said),
-      }).toStrictEqual({ rolledBack: true, restores, said: true });
-    }
-  );
-
-  it("asks before Undo drops changes taken since publishing, even once the workspace was left", async () => {
-    const fake = fakeApps({ currentVersion: 1 });
-    let stage: "drafted" | "published" | "changed again" = "drafted";
-    const { router } = await opened(
-      fake.apps,
-      identityOf(false),
-      "chat-undo-asks",
-      async () => await Promise.resolve(watching()),
-      undefined,
-      async () =>
-        await Promise.resolve(
-          stage === "published"
-            ? draftOf("invoice-desk", [])
-            : draftOf("invoice-desk")
-        ),
-      async () => {
-        await Promise.resolve();
-        stage = "published";
-        return fake.published(2);
+    expect({
+      slow,
+      again: {
+        facts: facts(),
+        said: says("still building"),
+        publish: off(panelButton("Publish")),
       },
-      async () =>
-        await Promise.resolve(
-          changesOf({ live: 1, liveLabel: "26.11.1", next: "26.11.2" })
-        )
-    );
-    await settled();
-    await press(publishButton());
-    await press(panelButton("Publish"));
-    // Someone changes it again before Undo, and the person left.
-    stage = "changed again";
-    await act(async () => {
-      router.history.push("/elsewhere");
-      await Promise.resolve();
-    });
-    const left = publishGone();
-
-    await press(button("Undo"));
-    await settled();
-    const asked = says("Give your team the version they had before?");
-    const before = [...fake.calls];
-    await press(button("Drop them and go back"));
-
-    expect({ left, asked, before, calls: fake.calls }).toStrictEqual({
-      left: true,
-      asked: true,
-      before: [],
-      calls: ["rollback invoice-desk 1 over 1 from 2"],
+    }).toStrictEqual({
+      slow: { said: true, problems: false, publish: true },
+      again: {
+        facts: ["None yet", "Only its builders", "Checks pass"],
+        said: false,
+        publish: false,
+      },
     });
   });
 
@@ -2159,7 +2777,9 @@ describe(AppWorkspace, () => {
       // Nobody new: publishing shares it with nobody.
       calls: [],
       gone: null,
-      toasts: ["Invoices is liveUndo"],
+      // Live over a version the team had: nothing but a publish changes
+      // what is live, so no Undo.
+      toasts: ["Invoices is live"],
     });
   });
 
@@ -2202,9 +2822,9 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(button("Undo"));
-    const asked = says("Undo the changes only you see?");
+    const asked = says("Discard all unpublished changes?");
     const before = [...fake.calls];
-    await press(button("Undo changes"));
+    await press(button("Discard changes"));
 
     expect({ asked, before, calls: fake.calls }).toStrictEqual({
       asked: true,
@@ -2271,11 +2891,12 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed", async () => {
+  it("shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too", async () => {
     const seen: Record<string, unknown> = {};
     for (const [state, refusal] of [
       ["runs", undefined],
       ["fails", "page.build_failed"],
+      ["failsEarlier", "page.build_failed"],
     ] as const) {
       const core = new PreviewingCore(refusal);
       socketsTo(core);
@@ -2286,34 +2907,65 @@ describe(AppWorkspace, () => {
         `chat-${state}`,
         // Grasp's turn after the Build it that made the App, over.
         async (_chat, _after, received) => {
-          received({
-            messages: [
-              {
-                id: 1,
-                role: "user",
-                text: "Build it",
-                built: {
-                  app: { id: "invoice-desk", name: "Invoices" },
-                  plan: "plan-1",
-                },
-                at: "2026-10-20T08:00:00.000Z",
-              },
-              {
-                id: 2,
-                role: "assistant",
-                text: "Invoices is set up.",
-                code: [],
-                tools: [],
-                end: "done",
-                at: "2026-10-20T08:01:00.000Z",
-              },
-            ],
-            partial: null,
-            running: false,
-            stopped: null,
-            held: 0,
-            worked: 1,
-          });
+          received(
+            state === "failsEarlier"
+              ? {
+                  // A page of later turns: the Build it lies on an earlier
+                  // one, and core says it was answered.
+                  messages: [
+                    {
+                      id: 41,
+                      role: "user",
+                      text: "And the totals?",
+                      at: "2026-10-20T09:00:00.000Z",
+                    },
+                    {
+                      id: 42,
+                      role: "assistant",
+                      text: "Here they are.",
+                      code: [],
+                      tools: [],
+                      end: "done",
+                      at: "2026-10-20T09:01:00.000Z",
+                    },
+                  ],
+                  older: true,
+                  answeredBuilds: [{ kind: "app", id: "invoice-desk" }],
+                  partial: null,
+                  running: false,
+                  stopped: null,
+                  held: 0,
+                  worked: 1,
+                }
+              : {
+                  messages: [
+                    {
+                      id: 1,
+                      role: "user",
+                      text: "Build it",
+                      built: {
+                        app: { id: "invoice-desk", name: "Invoices" },
+                        plan: "plan-1",
+                      },
+                      at: "2026-10-20T08:00:00.000Z",
+                    },
+                    {
+                      id: 2,
+                      role: "assistant",
+                      text: "Invoices is set up.",
+                      code: [],
+                      tools: [],
+                      end: "done",
+                      at: "2026-10-20T08:01:00.000Z",
+                    },
+                  ],
+                  partial: null,
+                  running: false,
+                  stopped: null,
+                  held: 0,
+                  worked: 1,
+                }
+          );
           return await Promise.resolve(watching());
         },
         undefined,
@@ -2347,6 +2999,12 @@ describe(AppWorkspace, () => {
     expect(seen).toStrictEqual({
       runs: { settingUp: false, notReady: false, controls: true, asked: [] },
       fails: {
+        settingUp: false,
+        notReady: true,
+        controls: false,
+        asked: ["Try again to set up Invoices."],
+      },
+      failsEarlier: {
         settingUp: false,
         notReady: true,
         controls: false,

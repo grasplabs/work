@@ -5,10 +5,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { retryDisconnects } from "../src/members.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  askHolding,
   codeResults,
   codeStep,
   personalChatsOf,
+  readResult,
   says,
   withoutReadFrom,
   returnedText,
@@ -119,6 +122,12 @@ const notes = (
     .filter((body) => body.includes(asked));
 
 const returned = (value: unknown) => returnedText(value);
+
+/** Any held call's ID, as a step's result names it. */
+const anId: unknown = expect.any(String);
+
+/** What a held call that ran answered, whatever it was. */
+const answered: unknown = expect.anything();
 
 /** A code step that caught a refusal and returned its message. */
 const refusedWith = (message: string) => returnedText(message);
@@ -336,7 +345,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       tries(
         `env.connections.call("MAIL", "mail.send", ${JSON.stringify(invoice)})`
       ),
-      says("The mail waits for you."),
+      says("Sent."),
       searches(),
       says("It is gone.")
     );
@@ -345,27 +354,43 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const [request] = await person.api.chats.connectionRequests(chat.id);
     await person.api.chats.grantConnection(chat.id, request?.id ?? "");
 
-    await ask("Go on.");
-
-    const [held] = await person.api.pendingActions.list();
-    expect({ sent: await mail.did(), held: held?.input }).toStrictEqual({
-      sent: { calls: 0, sent: [] },
-      held: JSON.stringify(invoice),
-    });
-    await person.api.pendingActions.confirm(
-      held?.id ?? "",
-      held?.inputHash ?? ""
+    let before: unknown;
+    const answer = await askHolding(
+      person,
+      { id: chats.id, stub: chats.stub, chat },
+      ask("Go on."),
+      async ({ step, held: [held] }) => {
+        before = { sent: await mail.did(), held: held?.input };
+        await person.api.chats.decide(chat.id, step.step, [
+          {
+            id: held?.id ?? "",
+            decision: "approve",
+            inputHash: held?.inputHash ?? "",
+          },
+        ]);
+      }
     );
+    const sent = await mail.did();
     await connectDb()
       .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
       .bind(mail.id)
       .run();
     await ask("Search again.");
+    const [, write, search] = await codeResults(chats.stub, chat.id);
     expect({
-      sent: await mail.did(),
-      search: await resultAt(chats.stub, chat.id, 2),
+      before,
+      answer,
+      sent,
+      held: readResult(write?.text).held,
+      search: search === undefined ? undefined : withoutReadFrom(search.text),
     }).toStrictEqual({
+      before: {
+        sent: { calls: 0, sent: [] },
+        held: JSON.stringify(invoice),
+      },
+      answer: "Sent.",
       sent: { calls: 1, sent: [invoice] },
+      held: [{ id: anId, action: "mail.send", output: answered }],
       search: refusedWith(
         connectErrors.create("connect.connection_inactive").message
       ),
@@ -847,13 +872,14 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
       ).bind(broken, now),
       env.DB.prepare(
-        "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, chat_id) VALUES (?, 'agent', ?, 'connection', ?, 'not json', 'BROKEN', 'active', ?, ?, ?)"
+        "INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, workspace_id, chat_id) VALUES (?, 'agent', ?, 'connection', ?, 'not json', 'BROKEN', 'active', ?, ?, ?, ?)"
       ).bind(
         crypto.randomUUID(),
         chats.agent.agentId,
         mine.id,
         broken,
         now,
+        personalWorkspaceId(broken),
         crypto.randomUUID()
       ),
     ]);

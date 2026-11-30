@@ -34,7 +34,8 @@ import { fitted } from "./store-queries.ts";
 //   records lack it), a field widened (every stored value still fits);
 // - a table or field renamed;
 // - a table or field the schema leaves out: kept, with its values, never
-//   dropped, so a rollback or a later version that brings it back finds
+//   dropped, so a later version that brings it back (one restored from
+//   History too) finds
 //   them (it comes back as it was, or widened);
 // - a changed access mode or row rule, and indexes.
 //

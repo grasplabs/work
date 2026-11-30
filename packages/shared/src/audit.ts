@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { chatPlatformSchema } from "./chat.ts";
 import type { ChatChannel } from "./chat.ts";
+import { defineErrorFamily } from "./errors.ts";
 import {
   appIdSchema,
   identifierMaxLength,
@@ -249,13 +250,6 @@ export const auditEventSchema = z.object({
 });
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 
-/** An entry, as `createAuditEvent` takes it: an event before its ID, time and source. */
-export const auditEntrySchema = auditEventSchema.omit({
-  id: true,
-  at: true,
-  source: true,
-});
-
 /** What a caller records; the logger sets the ID, the time and the source. */
 export type AuditEntry = Omit<
   z.input<typeof auditEventSchema>,
@@ -320,3 +314,12 @@ export const createAuditEvent = (
   }
   return event;
 };
+
+/**
+ * Why a change that audits was refused: its object's outbox holds as much
+ * as it may while the audit log is out of reach. Try again later.
+ */
+export const auditErrors = defineErrorFamily({
+  "audit.outbox_full":
+    "Changes can't be recorded for a moment, so nothing was changed. Try again shortly.",
+});

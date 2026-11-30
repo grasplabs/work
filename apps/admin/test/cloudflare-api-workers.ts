@@ -19,6 +19,21 @@ import type {
 } from "./cloudflare-api-kit.ts";
 import { sqlStatements } from "./sql-statements.ts";
 
+/**
+ * The upload's `code_update_strategy` as the API takes it: `immediate`
+ * alone (the API refuses a `max_delay` with it), or `deferred` with an
+ * optional `max_delay` of 0 to 86,400 seconds; or none, for the default.
+ */
+const codeUpdateStrategySchema = z
+  .union([
+    z.strictObject({ mode: z.literal("immediate") }),
+    z.strictObject({
+      mode: z.literal("deferred"),
+      max_delay: z.number().min(0).max(86_400).multipleOf(0.001).optional(),
+    }),
+  ])
+  .optional();
+
 /** Why an upload is refused, or what it uploaded. */
 const readUpload = async (
   account: AccountState,
@@ -46,14 +61,32 @@ const readUpload = async (
   if (!modules.some(({ name }) => name === metadata.main_module)) {
     return refusal(400, 10_021, "No such module: the main module");
   }
+  if (
+    !codeUpdateStrategySchema.safeParse(metadata.code_update_strategy).success
+  ) {
+    return refusal(400, 10_000, "Invalid code_update_strategy");
+  }
   const assets = z
     .object({ jwt: z.string().optional() })
     .optional()
     .parse(metadata.assets);
+  if (assets?.jwt !== undefined && account.spent.has(assets.jwt)) {
+    return refusal(400, 100_312, "Assets completion token already used");
+  }
   if (assets?.jwt !== undefined && !account.completions.has(assets.jwt)) {
     return refusal(400, 10_000, "Invalid assets completion token");
   }
   return { metadata, modules };
+};
+
+/**
+ * Marks `script` changed now, as the API's `modified_on` moves: later
+ * than its last change, however close the two.
+ */
+const touch = (script: ScriptState): void => {
+  const last =
+    script.modifiedOn === undefined ? 0 : Date.parse(script.modifiedOn);
+  script.modifiedOn = new Date(Math.max(Date.now(), last + 1)).toISOString();
 };
 
 const bindingsSchema = z
@@ -134,6 +167,7 @@ const changeSecrets = (
   change(secrets);
   const version = newVersion(script, latest, secrets);
   deploy(script, [{ version_id: version.id, percentage: 100 }], {});
+  touch(script);
   return undefined;
 };
 
@@ -295,6 +329,28 @@ const databaseOf = async (uuid: string): Promise<D1Database> => {
 };
 
 /**
+ * The name of the last migration fake database `uuid` recorded, as core
+ * reads its own (core's src/provision-probe.ts): null when it records
+ * none, or has no record of them at all.
+ */
+export const lastMigrationOf = async (uuid: string): Promise<string | null> => {
+  const database = await databaseOf(uuid);
+  const table = await database
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'"
+    )
+    .first();
+  return table === null
+    ? null
+    : await database
+        .prepare("SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1")
+        .first<string>("name");
+};
+
+/** The startup time every script upload answers with, as Cloudflare measures one. */
+export const scriptStartupTimeMs = 230;
+
+/**
  * A script upload into `scripts` (the account's own, or a dispatch
  * namespace's): live at once, running the Durable Object migrations it
  * carries only from the tag the script is at, as the API checks it.
@@ -331,10 +387,19 @@ const putScript = async (
   if (migrations !== undefined) {
     script.migrationTag = migrations.new_tag;
   }
+  // A completion token names one upload's files: spent once it's taken.
+  const jwt = z
+    .object({ jwt: z.string().optional() })
+    .optional()
+    .parse(upload.metadata.assets)?.jwt;
+  if (jwt !== undefined) {
+    account.spent.add(jwt);
+  }
   scripts.set(name, script);
   const version = newVersion(script, upload, secretsOf(upload));
   deploy(script, [{ version_id: version.id, percentage: 100 }], {});
-  return envelope({ id: name });
+  touch(script);
+  return envelope({ id: name, startup_time_ms: scriptStartupTimeMs });
 };
 
 /**
@@ -426,6 +491,34 @@ const putSecret = (script: ScriptState | Response, json: Json): Response => {
       secrets.set(name, text(json, "text"));
     }) ?? envelope({ name, type: "secret_text" })
   );
+};
+
+/**
+ * `script`'s settings as the API reads them back: its latest version's
+ * bindings, its secrets by name and type alone, its compatibility, limits
+ * and observability.
+ */
+const settingsOf = (script: ScriptState | Response): Response => {
+  if (script instanceof Response) {
+    return script;
+  }
+  const latest = script.versions.at(-1);
+  const metadata = latest?.metadata ?? {};
+  return envelope({
+    compatibility_date: metadata.compatibility_date ?? null,
+    compatibility_flags: metadata.compatibility_flags ?? [],
+    limits: metadata.limits ?? {},
+    observability: metadata.observability ?? null,
+    bindings: [
+      ...bindingsSchema
+        .parse(metadata.bindings)
+        .filter(({ type }) => type !== "secret_text"),
+      ...[...(latest?.secrets.keys() ?? [])].map((name) => ({
+        name,
+        type: "secret_text",
+      })),
+    ],
+  });
 };
 
 /** The names of `script`'s secrets, as the API lists them: never a value. */
@@ -603,6 +696,15 @@ export const workerRoutes: Route[] = [
       });
     },
   },
+  // A database's Time Travel bookmark now, as D1's API answers it.
+  {
+    method: "GET",
+    path: /^\/d1\/database\/(?<database>[^/]+)\/time_travel\/bookmark$/u,
+    answer: ({ account, params }) =>
+      account.d1.some(({ uuid }) => uuid === params.database)
+        ? envelope({ bookmark: `00000001-${crypto.randomUUID()}` })
+        : notFound(),
+  },
   {
     method: "POST",
     path: /^\/d1\/database\/(?<database>[^/]+)\/query$/u,
@@ -725,6 +827,7 @@ export const dispatchRoutes: Route[] = [
           id: params.script,
           migration_tag: script.migrationTag ?? null,
           etag: script.versions.at(-1)?.id,
+          modified_on: script.modifiedOn ?? null,
         },
       });
     },
@@ -738,6 +841,11 @@ export const dispatchRoutes: Route[] = [
         ? scripts
         : openAssetsSession(account, json);
     },
+  },
+  {
+    method: "GET",
+    path: dispatchPath("/settings"),
+    answer: ({ account, params }) => settingsOf(userWorkerOf(account, params)),
   },
   {
     method: "PUT",

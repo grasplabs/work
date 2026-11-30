@@ -1,11 +1,12 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { codeRuntime, sourceHash } from "../src/code-mode.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
@@ -58,37 +59,37 @@ describe("chat agent code run leases", () => {
   });
 
   it("admits no write of a run whose lease closed, whatever it writes", async () => {
-    const { stub, chat } = await newChat();
-    const chatId = chatIdSchema.parse(chat.id);
+    const { stub, chat, personId } = await newChat();
+    const object = chatObjectOf(stub, chat.id);
     // What a write asks right before it lands (agent-scope.ts,
     // `admitEffect`): an App's draft, which lives in core's database, too.
     const admitted = async (runId: string) => {
-      const { call } = await stub.admitFromCodeRun(chatId, runId);
+      const { call } = await object.admitFromCodeRun(personId, runId);
       return call;
     };
 
     // Open: admitted. Ended (completed, cancelled, timed out): refused.
-    const ended = await stub.openCodeRun(
-      chatId,
+    const ended = await object.openCodeRun(
+      personId,
       crypto.randomUUID(),
       testRunOpening
     );
     const first = await admitted(ended);
-    await stub.closeCodeRun(chatId, ended, "wall_expired");
+    await object.closeCodeRun(personId, ended, "wall_expired");
     // Revoked while open: refused as revoked, however it then ends.
-    const revoked = await stub.openCodeRun(
-      chatId,
+    const revoked = await object.openCodeRun(
+      personId,
       crypto.randomUUID(),
       testRunOpening
     );
-    await stub.revokeCodeRun(chatId, revoked);
+    await object.revokeCodeRun(personId, revoked);
 
     expect({
       first,
       afterEnd: await admitted(ended),
       afterRevoke: await admitted(revoked),
       unknownRun: await admitted(crypto.randomUUID()),
-      ending: await stub.closeCodeRun(chatId, revoked, "completed"),
+      ending: await object.closeCodeRun(personId, revoked, "completed"),
     }).toStrictEqual({
       first: "open",
       afterEnd: "ended",
@@ -256,10 +257,14 @@ describe("chat agent code run leases", () => {
     );
     // As a person declining the chat's request stores it, and as a
     // revocation in another of the agent's chats does.
-    await revokedRow(agent.agentId, { granted: false, chatId: chat.id });
+    const workspaceId = personalWorkspaceId(chat.personId);
+    await revokedRow(agent.agentId, {
+      granted: false,
+      chat: { workspaceId, chatId: chat.id },
+    });
     await revokedRow(agent.agentId, {
       granted: true,
-      chatId: crypto.randomUUID(),
+      chat: { workspaceId, chatId: chatIdSchema.parse(crypto.randomUUID()) },
     });
     await reply;
 
@@ -287,7 +292,7 @@ describe("chat agent code run leases", () => {
   });
 
   it("closes a run's lease as it ends whatever the revocation read does, and withholds its result when the read fails", async () => {
-    const { stub, chat, ask } = await newChat(
+    const { stub, chat, personId, ask } = await newChat(
       codeStep(
         "export default async () => { console.log('read'); return 'secret'; };"
       ),
@@ -295,7 +300,7 @@ describe("chat agent code run leases", () => {
     );
 
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
@@ -316,8 +321,9 @@ describe("chat agent code run leases", () => {
     ]);
     const [record] = await runRecords(stub, chat.id);
     expect(record?.status).toBe("revoked");
-    const { call } = await runInDurableObject(stub, (instance) =>
-      instance.admitFromCodeRun(chatIdSchema.parse(chat.id), String(record?.id))
+    const { call } = await chatObjectOf(stub, chat.id).admitFromCodeRun(
+      personId,
+      String(record?.id)
     );
     // Closed, as ended or, once the chat's guard withheld it first, as
     // revoked: nothing more of it is admitted either way.
@@ -336,7 +342,7 @@ describe("chat agent code run leases", () => {
     await setObjectEnv(stub, { CODE_RUN_TIMEOUT_MS: "1000" });
     try {
       await withRevocationReads(
-        stub,
+        chatObjectOf(stub, chat.id),
         async () => {
           await scheduler.wait(2000);
         },

@@ -2,16 +2,11 @@ import { env } from "cloudflare:workers";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
-import {
-  pinClient,
-  promoteRelease,
-  promotionHistory,
-  setClientChannel,
-} from "../src/rollout/channels.ts";
+import { auditEvents, channels, clients, releases } from "../src/db/schema.ts";
+import { promotionHistory } from "../src/rollout/channels.ts";
 import { RolloutError } from "../src/rollout/errors.ts";
 import { channelReleases } from "../src/rollout/targets.ts";
-import { releaseToEdge } from "./edge.ts";
+import { moveTo, pin, promote, releaseToEdge } from "./edge.ts";
 import { client, db, staff } from "./hosting.ts";
 import { placedRelease } from "./placed.ts";
 
@@ -19,7 +14,9 @@ import { placedRelease } from "./placed.ts";
 // (src/rollout/channels.ts): fields only, each audited. How it can fail:
 // - a release skipping a channel, or a channel unable to go back;
 // - Edge taken back by a release imported late;
-// - a change landing without its audit event.
+// - a change landing without its audit event;
+// - a release whose bundle was deleted, before every release was kept,
+//   put on a channel or pinned.
 
 /** The refusal's code a promotion answers, or null when it went through. */
 const promoting = async (
@@ -27,7 +24,7 @@ const promoting = async (
   releaseId: string
 ): Promise<string | null> => {
   try {
-    await promoteRelease(env, staff, { channel, releaseId });
+    await promote(env, staff, { channel, releaseId });
     return null;
   } catch (error) {
     if (error instanceof RolloutError) {
@@ -61,7 +58,7 @@ describe("changing the desired state", () => {
     const toBeta = await promoting("beta", first);
     const toStable = await promoting("stable", first);
     await releaseToEdge(env, [second]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: second });
+    await promote(env, staff, { channel: "beta", releaseId: second });
     const back = await promoting("beta", first);
     const again = await promoting("beta", first);
 
@@ -104,7 +101,7 @@ describe("changing the desired state", () => {
     await db.delete(channels);
     await releaseToEdge(env, [first]);
     await releaseToEdge(env, [second]);
-    await promoteRelease(env, staff, { channel: "edge", releaseId: first });
+    await promote(env, staff, { channel: "edge", releaseId: first });
 
     const [latest, before] = await promotionHistory(db, {
       releaseIds: [first, second],
@@ -138,10 +135,10 @@ describe("changing the desired state", () => {
     const release = await placedRelease("feat(core): pinned to");
     const clientId = await client();
 
-    await pinClient(env, staff, { clientId, releaseId: release });
-    await pinClient(env, staff, { clientId, releaseId: release });
-    await setClientChannel(env, staff, { clientId, channel: "beta" });
-    await pinClient(env, staff, { clientId, releaseId: null });
+    await pin(env, staff, { clientId, releaseId: release });
+    await pin(env, staff, { clientId, releaseId: release });
+    await moveTo(env, staff, { clientId, channel: "beta" });
+    await pin(env, staff, { clientId, releaseId: null });
     const row = await db
       .select({ channel: clients.channel, pinned: clients.pinnedReleaseId })
       .from(clients)
@@ -171,6 +168,42 @@ describe("changing the desired state", () => {
       row: { channel: "beta", pinned: null },
       actions: ["client.channel", "client.pin", "client.unpin"],
       pins: 1,
+    });
+  });
+
+  it("refuses to put on a channel or pin a release whose bundle was deleted, before every release was kept", async () => {
+    const gone = await placedRelease("feat(core): bundle deleted");
+    await db
+      .update(releases)
+      .set({ bundleDeletedAt: new Date() })
+      .where(eq(releases.id, gone));
+    const clientId = await client();
+
+    const toEdge = await promoting("edge", gone);
+    const pinning = await pin(env, staff, {
+      clientId,
+      releaseId: gone,
+    }).then(
+      () => null,
+      (error: unknown) => (error instanceof RolloutError ? error.code : error)
+    );
+    const row = await db
+      .select({ pinned: clients.pinnedReleaseId })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+    const { edge } = await channelReleases(db);
+
+    expect({
+      toEdge,
+      pinning,
+      pinned: row?.pinned,
+      edge,
+    }).toStrictEqual({
+      toEdge: "bundle_deleted",
+      pinning: "bundle_deleted",
+      pinned: null,
+      edge: null,
     });
   });
 });

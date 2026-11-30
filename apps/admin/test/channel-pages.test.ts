@@ -7,14 +7,14 @@ import {
   channels,
   clientDeploys,
   clients,
+  rollouts,
 } from "../src/db/schema.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
 import type { Channel } from "../src/rollout/channel-ids.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
-import { promoteReleaseFn, retryChannelFn } from "../src/rollout/functions.ts";
+import { promoteReleaseFn, resumeRolloutFn } from "../src/rollout/functions.ts";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import { callServerFn } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
@@ -84,8 +84,8 @@ const crowdTheList = async (): Promise<void> => {
 /** Takes `releaseId` to Stable as staff would: Edge, then Beta, then Stable. */
 const toStable = async (releaseId: string): Promise<void> => {
   await releaseToEdge(env, [releaseId]);
-  await promoteRelease(env, staff, { channel: "beta", releaseId });
-  await promoteRelease(env, staff, { channel: "stable", releaseId });
+  await promote(env, staff, { channel: "beta", releaseId });
+  await promote(env, staff, { channel: "stable", releaseId });
 };
 
 /**
@@ -121,8 +121,8 @@ describe("the release channels on the Platform page", () => {
       // Each channel's meter, its reading said in words.
       stable: html.includes('aria-valuetext="1 of 2 up to date"'),
       edge: html.includes('aria-valuetext="0 of 1 up to date"'),
-      // No company follows Beta: no count, a line that says so.
-      beta: text.includes("No company follows it."),
+      // No organization follows Beta: no count, a line that says so.
+      beta: text.includes("No organization follows it."),
       // Each company of a channel, where it stands.
       states: [
         text.includes(`Acme ${current} Up to date`),
@@ -178,14 +178,21 @@ describe("the release channels on the Platform page", () => {
     });
   });
 
-  it("shows a channel whose deploy failed, with the company and why, and Retry, gone once staff retry", async () => {
+  it("shows a channel whose rollout halted, with the company that failed and why, and Resume, gone once staff resume", async () => {
     const before = await placedRelease("feat(core): before");
     const release = await placedRelease("feat(core): fails on one");
     const failing = await live("stable", before);
     await live("stable", before);
     await toStable(release);
     const now = new Date();
-    // As the reconciler records a deploy whose upload was refused.
+    const halted = await db
+      .update(rollouts)
+      .set({ status: "halted", haltedReason: "failed" })
+      .where(
+        and(eq(rollouts.channel, "stable"), eq(rollouts.status, "running"))
+      )
+      .returning({ id: rollouts.id });
+    // As the pass records a deploy of the rollout whose upload was refused.
     await db.insert(clientDeploys).values({
       clientId: failing,
       releaseId: release,
@@ -194,26 +201,36 @@ describe("the release channels on the Platform page", () => {
       error: "cloudflare_400_10000",
       startedAt: now,
       endedAt: now,
+      rolloutId: halted[0]?.id,
     });
 
     const failed = await platformPage();
-    const retried = await callServerFn(retryChannelFn, { channel: "stable" });
+    const resumed = await callServerFn(resumeRolloutFn, { channel: "stable" });
+    const again = await callServerFn(resumeRolloutFn, { channel: "stable" });
     const after = await platformPage();
 
     expect({
-      badge: failed.includes("Failed: nothing new starts until Retry"),
-      why: textOf(failed).includes("Failed cloudflare_400_10000"),
-      retry: count(failed, ">Retry<"),
-      retried,
-      afterBadge: after.includes("Failed: nothing new starts until Retry"),
-      afterRetry: count(after, ">Retry<"),
+      badge: textOf(failed).includes(
+        "Halted: nothing new starts until someone resumes it."
+      ),
+      why: textOf(failed).includes(
+        "Failed: Cloudflare refused a request the deploy needed"
+      ),
+      resume: count(failed, ">Resume<"),
+      resumed,
+      again,
+      afterBadge: textOf(after).includes(
+        "Halted: nothing new starts until someone resumes it."
+      ),
+      afterResume: count(after, ">Resume<"),
     }).toStrictEqual({
       badge: true,
       why: true,
-      retry: 1,
-      retried: { done: true, refused: null },
+      resume: 1,
+      resumed: { done: true, refused: null },
+      again: { done: false, refused: "not_halted" },
       afterBadge: false,
-      afterRetry: 0,
+      afterResume: 0,
     });
   });
 });
@@ -229,10 +246,12 @@ describe("promoting a release from the Platform page", () => {
     const skipping = await callServerFn(promoteReleaseFn, {
       channel: "stable",
       releaseId: release,
+      fromReleaseId: null,
     });
     const toBeta = await callServerFn(promoteReleaseFn, {
       channel: "beta",
       releaseId: release,
+      fromReleaseId: null,
     });
     const beta = await db
       .select({ releaseId: channels.releaseId })

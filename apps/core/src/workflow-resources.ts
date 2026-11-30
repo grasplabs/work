@@ -87,7 +87,8 @@ import {
   workflowStateWrites,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
-import type { Builder, DraftKind } from "./drafts.ts";
+import type { DraftKind } from "./drafts.ts";
+import { callObject, draftWatch } from "./durable-objects.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import {
@@ -342,16 +343,31 @@ const roleIn = async (
   return roles.get(workflow.id);
 };
 
+/**
+ * A live workflow as its draft's object follows it (draft-store.ts
+ * `Live`): what moves its draft's generation, and the draft revision its
+ * live version was published from.
+ */
+type DraftFollowed = Pick<
+  typeof workflowResources.$inferSelect,
+  "draftGeneration" | "draftFromRevision" | "draftMadeLiveBy"
+>;
+
 /** The live workflow `id`, or undefined. */
 export const liveWorkflow = async (
   env: Env,
   id: unknown
-): Promise<Live | undefined> => {
+): Promise<(Live & DraftFollowed) | undefined> => {
   if (typeof id !== "string" || id.length === 0 || id.length > 128) {
     return undefined;
   }
   const row = await drizzle(env.DB)
-    .select(liveColumns)
+    .select({
+      ...liveColumns,
+      draftGeneration: workflowResources.draftGeneration,
+      draftFromRevision: workflowResources.draftFromRevision,
+      draftMadeLiveBy: workflowResources.draftMadeLiveBy,
+    })
     .from(workflowResources)
     .where(
       and(eq(workflowResources.id, id), isNull(workflowResources.deletedAt))
@@ -372,7 +388,7 @@ export const requireWorkflowRole = async (
   by: Acting,
   id: unknown,
   needed: MemberRole
-): Promise<Live & { role: MemberRole }> => {
+): Promise<Live & DraftFollowed & { role: MemberRole }> => {
   const workflow = await liveWorkflow(env, id);
   const role =
     workflow === undefined ? undefined : await roleIn(env, by, workflow);
@@ -1907,29 +1923,6 @@ export const buildWorkflowVersion = async (
 export const workflowFile = "workflow.json";
 
 /**
- * That `by` builds live workflow `id` as a statement runs, as SQL: as
- * `rolesIn` reads it, an admin; its owner, whose role builds; or someone
- * one of whose rows (their own, their teams', their projects') makes them
- * a builder, whose role builds.
- */
-export const stillBuiltBy = (by: Builder, id: string): SQL => {
-  const live = sql`EXISTS (SELECT 1 FROM ${workflowResources}
-    WHERE ${workflowResources.id} = ${id} AND ${workflowResources.deletedAt} IS NULL)`;
-  if (isAdmin(by.role)) {
-    return live;
-  }
-  if (ceilingOf(by) !== "builder") {
-    return sql`0`;
-  }
-  return sql`(${live} AND (EXISTS (SELECT 1 FROM ${workflowResources}
-      WHERE ${workflowResources.id} = ${id} AND ${workflowResources.ownerId} = ${by.userId})
-    OR EXISTS (SELECT 1 FROM ${workflowResourceMembers}
-      WHERE ${workflowResourceMembers.workflowResourceId} = ${id}
-        AND ${workflowResourceMembers.role} = 'builder'
-        AND ${rowsOf(workflowResourceMembers, by)})))`;
-};
-
-/**
  * What a test run of a workflow's draft runs (workflows/candidate-runs.ts),
  * compiled and checked exactly as a publication of it would be, against
  * the host's catalog; nothing is written. Its contract is the one a version of it would seal. Refused as
@@ -2387,12 +2380,89 @@ const liveRunsSql = (id: string) => sql`(SELECT COUNT(*)
  * its versions, or a run of it hasn't ended: its builders terminate one
  * (workflows/resource-runs.ts) to delete it sooner. Only another
  * workflow's current version counts, so an older, immutable version can't keep a workflow from ever being deleted;
- * a workflow has no rollback of its own, and an App rolls back to a
- * binding by binding it again, so a removed App binding pins nothing.
+ * and an App binding removed pins nothing: an App that needs it again
+ * binds it again.
  */
 const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
   OR EXISTS (${pinningAppsSql(id)})
   OR ${liveRunsSql(id)} > 0)`;
+
+/**
+ * Erases deleted workflow `id`'s draft in its object (draft-store.ts),
+ * which can hold a sensitive parameter's default: nothing reads it from
+ * the moment the workflow is deleted (a deleted workflow is never
+ * served), and it is gone once this is done, which it records. One that
+ * fails is erased by the clock (`eraseDeletedDrafts`).
+ */
+const eraseDraft = async (env: Env, id: string): Promise<void> => {
+  await callObject(async () => {
+    await draftWatch(env, { kind: "workflow", id }).erase();
+  });
+  await drizzle(env.DB)
+    .update(workflowResources)
+    .set({ draftErasedAt: new Date() })
+    .where(
+      and(
+        eq(workflowResources.id, id),
+        isNotNull(workflowResources.deletedAt),
+        isNull(workflowResources.draftErasedAt)
+      )
+    );
+};
+
+/** Most deleted workflows one sweep erases the draft of. */
+const draftErasuresPerSweep = 50;
+
+/** How long an erasure may stay owed before it is logged as an error. */
+const draftErasureOverdueMs = 24 * 60 * 60 * 1000;
+
+/**
+ * Erases the drafts of deleted workflows whose erasure at their deletion
+ * failed (`eraseDraft`), a few at a time, those never tried by the clock
+ * first, then the one tried longest ago, so a few that keep failing never
+ * keep the rest waiting. Each failure is noted and logged, as an error
+ * once it has been owed for a day.
+ */
+export const eraseDeletedDrafts = async (env: Env): Promise<void> => {
+  const owed = await drizzle(env.DB)
+    .select({
+      id: workflowResources.id,
+      deletedAt: workflowResources.deletedAt,
+    })
+    .from(workflowResources)
+    .where(
+      and(
+        isNotNull(workflowResources.deletedAt),
+        isNull(workflowResources.draftErasedAt)
+      )
+    )
+    .orderBy(
+      asc(workflowResources.draftEraseTriedAt),
+      asc(workflowResources.deletedAt)
+    )
+    .limit(draftErasuresPerSweep);
+  for (const { id, deletedAt } of owed) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one object at a time
+      await eraseDraft(env, id);
+    } catch (error) {
+      // oxlint-disable-next-line no-await-in-loop -- one object at a time
+      await drizzle(env.DB)
+        .update(workflowResources)
+        .set({ draftEraseTriedAt: new Date() })
+        .where(eq(workflowResources.id, id));
+      const fields = { workflowId: id, ...errorFields(error) };
+      if (
+        deletedAt !== null &&
+        Date.now() - deletedAt.getTime() > draftErasureOverdueMs
+      ) {
+        log.error("workflow.draft_erasure_overdue", fields);
+      } else {
+        log.warn("workflow.draft_unerased", fields);
+      }
+    }
+  }
+};
 
 /**
  * Deletes workflow `id` in one statement that requires the current version
@@ -2422,8 +2492,10 @@ const deletedOnce = async (
       )
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
-    // Its draft and checkpoints (drafts.ts) are never read again, and may
-    // hold a sensitive parameter's default: they go once it is deleted.
+    // Its draft is its object's, erased once this lands (`eraseDraft`).
+    // RELEASE WINDOW (contract: the release that drops these tables): a
+    // draft a Worker of the release before wrote here goes now, as it may
+    // hold a sensitive parameter's default.
     ...[
       drafts,
       draftFiles,
@@ -2466,7 +2538,18 @@ const deletedOnce = async (
         FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
     ),
   ]);
-  return deleted.length > 0;
+  if (deleted.length === 0) {
+    return false;
+  }
+  try {
+    await eraseDraft(env, id);
+  } catch (error) {
+    log.warn("workflow.draft_unerased", {
+      workflowId: id,
+      ...errorFields(error),
+    });
+  }
+  return true;
 };
 
 /** What keeps workflow `id` from being deleted (`boundSql`), as read now. */
@@ -2816,7 +2899,6 @@ export const workflowKind: DraftKind = {
     const { id } = await requireWorkflowRole(env, by, input, "builder");
     return id;
   },
-  stillEditable: (id, by) => stillBuiltBy(by, id),
   currentVersion: async (env, id) => {
     const workflow = await liveWorkflow(env, id);
     return workflow?.currentVersion ?? null;

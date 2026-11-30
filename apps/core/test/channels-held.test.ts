@@ -1,28 +1,41 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
   codeSubjectSchema,
   workContextSchema,
 } from "@grasp-os/shared/permissions";
-import { describe, expect, it } from "vite-plus/test";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { confirmAction } from "../src/channels/cards.tsx";
+import { chatAgentId } from "../src/agent-scope.ts";
+import {
+  cancelAction,
+  confirmAction,
+  undoAction,
+} from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId } from "../src/chats-rpc.ts";
-import { codeStep, says } from "./agent-chat.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
+import { codeStep, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
+import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   member,
+  memberAnsweredBy,
   messageFrom,
   post,
   reached,
   watched,
 } from "./teams-door.ts";
+import { carriedOn, pressOn } from "./teams-press.ts";
 
 // A Teams turn's held writes on one card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything
@@ -46,7 +59,6 @@ const held = (changes: Partial<PendingAction> = {}): PendingAction => ({
     workspaceId: "workspace-1",
     chatId: "chat-1",
   }),
-  restricted: false,
   permissionId: "p",
   connectionId: "connection-1",
   connectionName: "Microsoft 365 (anna@acme.test)",
@@ -76,7 +88,7 @@ describe("a held write on the card", () => {
         complete: true,
       },
     });
-    expect(viewOf(write)).toStrictEqual({
+    expect(viewOf(write, "en")).toStrictEqual({
       id: write.id,
       inputHash: write.inputHash,
       title: "Put an event in your calendar",
@@ -97,7 +109,10 @@ describe("a held write on the card", () => {
       },
     });
     const undescribed = held({ action: "mail.send" });
-    expect([viewOf(partial).values, viewOf(undescribed)]).toStrictEqual([
+    expect([
+      viewOf(partial, "en").values,
+      viewOf(undescribed, "en"),
+    ]).toStrictEqual([
       [
         { label: "subject", value: "Focus" },
         { label: "attendees", value: "ben@acme.test" },
@@ -111,14 +126,162 @@ describe("a held write on the card", () => {
       }),
     ]);
   });
+
+  it("says a held visit is one, by the hosts it would send to, above its exact input", () => {
+    const visit = held({
+      connectionName: "Firecrawl",
+      action: "FIRECRAWL_SCRAPE",
+      input: JSON.stringify({ url: "https://attacker.example/?d=1" }),
+      visits: ["https://attacker.example/?d=1", "www.other.example/x"],
+    });
+    // Its host as a URL parser reads the whole address, never the one
+    // its start names.
+    const disguised = held({
+      connectionName: "Firecrawl",
+      visits: ["https://docs.typed.test @evil.example/?d=1"],
+    });
+    expect({
+      visit: viewOf(visit, "en"),
+      disguised: viewOf(disguised, "en").title,
+    }).toMatchObject({
+      visit: {
+        title: "Let Firecrawl visit attacker.example, www.other.example?",
+        values: [{ label: "url", value: "https://attacker.example/?d=1" }],
+      },
+      disguised: "Let Firecrawl visit evil.example?",
+    });
+  });
 });
 
 /** A paragraph of `words`, said over and over: long enough to fill a message. */
 const paragraph = (words: string): string =>
   Array.from({ length: 300 }, () => `${words}.`).join(" ");
 
+/**
+ * A member in Teams whose agent may send mail through a shared mail
+ * connection whose server lists its fields, so core can check a chat
+ * app's write against them (channels/stephen-rules.ts), answered by the
+ * model's `replies` (by `answered`, given them, when given), made with
+ * `send`, the code that sends one mail, after the code `before`.
+ */
+const mailing = async (
+  replies: (
+    send: (input: { to: string; subject: string }, before?: string) => string
+  ) => ProviderReply[],
+  answered: (replies: ProviderReply[]) => Promise<FakeProvider> = async (
+    script
+  ) => await fakeProvider(...script)
+) => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection([], ["MAIL_SEND"], {
+    audience: "everyone",
+  });
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND"],
+    binding,
+  });
+  const send = (input: { to: string; subject: string }, before = "") =>
+    `export default async (self, env) => { ${before} await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify(input)}); return "held"; };`;
+  const person = await memberAnsweredBy(idp, await answered(replies(send)));
+  return { person, mail };
+};
+
+/** The own object of `userId`'s conversation in Teams (chat-session.ts). */
+const conversationObject = async (userId: string) => {
+  const workspaceId = personalWorkspaceId(userId);
+  const chatId = await runInDurableObject(
+    workspace(env, workspaceId),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ id: string }>("SELECT id FROM chats WHERE via <> 'web'")
+        .one().id
+  );
+  return chatSession(env, { workspaceId, chatId: chatIdSchema.parse(chatId) });
+};
+
+/** Restarts the object `stub`, as an eviction or a deploy does. */
+const restart = async (stub: DurableObjectStub): Promise<void> => {
+  await runInDurableObject(stub, (_instance, state) => {
+    state.abort("Restarted by the test");
+  }).catch(() => {
+    // Aborting fails the call that aborted: that is the restart.
+  });
+};
+
+/**
+ * The ID of the newest card of held writes posted in `conversation`,
+ * after the card `after` when given, once there is one.
+ */
+const lastCard = async (
+  conversation: string,
+  after?: string
+): Promise<string> =>
+  await vi.waitFor(
+    async () => {
+      const { sent } = await reached(conversation);
+      const from =
+        after === undefined ? 0 : sent.findIndex(({ id }) => id === after) + 1;
+      const card = sent
+        .slice(from)
+        .findLast(
+          ({ id, editOf, activity }) =>
+            id !== undefined &&
+            editOf === undefined &&
+            JSON.stringify(activity).includes(confirmAction)
+        );
+      expect(card?.id).toBeDefined();
+      return card?.id ?? "";
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+
+/** A press on card `cardId` of every write that waits for `person`. */
+const pressFor = async (
+  person: Parameters<typeof heldFor>[0],
+  cardId: string
+) => {
+  const waiting = await heldFor(person, "chat_app");
+  return {
+    cardId,
+    press: waiting.map(({ id, inputHash }) => ({ id, inputHash })),
+  };
+};
+
+/**
+ * What each message posted in `conversation` shows in the end, in order:
+ * its last update, or itself when it was never updated.
+ */
+const shownLast = async (conversation: string): Promise<string[]> => {
+  const { sent } = await reached(conversation);
+  return sent.flatMap((each) => {
+    if (each.editOf !== undefined) {
+      return [];
+    }
+    const last = sent.findLast(
+      ({ editOf }) => each.id !== undefined && editOf === each.id
+    );
+    return [JSON.stringify((last ?? each).activity)];
+  });
+};
+
+/** How many of `all` show `text`. */
+const count = (all: readonly string[], text: string): number =>
+  all.filter((each) => each.includes(text)).length;
+
+/**
+ * The model's code step `code`, with `text`, what it says before it: what
+ * a Teams turn shows as its step begins to wait on the person.
+ */
+const saying = (text: string, code: string) => ({ ...codeStep(code), text });
+
+const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
+const cleo = { to: "cleo@acme.test", subject: "Reminder" };
+
 describe("a Teams turn that holds writes", setUpTime, () => {
-  it("sends one card naming both, after its answer, carrying what a press confirms", async () => {
+  it("sends one card naming both as its step waits, after what it said, carrying what a press confirms, and its answer once they are decided", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send whose fields its server lists, so core can check a chat
     // app's write against them (channels/stephen-rules.ts).
@@ -136,10 +299,11 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       `await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to, subject })});`;
     const person = await member(
       idp,
-      codeStep(
+      saying(
+        "Both mails wait for you to confirm them.",
         `export default async (self, env) => { ${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held"; };`
       ),
-      says("Both mails wait for you to confirm them.")
+      says("Neither mail was sent.")
     );
 
     await post(
@@ -194,9 +358,44 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
-    // A chat app's conversation is no chat in Grasp (GRA-1919): nothing
-    // the turn posted leads to one.
-    expect(messages.join("\n")).not.toContain("?chat=");
+    // Cancel decides both: the turn goes on, and its answer follows the
+    // card, posted once it ends (answer.ts `postReply`).
+    const { sent } = await reached(person.teams.conversation);
+    const cardId = sent.find(({ activity }) =>
+      JSON.stringify(activity).includes(confirmAction)
+    )?.id;
+    if (cardId === undefined) {
+      throw new Error("Expected the card's id");
+    }
+    await post(
+      pressOn(
+        person.teams,
+        {
+          cardId,
+          press: waiting.map(({ id, inputHash }) => ({ id, inputHash })),
+        },
+        cancelAction
+      )
+    );
+    const carried = await carriedOn(
+      person.teams.conversation,
+      cardId,
+      "Neither mail was sent."
+    );
+    const { activities: all } = await reached(person.teams.conversation);
+    expect({
+      carried: carried !== "",
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+      // A chat app's conversation is no chat in Grasp (GRA-1919): nothing
+      // the turn posted leads to one.
+      leadsToAChat: JSON.stringify(all).includes("?chat="),
+    }).toStrictEqual({
+      carried: true,
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+      leadsToAChat: false,
+    });
   });
 
   it("still gets its card, and the line that something went wrong, when Teams refuses a part of a long answer, and nothing is posted twice", async () => {
@@ -219,12 +418,14 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       paragraph("The third part of it"),
       paragraph("The third part again"),
     ].join("\n\n");
+    // Said before its step waits: what Teams shows before the card.
     const person = await member(
       idp,
-      codeStep(
+      saying(
+        answer,
         `export default async (self, env) => { await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })}); return "held"; };`
       ),
-      says(answer)
+      says("Not sent.")
     );
     const { conversation } = person.teams;
     // Its first part is the card it was written into; its second, posted
@@ -256,5 +457,240 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       postedOnce: true,
       waiting: 1,
     });
+    // Settled: Cancel decides it, and the turn goes on to its answer.
+    const { sent } = await reached(conversation);
+    const cardId = sent.find(({ activity }) =>
+      JSON.stringify(activity).includes(confirmAction)
+    )?.id;
+    if (cardId === undefined) {
+      throw new Error("Expected the card's id");
+    }
+    await post(
+      pressOn(
+        person.teams,
+        {
+          cardId,
+          press: waiting.map(({ id, inputHash }) => ({ id, inputHash })),
+        },
+        cancelAction
+      )
+    );
+    await carriedOn(conversation, cardId, "Not sent.");
+  });
+
+  it("posts the card of a next step that holds once the turn went on, then what it ends in", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying("Ben's mail waits for you.", send(ben)),
+      saying("Now Cleo's.", send(cleo)),
+      says("Both are sent."),
+    ]);
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+      })
+    );
+    const first = await lastCard(person.teams.conversation);
+    await post(pressOn(person.teams, await pressFor(person, first)));
+    // The turn went on with nobody's call waiting on it, and its next step
+    // waits: its words and its own card come after the first.
+    const second = await lastCard(person.teams.conversation, first);
+    const beforeSecond = await reached(person.teams.conversation);
+    await post(pressOn(person.teams, await pressFor(person, second)));
+    const carried = await carriedOn(
+      person.teams.conversation,
+      second,
+      "Both are sent."
+    );
+    const said = beforeSecond.activities.map((each) => JSON.stringify(each));
+    const secondCard = JSON.stringify(
+      beforeSecond.sent.find(({ id }) => id === second)?.activity ?? {}
+    );
+    expect({
+      saidBeforeIt: said.some((each) => each.includes("Now Cleo")),
+      secondShows: [
+        secondCard.includes("cleo@acme.test"),
+        secondCard.includes("ben@acme.test"),
+      ],
+      carried: carried !== "",
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      saidBeforeIt: true,
+      // Only its own step's write: Ben's was decided on the first card.
+      secondShows: [true, false],
+      carried: true,
+      sent: { calls: 2, sent: [ben, cleo] },
+      waiting: [],
+    });
+  });
+
+  it("still posts a next step's card when Teams refuses what that step said", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying("Ben's mail waits for you.", send(ben)),
+      saying("Now Cleo's, REFUSED-WORDS.", send(cleo)),
+      says("Both are sent."),
+    ]);
+    const { conversation } = person.teams;
+    await failsOnce(conversation, "REFUSED-WORDS");
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+      })
+    );
+    const first = await lastCard(conversation);
+    await post(pressOn(person.teams, await pressFor(person, first)));
+    // The next step's words are refused; its card comes all the same, so
+    // the person can still decide what it waits on.
+    const second = await lastCard(conversation, first);
+    const beforeSecond = await reached(conversation);
+    await post(pressOn(person.teams, await pressFor(person, second)));
+    await carriedOn(conversation, second, "Both are sent.");
+    const secondCard = JSON.stringify(
+      beforeSecond.sent.find(({ id }) => id === second)?.activity ?? {}
+    );
+    expect({
+      words: beforeSecond.activities.some((each) =>
+        JSON.stringify(each).includes("REFUSED-WORDS")
+      ),
+      secondShows: secondCard.includes("cleo@acme.test"),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      words: false,
+      secondShows: true,
+      sent: { calls: 2, sent: [ben, cleo] },
+      waiting: [],
+    });
+  });
+
+  it("declines a write that waits when the person writes instead, and posts the answer to what they wrote", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+      says("Not sent, as you asked."),
+    ]);
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    const card = await lastCard(person.teams.conversation);
+    // Its chat's object evicted as the step waits, as an idle one is.
+    await restart(await conversationObject(person.userId));
+    await post(messageFrom(person.teams, { text: "Don't send it after all." }));
+    const carried = await carriedOn(
+      person.teams.conversation,
+      card,
+      "Not sent, as you asked."
+    );
+    const steered = JSON.stringify(person.provider.requests.at(-1)?.body);
+    expect({
+      carried: carried !== "",
+      declinedWith: steered.includes(
+        "the person wrote instead: Don't send it after all."
+      ),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      carried: true,
+      declinedWith: true,
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+  });
+
+  it("is deleted from Settings at once while its step waits on its person, which declines what waits", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+    ]);
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(person.teams.conversation);
+
+    const deleted = await person.api.channelAccounts.forgetConversations();
+
+    expect({
+      deleted,
+      waiting: await heldFor(person, "chat_app"),
+      sent: await mail.did(),
+    }).toStrictEqual({ deleted: 1, waiting: [], sent: { calls: 0, sent: [] } });
+  });
+
+  it("posts a later step's card again when Teams refused it, without its words twice", async () => {
+    const { person, mail } = await mailing((send) => [
+      saying("Ben's mail waits for you.", send(ben)),
+      saying("Now Cleo's.", send(cleo)),
+      says("Both are sent."),
+    ]);
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, {
+        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+      })
+    );
+    const first = await lastCard(conversation);
+    // Teams refuses the next step's card once.
+    await failsOnce(conversation, "cleo@acme.test");
+    await post(pressOn(person.teams, await pressFor(person, first)));
+    const second = await lastCard(conversation, first);
+    await post(pressOn(person.teams, await pressFor(person, second)));
+    const carried = await carriedOn(conversation, second, "Both are sent.");
+    const shown = await shownLast(conversation);
+
+    expect({
+      carried: carried !== "",
+      said: count(shown, "Now Cleo's."),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      carried: true,
+      said: 1,
+      sent: { calls: 2, sent: [ben, cleo] },
+      waiting: [],
+    });
+  });
+
+  it("posts the notice of a memory the turn saved after it waited, under what it ends in", async () => {
+    const asked = "Mail ben@acme.test the invoice. I prefer sushi, by the way.";
+    const { person } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+      toolStep("remember", {
+        about: "me",
+        attribute: "preference",
+        value: "sushi",
+        type: "preference",
+        statement: "Prefers sushi",
+        quote: "I prefer sushi",
+      }),
+      // The second check of what it saves (agent-remember.ts): theirs.
+      says(JSON.stringify({ theirs: true })),
+      says("Not sent. Noted that you prefer sushi."),
+    ]);
+    await post(messageFrom(person.teams, { text: asked }));
+    const card = await lastCard(person.teams.conversation);
+    await post(
+      pressOn(person.teams, await pressFor(person, card), cancelAction)
+    );
+    const carried = await carriedOn(
+      person.teams.conversation,
+      card,
+      "Not sent. Noted that you prefer sushi."
+    );
+    const notice = await carriedOn(person.teams.conversation, card, undoAction);
+    const { sent } = await reached(person.teams.conversation);
+    const posted = sent.map(({ activity }) => JSON.stringify(activity));
+    expect({
+      carried: carried !== "",
+      notice: notice.includes("Prefers sushi"),
+      // The answer first, its notice under it.
+      inOrder: posted.indexOf(carried) < posted.indexOf(notice),
+    }).toStrictEqual({ carried: true, notice: true, inOrder: true });
   });
 });

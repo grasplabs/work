@@ -103,7 +103,6 @@ const fakeApps = ({
   archived = false,
   current = 2,
   changed = [],
-  refusal,
   versions: listed = [versionOf(3), versionOf(2), versionOf(1)],
   history = points,
 }: {
@@ -111,15 +110,13 @@ const fakeApps = ({
   archived?: boolean;
   current?: number;
   changed?: string[];
-  /** How core refuses publishing a version, if it does. */
-  refusal?: Error;
   /** The App's versions, newest first. */
   versions?: AppVersion[];
   /** The draft's checkpoints, newest first. */
   history?: DraftCheckpoint[];
 }) => {
   const asked: unknown[][] = [];
-  let app: ViewedApp = {
+  const app: ViewedApp = {
     id: appId,
     name: "Desk",
     description: "",
@@ -181,23 +178,13 @@ const fakeApps = ({
       asked.push(["diff", id, from, to]);
       return [{ path: "src/routes/index.tsx", change: "added", after: "" }];
     },
-    rollback: async (
+    restore: async (
       { id }: { kind: string; id: string },
-      to: number,
-      revision?: number,
-      expected?: number | null
+      version: number,
+      revision: number
     ) => {
       await Promise.resolve();
-      asked.push(["rollback", id, to, revision, expected]);
-      if (refusal !== undefined) {
-        throw refusal;
-      }
-      app = { ...app, currentVersion: to, liveLabel: `26.10.${to}` };
-      return {
-        subject: { kind: "app", id },
-        version: to,
-        label: `26.10.${to}`,
-      };
+      asked.push(["restore version", id, version, revision]);
     },
   };
   const drafts = {
@@ -213,8 +200,20 @@ const fakeApps = ({
         },
         [Symbol.dispose]: () => {},
       }),
-    checkpoints: async (): Promise<DraftCheckpoint[]> =>
-      await Promise.resolve(history),
+    // A page at a time, as core reads them: the newest fifty, or the fifty
+    // before checkpoint `before`.
+    checkpoints: async (
+      _subject: { kind: string; id: string },
+      before?: number
+    ): Promise<DraftCheckpoint[]> => {
+      await Promise.resolve();
+      if (before !== undefined) {
+        asked.push(["checkpoints before", before]);
+      }
+      return history
+        .filter(({ number }) => before === undefined || number < before)
+        .slice(0, 50);
+    },
     restore: async (
       { id }: { kind: string; id: string },
       number: number,
@@ -340,6 +339,10 @@ const button = (name: string, within: ParentNode = document) =>
     (each) => wordsOf(each) === name || each.getAttribute("aria-label") === name
   );
 
+/** The confirmation open on the page, or the page while none is. */
+const dialog = (): ParentNode =>
+  document.querySelector('[role="alertdialog"]') ?? document;
+
 const menuItem = (name: string) =>
   [...document.querySelectorAll('[role="menuitem"]')].find(
     (each) => each.textContent?.trim() === name
@@ -353,7 +356,8 @@ const section = (id: "draft-unpublished" | "draft-published") =>
 const titles = (id: "draft-unpublished" | "draft-published"): string[] =>
   [...(section(id)?.querySelectorAll('[data-slot="item"]') ?? [])].map((line) =>
     [
-      line.querySelector('[data-slot="item-title"]'),
+      // A version's title, or a checkpoint's one line.
+      line.querySelector('[data-slot="item-title"], [data-slot="text"]'),
       ...line.querySelectorAll('[data-slot="badge"]'),
     ]
       .map((part) => part?.textContent?.trim() ?? "")
@@ -372,7 +376,7 @@ describe("An App's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the draft's unpublished changes since the last publish, newest first: who, how and what each touched", async () => {
+  it("lists the draft's checkpoints since the last publish, newest first: who, how and what each touched, on one line", async () => {
     const { session } = fakeApps({
       role: "builder",
       changed: ["src/routes/index.tsx"],
@@ -385,14 +389,20 @@ describe("An App's History", () => {
         "src/routes/index.tsx and server/notes.ts"
       ),
     }).toStrictEqual({
-      lines: ["Grasp, in Ann's chatNow", "Ben edited it"],
+      lines: [
+        "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.tsNow",
+        "Ben edited it · src/routes/index.tsx",
+      ],
       touched: true,
     });
   });
 
-  it("shows no unpublished changes while the draft has none and none were undone", async () => {
-    // Its newest point is the one publishing version 2 left.
-    const { session } = fakeApps({ role: "builder", history: points.slice(2) });
+  it("shows no checkpoints while the draft has none that changed anything", async () => {
+    // Its only point is the one publishing version 2 left.
+    const { session } = fakeApps({
+      role: "builder",
+      history: points.slice(2, 3),
+    });
     await shown(session, person("user-owner", "builder"));
 
     expect({
@@ -405,7 +415,7 @@ describe("An App's History", () => {
   });
 
   it("keeps the checkpoints of changes undone, each to see and restore, as Undo changes promised", async () => {
-    // Undone: the draft changes nothing, its points since version 2 stay.
+    // Undone: the draft changes nothing, each point that changed some stays.
     const { session, asked } = fakeApps({ role: "builder" });
     await shown(session, person("user-owner", "builder"));
     const unpublished = section("draft-unpublished") ?? document;
@@ -425,15 +435,224 @@ describe("An App's History", () => {
       heading: unpublished.querySelector("h3")?.textContent,
       lines: titles("draft-unpublished"),
       seeIt,
-      undo: button("Undo changes", unpublished),
+      undo: button("Discard all unpublished changes", unpublished),
       asked,
     }).toStrictEqual({
-      heading: "Undone changes",
+      heading: "Checkpoints",
       // None is the draft now: each can be brought back.
-      lines: ["Grasp, in Ann's chat", "Ben edited it"],
+      lines: [
+        "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.ts",
+        "Ben edited it · src/routes/index.tsx",
+      ],
       seeIt: 2,
       undo: undefined,
       asked: [["restore", appId, 4, 7]],
+    });
+  });
+
+  it("shows the newest five checkpoints and more on Show more, reading an older page from core once those read are shown", async () => {
+    const many = Array.from({ length: 60 }, (_, at) =>
+      point(60 - at, { touched: ["notes.md"] })
+    );
+    const { session, asked } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    await shown(session, person("user-owner", "builder"));
+    const first = titles("draft-unpublished").length;
+    await press(button("Show more"));
+    const second = titles("draft-unpublished").length;
+    // On to the fiftieth, all of the newest page.
+    for (let pressed = 0; pressed < 8; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    const read = [...asked];
+    await press(button("Show more"));
+    await settled();
+
+    expect({
+      first,
+      second,
+      read,
+      older: asked,
+      shown: titles("draft-unpublished").length,
+      more: button("Show more") !== undefined,
+    }).toStrictEqual({
+      first: 5,
+      second: 10,
+      read: [],
+      older: [["checkpoints before", 11]],
+      shown: 55,
+      more: true,
+    });
+  });
+
+  it("reads on from the newest page once more were written than a page holds, never skipping the checkpoints between", async () => {
+    // Numbered by the file each touched.
+    const numbered = (from: number, count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        point(from - at, { touched: [`f${String(from - at)}.md`] })
+      );
+    const many = numbered(100, 100);
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    await shown(session, person("user-owner", "builder"));
+    // On to the fifty-fifth: both pages of the hundred read.
+    for (let pressed = 0; pressed < 10; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    await settled();
+    // Sixty written since, and the draft read again at its new revision.
+    many.unshift(...numbered(160, 60));
+    const unpublished = section("draft-unpublished") ?? document;
+    await press(button("Restore", unpublished));
+    await press(
+      button(
+        "Restore",
+        document.querySelector('[role="alertdialog"]') ?? document
+      )
+    );
+    await settled();
+    await press(button("Show more"));
+    await settled();
+    const files = titles("draft-unpublished").map((title) =>
+      Number(/f(?<number>\d+)\.md/u.exec(title)?.groups?.number)
+    );
+
+    expect(files).toStrictEqual(
+      Array.from({ length: 60 }, (_, at) => 160 - at)
+    );
+  });
+
+  it("keeps the checkpoints read when an older page can't be read, says so, and reads it on the next Show more", async () => {
+    const many = Array.from({ length: 60 }, (_, at) =>
+      point(60 - at, { touched: ["notes.md"] })
+    );
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    const read = session.drafts.checkpoints;
+    let refused = 1;
+    session.drafts.checkpoints = async (subject, before) => {
+      if (before !== undefined && refused > 0) {
+        refused -= 1;
+        throw new Error("Core is unreachable");
+      }
+      return await read(subject, before);
+    };
+    await shown(session, person("user-owner", "builder"));
+    for (let pressed = 0; pressed < 10; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    await settled();
+    const failed = {
+      shown: titles("draft-unpublished").length,
+      said: section("draft-unpublished")?.textContent.includes(
+        "couldn't be read"
+      ),
+      more: button("Show more") !== undefined,
+    };
+    await press(button("Show more"));
+    await settled();
+
+    expect({ failed, shown: titles("draft-unpublished").length }).toStrictEqual(
+      {
+        failed: { shown: 50, said: true, more: true },
+        shown: 60,
+      }
+    );
+  });
+
+  it("keeps the checkpoints read when the newest page can't be read again, and reads it on Try again", async () => {
+    const many = Array.from({ length: 12 }, (_, at) =>
+      point(12 - at, { touched: ["notes.md"] })
+    );
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    const read = session.drafts.checkpoints;
+    let refusing = false;
+    session.drafts.checkpoints = async (subject, before) => {
+      if (refusing) {
+        refusing = false;
+        throw new Error("Core is unreachable");
+      }
+      return await read(subject, before);
+    };
+    await shown(session, person("user-owner", "builder"));
+    await press(button("Show more"));
+    // Read again at the draft's next revision, which fails once.
+    refusing = true;
+    const unpublished = section("draft-unpublished") ?? document;
+    await press(button("Restore", unpublished));
+    await press(
+      button(
+        "Restore",
+        document.querySelector('[role="alertdialog"]') ?? document
+      )
+    );
+    await settled();
+    const failed = {
+      shown: titles("draft-unpublished").length,
+      again: button("Try again") !== undefined,
+    };
+    await press(button("Try again"));
+    await settled();
+
+    expect({
+      failed,
+      shown: titles("draft-unpublished").length,
+      again: button("Try again") !== undefined,
+    }).toStrictEqual({
+      failed: { shown: 10, again: true },
+      shown: 10,
+      again: false,
+    });
+  });
+
+  it("offers Show more past exactly a page of checkpoints until core has no older one", async () => {
+    const many = Array.from({ length: 50 }, (_, at) =>
+      point(50 - at, { touched: ["notes.md"] })
+    );
+    const { session, asked } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    await shown(session, person("user-owner", "builder"));
+    for (let pressed = 0; pressed < 9; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    await settled();
+    const all = {
+      shown: titles("draft-unpublished").length,
+      more: button("Show more") !== undefined,
+    };
+    await press(button("Show more"));
+    await settled();
+
+    expect({
+      all,
+      asked,
+      shown: titles("draft-unpublished").length,
+      more: button("Show more") !== undefined,
+    }).toStrictEqual({
+      all: { shown: 50, more: true },
+      asked: [["checkpoints before", 1]],
+      shown: 50,
+      more: false,
     });
   });
 
@@ -455,10 +674,10 @@ describe("An App's History", () => {
         document.querySelector('[role="alertdialog"]') ?? document
       )
     );
-    await press(button("Undo changes"));
+    await press(button("Discard all unpublished changes"));
     await press(
       button(
-        "Undo changes",
+        "Discard changes",
         document.querySelector('[role="alertdialog"]') ?? document
       )
     );
@@ -508,29 +727,26 @@ describe("An App's History", () => {
     }).toStrictEqual({ asked: [["diff", appId, 2, 3]], shown: true });
   });
 
-  it("lets a builder roll back, over the draft as read, only once they confirm", async () => {
+  it("lets a builder restore an earlier version as the draft, over the draft as read, only once they confirm, the live one staying", async () => {
     const { session, asked } = fakeApps({ role: "builder" });
     await shown(session, person("user-owner", "builder"));
 
     await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
+    await press(menuItem("Restore"));
     await press(button("Cancel"));
     const afterCancel = [...asked];
     await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent;
-    await press(button("Go back"));
+    await press(menuItem("Restore"));
+    await press(button("Restore", dialog()));
 
     expect({
       afterCancel,
-      titled: said.includes("Go back to 26.10.1?"),
       asked,
       listed: titles("draft-published"),
     }).toStrictEqual({
       afterCancel: [],
-      titled: true,
-      asked: [["rollback", appId, 1, 7, 2]],
-      listed: ["26.10.3", "26.10.2", "26.10.1Your team has this one"],
+      asked: [["restore version", appId, 1, 7]],
+      listed: ["26.10.3", "26.10.2Your team has this one", "26.10.1"],
     });
   });
 
@@ -544,64 +760,14 @@ describe("An App's History", () => {
     const created = document.body.textContent.includes("You created it");
 
     await press(button("Actions for the version not shared yet"));
-    await press(menuItem("Go back to this version"));
+    const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
+      (each) => each.textContent.trim()
+    );
 
-    expect({
-      listed,
-      created,
-      titled: document.body.textContent.includes("Go back to this version?"),
-    }).toStrictEqual({
+    expect({ listed, created, offered }).toStrictEqual({
       listed: ["26.10.2Your team has this one", "Not shared yet"],
       created: true,
-      titled: true,
-    });
-  });
-
-  it("says a roll back discards the draft's unpublished changes, and goes over that draft", async () => {
-    const { session, asked } = fakeApps({
-      role: "builder",
-      changed: ["server/notes.ts"],
-    });
-    await shown(session, person("user-owner", "admin"));
-
-    await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent.includes(
-      "The changes only you see are dropped"
-    );
-    await press(button("Go back"));
-
-    expect({ said, asked }).toStrictEqual({
-      said: true,
-      asked: [["rollback", appId, 1, 7, 2]],
-    });
-  });
-
-  it("says in the page's words why a roll back was refused, naming the versions that still fit, and keeps the live one", async () => {
-    const { session } = fakeApps({
-      role: "builder",
-      refusal: Object.assign(
-        new Error("This version's schema no longer fits."),
-        {
-          code: "migration.rollback_incompatible",
-          details: { compatible: [2], labels: ["26.10.2"] },
-        }
-      ),
-    });
-    await shown(session, person("user-owner", "builder"));
-
-    await press(button("Actions for 26.10.1"));
-    await press(menuItem("Go back to this version"));
-    await press(button("Go back"));
-
-    expect({
-      said: document.body.textContent.includes(
-        "Versions that still fit them: 26.10.2."
-      ),
-      listed: titles("draft-published"),
-    }).toStrictEqual({
-      said: true,
-      listed: ["26.10.3", "26.10.2Your team has this one", "26.10.1"],
+      offered: ["See this version", "Restore"],
     });
   });
 
@@ -615,7 +781,8 @@ describe("An App's History", () => {
       tree: `tree-${number}`,
       createdAt: new Date(Date.UTC(2026, 9, 1) + number * 60_000).toISOString(),
     });
-    const { session } = fakeApps({ role: "builder", current: total });
+    // The newest fifty never live yet: one published elsewhere moves them.
+    const { session } = fakeApps({ role: "builder", current: total - 50 });
     // The third page waits until the test lets it answer.
     const third = Promise.withResolvers<boolean>();
     session.versions.list = async (
@@ -630,15 +797,21 @@ describe("An App's History", () => {
         numbered(top - at)
       );
     };
-    await shown(session, person("user-owner", "builder"));
+    const router = await shown(session, person("user-owner", "builder"));
     await press(button("Show older versions"));
     await press(button("Show older versions"));
 
     // The versions move while the third page is read: the newest page is
     // read again, and the third, answering after, continues nothing.
-    await press(button("Actions for 26.10.200"));
-    await press(menuItem("Go back to this version"));
-    await press(button("Go back"));
+    const read = session.apps.get;
+    session.apps.get = async (): Promise<ViewedApp> => ({
+      ...(await read()),
+      currentVersion: 210,
+      liveLabel: "26.10.210",
+    });
+    await act(async () => {
+      await router.invalidate();
+    });
     await act(async () => {
       third.resolve(true);
       await Promise.resolve();
@@ -666,7 +839,7 @@ describe("A workflow's History", () => {
     document.body.innerHTML = "";
   });
 
-  it("is an App's, on its own subject: no preview, its triggers named, rolled back through the same versions", async () => {
+  it("is an App's, on its own subject: no preview, an earlier version restored as the draft through the same versions", async () => {
     const { session, asked } = fakeApps({ role: "builder" });
     const core = {
       withSession: async <T,>(
@@ -708,20 +881,13 @@ describe("A workflow's History", () => {
     const offered = [...document.querySelectorAll('[role="menuitem"]')].map(
       (each) => each.textContent.trim()
     );
-    await press(menuItem("Go back to this version"));
-    const said = document.body.textContent;
-    await press(button("Go back"));
+    await press(menuItem("Restore"));
+    await press(button("Restore", dialog()));
 
-    expect({
-      seeIt,
-      offered,
-      triggers: said.includes("Its triggers start it from now on"),
-      asked,
-    }).toStrictEqual({
+    expect({ seeIt, offered, asked }).toStrictEqual({
       seeIt: 0,
-      offered: ["Go back to this version"],
-      triggers: true,
-      asked: [["rollback", "workflow-1", 1, 7, 2]],
+      offered: ["Restore"],
+      asked: [["restore version", "workflow-1", 1, 7]],
     });
   });
 });

@@ -147,37 +147,60 @@ import type { AgentRef, HearingRef, VoiceRef } from "./voice-models.ts";
 // lineage's host calls).
 
 /**
- * How long an answer may be when the call doesn't say: enough for a long
- * answer, well below what most models could write (and bill) in one go.
+ * The most tokens a request's answer may take: the call's cap, never above
+ * the model's own maximum; none for a call that names none. Without one,
+ * pi asks for the model's maximum, as its own agent does, and fits every
+ * request's cap into the window left after its input
+ * (`clampMaxTokensToContext`), its thinking within it as each API counts
+ * it. Anthropic's adaptive thinking, OpenAI's responses and chat
+ * completions count the thinking inside the cap, so a cap of ours would
+ * leave a model that thinks long no room for its answer.
  */
-const defaultMaxTokens = 16_384;
-
-/**
- * An answer takes at most one in this many of the model's window. Some
- * providers count the answer's cap against the window and refuse a request
- * whose total is over it, so on a small one an answer of the whole window
- * would leave nothing for the request itself.
- */
-const windowPerAnswer = 4;
-
-/**
- * The longest answer `model` can usefully give one request: its own
- * maximum, and no more than its share of the window. The one measure both
- * a model binding's approval and every call go by.
- */
-const usableAnswer = (model: Model<Api>): number =>
-  model.contextWindow > 0
-    ? Math.min(
-        model.maxTokens,
-        Math.floor(model.contextWindow / windowPerAnswer)
-      )
-    : model.maxTokens;
-
-/** The most tokens a request's answer may take, as the request says it. */
 const answerTokens = (
   call: { maxTokens?: number },
   model: Model<Api>
-): number => Math.min(call.maxTokens ?? defaultMaxTokens, usableAnswer(model));
+): number | undefined =>
+  call.maxTokens === undefined
+    ? undefined
+    : Math.min(call.maxTokens, model.maxTokens);
+
+/**
+ * A catalog maximum at this share of the window or more is no limit of
+ * the model's own: pi's catalog fills an OpenRouter model whose limit
+ * OpenRouter doesn't report with 90% of its window, and gives Mistral's
+ * models their window.
+ */
+const ownMaximumShare = 0.9;
+
+/** Whether `model`'s catalog maximum is a limit of its own (`ownMaximumShare`). */
+const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
+  contextWindow <= 0 || maxTokens < Math.floor(contextWindow * ownMaximumShare);
+
+/**
+ * `route` sending its requests with no cap on the answer: for a model with
+ * no limit of its own, which writes until it is done or the window is
+ * full. pi would send the catalog's filler, which the window then bounds
+ * with its estimate of the input: OpenRouter and Mistral refuse a request
+ * whose input and cap pass the window, by their own count of the input,
+ * and OpenRouter prices a request at its cap before it routes it, which a
+ * key's limit or a small balance can refuse (402). Only chat completions
+ * reach such models (model-catalog.ts).
+ */
+const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
+  ...route,
+  onPayload: (payload) => {
+    const sent = route.onPayload?.(payload) ?? payload;
+    if (!isRecord(sent)) {
+      return sent;
+    }
+    const {
+      max_tokens: _maxTokens,
+      max_completion_tokens: _maxCompletionTokens,
+      ...uncapped
+    } = sent;
+    return uncapped;
+  },
+});
 
 /**
  * How long a call read whole (`call`) may take, retries included, when it
@@ -201,8 +224,9 @@ const streamIdleMs = 5 * 60_000;
 
 /**
  * The longest a streamed request may take in all, however much it sends:
- * its grant to connect ends then (`notAfter`), well past any answer a
- * request's token limit allows.
+ * its grant to connect ends then (`notAfter`). An answer still being
+ * written then ends as one cut off at a limit, its words kept
+ * (`cutAnswer`).
  */
 const streamCeilingMs = maxTimeoutMs;
 
@@ -330,8 +354,9 @@ const sessionShape = {
   /** `<provider>/<model>`, one the deployment allows. */
   model: z.string().min(1),
   /**
-   * The most tokens the answer may take: capped at what the model can
-   * usefully give (`usableAnswer`), or refused for a call through a binding.
+   * The most tokens the answer may take, its thinking's among them where
+   * the API counts it there: capped at the model's maximum, or refused for
+   * a call through a binding. Without one, pi's default ({@link answerTokens}).
    */
   maxTokens: z.int().positive().optional(),
   /**
@@ -540,15 +565,39 @@ export interface ModelAnswer<Output> {
 }
 
 /**
- * The longest answer model `<provider>/<model>` can usefully give one
- * request (`usableAnswer`); undefined for a model the gateway doesn't
+ * An App's bound takes at most one in this many of the model's window, so
+ * an approved bound leaves the rest for the request it answers.
+ */
+const windowPerBound = 4;
+
+/**
+ * The longest answer `model` can promise an App's request: its own
+ * maximum, and no more than its share of the window (`windowPerBound`).
+ * The share is what a model whose catalog maximum is no limit of its own
+ * (`statesOwnMaximum`) is held to, and what keeps any bound from taking
+ * the room its request needs.
+ */
+const promisedAnswer = (model: Model<Api>): number =>
+  model.contextWindow > 0
+    ? Math.min(
+        model.maxTokens,
+        Math.floor(model.contextWindow / windowPerBound)
+      )
+    : model.maxTokens;
+
+/**
+ * The longest answer model `<provider>/<model>` can promise an App's
+ * request (`promisedAnswer`); undefined for a model the gateway doesn't
  * offer. A model binding is approved only when its declaration's longest
  * request fits (resource-model.ts), and a call through a binding that asks
- * for more is refused, never cut short.
+ * for more is refused, as its approval would be now. Each request is sent
+ * with its bound; pi still fits it into the window the prompt leaves, so
+ * only a prompt that takes more than the rest of the window gets a
+ * shorter answer, which says it was cut off (`truncated`).
  */
 export const usableAnswerTokens = (model: string): number | undefined => {
   const ref = parseModelRef(model);
-  return ref === undefined ? undefined : usableAnswer(ref.catalog);
+  return ref === undefined ? undefined : promisedAnswer(ref.catalog);
 };
 
 const noUsage: Usage = {
@@ -1103,23 +1152,25 @@ const open = async (
     return answered;
   };
   const { model } = route;
-  const events = await streamRoute(endpoint, context, {
-    fetch: measured,
-    maxTokens: answerTokens(call, model),
-    // Without a level pi turns reasoning off: an interview's lines are
-    // said out loud and must come at once, and a model that reasons spends
-    // their few tokens on it (Mistral's lowest level is its highest).
-    reasoning:
-      route.via.kind === "interview"
-        ? undefined
-        : thinkingOf(model, call.effort),
-    signal,
-    cache,
-    onResponse: ({ status, headers }) => {
-      response.status = status;
-      response.logId = endpoint.logIdOf(headers);
-    },
-  });
+  const maxTokens = answerTokens(call, model);
+  const events = await streamRoute(
+    maxTokens === undefined && !statesOwnMaximum(model)
+      ? withoutAnswerCap(endpoint)
+      : endpoint,
+    context,
+    {
+      fetch: measured,
+      maxTokens,
+      // Without a level pi turns reasoning off.
+      reasoning: thinkingOf(model, call.effort),
+      signal,
+      cache,
+      onResponse: ({ status, headers }) => {
+        response.status = status;
+        response.logId = endpoint.logIdOf(headers);
+      },
+    }
+  );
   return { events, response };
 };
 
@@ -2030,12 +2081,12 @@ const admit = async (
     // field is bounded. Refused, so no request goes unrecorded.
     throw modelErrors.create("model.invalid_call");
   }
-  // A binding's bound is the App's to rely on: a request it can't fit is
-  // refused, as its approval would be now, never cut short.
+  // A binding's bound is the App's to rely on: a request for more than
+  // the model can promise is refused, as its approval would be now.
   if (
     call.binding !== undefined &&
     call.maxTokens !== undefined &&
-    call.maxTokens > usableAnswer(endpoint.model)
+    call.maxTokens > promisedAnswer(endpoint.model)
   ) {
     return await refuse(env, call, { code: "model.answer_too_long" });
   }
@@ -2496,9 +2547,9 @@ export const contextWindowOf = (model: string): number | undefined =>
   catalogWindowOf(model);
 
 /**
- * What a stream ends with once its provider went silent for too long, or
- * it ran past the longest a stream may take (`streamIdleMs`,
- * `streamCeilingMs`).
+ * What a stream ends with once its provider went silent for too long
+ * (`streamIdleMs`), or it ran past the longest a stream may take
+ * (`streamCeilingMs`) before any words came.
  */
 const streamTimeoutMessage =
   "Your AI provider sent nothing for too long (model.timeout).";
@@ -2540,6 +2591,27 @@ const streamFailureMessage = (
 };
 
 /**
+ * `answer`, cut off at the stream's ceiling, as an answer the model's
+ * limit ended: its words and its signed thinking, which a next request
+ * carries back as they are, and not what was left half made (thinking
+ * without its signature, a tool call), which pi drops from an answer
+ * that failed. None when no words came.
+ */
+const cutAnswer = (answer: AssistantMessage): AssistantMessage | undefined => {
+  const content = answer.content.filter(
+    (block) =>
+      (block.type === "text" && block.text !== "") ||
+      (block.type === "thinking" &&
+        (block.redacted === true || Boolean(block.thinkingSignature)))
+  );
+  if (!content.some((block) => block.type === "text")) {
+    return undefined;
+  }
+  const { errorMessage: _failed, ...kept } = answer;
+  return { ...kept, content, stopReason: "length" };
+};
+
+/**
  * Streams one admitted request to `out`, event by event, and records it
  * before its last event: the loop sees an answer only once its audit event
  * is stored (`record`; its usage follows in the background). A failure
@@ -2558,6 +2630,17 @@ const relayEvents = async (
     if (event.type === "error") {
       const sent: Sent = { answer: event.error, ...response };
       const stopped = limit.stopped();
+      // Still streaming when the ceiling came: cut off at a limit, as a
+      // provider's own cap ends an answer, with its words kept.
+      const cut =
+        stopped === "timeout" && Date.now() >= limit.endsAt
+          ? cutAnswer(chargedAnswer(route, sent))
+          : undefined;
+      if (cut !== undefined) {
+        await record(env, route, sent, 1, "truncated");
+        out.push({ type: "done", reason: "length", message: cut });
+        return undefined;
+      }
       const failure = failureOf(sent, stopped);
       log.warn("model.failed", failureFields(route.call.model, sent, failure));
       await record(
@@ -2636,6 +2719,16 @@ const relayEvents = async (
   return undefined;
 };
 
+/** {@link streamCeilingMs}, or less where the env says (tests). */
+const streamCeilingMsOf = (
+  env: Pick<Env, "MODEL_STREAM_CEILING_MS">
+): number => {
+  const set = Number(env.MODEL_STREAM_CEILING_MS);
+  return Number.isInteger(set) && set > 0 && set < streamCeilingMs
+    ? set
+    : streamCeilingMs;
+};
+
 /** {@link streamIdleMs}, or less where the env says (tests). */
 const streamIdleMsOf = (env: Pick<Env, "MODEL_STREAM_IDLE_MS">): number => {
   const set = Number(env.MODEL_STREAM_IDLE_MS);
@@ -2689,7 +2782,11 @@ const relay = async (
     });
     return;
   }
-  const limit = idleDeadline(streamIdleMsOf(env), streamCeilingMs, caller);
+  const limit = idleDeadline(
+    streamIdleMsOf(env),
+    streamCeilingMsOf(env),
+    caller
+  );
   const waitsUntil = waitsUntilOf(limit.endsAt);
   try {
     let current: Route | undefined = route;
@@ -3728,15 +3825,11 @@ export interface AgentModel {
   /** The model at the deployment's gateway, as the loop names it. */
   model: Model<Api>;
   /**
-   * The tokens a request may send: the model's context window, as pi's
-   * catalog gives it, less what each request keeps for the answer.
-   * `undefined` when the catalog gives the model no window.
-   */
-  inputTokens: number | undefined;
-  /**
    * Streams one request, with the tools its transcript declares. Whatever
    * model the loop passes, the request goes to this one, through the
-   * gateway. Never throws: a failure is the stream's last event.
+   * gateway, with the cap the loop asks for (pi's compaction asks for
+   * one), else the session's. Never throws: a failure is the stream's
+   * last event.
    */
   stream: (
     model: Model<Api>,
@@ -3763,15 +3856,12 @@ const agentModel = async (
   const { model } = await admit(env, session, via);
   return {
     model,
-    inputTokens:
-      model.contextWindow > 0
-        ? Math.max(model.contextWindow - answerTokens(session, model), 0)
-        : undefined,
     stream: (_model, context, options) => {
       const out = createAssistantMessageEventStream();
       // What fed this request: whatever the loop has read by now.
       const request: Session = {
         ...session,
+        maxTokens: options?.maxTokens ?? session.maxTokens,
         provenance: [...new Set([...session.provenance, ...provenance()])],
       };
       // The loop reads the answer from `out` as it streams in.
@@ -3808,8 +3898,8 @@ const agentModel = async (
  * onWait)` is the same for an agent loop: a model that streams and calls
  * tools. The session is refused up front, before the loop keeps or sends
  * anything, and each request is admitted again by the rules as they stand
- * then (the context's restricted mode, what `provenance` says it has read
- * by then), sent and audited like a call's. A request fails once its
+ * then (the context, what `provenance` says it has read by then), sent
+ * and audited like a call's. A request fails once its
  * provider goes silent for too long, never for how long it streams, and
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`).

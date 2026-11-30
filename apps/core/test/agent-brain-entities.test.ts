@@ -198,13 +198,11 @@ const directMessageOf = async (
   personId: string,
   ...replies: ProviderReply[]
 ) => {
-  const agentId = crypto.randomUUID();
   const provider = await fakeProvider(...replies);
   const stub = workspace(env, personalWorkspaceId(personId));
   const ask = async (text: string) => {
     const { chatId } = await stub.askThrough(
       personId,
-      agentId,
       "teams",
       text,
       undefined,
@@ -404,12 +402,10 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
 
     /** What code returned through Teams, in a direct message or a shared thread. */
     const through = async (sharedThread: boolean) => {
-      const agentId = crypto.randomUUID();
       const provider = await fakeProvider(readingCode(allNames), says("Read."));
       const stub = workspace(env, personalWorkspaceId(person.userId));
       const { chatId } = await stub.askThrough(
         person.userId,
-        agentId,
         "teams",
         word(),
         undefined,

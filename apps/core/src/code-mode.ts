@@ -1157,6 +1157,8 @@ interface RunResult {
   returned?: unknown;
   status?: CodeRunStatus;
   error?: string;
+  /** The calls its step held for the person, each with how it ended. */
+  held?: readonly object[];
   cut?: true;
 }
 
@@ -1207,14 +1209,40 @@ const resultOf = ({
   returned,
   status,
   error,
+  held = [],
   cut,
 }: RunResult): RunResult => ({
   ...(readFrom.length === 0 ? {} : { readFrom }),
   ...(logs.length === 0 ? {} : { logs }),
   ...(returned === undefined ? {} : { returned }),
   ...(status === undefined || error === undefined ? {} : { status, error }),
+  ...(held.length === 0 ? {} : { held }),
   ...(cut === true ? { cut } : {}),
 });
+
+/**
+ * `held`, each answer's `output` within its share of half the result's
+ * bytes: one past it becomes the start of its JSON text, and says so
+ * (`cut`), so the answers never crowd out the rest and the result stays
+ * whole JSON.
+ */
+const heldWithin = (held: readonly object[]): object[] => {
+  const share = Math.floor(
+    codeLimits.outputBytes / 2 / Math.max(held.length, 1)
+  );
+  return held.map((answer) => {
+    const said: unknown = Reflect.get(answer, "output");
+    if (said === undefined) {
+      return answer;
+    }
+    // Redacted as what the run returned is: an outside system's answer.
+    const text = redact(JSON.stringify(said));
+    const output = returnedValue(text);
+    return jsonBytes(output) <= share
+      ? { ...answer, output }
+      : { ...answer, output: cutForJson(text, share), cut: true };
+  });
+};
 
 /**
  * `whole` within `outputBytes` UTF-8 bytes, cut where it passes them,
@@ -1317,7 +1345,8 @@ export const describeText = (text: string): string => {
  */
 export const describeRun = (
   run: RunEnd,
-  readFrom: readonly OutsideRead[] = []
+  readFrom: readonly OutsideRead[] = [],
+  held: readonly object[] = []
 ): string => {
   const { status } = run;
   if (status === "revoked") {
@@ -1339,6 +1368,7 @@ export const describeRun = (
     ...(completed
       ? {}
       : { status, error: redact(run.error ?? "The run failed.") }),
+    held: heldWithin(held),
     ...(run.cut === true ? { cut: true as const } : {}),
   });
   const text = JSON.stringify(whole);

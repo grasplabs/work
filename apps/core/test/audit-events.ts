@@ -11,6 +11,7 @@ import type {
   AuditFilter,
   ChainVerification,
 } from "@grasp-os/shared/audit-log";
+import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
@@ -21,6 +22,7 @@ import { auditLog } from "../src/audit-log.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { AuditRpc } from "../src/audit-rpc.ts";
 import { identify } from "../src/auth/identity.ts";
+import { draftWatch } from "../src/durable-objects.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
@@ -60,13 +62,19 @@ export const loggedEvents = async (): Promise<AuditEvent[]> => {
  * drain here that meets the store's own takes the same rows, and the log
  * keeps each event ID once.
  */
-const drained = async (): Promise<void> => {
+const drained = async (drafts: readonly Subject[] = []): Promise<void> => {
   await Promise.all([
     drainAuditOutboxes(env),
-    runInDurableObject(
+    ...[
       onboardingStore(env),
-      async (_instance, state) =>
-        await drainObjectOutbox(env, state.storage.sql, 0)
+      ...drafts.map((draft) => draftWatch(env, draft)),
+    ].map(
+      async (object) =>
+        await runInDurableObject(
+          object,
+          async (_instance, state) =>
+            await drainObjectOutbox(env, state.storage.sql, 0)
+        )
     ),
   ]);
 };
@@ -93,9 +101,15 @@ export const eventsAfter = async (after: number): Promise<AuditEvent[]> => {
   return events;
 };
 
-/** Every event in the deployment's log, oldest first, outboxes drained. */
-export const allEvents = async (): Promise<AuditEvent[]> => {
-  await drained();
+/**
+ * Every event in the deployment's log, oldest first, outboxes drained:
+ * also those of the workflows' draft objects `drafts` names, which each
+ * drain their own in the background after a change (draft-store.ts).
+ */
+export const allEvents = async (
+  ...drafts: readonly Subject[]
+): Promise<AuditEvent[]> => {
+  await drained(drafts);
   return await loggedEvents();
 };
 

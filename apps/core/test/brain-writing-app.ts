@@ -14,16 +14,16 @@ import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
-import { appFor, appKind, createApp } from "../src/apps.ts";
+import { appFor, createApp } from "../src/apps.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import type { person } from "./sealed-apps.ts";
 import { appWith } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -163,7 +163,7 @@ export const appOf = async (
     version: 1,
     by: fixture.owner,
   });
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   const asked = await requestPermission(
     env,
     owner,
@@ -203,7 +203,7 @@ export const published = async (
 ): Promise<void> => {
   await commitDefined(env, app.owner, app.app, memoriesApp(tables));
   await sealRelease(env, { app: app.app, version, by: app.owner });
-  await rollback(env, appKind, app.owner, app.app, version);
+  await makeLive(env, app.owner, app.app, version);
 };
 
 /** The call of `operation` with `input`, as a page sends it. */

@@ -323,6 +323,34 @@
       "when": 1795754031137,
       "tag": "0045_chat_request_file",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1795789254237,
+      "tag": "0046_deleted_chats",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1795806078632,
+      "tag": "0047_chat_deletes",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1795908616092,
+      "tag": "0048_dead_draft_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1795912661489,
+      "tag": "0049_chat_list_and_search",
+      "breakpoints": true
     }
   ]
 }

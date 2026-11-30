@@ -58,6 +58,9 @@ export const pagePersonHeader = "x-grasp-page-person";
 /** Where core serves a page's modules to its frame, each by its hash. */
 export const pageModulePath = "/page-modules";
 
+/** Where core serves the kit's files to a page's frame, each by the hash of its bytes. */
+export const pageKitPath = "/_kit";
+
 /**
  * The levels Cap'n Web counts around a value a page sends, through its
  * bridge to a page or over a browser's connection to core. Measured

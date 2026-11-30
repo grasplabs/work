@@ -1,12 +1,42 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { pageFramePath } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
+import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env, exports } from "cloudflare:workers";
+import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 
 import { frameKey } from "../src/page-frame.ts";
+import type { FrameCode } from "../src/page-frame.ts";
 
 // What a browser loads for a page's frame, through core's own routes:
 // the frame's document for a build, its policy, and each module it names.
+
+/**
+ * `modules` as a build's kit (`FrameCode`): each a file of its own, named
+ * by the hash of its code, as a build that loads no file of the release's.
+ */
+export const kitOf = async (
+  modules: Record<string, string>
+): Promise<Pick<FrameCode, "kit" | "kitCode" | "lazyKit">> => {
+  const files = await Promise.all(
+    Object.entries(modules).map(
+      async ([name, code]) => [name, await sha256Hex(code), code] as const
+    )
+  );
+  return {
+    kit: Object.fromEntries(files.map(([name, file]) => [name, file])),
+    kitCode: Object.fromEntries(files.map(([, file, code]) => [file, code])),
+    lazyKit: [],
+  };
+};
+
+/** A build's kit when it loads none of it. */
+export const noKit: Pick<FrameCode, "kit" | "kitCode" | "lazyKit"> = {
+  kit: {},
+  kitCode: {},
+  lazyKit: [],
+};
 
 /** A request to core as the router sends it, for `path`. */
 export const routed = async (
@@ -264,12 +294,25 @@ export const appModulesOf = ({
 }: Pick<LoadedFrame, "modules">): string[] =>
   Object.keys(modules).filter((name) => name.startsWith("app~"));
 
-/** The kit's modules of a frame, with their code. */
+/** The kit's modules of a frame, by the names its import map gives them, with their file's code. */
 export const kitModulesOf = ({
   modules,
 }: LoadedFrame): Record<string, string> =>
   Object.fromEntries(
     Object.entries(modules).filter(([name]) => !name.startsWith("app~"))
+  );
+
+/** The kit's file an address names (`/_kit/<file>.js`). */
+export const kitFileOf = (address: string): string =>
+  /\/_kit\/(?<file>[0-9a-f]{64})\.js$/u.exec(new URL(address).pathname)?.groups
+    ?.file ?? "";
+
+/** The addresses of the kit's files a frame's import map names, by name. */
+export const kitAddressesOf = ({
+  addresses,
+}: Pick<LoadedFrame, "addresses">): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(addresses).filter(([name]) => !name.startsWith("app~"))
   );
 
 /**
@@ -287,4 +330,79 @@ export const allowsScript = (
   return (frame.policy.get("script-src") ?? []).some((source) =>
     source.endsWith("/") ? path.startsWith(source) : path === source
   );
+};
+
+/**
+ * A module that is the kit file `own` (`code`) under another name, as an
+ * import map points each name of a file at it: its exports, its default
+ * among them.
+ */
+export const reexported = (own: string, code: string): string => {
+  const [, named] = parse(code);
+  return [
+    `export * from "${own}";`,
+    ...(named.some(
+      (exported) =>
+        exported.type !== "reexport-all" && exported.name === "default"
+    )
+      ? [`export { default } from "${own}";`]
+      : []),
+  ].join("\n");
+};
+
+/**
+ * Loads modules into a fresh isolate, as a page does with an import map,
+ * and says what `imports` evaluate to there.
+ */
+export const evaluate = async (
+  code: Record<string, string>,
+  imports: string[]
+): Promise<unknown> => {
+  const modules = Object.fromEntries(
+    Object.entries(code).map(([name, js]) => [name, { js }])
+  );
+  const probe = `${imports.map((name, index) => `import * as m${index} from "${name}";`).join("\n")}
+export default {
+  fetch: () => Response.json({
+${imports.map((name, index) => `    "${name}": Object.fromEntries(Object.entries(m${index}).map(([key, value]) => [key, typeof value])),`).join("\n")}
+  }),
+};`;
+  const worker = env.LOADER.load({
+    compatibilityDate,
+    mainModule: "probe.js",
+    modules: { ...modules, "probe.js": probe },
+    globalOutbound: null,
+  });
+  const response = await worker.getEntrypoint().fetch("https://probe/");
+  return await response.json();
+};
+
+/**
+ * What `frame`'s page module evaluates to, its modules loaded as the
+ * frame loads them: the kit's by the names its import map gives them,
+ * each file once, and the App's at their addresses, which they import
+ * each other by.
+ */
+export const evaluateFrame = async (frame: LoadedFrame): Promise<unknown> => {
+  const modules: Record<string, string> = {};
+  for (const [name, address] of Object.entries(frame.addresses)) {
+    const code = frame.modules[name] ?? "";
+    if (name.startsWith("app~")) {
+      // Each imports the others under its own token, which names no
+      // other module here.
+      modules[`${modulePartsOf(address).hash}.js`] = code.replaceAll(
+        /\.js\?token=[\w.-]+/gu,
+        ".js"
+      );
+    } else {
+      const own = `kit-file~${kitFileOf(address)}.js`;
+      modules[own] = code;
+      modules[name] = reexported(own, code);
+    }
+  }
+  const entry = `${modulePartsOf(frame.page.entry).hash}.js`;
+  const evaluated = await evaluate(modules, [entry]);
+  return typeof evaluated === "object" && evaluated !== null
+    ? Reflect.get(evaluated, entry)
+    : undefined;
 };

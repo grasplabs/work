@@ -123,6 +123,7 @@ export const ItemBar = ({
   crumbs,
   headed = false,
   state,
+  status,
   actions,
 }: {
   back: Crumb;
@@ -133,6 +134,11 @@ export const ItemBar = ({
   headed?: boolean;
   /** Where it stands: Draft, Live and its label, or its version. */
   state?: ReactNode;
+  /**
+   * What it is doing now, after where it stands: in the room the bar has
+   * free, up against its actions, never taking the name's.
+   */
+  status?: ReactNode;
   /** Share, then the page's one lime action, in that order. */
   actions?: ReactNode;
 }) => (
@@ -144,9 +150,12 @@ export const ItemBar = ({
       crumbs={crumbs ?? [back, { label: name }]}
       // Where it stands gives way to its actions where the bar is narrow.
       trailing={
-        state === undefined ? undefined : (
-          <span {...stylex.props(styles.state)}>{state}</span>
-        )
+        <>
+          {state === undefined ? null : (
+            <span {...stylex.props(styles.state)}>{state}</span>
+          )}
+          {status}
+        </>
       }
     />
   </>

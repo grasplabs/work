@@ -93,11 +93,6 @@ import type { FilesAnswer, FilesCallOperation } from "./run-files.ts";
 //   validator, which must take each exactly as it is
 //   (`workflow.call_invalid`); a model's answer against the task's own
 //   output schema, as sealed.
-// - A restricted run (one a restricted App started) passing on what its
-//   start carried. Its connector calls carry its restricted mode to
-//   connect, which holds every one but a native connector's declared
-//   reads for its person (`connect.held`; the run waits for their
-//   decision, host.ts).
 // - A run's files leaving through a connector write (GRA-887). A write
 //   attaches files only where the operation's sealed contract records it
 //   takes them (`takesFiles`, which its approval compared with what the
@@ -707,9 +702,9 @@ const callConnector = async (
   // keeps the read made last (connection-capture.ts `Read`).
   const readAt = new Date();
   if (result.pending !== undefined) {
-    // Connect answers a workflow's held side effect (a restricted run's)
-    // with `connect.held`, whose decision the run waits for
-    // (host.ts), never with a held answer: never a success.
+    // Connect answers a workflow's held side effect with `connect.held`,
+    // whose decision the run waits for (host.ts), never with a held
+    // answer: never a success.
     throw workflowResourceErrors.create("workflow.call_denied");
   }
   let output: unknown;

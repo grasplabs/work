@@ -1,8 +1,8 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { useEffect, useRef, useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
 
@@ -37,7 +37,7 @@ const answerOf = async <T>(
     );
     return { state: "ready", data };
   } catch (error) {
-    return { state: "refused", message: failureText(error) };
+    return { state: "refused", message: changeFailureText(error) };
   }
 };
 

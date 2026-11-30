@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { FunctionResult } from "@grasp-os/shared/functions";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { ResourceBindingsReview } from "@grasp-os/shared/resource-bindings";
 import { env } from "cloudflare:workers";
@@ -8,18 +9,19 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { appKind, appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps.ts";
 import {
   appResourceBindings,
   permissions as permissionRows,
 } from "../src/db/core/schema.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { testApp } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
@@ -148,7 +150,7 @@ export const sealedApp = async (
 ): Promise<Sealed> => {
   const fixture = await appWith(files, name);
   const release = await seal(fixture);
-  await rollback(env, appKind, fixture.owner, fixture.app, 1);
+  await makeLive(env, fixture.owner, fixture.app, 1);
   return { ...fixture, release };
 };
 
@@ -160,7 +162,7 @@ export const nextVersion = async (
 ): Promise<Sealed> => {
   await commitDefined(env, sealed.owner, sealed.app, files);
   const release = await seal(sealed, version);
-  await rollback(env, appKind, sealed.owner, sealed.app, version);
+  await makeLive(env, sealed.owner, sealed.app, version);
   return { ...sealed, release };
 };
 
@@ -437,9 +439,12 @@ export const chatScopedCopy = async (id: string): Promise<void> => {
   if (row === undefined) {
     throw new Error(`No permission ${id}`);
   }
-  await db
-    .insert(permissionRows)
-    .values({ ...row, id: crypto.randomUUID(), chatId: crypto.randomUUID() });
+  await db.insert(permissionRows).values({
+    ...row,
+    id: crypto.randomUUID(),
+    workspaceId: personalWorkspaceId(row.requestedBy),
+    chatId: chatIdSchema.parse(crypto.randomUUID()),
+  });
 };
 
 /** Each declared resource's state, by alias, as a review answers it. */

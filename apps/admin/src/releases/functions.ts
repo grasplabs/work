@@ -13,7 +13,7 @@ import { adminDatabase } from "../db/act.ts";
 import { clients, clientWorkers } from "../db/schema.ts";
 import type { Channel } from "../rollout/channel-ids.ts";
 import { channelsOfReleases, promotionHistory } from "../rollout/channels.ts";
-import { getRelease, listReleases } from "./queries.ts";
+import { getRelease, importFailures, listReleases } from "./queries.ts";
 
 export const fetchReleases = createServerFn({ method: "GET" }).handler(
   async () => {
@@ -30,7 +30,7 @@ export const fetchReleases = createServerFn({ method: "GET" }).handler(
       on.push(channel);
       channelsOn[releaseId] = on;
     }
-    return { ...listed, channelsOn };
+    return { ...listed, channelsOn, failures: await importFailures(db) };
   }
 );
 

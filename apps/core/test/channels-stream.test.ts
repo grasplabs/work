@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { inTeams } from "../src/channels/inert.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
@@ -382,7 +382,6 @@ describe("an answer written into its card", setUpTime, () => {
     const { userId, teams, provider } = await member(idp, reply);
     const first = workspace(env, personalWorkspaceId(userId)).askThrough(
       userId,
-      chatAgentId,
       "teams",
       "What's on today?",
       undefined,

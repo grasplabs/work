@@ -1,3 +1,5 @@
+import { lazy } from "@grasp-os/shared/lazy";
+
 import { packItemTokens, packMemoryTokens } from "./contract.ts";
 import type {
   FoundMemory,
@@ -92,7 +94,10 @@ export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
 /** Most characters of a quote: about a sentence or two. */
 export const quoteMaxLength = 400;
 
-const sentences = new Intl.Segmenter("und", { granularity: "sentence" });
+// On first use: making the first segmenter of a kind loads its break rules.
+const sentences = lazy(
+  () => new Intl.Segmenter("und", { granularity: "sentence" })
+);
 
 const whitespace = /\s/u;
 
@@ -203,7 +208,7 @@ export const quoteOf = (
   { terms, exacts }: Asked,
   memo: WordMemo = new Map()
 ): string => {
-  const parts = [...sentences.segment(text)].flatMap(({ segment }) =>
+  const parts = [...sentences().segment(text)].flatMap(({ segment }) =>
     piecesOf(segment.trim())
   );
   const every = exacts.map((_, index) => index);

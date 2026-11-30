@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import {
   organizationLogoMaxBytes,
   organizationLogoTypes,
@@ -9,6 +8,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { formatBytes } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -155,7 +155,7 @@ export const useOrganizationLogo = (logo: string | null) => {
     } catch (error) {
       // Core's own words for why (an image it can't read, too large or too
       // wide): the well alone says only that it wasn't saved.
-      toast.error(failureText(error));
+      toast.error(changeFailureText(error));
       throw error;
     }
     kept(organization);

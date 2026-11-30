@@ -26,7 +26,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -58,7 +57,6 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import { appHost } from "./durable-objects.ts";
 import { requireNotRevoked } from "./release-runner.ts";
 import { coreStartKey } from "./workflow-start-intents.ts";
 import { appSendHoldsSql, appStartHoldsSql } from "./workflow-starts.ts";
@@ -139,8 +137,7 @@ import { runWaits, withRespond } from "./workflows/run-waits.ts";
 //   why it failed, only as a code the platform defines, in the platform's
 //   own words (`failureOf`): the engine's message, or a code of the
 //   workflow's own, can be made of what the run read through grants the
-//   App doesn't hold. A restricted run's result goes only through an App
-//   in restricted mode itself.
+//   App doesn't hold.
 // - An event sent to a run by someone, or through something, that may not
 //   send it (spec 10.4.6). A send names a run the page sees (above), an
 //   event the release declares for the workflow, by its alias, its type
@@ -152,8 +149,6 @@ import { runWaits, withRespond } from "./workflows/run-waits.ts";
 //   admits any event (workflows/run-events.ts): through an event binding
 //   its start froze, its contract pinned, its authority read again, and
 //   only while it hasn't ended (`workflow.run_ended`: a send starts no run).
-//   An App in restricted mode sends only to a run restricted itself
-//   (`permission.restricted`): its page's data may carry what it read.
 //   The grant is read just before the inbox takes the event, in another
 //   store, so a revocation landing between the two lets that one send in;
 //   the next is refused.
@@ -387,31 +382,25 @@ interface SeenRun {
 /**
  * That a decision of the run in the statement asks `asking`'s person now,
  * as SQL: one still pending they may answer (`answerableByNow`), never for
- * staff, and only where the run's restricted mode is the App's
- * (`appRestricted`), as answering it requires (page-decisions.ts,
- * `appDecision`). What lets a reviewer watch the run they decide on.
+ * staff, as answering it requires (page-decisions.ts, `appDecision`). What
+ * lets a reviewer watch the run they decide on.
  */
-const askedNowSql = (env: Env, asking: Asking, appRestricted: boolean): SQL => {
+const askedNowSql = (env: Env, asking: Asking): SQL => {
   if (asking.by.staff === true) {
     return sql`0`;
   }
   const db = drizzle(env.DB);
-  return (
-    and(
-      eq(workflowResourceRuns.restricted, appRestricted),
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(workflowDecisions)
-          .where(
-            and(
-              eq(workflowDecisions.resourceRunId, workflowResourceRuns.id),
-              resourceDecisionPending(new Date()),
-              answerableByNow(db, asking.by.userId)
-            )
-          )
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(workflowDecisions)
+      .where(
+        and(
+          eq(workflowDecisions.resourceRunId, workflowResourceRuns.id),
+          resourceDecisionPending(new Date()),
+          answerableByNow(db, asking.by.userId)
+        )
       )
-    ) ?? sql`0`
   );
 };
 
@@ -430,7 +419,7 @@ const seenRun = async (
   alias: string,
   workflowId: string,
   runId: string,
-  watching?: { readonly appRestricted: boolean }
+  watching = false
 ): Promise<SeenRun> => {
   const own = and(
     eq(workflowStartReceipts.principalId, asking.by.userId),
@@ -451,9 +440,7 @@ const seenRun = async (
         eq(workflowResourceRuns.id, runId),
         eq(workflowStartReceipts.invokerType, "app"),
         eq(workflowStartReceipts.invokerId, asking.app),
-        watching === undefined
-          ? own
-          : or(own, askedNowSql(env, asking, watching.appRestricted)),
+        watching ? or(own, askedNowSql(env, asking)) : own,
         eq(workflowResourceRuns.workflowResourceId, workflowId),
         bindingNamesSql(asking.app, alias, workflowId)
       )
@@ -770,23 +757,19 @@ const shownStatus = async (
 
 /**
  * What run `row` waits on, as `asking` is shown it in its snapshot: its
- * events sendable while they may send it one, and never from a restricted
- * App into a run that isn't restricted itself, as a send refuses it
- * (`permission.restricted`); its decisions answerable as they may answer
- * them there (`withRespond`).
+ * events sendable while they may send it one; its decisions answerable as
+ * they may answer them there (`withRespond`).
  */
 const snapshotWaits = async (
   env: Env,
   asking: Asking,
   resolved: Resolved,
-  row: RunRow,
-  appRestricted: boolean
+  row: RunRow
 ): Promise<Json[]> => {
   const own = row.principalId === asking.by.userId;
   const canSend =
     own &&
     !isEnded(row.status) &&
-    !(appRestricted && !row.restricted) &&
     (await holds(
       env,
       maySendSql(asking, resolved.alias, boundWorkflowOf(resolved))
@@ -798,7 +781,6 @@ const snapshotWaits = async (
     {
       userId: asking.by.userId,
       ...(asking.by.staff === true ? { staff: true } : {}),
-      sameRestriction: row.restricted === appRestricted,
     }
   );
   // A reviewer watching a run they decide on (`seenRun`'s `watching`)
@@ -892,17 +874,21 @@ const runSnapshot = async (
   runId: string
 ): Promise<Json> => {
   const workflowId = boundWorkflowOf(resolved);
-  const appRestricted = await appHost(env, asking.app).isRestricted();
-  const seen = await seenRun(env, asking, resolved.alias, workflowId, runId, {
-    appRestricted,
-  });
+  const seen = await seenRun(
+    env,
+    asking,
+    resolved.alias,
+    workflowId,
+    runId,
+    true
+  );
   await requireSameContract(env, asking, resolved, seen.originAppVersion);
   // The run and the control it has applying, read together: one moment
   // of it.
   const [row, pending] = await runAndPending(env, seen.row);
   requireWatchable(row, asking);
   const compensation = compensationOf(row);
-  const waits = await snapshotWaits(env, asking, resolved, row, appRestricted);
+  const waits = await snapshotWaits(env, asking, resolved, row);
   const status =
     compensation === undefined
       ? await shownStatus(env, row, waits.length)
@@ -918,11 +904,6 @@ const runSnapshot = async (
     row.status === "completed" ||
     row.status === "failed" ||
     compensation?.cause === "failure";
-  if (returned && row.restricted && !appRestricted) {
-    // What a restricted run returned, or why it failed, only to an App in
-    // restricted mode itself: never out through one that isn't.
-    throw permissionErrors.create("permission.restricted");
-  }
   const result = returned ? await resultOf(env, row) : {};
   const completed =
     row.status === "completed"
@@ -1537,24 +1518,16 @@ const sent = async (
   };
   let admitted: AdmittedEvent;
   try {
-    if (!(await holds(env, maySendSql(asking, resolved.alias, workflowId)))) {
-      admitted = await refuse(
-        workflowResourceErrors.create("workflow.event_denied")
-      );
-    } else if (
-      !row.restricted &&
-      (await appHost(env, asking.app).isRestricted())
-    ) {
-      // What a restricted App's page sends may carry what it read: never
-      // into a run that isn't restricted itself (restricted.ts).
-      admitted = await refuse(permissionErrors.create("permission.restricted"));
-    } else {
-      admitted = await admitRunEvent(env, delivery, true);
-    }
+    admitted = (await holds(
+      env,
+      maySendSql(asking, resolved.alias, workflowId)
+    ))
+      ? await admitRunEvent(env, delivery, true)
+      : await refuse(workflowResourceErrors.create("workflow.event_denied"));
   } catch (error) {
-    // Every send refused, the grant's, restricted mode's or the run's
-    // inbox's, is recorded with why, as every send taken is; one the host
-    // couldn't decide (no code it defines) is the caller's to send again.
+    // Every send refused, the grant's or the run's inbox's, is recorded
+    // with why, as every send taken is; one the host couldn't decide (no
+    // code it defines) is the caller's to send again.
     const code = isExpectedError(error) ? error.code : undefined;
     if (code !== undefined) {
       await auditedBatch(env, db, [

@@ -52,6 +52,9 @@ import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
 import { driftOf } from "../rollout/drift.ts";
 import type { ManifestOf } from "../rollout/drift.ts";
+import { standingOf } from "../rollout/plan.ts";
+import type { Rollout } from "../rollout/plan.ts";
+import { currentRollouts } from "../rollout/progress.ts";
 import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
 import type { StoreCheck } from "../rollout/shared-secrets.ts";
 import { channelReleases } from "../rollout/targets.ts";
@@ -120,15 +123,23 @@ export interface GridRow {
     | { state: "needs_attention"; reason: AttentionReason }
     | null;
   /**
-   * Where its rollout stands: its deploy that failed and nobody retried
-   * yet (src/rollout/deploy.ts, `deploy.fail`), and how many imported
+   * Where its rollout stands: its deploy that failed and waits for staff
+   * (src/rollout/deploy.ts, `deploy.fail`), classified as the pass will
+   * treat it (`standingOf`, src/rollout/plan.ts), and how many imported
    * releases it is behind the one it should run (its pin, or its
    * channel's), counted from the oldest any of its Workers runs, and why
-   * the reconciler couldn't act on its channel at its last tick, if it
-   * couldn't (src/rollout/reconciler.ts).
+   * why nothing new deploys on its channel, if nothing does: its
+   * rollout halted (src/rollout/scheduler.ts).
    */
   rollout: {
     failed: { releaseId: string; error: string | null } | null;
+    /**
+     * The release of its last deploy that failed which the pass deploys
+     * again by itself (a platform fault, a deploy outside this rollout, a
+     * release its channel moved on from): nothing for staff. Null when
+     * none.
+     */
+    retried: string | null;
     behind: number;
     channelStopped: string | null;
   };
@@ -254,27 +265,72 @@ const releasesBehind = async (
   return row?.behind ?? 0;
 };
 
-/** Each client's deploy that failed and nobody retried yet, by client. */
+/** A client's last deploy that failed, as the pass reads it. */
+interface FailedDeploy {
+  releaseId: string;
+  error: string | null;
+  rolloutId: string | null;
+  platformFaults: number;
+}
+
+/** Each client's last deploy that failed, by client. */
 const failedDeploys = async (
   db: AdminDatabase
-): Promise<Map<string, GridRow["rollout"]["failed"]>> => {
+): Promise<Map<string, FailedDeploy>> => {
   const rows = await db
     .select({
       clientId: clientDeploys.clientId,
       releaseId: clientDeploys.releaseId,
       error: clientDeploys.error,
+      rolloutId: clientDeploys.rolloutId,
+      platformFaults: clientDeploys.platformFaults,
     })
     .from(clientDeploys)
     .where(eq(clientDeploys.status, "failed"));
-  return new Map(
-    rows.map(({ clientId, releaseId, error }) => [
-      clientId,
-      { releaseId, error },
-    ])
-  );
+  return new Map(rows.map(({ clientId, ...deploy }) => [clientId, deploy]));
 };
 
-/** Why the reconciler couldn't act on each channel at its last tick, by channel. */
+/**
+ * Where `failed`, the last deploy of client `row` running `running`,
+ * stands for the pass (`standingOf`): waiting for staff (failed, or set
+ * aside), or deployed again by the pass itself. Its window and shared
+ * secrets don't change which: they only say when.
+ */
+const failedOf = (
+  row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId">,
+  running: string | null,
+  failed: FailedDeploy | undefined,
+  targets: ChannelReleases,
+  current: ReadonlyMap<Channel, Rollout>
+): Pick<GridRow["rollout"], "failed" | "retried"> => {
+  if (failed === undefined) {
+    return { failed: null, retried: null };
+  }
+  const standing = standingOf(
+    {
+      ...row,
+      running,
+      secretsBehind: false,
+      deploy: { ...failed, status: "failed" },
+      group: "normal",
+      size: 0,
+      platformFaults: failed.platformFaults,
+      window: null,
+      outsideWindowReleaseId: null,
+    },
+    targets,
+    current,
+    new Date()
+  );
+  return standing === "failed" || standing === "set_aside"
+    ? {
+        failed: { releaseId: failed.releaseId, error: failed.error },
+        retried: null,
+      }
+    : { failed: null, retried: failed.releaseId };
+};
+
+/** Why nothing new deploys on each channel where nothing does, by channel. */
 const stoppedChannels = async (
   db: AdminDatabase
 ): Promise<Map<Channel, string>> => {
@@ -291,14 +347,22 @@ const stoppedChannels = async (
 /** Where client `row`'s rollout stands (`GridRow["rollout"]`). */
 const rolloutOf = async (
   db: AdminDatabase,
-  row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId"> & {
+  row: Pick<GridRow, "id" | "channel" | "pinnedReleaseId" | "release"> & {
     running: readonly string[];
   },
-  failed: ReadonlyMap<string, GridRow["rollout"]["failed"]>,
-  targets: ChannelReleases,
-  stopped: ReadonlyMap<Channel, string>
+  {
+    failed,
+    targets,
+    current,
+    stopped,
+  }: {
+    failed: ReadonlyMap<string, FailedDeploy>;
+    targets: ChannelReleases;
+    current: ReadonlyMap<Channel, Rollout>;
+    stopped: ReadonlyMap<Channel, string>;
+  }
 ): Promise<GridRow["rollout"]> => ({
-  failed: failed.get(row.id) ?? null,
+  ...failedOf(row, row.release, failed.get(row.id), targets, current),
   behind: await releasesBehind(db, row.running, targetOf(row, targets)),
   channelStopped: stopped.get(row.channel) ?? null,
 });
@@ -569,18 +633,18 @@ export const clientGrid = async (env: Env): Promise<GridRow[]> => {
     channelReleases(db),
     stoppedChannels(db),
   ]);
+  const context = {
+    failed,
+    targets,
+    current: await currentRollouts(db, targets),
+    stopped,
+  };
   return await Promise.all(
     recorded.map(async ({ running, ...row }) => ({
       ...row,
       hostname: domain === null ? null : `${row.id}.${domain}`,
       setup: await setupOf(env, db, row),
-      rollout: await rolloutOf(
-        db,
-        { ...row, running },
-        failed,
-        targets,
-        stopped
-      ),
+      rollout: await rolloutOf(db, { ...row, running }, context),
     }))
   );
 };

@@ -10,6 +10,7 @@ import type {
 
 import { readRequestNames } from "../activity/pending.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { deadline, unlessAborted } from "../core.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
@@ -61,7 +62,7 @@ const partOf = <T>(
  * few minutes, would fill it.
  */
 export const readWaiting = async (
-  core: CoreConnection,
+  core: Pick<CoreConnection, "withSession">,
   identity: Identity,
   {
     markShownRead: marking = true,
@@ -108,11 +109,27 @@ export const readWaiting = async (
       accounts,
     };
   });
-  // Marked read as shown; one that couldn't be stays unread, and shows all the same.
+  // Marked read as shown; one that couldn't be stays unread, and shows all
+  // the same. A change, not a read, so not one of the page's reads: but
+  // the same twice (read is read), so made again when its connection drops.
   if (marking && notifications.state === "ready") {
-    await loadFromCore(core, async (session) => {
-      await markShownRead(session, notifications.data.page.notifications);
-    });
+    // Within a few seconds all told, as a read is: the page never waits
+    // on it longer.
+    const signal = deadline();
+    try {
+      await unlessAborted(
+        core.withSession(
+          async (session) => {
+            await markShownRead(session, notifications.data.page.notifications);
+          },
+          signal,
+          { repeatable: true }
+        ),
+        signal
+      );
+    } catch {
+      // Unread still: it shows all the same, and is marked when next shown.
+    }
   }
   const asked = partOf(feed, "requests", (read) =>
     ofKind(read, "permissionRequest").map(({ request }) => request)

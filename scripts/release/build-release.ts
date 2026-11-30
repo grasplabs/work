@@ -20,13 +20,13 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { modelFilesOf, shippedModel } from "@grasp-os/embed/model-files";
+import { MAX_RELEASE_COMMITS, shortSubject } from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { parseJsonc } from "../wrangler-config-rules.ts";
@@ -94,6 +94,28 @@ if (args.out === undefined) {
 const out = path.resolve(args.out);
 
 const commit = process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]);
+
+/**
+ * The commits on main up to `head`, newest first, each with its subject:
+ * the release's own and the merges before it, as many as
+ * `MAX_RELEASE_COMMITS` (first parents: each a squash merge of one pull
+ * request). As many as the checkout holds: CI fetches enough history
+ * (ci.yml, `release`).
+ */
+const commitsUpTo = (head: string) =>
+  run("git", [
+    "log",
+    "--first-parent",
+    `--max-count=${MAX_RELEASE_COMMITS}`,
+    "--format=%H%x1f%s",
+    head,
+  ])
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [sha = "", subject = ""] = line.split("\u001F");
+      return { commit: sha, subject: shortSubject(subject) };
+    });
 
 // A build's id until it's published: a timestamp, so every build is a
 // release of its own. CI's publish gives it its id (`YY.MM.N`) from the
@@ -197,7 +219,16 @@ assertReleaseDir(out);
 // bundles go and the first failure is thrown: none is left running, still
 // writing into them or printing, behind a failed one.
 const buildWorkers = async (): Promise<WorkerBuild[]> => {
-  const bundleDir = mkdtempSync(path.join(tmpdir(), "grasp-os-release-"));
+  // The same directory every build, not a fresh temporary one: Wrangler
+  // writes a source map's `sourceRoot` as the directory it bundles into, so
+  // a fresh name made the source map, and so the bundle, of a Worker whose
+  // code didn't change differ from the release before. The admin uploads a
+  // Worker again only when what it sends changed (apps/admin's
+  // src/deploy/upload.ts, `uploadFingerprint`). Inside the checkout, so
+  // builds in other checkouts never share it; one build at a time in a
+  // checkout, as CI runs it.
+  const bundleDir = path.join(ROOT, "node_modules/.cache/grasp-os-release");
+  rmSync(bundleDir, { force: true, recursive: true });
   try {
     const builds = await Promise.allSettled(
       RELEASED_APPS.map(async (app) => {
@@ -239,6 +270,7 @@ const manifest = generateManifest(
     commit,
     createdAt: new Date().toISOString(),
     notes: run("git", ["log", "-1", "--format=%s", commit]),
+    commits: commitsUpTo(commit),
     wranglerVersion,
     packages: packageVersions([...RELEASED_APPS, FRONTEND]),
     modelFiles,

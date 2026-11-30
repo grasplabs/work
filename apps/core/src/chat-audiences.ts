@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import type { ChatRef } from "@grasp-os/shared/ids";
+import type { WorkContext } from "@grasp-os/shared/permissions";
 import { drizzle } from "drizzle-orm/d1";
 
+import { chatRefOf, ofChat } from "./chat-ref.ts";
 import { chatAudiences } from "./db/core/schema.ts";
-import type { WorkContext } from "./restricted.ts";
 
 // Who is in a chat others share (a group chat or channel on a chat
 // platform), as core keeps it before each turn from the platform's roster
@@ -33,31 +34,25 @@ export const audienceOf = async (
   }
   const [row] = await drizzle(env.DB)
     .select({
-      workspaceId: chatAudiences.workspaceId,
       members: chatAudiences.members,
       outsiders: chatAudiences.outsiders,
     })
     .from(chatAudiences)
-    .where(eq(chatAudiences.chatId, context.chatId))
+    .where(ofChat(chatAudiences, context))
     .limit(1);
-  if (row === undefined) {
-    return undefined;
-  }
-  // Kept by another Workspace object's chat of that id: read as nothing.
-  if (row.workspaceId !== context.workspaceId) {
-    return { members: [], outsiders: true };
-  }
-  return { members: row.members, outsiders: row.outsiders };
+  return row;
 };
 
 /**
- * Keeps who is in the chat `chatId`, held by the Workspace object
- * `workspaceId`, for its agent's reads from now on: the person who asked
- * always among them.
+ * Keeps who is in chat `chat` for its agent's reads from now on: the
+ * person who asked always among them. Until the table's key moves onto
+ * the ref (db/core/schema.ts), another workspace's chat under the same ID
+ * refuses it; a chat that keeps an audience is a chat app's, whose ID core
+ * makes at random.
  */
 export const keepAudience = async (
   env: Env,
-  { workspaceId, chatId }: { workspaceId: string; chatId: string },
+  chat: ChatRef,
   asker: string,
   { members, outsiders }: Audience
 ): Promise<void> => {
@@ -68,6 +63,9 @@ export const keepAudience = async (
   };
   await drizzle(env.DB)
     .insert(chatAudiences)
-    .values({ chatId, workspaceId, ...kept })
-    .onConflictDoUpdate({ target: chatAudiences.chatId, set: kept });
+    .values({ ...chatRefOf(chat), ...kept })
+    .onConflictDoUpdate({
+      target: [chatAudiences.workspaceId, chatAudiences.chatId],
+      set: kept,
+    });
 };

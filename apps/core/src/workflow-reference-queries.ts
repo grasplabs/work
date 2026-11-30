@@ -46,7 +46,6 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import { appHost } from "./durable-objects.ts";
 import { answerSize, pageCut } from "./page-splits.ts";
 import {
   checkedValue,
@@ -107,8 +106,7 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   `canWatch` is true only for a run the reference's `useWorkflow` would
 //   show now (page-workflows.ts): of the workflow the release binds, while
 //   the binding names it, started by an App version declaring the same
-//   contract, and a returned restricted run only through an App that is
-//   restricted itself. It tells nothing past the row: the caller already
+//   contract. It tells nothing past the row: the caller already
 //   sees the run, and the list is read again as bindings and grants change.
 // - Another person's decision, or an App's view of runs it didn't start
 //   (GRA-419): `decisions` lists, and `decision` reads, only decisions
@@ -117,8 +115,7 @@ import type { SealedSteps } from "./workflows/sealed-steps.ts";
 //   never staff), of runs this App started (their start receipt), of
 //   the workflow the release binds, while the binding names it.
 //   Both checks are in the statement that reads, so a decision nobody
-//   asks of them never shapes a page or a cursor. A restricted run's
-//   decision only through an App that is restricted itself.
+//   asks of them never shapes a page or a cursor.
 // - A decision's ID as an oracle: `decision` refuses alike
 //   (`workflow.decision_unavailable`) whatever makes it unreadable, before
 //   anything of it leaves; it answers null only for one the caller may
@@ -337,10 +334,6 @@ const boundNow = async (
   return binding.workflowId;
 };
 
-/** Whether `row` returned while restricted: shown only to a restricted App. */
-const returnedRestricted = (row: RunsRow): boolean =>
-  row.restricted && (row.status === "completed" || row.status === "failed");
-
 /** The workflow the release binds, while the App's binding still names it. */
 const sealedBound = (
   query: ResolvedWorkflowQuery,
@@ -355,8 +348,8 @@ const sealedBound = (
  * through the reference's `useWorkflow` now, as page-workflows.ts serves
  * a watch: a run of the workflow the release binds, while the App's
  * binding names it, started by an App version whose contract the release
- * still declares, once it returned not restricted unless the App is, and
- * once it completed not past its retention: its watch then has no output
+ * still declares, and once it completed not past its retention: its watch then
+ * has no output
  * to show, and refuses it (`workflow.run_details_removed`).
  */
 const followable = async (
@@ -381,16 +374,12 @@ const followable = async (
       )
     )
   );
-  const appRestricted = candidates.some(returnedRestricted)
-    ? await appHost(env, app).isRestricted()
-    : false;
   return new Set(
     candidates
       .filter(
         (row) =>
           row.originAppVersion !== null &&
           origins.has(row.originAppVersion) &&
-          (appRestricted || !returnedRestricted(row)) &&
           !(row.status === "completed" && detailsRemoved(row))
       )
       .map((row) => row.id)
@@ -408,7 +397,6 @@ interface RunsRow {
   readonly compensation: string | null;
   readonly createdAt: Date;
   readonly endedAt: Date | null;
-  readonly restricted: boolean;
   readonly originAppVersion: number | null;
   /** When the retention sweep removed its details, if it did. */
   readonly detailsRemovedAt: Date | null;
@@ -453,7 +441,6 @@ const runsPage = async (
       compensation: workflowResourceRuns.compensation,
       createdAt: workflowResourceRuns.createdAt,
       endedAt: workflowResourceRuns.endedAt,
-      restricted: workflowResourceRuns.restricted,
       originAppVersion: workflowStartReceipts.originAppVersion,
       detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
     })
@@ -908,21 +895,17 @@ interface DecisionRow {
   readonly principalId: string;
   /** Whether it still takes answers (`resourceDecisionPending`). */
   readonly pending: number;
-  /** Whether its run is restricted (restricted.ts). */
-  readonly restricted: boolean;
 }
 
 /**
  * The decisions `caller` may read through the reference, as a condition:
  * of runs this App started, of workflow `workflowId`, that the caller may
- * answer now (`answerableByNow`), and of a restricted run only while the
- * App is restricted itself (`appRestricted`).
+ * answer now (`answerableByNow`).
  */
 const decisionScope = (
   env: Env,
   caller: WorkflowQueryCaller,
-  workflowId: string,
-  appRestricted: boolean
+  workflowId: string
 ) => {
   const db = drizzle(env.DB);
   return and(
@@ -931,8 +914,7 @@ const decisionScope = (
     eq(workflowResourceRuns.workflowResourceId, workflowId),
     eq(workflowStartReceipts.invokerType, "app"),
     eq(workflowStartReceipts.invokerId, caller.app),
-    answerableByNow(db, caller.userId),
-    ...(appRestricted ? [] : [eq(workflowResourceRuns.restricted, false)])
+    answerableByNow(db, caller.userId)
   );
 };
 
@@ -952,7 +934,6 @@ const decisionRows = (env: Env, where: ReturnType<typeof and>) =>
       manifestHash: workflowResourceRuns.manifestHash,
       principalId: workflowResourceRuns.principalId,
       pending: sql<number>`${resourceDecisionPending(new Date())}`,
-      restricted: workflowResourceRuns.restricted,
     })
     .from(workflowDecisions)
     .innerJoin(
@@ -964,13 +945,6 @@ const decisionRows = (env: Env, where: ReturnType<typeof and>) =>
       eq(workflowStartReceipts.id, workflowResourceRuns.id)
     )
     .where(where);
-
-/** Whether the App the caller reads through is in restricted mode now. */
-const restrictedApp = async (
-  env: Env,
-  caller: WorkflowQueryCaller
-): Promise<boolean> =>
-  await appHost(env, appIdSchema.parse(caller.app)).isRestricted();
 
 /**
  * Decision `row`'s key and task, from the build's decision tasks
@@ -993,11 +967,13 @@ const keyOf = (
     : { key, taskId };
 };
 
-/** Decision `row`'s wait, as its run snapshot names one (spec 10.7.2). */
+/**
+ * Decision `row`'s wait, as its run snapshot names one (spec 10.7.2):
+ * read only while the caller may answer it (`decisionScope`).
+ */
 const decisionWaitOf = (
   row: DecisionRow,
-  { key, taskId }: { key: string; taskId: string },
-  canRespond: boolean
+  { key, taskId }: { key: string; taskId: string }
 ): Json => ({
   kind: "decision",
   id: row.id,
@@ -1007,7 +983,7 @@ const decisionWaitOf = (
   title: taskId,
   openedAt: row.openedAt.getTime(),
   deadline: row.expiresAt.getTime(),
-  canRespond,
+  canRespond: true,
 });
 
 /**
@@ -1035,11 +1011,10 @@ const decisionsPage = async (
     return { items: [], hasMore: false };
   }
   const { after, until, runId } = options;
-  const appRestricted = await restrictedApp(env, caller);
   const rows: DecisionRow[] = await decisionRows(
     env,
     and(
-      decisionScope(env, caller, workflowId, appRestricted),
+      decisionScope(env, caller, workflowId),
       resourceDecisionPending(new Date()),
       ...(runId === undefined ? [] : [eq(workflowResourceRuns.id, runId)]),
       ...(after === undefined
@@ -1098,9 +1073,8 @@ const decisionsPage = async (
             manifestHash: row.manifestHash,
           },
           // Listed only while the caller may answer it and it takes
-          // answers. Answerable only where the run's restricted mode is
-          // the App's (workflows/page-decisions.ts, `appDecision`).
-          wait: decisionWaitOf(row, named, row.restricted === appRestricted),
+          // answers.
+          wait: decisionWaitOf(row, named),
         };
   });
   const { items, splitAfter: splitRow } = cutPage(
@@ -1142,13 +1116,12 @@ const decisionDetail = async (
   if (workflowId === undefined || query.decisionKeys.size === 0) {
     throw refused;
   }
-  const appRestricted = await restrictedApp(env, caller);
   const row: DecisionRow | undefined = await decisionRows(
     env,
     and(
       eq(workflowDecisions.id, decisionId),
       eq(workflowResourceRuns.id, runId),
-      decisionScope(env, caller, workflowId, appRestricted)
+      decisionScope(env, caller, workflowId)
     )
   ).get();
   const named =
@@ -1187,15 +1160,12 @@ const decisionDetail = async (
   if (states.get(row.runId) !== "holds") {
     return null;
   }
-  // Answerable only where the run's restricted mode is the App's
-  // (workflows/page-decisions.ts, `appDecision`).
-  const canRespond = row.restricted === appRestricted;
   return {
     key: named.key,
-    wait: decisionWaitOf(row, named, canRespond),
+    wait: decisionWaitOf(row, named),
     prompt: row.description,
     context: row.input,
-    canRespond,
+    canRespond: true,
   };
 };
 

@@ -23,9 +23,11 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
   appModulesOf,
-  kitModulesOf,
+  kitAddressesOf,
+  kitFileOf,
   loadFrame,
   modulePartsOf,
 } from "./page-frames.ts";
@@ -240,7 +242,7 @@ const release = async (
   files: TestSource
 ): Promise<number> => {
   const { version } = await commitApp(builder.api, app, files);
-  await builder.api.versions.rollback({ kind: "app", id: app }, version);
+  await makeLive(env, await builder.api.whoami(), app, version);
   return version;
 };
 
@@ -554,7 +556,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
                   modulePartsOf(frame.addresses[name] ?? "").hash,
                 ])
               ),
-              kit: kitModulesOf(frame),
+              // The kit's files by name, none of them loaded on demand.
+              kit: Object.fromEntries(
+                Object.entries(kitAddressesOf(frame)).map(([name, address]) => [
+                  name,
+                  kitFileOf(address),
+                ])
+              ),
+              lazyKit: [],
               css: frame.page.css,
             },
           })

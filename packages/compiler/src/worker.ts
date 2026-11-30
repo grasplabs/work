@@ -53,6 +53,8 @@ import {
   rewriteAppCodeImports,
   rewriteCodeImports,
   generatedWorkflowCode,
+  iconsModuleCode,
+  pageIconsModule,
   rewriteImports,
   rewritePackageImports,
   pageTypeImportError,
@@ -60,7 +62,7 @@ import {
 } from "./imports.ts";
 import type { CodeKind, ImportSite, ModuleImports } from "./imports.ts";
 import {
-  moduleKey,
+  moduleKeys,
   moduleRecordOf,
   noIncrements,
   pageSources,
@@ -86,6 +88,7 @@ import {
 import {
   appModuleName,
   bundledPackagesOf,
+  iconFactory,
   packageEntriesOf,
   kitModuleName,
   packageModulesByName,
@@ -98,6 +101,7 @@ import {
   pageReferences,
   pageRuntime,
 } from "./kit.ts";
+import type { BundledPackages } from "./kit.ts";
 import { addressModules } from "./module-addresses.ts";
 import { startOxc } from "./oxc.ts";
 import type { Transformed } from "./oxc.ts";
@@ -247,8 +251,15 @@ const referenceErrors = (
 const compileFile = (
   path: string,
   source: string,
-  files: ReadonlySet<string>,
-  typeFiles: ReadonlySet<string>,
+  {
+    files,
+    typeFiles,
+    bundled,
+  }: {
+    files: ReadonlySet<string>;
+    typeFiles: ReadonlySet<string>;
+    bundled?: BundledPackages;
+  },
   { unparsed, untyped }: { unparsed: Set<string>; untyped: Set<string> },
   refresh = false
 ):
@@ -279,7 +290,7 @@ const compileFile = (
     const message = site.typeOnly
       ? pageTypeImportError(site, path, typeFiles, kit)
       : (declarationValueImportError(site, path, { files, declarations }) ??
-        importError(site, path, files, kit));
+        importError(site, path, files, kit, bundled));
     if (message !== undefined) {
       errors.push(
         problem(
@@ -295,7 +306,11 @@ const compileFile = (
   if (errors.length > 0) {
     return { errors, calls };
   }
-  const imported: ModuleImports = { app: new Set(), kit: new Set() };
+  const imported: ModuleImports = {
+    app: new Set(),
+    kit: new Set(),
+    icons: new Set(),
+  };
   try {
     const code = rewriteImports(transformed.code, path, files, kit, imported);
     const classes = isDesignLinted(path) ? classSitesOf(tree) : [];
@@ -364,11 +379,22 @@ const transformSource = (
   {
     known,
     typeFiles,
-  }: { known: ReadonlySet<string>; typeFiles: ReadonlySet<string> },
+    bundled,
+  }: {
+    known: ReadonlySet<string>;
+    typeFiles: ReadonlySet<string>;
+    bundled?: BundledPackages;
+  },
   flags: { unparsed: Set<string>; untyped: Set<string> },
   preview: boolean
 ): { record: ModuleRecord } | { errors: Diagnostic[]; calls: string[] } => {
-  const result = compileFile(path, source, known, typeFiles, flags, preview);
+  const result = compileFile(
+    path,
+    source,
+    { files: known, typeFiles, bundled },
+    flags,
+    preview
+  );
   if (!("code" in result)) {
     return result;
   }
@@ -378,6 +404,7 @@ const transformSource = (
       code: result.code,
       app: [...result.imported.app],
       kit: [...result.imported.kit],
+      icons: [...result.imported.icons],
       // The references' and the route tree's classes are the host's.
       candidates:
         path === pageReferences.path || path === routeTreePath
@@ -529,7 +556,11 @@ const addPackageModules = (
   imports: Map<string, ModuleImports>
 ): Diagnostic[] =>
   [...packages].flatMap(([name, code]) => {
-    const imported: ModuleImports = { app: new Set(), kit: new Set() };
+    const imported: ModuleImports = {
+      app: new Set(),
+      kit: new Set(),
+      icons: new Set(),
+    };
     try {
       modules[name] = rewritePackageImports(code, kit, imported);
       imports.set(name, imported);
@@ -538,6 +569,32 @@ const addPackageModules = (
       return [problem("imports", messageOf(error))];
     }
   });
+
+/**
+ * Adds the build's icons module (`pageIcons`) to its `modules` and
+ * `imports`, holding every icon the modules its route tree (`entry`)
+ * reaches import, when they import any: one module for every page, made
+ * afresh by every build, as the route tree is. A file no page reaches
+ * draws nothing, so its icons stay out.
+ */
+const addIconsModule = (
+  entry: string,
+  modules: Record<string, string>,
+  imports: Map<string, ModuleImports>
+): void => {
+  const icons = closureOf(
+    [entry],
+    (name) => imports.get(name)?.app ?? []
+  ).flatMap((name) => [...(imports.get(name)?.icons ?? [])]);
+  if (icons.length > 0) {
+    modules[pageIconsModule] = iconsModuleCode(icons, kit);
+    imports.set(pageIconsModule, {
+      app: new Set(),
+      kit: new Set([kitModuleName(iconFactory)]),
+      icons: new Set(),
+    });
+  }
+};
 
 /**
  * Each approved package entry as a module of no declared types, for a
@@ -643,7 +700,8 @@ export const buildPagesIncrementally = async (
   // The App's approved packages, bundled by core: modules of the build,
   // never App files, so held to no App limit.
   const { [packageModulesFile]: bundled, ...given } = files;
-  const packages = packageModulesByName(bundledPackagesOf(bundled));
+  const approved = bundledPackagesOf(bundled);
+  const packages = packageModulesByName(approved);
   const app = buildFiles(given);
   const tooMuch = appCodeLimitErrors(app);
   if (tooMuch.length > 0) {
@@ -655,7 +713,7 @@ export const buildPagesIncrementally = async (
   }
   // The pages as the generator left them (`RouteTree.routes`): what the
   // tree routes is what compiles. Each is kept under the key of the file
-  // as written (`moduleKey`): the generator's correction is a function of
+  // as written (`moduleKeys`): the generator's correction is a function of
   // the file's path and source, so the file pins down what compiles, as
   // core works the keys out (`pageIncrementKeys`).
   const tree = withFunctions(await routeTree(app), app);
@@ -681,26 +739,18 @@ export const buildPagesIncrementally = async (
   const unparsed = new Set<string>();
   // The files whose JSX runtime was refused, whose types are its guesses.
   const untyped = new Set<string>();
-  const keyed = await Promise.all(
-    sources.map(
-      async ([path, source]) =>
-        [
-          path,
-          source,
-          await moduleKey({
-            path,
-            source,
-            known: paths,
-            typeFiles: typed,
-            preview,
-          }),
-        ] as const
-    )
+  const keyed = await moduleKeys(
+    { sources, known: paths, typeFiles: typed },
+    preview
   );
   const take = (record: ModuleRecord): void => {
     const name = appModuleName(record.path);
     modules[name] = record.code;
-    imports.set(name, { app: new Set(record.app), kit: new Set(record.kit) });
+    imports.set(name, {
+      app: new Set(record.app),
+      kit: new Set(record.kit),
+      icons: new Set(record.icons),
+    });
     candidates.push(...record.candidates);
     if (record.calls.length > 0) {
       calls[record.path] = record.calls;
@@ -719,7 +769,7 @@ export const buildPagesIncrementally = async (
     const result = transformSource(
       path,
       routed[path] ?? source,
-      { known, typeFiles },
+      { known, typeFiles, bundled: approved },
       { unparsed, untyped },
       preview
     );
@@ -787,11 +837,12 @@ export const buildPagesIncrementally = async (
   if (errors.some((diagnostic) => isError(diagnostic))) {
     return done({ ok: false, diagnostics: errors, calls }, typeCheck);
   }
+  const entry = appModuleName(routeTreePath);
+  addIconsModule(entry, modules, imports);
   const kitModules = kitModulesFor(
     [...imports.values()].flatMap(({ kit: imported }) => [...imported])
   );
   const css = await buildCss(candidates, kitModules);
-  const entry = appModuleName(routeTreePath);
   return done(
     {
       ok: true,
@@ -974,7 +1025,9 @@ const compileAppCodeFile = (
   /** Where the indexes its functions read are listed. */
   reads: IndexRead[] = [],
   /** Where the queries and mutations it exports are listed. */
-  functions: string[] = []
+  functions: string[] = [],
+  /** The App's approved packages, for why one of them didn't build for its server. */
+  bundled?: BundledPackages
 ): { code: string } | { errors: Diagnostic[] } => {
   // With its source map, so a stack trace of the module is read back to
   // the line of the file to fix (core's app-inspection.ts).
@@ -1018,7 +1071,7 @@ const compileAppCodeFile = (
     }
     const resolved = typeOnly
       ? typeImportErrorAsResult(path, specifier, typeFiles)
-      : appCodeImport(path, specifier, files);
+      : appCodeImport(path, specifier, files, bundled);
     return "error" in resolved
       ? [
           problem(
@@ -1079,9 +1132,8 @@ const buildAppCodeNoting = (
   code[serverEntryPath] = serverEntrySource(Object.keys(code));
   // The App's approved packages, bundled by core for its isolate, which
   // has no network: each loads as a module of the build, by flat name.
-  const packages = packageModulesByName(
-    bundledPackagesOf(files[packageModulesFile])
-  );
+  const approved = bundledPackagesOf(files[packageModulesFile]);
+  const packages = packageModulesByName(approved);
   const known = new Set([...Object.keys(code), ...packages.keys()]);
   const modules: Record<string, string> = Object.fromEntries(packages);
   const errors: Diagnostic[] = [];
@@ -1114,7 +1166,8 @@ const buildAppCodeNoting = (
       unparsed,
       known,
       indexReads,
-      functions
+      functions,
+      approved
     );
     if ("code" in result) {
       modules[name] = result.code;

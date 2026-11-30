@@ -103,9 +103,6 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 /** The line a provider's test asks: no one's data. */
 const testLine = "Reply with the single word OK.";
 
-/** The most a test's answer may take: a word or two. */
-const testMaxTokens = 16;
-
 /** How long a test may take. */
 const testTimeoutMs = 30_000;
 
@@ -356,7 +353,6 @@ const testProvider = async (
         trigger: actorOf(by),
         work: { platform: "provider_test" },
         input: testLine,
-        maxTokens: testMaxTokens,
         timeoutMs: testTimeoutMs,
         providerRetries: false,
       },

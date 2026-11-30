@@ -7,12 +7,11 @@ import { channels, releases } from "../src/db/schema.ts";
 import { fetchRelease, fetchReleases } from "../src/releases/functions.ts";
 import { importReleases } from "../src/releases/import.ts";
 import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
-import { promoteRelease } from "../src/rollout/channels.ts";
 import { Route as ReleaseRoute } from "../src/routes/platform/releases/$releaseId.tsx";
 import { Route as ReleasesRoute } from "../src/routes/platform/releases/index.tsx";
 import { mockAccess } from "./access.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { promote, releaseToEdge } from "./edge.ts";
 import { staff } from "./hosting.ts";
 import { callServerFn, renderedPage } from "./pages.ts";
 import { livePlacedClient, placedRelease } from "./placed.ts";
@@ -78,7 +77,7 @@ describe("the release pages", () => {
     await db.delete(channels);
     // The first went to Edge, then Beta; the third reached Edge after it.
     await releaseToEdge(env, [first.id]);
-    await promoteRelease(env, staff, { channel: "beta", releaseId: first.id });
+    await promote(env, staff, { channel: "beta", releaseId: first.id });
     await releaseToEdge(env, [third.id]);
   });
 
@@ -142,6 +141,68 @@ describe("the release pages", () => {
       commit: true,
       bundle: true,
     });
+  });
+
+  it("show what changed in a release since the one before it, a merge with no release of its own among them, and say when older changes may be missing", async () => {
+    const before = await publishRelease({
+      notes: "feat(core): the one before",
+    });
+    const skipped = {
+      commit: "5".repeat(40),
+      subject: "feat(web): merged, with no release of its own",
+    };
+    const release = await publishRelease({
+      notes: "fix(admin): holds two",
+      earlier: [
+        skipped,
+        { commit: before.manifest.commit, subject: before.manifest.notes },
+      ],
+    });
+    // Built after it, naming nothing as far back as the one before.
+    const reaching = await publishRelease({ notes: "fix(core): reaches less" });
+    await importReleases(env.RELEASES, db);
+
+    const holds = textOf((await releasePage(release.id)) ?? "");
+    const short = textOf((await releasePage(reaching.id)) ?? "");
+
+    expect({
+      compared: holds.includes(
+        `Compared with ${before.id}, the release before it:`
+      ),
+      // Grouped by what each title says it is.
+      own: holds.includes("Fixes Holds two"),
+      skipped: holds.includes("New Merged, with no release of its own"),
+      beforeItself: holds.includes("The one before"),
+      short: short.includes(
+        `Compared with ${release.id}, the release before it, as far as it lists (older changes may be missing):`
+      ),
+    }).toStrictEqual({
+      compared: true,
+      own: true,
+      skipped: true,
+      beforeItself: false,
+      short: true,
+    });
+  });
+
+  it("mark a release whose bundle was deleted, before every release was kept, on the list and on its page", async () => {
+    const gone = await placedRelease("feat(core): bundle deleted");
+    const at = new Date(Date.UTC(2026, 10, 20, 9, 30));
+    await db
+      .update(releases)
+      .set({ bundleDeletedAt: at })
+      .where(eq(releases.id, gone));
+
+    const row = rowOf(await releasesPage(), gone);
+    const page = textOf((await releasePage(gone)) ?? "");
+
+    expect({
+      listed: row.includes("Bundle deleted"),
+      onItsPage: page.includes(
+        "Bundle Deleted 20 Nov 2026, 09:30 UTC, before every release was kept"
+      ),
+      kept: page.includes("Bundle Kept"),
+    }).toStrictEqual({ listed: true, onItsPage: true, kept: false });
   });
 
   // A release id that isn't one never reaches the Worker: the route

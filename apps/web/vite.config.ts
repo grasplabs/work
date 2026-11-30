@@ -99,15 +99,20 @@ export default defineConfig(({ command }) => ({
     tanstackRouter({
       target: "react",
       autoCodeSplitting: true,
-      // Only a page itself is a file of its own: its component and its
-      // loader together, so what the loader reads with comes with the page,
-      // not with the app, in one file. What stands in its place (failed,
-      // not found, loading) comes with the app: when a page's file can't be
+      // Only a page's component is a file of its own. Its loader comes with
+      // the app, so the page's reads start as it is asked for, beside the
+      // fetch of its file, not once that file has come and run (the
+      // router's docs: a split loader "introduces an additional trip to the
+      // server before the data can be fetched"); a loader therefore imports
+      // only small modules. A page whose loader reads with its own code
+      // (the Brain's atlas, which makes its dots first) keeps them together
+      // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
+      // loading) comes with the app too: when a page's file can't be
       // fetched, as after a new release, the error that says so must not
-      // need a file of its own too. What a route checks before it loads
-      // (`validateSearch`, `beforeLoad`) comes with the app too, so it
+      // need a file of its own. What a route checks before it loads
+      // (`validateSearch`, `beforeLoad`) comes with the app as well, so it
       // imports only small modules of plain checks.
-      codeSplittingOptions: { defaultBehavior: [["loader", "component"]] },
+      codeSplittingOptions: { defaultBehavior: [["component"]] },
     }),
     // Damsko's components (packages/ui) are StyleX: each `stylex.create`
     // is compiled to class names before React's own transforms, in this
@@ -151,13 +156,6 @@ export default defineConfig(({ command }) => ({
     devServerPolicy,
   ],
   css: { lightningcss: keepLightDark },
-  define: {
-    // The build a page runs, in the error reports it sends: the commit CI
-    // built it from, or `local`.
-    "import.meta.env.VITE_GRASP_BUILD": JSON.stringify(
-      process.env.GITHUB_SHA ?? "local"
-    ),
-  },
   build: {
     // Fonts are always files of their own: Vite would inline one under
     // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is

@@ -68,7 +68,7 @@ export const gridRow = (overrides: Partial<GridRow> = {}): GridRow => ({
   pinnedReleaseId: null,
   lastDeploy: null,
   setup: null,
-  rollout: { failed: null, behind: 0, channelStopped: null },
+  rollout: { failed: null, retried: null, behind: 0, channelStopped: null },
   ...overrides,
 });
 
@@ -357,7 +357,7 @@ export const openAdmin = async (
     fetchClientAdmins: [] satisfies ClientAdmin[],
     fetchClientSummaries: [] satisfies ClientSummary[],
     fetchStaff: { name: "Sam Staff" },
-    fetchReadiness: { checks: [], blocking: 0 },
+    fetchReadiness: { checks: [], blocking: 0, importFailures: 0 },
     reportPageErrorFn: { logged: true },
     ...answers,
   };

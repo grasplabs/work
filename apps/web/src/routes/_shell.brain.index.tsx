@@ -403,6 +403,9 @@ const page = stylex.create({
 });
 
 export const Route = createFileRoute("/_shell/brain/")({
+  // Its loader reads with the atlas's dots (dot-shapes.ts), which only this page's
+  // own file holds: they come in that file together (vite.config.ts).
+  codeSplitGroupings: [["loader", "component"]],
   validateSearch,
   // The atlas's dots, made between frames rather than in its first render
   // (dot-shapes.ts): the shell has usually made them already.

@@ -820,10 +820,13 @@ export const LogRecords = ({
     while (count <= (at + 1) * pageSize && cursor !== null) {
       const before = cursor;
       // oxlint-disable-next-line no-await-in-loop -- one page after the other, by design
-      const page = await run(async ({ audit }) =>
-        archive
-          ? await audit.searchArchive(auditFilterOf(search), before)
-          : await audit.search(auditFilterOf(search), before)
+      const page = await run(
+        async ({ audit }) =>
+          archive
+            ? await audit.searchArchive(auditFilterOf(search), before)
+            : await audit.search(auditFilterOf(search), before),
+        undefined,
+        { repeatable: true }
       );
       if (page === undefined) {
         break;

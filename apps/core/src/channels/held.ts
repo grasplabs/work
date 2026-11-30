@@ -1,15 +1,12 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { heldAppCallsPage, shownVisibly } from "@grasp-os/shared/chat";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
-import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
-import { roleSchema } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
+import { visitedHosts } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/connect";
+import { sameChat } from "@grasp-os/shared/ids";
+import type { ChatRef } from "@grasp-os/shared/ids";
 
-import { activeMember, organizationId } from "../auth/auth.ts";
-import { personOf } from "../connections.ts";
-import { members, users } from "../db/core/schema.ts";
+import { memberOf } from "../connections.ts";
 import { heldAppCallsOf } from "../held-app-calls.ts";
 import type { HeldWriteView } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
@@ -25,43 +22,6 @@ import type { ChannelLocale } from "./words.ts";
 // GRA-1929), with its exact request's hash. The card carries the hashes,
 // so a press confirms exactly these.
 
-/**
- * The member `userId` as core's decisions take them (`identity`, as a
- * session would give it, with only what a decision reads) and as connect
- * names them (`person`), while they are a member; null otherwise.
- */
-export const memberOf = async (
-  env: Env,
-  userId: string
-): Promise<{ identity: Identity; person: ConnectionPerson } | null> => {
-  const [row] = await drizzle(env.DB)
-    .select({ role: members.role, email: users.email, name: users.name })
-    .from(members)
-    .innerJoin(users, eq(users.id, members.userId))
-    .where(
-      and(
-        eq(members.organizationId, organizationId),
-        eq(members.userId, userId),
-        activeMember(members.userId)
-      )
-    )
-    .limit(1);
-  const role = roleSchema.safeParse(row?.role);
-  if (row === undefined || !role.success) {
-    return null;
-  }
-  const identity: Identity = {
-    userId,
-    email: row.email,
-    name: row.name,
-    role: role.data,
-    teams: [],
-    staff: false,
-    expiresAt: new Date().toISOString(),
-  };
-  return { identity, person: await personOf(env, identity) };
-};
-
 /** One value as the card shows it: text as it is, a list joined, else JSON. */
 const shownValue = (value: unknown): string => {
   if (typeof value === "string") {
@@ -74,12 +34,16 @@ const shownValue = (value: unknown): string => {
 };
 
 /**
- * A held write as the card shows it: in its tool's own words, its values
- * as the tool describes them. One whose tool describes none, or describes
- * only part of its input, shows every property of its exact input
- * instead, so nothing that runs is left off the card.
+ * A held write as the card shows it, in `locale`: in its tool's own words,
+ * its values as the tool describes them. One whose tool describes none, or
+ * describes only part of its input, shows every property of its exact
+ * input instead, so nothing that runs is left off the card. A held visit
+ * says so, by the hosts it would send to, above its exact input.
  */
-export const viewOf = (held: PendingAction): HeldWriteView => {
+export const viewOf = (
+  held: PendingAction,
+  locale: ChannelLocale
+): HeldWriteView => {
   const { description, input: exact } = held;
   if (description?.complete === true) {
     return {
@@ -109,7 +73,13 @@ export const viewOf = (held: PendingAction): HeldWriteView => {
   return {
     id: held.id,
     inputHash: held.inputHash,
-    title: description?.title ?? held.action,
+    title:
+      held.visits === undefined
+        ? (description?.title ?? held.action)
+        : say("heldVisit", locale, {
+            connection: held.connectionName ?? held.connectionId,
+            hosts: visitedHosts(held.visits).join(", "),
+          }),
     values,
     state: "held",
   };
@@ -169,7 +139,7 @@ export const heldAppCallsIn = async (
 };
 
 /**
- * The writes for the card of a turn of chat `chatId`, which came through
+ * The writes for the card of a turn of chat `chat`, which came through
  * `platform`, for `userId`, oldest first (exactly as asked among writes to
  * an App; by time across kinds, a connection's first on a tie), in
  * `locale`: those connect held
@@ -185,13 +155,13 @@ export const heldAppCallsIn = async (
 export const turnHeldWrites = async (
   env: Env,
   {
+    chat,
     userId,
-    chatId,
     platform,
     locale,
   }: {
+    chat: ChatRef;
     userId: string;
-    chatId: string;
     platform: ChatChannel;
     locale: ChannelLocale;
   },
@@ -209,14 +179,27 @@ export const turnHeldWrites = async (
     .filter(
       ({ context, requestedAt }) =>
         context.type === "chat" &&
-        context.chatId === chatId &&
+        sameChat(context, chat) &&
         Date.parse(requestedAt) >= since
     )
-    .map((held) => ({ at: Date.parse(held.requestedAt), view: viewOf(held) }));
-  const calls = await heldAppCallsIn(env, userId, chatId, platform);
+    .map((held) => ({
+      at: Date.parse(held.requestedAt),
+      view: viewOf(held, locale),
+    }));
+  let calls: HeldAppCall[] = [];
+  try {
+    calls = await heldAppCallsIn(env, userId, chat.chatId, platform);
+  } catch (error) {
+    // Not listed while what the chat read can't be checked against what
+    // was erased (`Workspace.heldAppCalls`): on a later turn's card then,
+    // and connect's writes on this one now.
+    if (agentErrors.codeOf(error) !== "agent.erasure_unchecked") {
+      throw error;
+    }
+  }
   const toApps = calls.map((call) => ({
     at: Date.parse(call.heldAt),
-    view: appViewOf(chatId, call, locale),
+    view: appViewOf(chat.chatId, call, locale),
   }));
   return [...writes, ...toApps]
     .toSorted((a, b) => a.at - b.at)

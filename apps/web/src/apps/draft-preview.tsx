@@ -1,31 +1,33 @@
-import type { Draft } from "@grasp-os/shared/drafts";
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 
+import { FrameLoading } from "../pages/frame-cover.tsx";
 import { PreviewFrame } from "../pages/page-frame.tsx";
-import type { FrameFix, PageEnded } from "../pages/page-frame.tsx";
+import type { FrameFix, FrameStatus, PageEnded } from "../pages/page-frame.tsx";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
-import { previewWidths } from "./preview-controls.tsx";
+import { PreviewCanvas } from "./preview-canvas.tsx";
 import type { PreviewWidth } from "./preview-controls.tsx";
-
-const styles = stylex.create({
-  // The page's own ground, filling what is left of the workspace.
-  preview: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    overflow: "hidden",
-    backgroundColor: colors.background,
-    width: "100%",
-    marginInline: "auto",
-  },
-});
 
 // The App being built, in its workspace (app-workspace.tsx): the compiled
 // pages of the App's draft, as a preview, on the test data its builders
 // share.
+
+/**
+ * The preview's place while its draft is read, before its frame starts:
+ * the frame's own cover, where the frame will be, so nothing moves as it
+ * starts under it.
+ */
+export const DraftPreviewLoading = ({
+  width,
+}: {
+  width?: PreviewWidth | undefined;
+}) => {
+  const { t } = useLingui();
+  return (
+    <PreviewCanvas busy width={width ?? "desktop"}>
+      <FrameLoading label={t`Preparing the preview`} />
+    </PreviewCanvas>
+  );
+};
 
 /**
  * The preview of App `app` as its `draft` has it: its pages, as one single
@@ -42,31 +44,37 @@ export const DraftPreview = ({
   app,
   at,
   width,
-  draft,
+  revision,
   name,
   shown,
   onEnded,
   onRunning,
+  onReload,
   onTestDataStale,
   onFix,
+  onStatus,
 }: {
   app: string;
   /** The page it shows; its first while none was picked. */
   at?: string | undefined;
   /** How wide it is drawn. */
   width?: PreviewWidth;
-  /** The App's draft; none until it is read. */
-  draft: Draft | undefined;
+  /** The draft's newest revision. */
+  revision: number;
   name: string;
   shown: ReadOnlyShown | undefined;
   /** Told once the frame failed (`PreviewFrame`). */
   onEnded?: PageEnded;
   /** Told each time its pages started and run (`PreviewFrame`). */
   onRunning?: () => void;
+  /** Told each time its frame starts again (`PreviewFrame`). */
+  onReload?: () => void;
   /** Told its test data doesn't fit the draft's data model (`PreviewFrame`). */
   onTestDataStale?: () => void;
   /** Fix with Grasp, where the draft broke the preview (`PreviewFrame`). */
   onFix?: FrameFix;
+  /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
+  onStatus?: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
   const point =
@@ -74,22 +82,21 @@ export const DraftPreview = ({
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
   return (
-    <section
-      aria-label={t`${name}, your version`}
-      {...stylex.props(styles.preview, previewWidths[width ?? "desktop"])}
-    >
+    <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
       <PreviewFrame
         app={app}
         at={at}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}
-        {...(draft === undefined ? {} : { revision: draft.revision })}
+        revision={revision}
         {...(onEnded === undefined ? {} : { onEnded })}
         {...(onRunning === undefined ? {} : { onRunning })}
+        {...(onReload === undefined ? {} : { onReload })}
         {...(onTestDataStale === undefined ? {} : { onTestDataStale })}
         {...(onFix === undefined ? {} : { onFix })}
+        {...(onStatus === undefined ? {} : { onStatus })}
       />
-    </section>
+    </PreviewCanvas>
   );
 };

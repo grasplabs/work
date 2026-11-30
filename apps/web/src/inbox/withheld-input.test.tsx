@@ -43,14 +43,13 @@ const context = {
 };
 const input = JSON.stringify({ to: "ben@acme.test", subject: "Invoice 42" });
 
-/** A send a run's restricted App start had held, as core lists it. */
+/** A send of a run's held for its person, as core lists it. */
 const heldSend: PendingAction = {
   id: "pending-1",
   subject: { type: "workflow", workflowId },
   appVersion: null,
   mode: "workflow",
   context,
-  restricted: true,
   permissionId: "permission-1",
   binding: null,
   connectionId: "connection-1",

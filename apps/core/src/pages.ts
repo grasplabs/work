@@ -5,8 +5,9 @@ import {
   isPageFile,
   buildFiles,
   kitModuleName,
-  kitModules,
-  kitPreviewModules,
+  kitFileCode,
+  kitFiles,
+  kitPreviewFiles,
   previewRuntime,
   pageRuntime,
   limitErrors,
@@ -27,9 +28,11 @@ import type {
   ExpressionTypeCheck,
   IncrementalBuild,
   GeneratedWorkflowBuild,
+  KitFiles,
   TypedExpression,
   PageBuild,
   SurfaceManifest,
+  TypeCheckRequest,
   Unchecked,
 } from "@grasp-os/compiler";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
@@ -51,6 +54,7 @@ import {
   throughCache,
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
+import { noteStages, timedStage } from "./build-stages.ts";
 import { appPackageModules } from "./packages/build.ts";
 import type { PackageBuildEnv } from "./packages/build.ts";
 import type { FrameCode } from "./page-frame.ts";
@@ -118,6 +122,11 @@ const limitsOf = (kind: string): ((files: AppFiles) => Diagnostic[]) => {
 interface FailedBuild {
   ok: false;
   diagnostics: Diagnostic[];
+  /**
+   * The compiler was stopped at a bound before it finished (`compiled`):
+   * the limit was reached this time, which says nothing of the files.
+   */
+  stopped?: true;
 }
 
 /**
@@ -167,6 +176,15 @@ const compilerCalls = {
 /** The kinds of build, by the compiler call each runs. */
 type BuildKind = keyof typeof compilerCalls;
 
+/** What each kind's stages are called on the line of the build under way (build-stages.ts). */
+const stageOf: Record<BuildKind, string> = {
+  page: "pages",
+  app: "inspection",
+  "app-check": "server",
+  "app-tests": "tests",
+  "generated-workflow": "workflow",
+};
+
 /**
  * The compiler call a build of `kind` for `profile` runs: an App's draft's
  * pages are built instrumented for React Fast Refresh, on the preview
@@ -199,17 +217,140 @@ const isBuildShaped = (value: unknown): boolean =>
       "diagnostics" in value &&
       Array.isArray(value.diagnostics)));
 
+/** What a build through the cache answered, as the requests sharing it get it. */
+type CachedAnswer = Awaited<ReturnType<typeof throughCache>>;
+
+/**
+ * The builds running now in this isolate, by whose build and its cache
+ * key: a build asked for while the same one runs waits for it rather
+ * than start the compiler again, so views of one App's page take one
+ * place in the sandbox, not one each. A build whose request was cancelled
+ * never settles, so it is waited for only as long as a build may take
+ * (`sharedRun`).
+ */
+const buildsRunning = new Map<string, SharedRun<CachedAnswer>>();
+
+/**
+ * The entry `cacheKey` names through the cache, made by `make`, shared by
+ * every request of this isolate that asks for it while it is made, for
+ * as long as `makeMs` (the calls it makes) may take.
+ */
+const sharedThroughCache = async (
+  env: CacheEnv,
+  /** Whose it is: another App asking for the same entry makes its own. */
+  whose: string,
+  cacheKey: string,
+  makeMs: number,
+  make: () => Promise<{ text: string; cache: boolean }>
+): Promise<CachedAnswer> =>
+  await sharedRun(
+    buildsRunning,
+    `${whose}\n${cacheKey}`,
+    makeMs,
+    async () => await throughCache(env, cacheKey, make)
+  );
+
+/** The diagnostic of `diagnostics` that says the check couldn't finish, if one does. */
+const stopOf = (diagnostics: readonly unknown[]): unknown =>
+  diagnostics.find(
+    (diagnostic: unknown) =>
+      typeof diagnostic === "object" &&
+      diagnostic !== null &&
+      "rule" in diagnostic &&
+      diagnostic.rule === "check"
+  );
+
+const megabyte = 1024 * 1024;
+
+/** What the type checker answers (the compiler's checker.ts `TypeCheckAnswer`). */
+const checkAnswerSchema = z.object({
+  diagnostics: z.array(z.unknown()),
+  files: z.number(),
+  memoryBytes: z.number(),
+  cold: z.boolean(),
+});
+
+/**
+ * What the type checker finds in `request`, through the cache: a check of
+ * the same request with the same release finds the same, so each is run
+ * once, whichever check asks (a write's turn, `env.build.check`, the
+ * publish button's, publishing's production build). Its key is all the
+ * result depends on: the request whole (every file it reads, by path and
+ * text, the compiler options, the modules App files may resolve, and the
+ * files whose diagnostics another check reports), as JSON in its own
+ * order, under the toolchain's version (`compilerVersion`, which hashes
+ * the type checker's code, the TypeScript port's WebAssembly and the
+ * kit's and SDKs' types it reads). The checker reads nothing else: it has
+ * no bindings, no network and no clock (the compiler's checker.ts), so a
+ * kept pass is the pass a check now would give, and like every entry it
+ * is core's own under its MAC (build-cache.ts). A check that couldn't
+ * finish (`rule: "check"`: tsrs stopped, or its answer unread) is no
+ * verdict on the request: answered, never kept; one stopped at a bound
+ * throws (`PlatformBoundError`), kept neither.
+ */
+const typeChecked = async (
+  env: CacheEnv,
+  runner: PlatformRunner,
+  /** Whose check it is: another's of the same request runs its own beside it. */
+  whose: string,
+  request: TypeCheckRequest,
+  /** Which check it is, on the line of the build under way (build-stages.ts). */
+  stage: string
+): Promise<Diagnostic[]> => {
+  const started = Date.now();
+  const { text, outcome } = await sharedThroughCache(
+    env,
+    whose,
+    await cacheKeyOf("type-check", [request]),
+    runner.callMs("type-checker"),
+    async () => {
+      const answer = checkAnswerSchema.safeParse(
+        await runner.run("type-checker", "check", [request])
+      );
+      if (!answer.success) {
+        throw new TypeError(
+          "The type checker answered something else than diagnostics."
+        );
+      }
+      const { diagnostics, files, memoryBytes, cold } = answer.data;
+      noteStages({
+        [`${stage}TypeCheckFiles`]: files,
+        [`${stage}TypeCheckMb`]: Math.round(memoryBytes / megabyte),
+        [`${stage}Checker`]: cold ? "cold" : "warm",
+      });
+      return {
+        text: JSON.stringify(diagnostics),
+        cache: stopOf(diagnostics) === undefined,
+      };
+    }
+  );
+  // A check run now is a full one (none is incremental yet).
+  noteStages({
+    [`${stage}TypeCheck`]: outcome === "hit" ? "cached" : "full",
+    [`${stage}TypeCheckMs`]: Date.now() - started,
+  });
+  // SAFETY: the checker's answer, an array, as core kept it under its MAC.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return JSON.parse(text) as Diagnostic[];
+};
+
 /**
  * The build the compiler answered (`Unchecked`), with its type check put
  * in: run in the type checker's isolate (the compiler's `checker.ts`),
- * once the compiler has answered, never inside its call, and put
- * together with the build as the build would have (`withTypeCheck`). A
- * build that waits on no check (one that failed before it) is as it came.
+ * once the compiler has answered, never inside its call, through the
+ * cache (`typeChecked`), and put together with the build as the build
+ * would have (`withTypeCheck`). A build that waits on no check (one that
+ * failed before it) is as it came. Kept as a build is (`cache`) unless its
+ * check couldn't finish (`stopOf`): then it is no verdict on the files,
+ * which the next build checks again.
  */
 const withItsCheck = async (
+  env: CacheEnv,
   runner: PlatformRunner,
-  answer: unknown
-): Promise<unknown> => {
+  whose: string,
+  answer: unknown,
+  stage: string
+): Promise<{ built: unknown; cache: boolean }> => {
   if (
     typeof answer !== "object" ||
     answer === null ||
@@ -223,19 +364,19 @@ const withItsCheck = async (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const unchecked = answer as Unchecked<{ ok: boolean }>;
   if (unchecked.typeCheck === undefined) {
-    return unchecked.built;
+    return { built: unchecked.built, cache: true };
   }
-  const diagnostics = await runner.run("type-checker", "check", [
+  const diagnostics = await typeChecked(
+    env,
+    runner,
+    whose,
     unchecked.typeCheck.request,
-  ]);
-  if (!Array.isArray(diagnostics)) {
-    throw new TypeError(
-      "The type checker answered something else than diagnostics."
-    );
-  }
-  // SAFETY: the checker's answer, core's own code, checked an array.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return withTypeCheck(unchecked, diagnostics as Diagnostic[]);
+    stage
+  );
+  return {
+    built: withTypeCheck(unchecked, diagnostics),
+    cache: stopOf(diagnostics) === undefined,
+  };
 };
 
 /**
@@ -253,20 +394,28 @@ const withItsCheck = async (
  * (`workflow.build_slow`, workflow-builds.ts).
  */
 const compiled = async (
+  env: CacheEnv,
   runner: PlatformRunner,
+  /** Whose build it is (`cachedBuild`). */
+  whose: string,
   kind: BuildKind,
   files: AppFiles,
   profile: BuildProfile,
-  /** The compiler call, when not the kind's own: what it answers as the build. */
-  call: () => Promise<unknown> = async () => {
+  /** The compiler call, when not the kind's own: the build, and whether to keep it. */
+  call: () => Promise<{ built: unknown; cache: boolean }> = async () => {
     const [method, target] = compilerCallOf(kind, profile);
-    const answer = await runner.run("compiler", method, [target, files]);
+    const answer = await timedStage(
+      `${stageOf[kind]}CompileMs`,
+      async () => await runner.run("compiler", method, [target, files])
+    );
     // Inspection checks no types: its build is as it came.
-    return method === "build" ? await withItsCheck(runner, answer) : answer;
+    return method === "build"
+      ? await withItsCheck(env, runner, whose, answer, stageOf[kind])
+      : { built: answer, cache: true };
   }
 ): Promise<{ built: unknown; cache: boolean }> => {
   try {
-    return { built: await call(), cache: true };
+    return await call();
   } catch (error) {
     // A JSON workflow's generated module is never its author's to fix:
     // a stop of its build is thrown on, for the caller to answer as a
@@ -279,6 +428,7 @@ const compiled = async (
     }
     const failed: FailedBuild = {
       ok: false,
+      stopped: true,
       diagnostics: [
         {
           rule: "compile",
@@ -333,6 +483,8 @@ const incrementalShaped = (
 const compiledIncrementally = async (
   env: BuildEnv,
   runner: PlatformRunner,
+  /** Whose build it is (`cachedBuild`). */
+  whose: string,
   files: AppFiles,
   { profile, checks }: { profile: BuildProfile; checks: boolean }
 ): Promise<{ built: unknown; cache: boolean }> => {
@@ -343,28 +495,50 @@ const compiledIncrementally = async (
   const reuse = await readModules(env, keys);
   const read = Date.now();
   let answer: unknown;
-  const result = await compiled(runner, "page", files, profile, async () => {
-    answer = await runner.run("compiler", "buildIncrementally", [
-      target,
-      files,
-      reuse,
-    ]);
-    if (!incrementalShaped(answer)) {
-      throw new TypeError(
-        "The compiler answered something else than an incremental build."
+  const result = await compiled(
+    env,
+    runner,
+    whose,
+    "page",
+    files,
+    profile,
+    async () => {
+      answer = await timedStage(
+        "pagesCompileMs",
+        async () =>
+          await runner.run("compiler", "buildIncrementally", [
+            target,
+            files,
+            reuse,
+          ])
       );
+      if (!incrementalShaped(answer)) {
+        throw new TypeError(
+          "The compiler answered something else than an incremental build."
+        );
+      }
+      return await withItsCheck(env, runner, whose, answer.built, "pages");
     }
-    return await withItsCheck(runner, answer.built);
-  });
+  );
   const ran = Date.now();
   const kept = incrementalShaped(answer)
     ? await keepModules(env, keys, answer.fresh)
     : 0;
+  const assemblyMs = read - started + (Date.now() - ran);
+  noteStages({
+    pagesAssemblyMs: assemblyMs,
+    ...(incrementalShaped(answer)
+      ? {
+          pagesCompiled: answer.metrics.compiled,
+          pagesReused: answer.metrics.reused,
+        }
+      : {}),
+  });
   log.info("build.compile", {
     kind: "page",
     profile,
     // Putting the build together: what was kept read, and kept now.
-    assemblyMs: read - started + (Date.now() - ran),
+    assemblyMs,
     // The compiler's run: transforms, checks and the CSS.
     executionMs: ran - read,
     ...(incrementalShaped(answer)
@@ -421,39 +595,6 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
     })
   );
 };
-
-/** What a build through the cache answered, as the requests sharing it get it. */
-type CachedAnswer = Awaited<ReturnType<typeof throughCache>>;
-
-/**
- * The builds running now in this isolate, by whose build and its cache
- * key: a build asked for while the same one runs waits for it rather
- * than start the compiler again, so views of one App's page take one
- * place in the sandbox, not one each. A build whose request was cancelled
- * never settles, so it is waited for only as long as a build may take
- * (`sharedRun`).
- */
-const buildsRunning = new Map<string, SharedRun<CachedAnswer>>();
-
-/**
- * The entry `cacheKey` names through the cache, made by `make`, shared by
- * every request of this isolate that asks for it while it is made, for
- * as long as `makeMs` (the calls it makes) may take.
- */
-const sharedThroughCache = async (
-  env: CacheEnv,
-  /** Whose it is: another App asking for the same entry makes its own. */
-  whose: string,
-  cacheKey: string,
-  makeMs: number,
-  make: () => Promise<{ text: string; cache: boolean }>
-): Promise<CachedAnswer> =>
-  await sharedRun(
-    buildsRunning,
-    `${whose}\n${cacheKey}`,
-    makeMs,
-    async () => await throughCache(env, cacheKey, make)
-  );
 
 /** How long the compiler's and the type checker's calls may take, one after the other. */
 const buildMs = (runner: PlatformRunner): number =>
@@ -514,8 +655,11 @@ const cachedBuild = async <Build>(
     async () => {
       const answer =
         kind === "page"
-          ? await compiledIncrementally(env, runner, files, { profile, checks })
-          : await compiled(runner, kind, files, profile);
+          ? await compiledIncrementally(env, runner, whose, files, {
+              profile,
+              checks,
+            })
+          : await compiled(env, runner, whose, kind, files, profile);
       if (!isBuild(answer.built)) {
         throw new TypeError(
           "The compiler answered something else than a build."
@@ -532,6 +676,7 @@ const cachedBuild = async <Build>(
     outcome: outcome satisfies CacheOutcome,
     ms: Date.now() - started,
   });
+  noteStages({ [`${stageOf[kind]}Build`]: outcome });
   const built: unknown = JSON.parse(text);
   if (!isBuild(built)) {
     throw new TypeError("The compiler answered something else than a build.");
@@ -561,7 +706,7 @@ const withPackages = async (
 
 /**
  * Builds an App's pages into ES modules and their CSS, in the compiler's
- * isolate. The modules import the release's kit modules (`kitModules(env.ASSETS)`);
+ * isolate. The modules import the release's kit modules (`kitFiles(env.ASSETS)`);
  * `pages` in the result names the ones each page needs. A build is
  * cached in R2.
  */
@@ -698,43 +843,25 @@ export const checkWorkflowExpressions = async (
   if (request === undefined) {
     return checked([]);
   }
-  const runner = platformRunner(env, whose);
   // The whole request, its compiler options too, which are core's
   // (expression-types.ts lives in core's bundle, not the compiler's).
-  const cacheKey = await cacheKeyOf("expression-check", [request]);
-  const { text } = await sharedThroughCache(
+  const diagnostics = await typeChecked(
     env,
+    platformRunner(env, whose),
     whose,
-    cacheKey,
-    runner.callMs("type-checker"),
-    async () => {
-      const diagnostics = await runner.run("type-checker", "check", [request]);
-      if (!Array.isArray(diagnostics)) {
-        throw new TypeError(
-          "The type checker answered something else than diagnostics."
-        );
-      }
-      // A check that couldn't run (tsrs failed, its answer unread) is no
-      // verdict on the expressions: thrown, never cached, for the
-      // publication to be tried again (workflow-resources.ts).
-      const stop: unknown = diagnostics.find(
-        (diagnostic: unknown) =>
-          typeof diagnostic === "object" &&
-          diagnostic !== null &&
-          "rule" in diagnostic &&
-          diagnostic.rule === "check"
-      );
-      if (stop !== undefined) {
-        throw new Error("The type checker couldn't check the expressions.", {
-          cause: stop,
-        });
-      }
-      return { text: JSON.stringify(diagnostics), cache: true };
-    }
+    request,
+    "expressions"
   );
-  // SAFETY: the checker's answer, as core kept it under its MAC.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return checked(JSON.parse(text) as Diagnostic[]);
+  // A check that couldn't run (tsrs failed, its answer unread) is no
+  // verdict on the expressions: thrown (and never kept), for the
+  // publication to be tried again (workflow-resources.ts).
+  const stop = stopOf(diagnostics);
+  if (stop !== undefined) {
+    throw new Error("The type checker couldn't check the expressions.", {
+      cause: stop,
+    });
+  }
+  return checked(diagnostics);
 };
 
 /** The details of a `*.build_failed` error: the version (null for a draft), and why. */
@@ -784,18 +911,54 @@ const pick = (
   );
 
 /**
+ * The kit's files a page's kit modules (`names`, its closure's) are in
+ * (`FrameCode.kit`), each with every name of a file it loads, their code
+ * as this release has it, and which of them load only on demand.
+ */
+const kitOfClosure = async (
+  assets: Fetcher,
+  { files, lazy }: KitFiles,
+  names: string[]
+): Promise<Pick<FrameCode, "kit" | "kitCode" | "lazyKit">> => {
+  const loaded = [...new Set(Object.values(pick(files, names)))];
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const kitCode = Object.fromEntries(
+    await Promise.all(
+      loaded.map(async (file) => {
+        const code = await kitFileCode(assets, file);
+        if (code === undefined) {
+          throw new Error(
+            `The kit's file ${file} is not among the static assets.`
+          );
+        }
+        return [file, decoder.decode(code)] as const;
+      })
+    )
+  );
+  return {
+    kit: Object.fromEntries(
+      Object.entries(files).filter(([, file]) => Object.hasOwn(kitCode, file))
+    ),
+    kitCode,
+    lazyKit: lazy.filter((file) => Object.hasOwn(kitCode, file)),
+  };
+};
+
+/**
  * The hash of a page's code built for `profile`: what an admin
  * approves, and what its frame is staged under. The profile is part of
- * it, so a preview's artifact never passes for production's.
+ * it, so a preview's artifact never passes for production's. The kit's
+ * files are in it by name, the hash of their bytes (`kitCode` is checked
+ * against it as it is staged).
  */
 export const pageArtifact = async (
   profile: BuildProfile,
-  { entry, runtime, modules, addresses, kit, css }: FrameCode
+  { entry, runtime, modules, addresses, kit, lazyKit, css }: FrameCode
 ): Promise<string> =>
   await sha256Hex(
     canonicalJson({
       profile,
-      code: { entry, runtime, modules, addresses, kit, css },
+      code: { entry, runtime, modules, addresses, kit, lazyKit, css },
     })
   );
 
@@ -803,7 +966,11 @@ export const pageArtifact = async (
  * Builds the pages of an App's `files` (at `version`; null for a chat's
  * draft), within the build wait, the kit's modules too: whoever asked
  * hears `page.build_slow` rather than wait on a build that doesn't
- * answer, and `page.build_failed` when it doesn't build. They build
+ * answer, and `page.build_failed` when it doesn't build. A build the
+ * compiler was stopped on at a bound (`compiled`) is one that didn't
+ * finish, as a late one: `page.build_slow`, so whoever asked tries again
+ * rather than take it for pages that don't build (a preview pinned on the
+ * App's version in place of its draft, app-preview.ts). They build
  * together, one single page app from their route tree, with what it
  * loads and nothing else: the App's and the kit's modules the routes
  * reach. Files with no page build nothing (the compiler would refuse
@@ -830,14 +997,17 @@ export const versionPages = async (
         // A preview runs on the preview kit (spec 19.2.1), which its
         // build's closures name.
         profile === "preview"
-          ? kitPreviewModules(env.ASSETS)
-          : kitModules(env.ASSETS),
+          ? kitPreviewFiles(env.ASSETS)
+          : kitFiles(env.ASSETS),
       ])
   );
   if (loaded === "late") {
     throw pageErrors.create("page.build_slow");
   }
-  const [build, { modules: kit }] = loaded;
+  const [build, kit] = loaded;
+  if (!build.ok && "stopped" in build) {
+    throw pageErrors.create("page.build_slow");
+  }
   if (!build.ok) {
     throw pageErrors.create("page.build_failed", buildFailed(version, build));
   }
@@ -849,7 +1019,7 @@ export const versionPages = async (
     ),
     modules: pick(build.modules, closure.modules),
     addresses: pick(build.addresses, closure.modules),
-    kit: pick(kit, closure.kitModules),
+    ...(await kitOfClosure(env.ASSETS, kit, closure.kitModules)),
     css: build.css,
   };
   // Which code a frame runs, in core's words: what an admin approves,

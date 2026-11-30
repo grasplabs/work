@@ -19,6 +19,7 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
+import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 
 // What the organization's own admins do to an App's sealed releases, on
@@ -100,11 +101,14 @@ export const ReleaseMenuItems = ({
 const ActionText = ({
   action,
   label,
+  alike,
 }: {
   action: ReleaseAction;
   label: string | null;
+  alike: readonly string[];
 }) => {
   if (action.kind === "revoke") {
+    const others = formatList(alike);
     return (
       <>
         <DialogTitle>
@@ -120,6 +124,15 @@ const ActionText = ({
             never run again. It is kept, and its revocation is recorded with
             your reason.
           </Trans>
+          {alike.length === 0 ? null : (
+            <>
+              {" "}
+              <Trans>
+                {others} hold the same code, also live or able to run, and are
+                revoked with it.
+              </Trans>
+            </>
+          )}
         </DialogDescription>
       </>
     );
@@ -184,6 +197,7 @@ export const ReleaseDialog = ({
   app,
   action,
   label,
+  alike,
   onClose,
   onChanged,
 }: {
@@ -191,6 +205,8 @@ export const ReleaseDialog = ({
   action: ReleaseAction;
   /** What people call the version (`AppVersion.label`), if it has a label. */
   label: string | null;
+  /** What people call the App's other versions holding the same code. */
+  alike: readonly string[];
   onClose: () => void;
   onChanged: (release: AppRelease) => void;
 }) => {
@@ -236,7 +252,7 @@ export const ReleaseDialog = ({
     >
       <DialogContent>
         <DialogHeader>
-          <ActionText action={action} label={label} />
+          <ActionText action={action} alike={alike} label={label} />
         </DialogHeader>
         {action.kind === "lift" && failure === undefined ? null : (
           <DialogBody>

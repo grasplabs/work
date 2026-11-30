@@ -18,11 +18,12 @@ import {
   identifierSchema,
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
-import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { graspLockHash, packageErrors } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { roleErrors } from "@grasp-os/shared/roles";
+import { waitUntil } from "cloudflare:workers";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -30,7 +31,8 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
-import { callObject, workspace } from "../durable-objects.ts";
+import { preparePreview } from "../drafts.ts";
+import { callObject, chatSession, workspace } from "../durable-objects.ts";
 import {
   latest,
   ofSubject,
@@ -149,17 +151,25 @@ const tellChats = async (
   await Promise.all(
     chats.map(async (via) => {
       try {
-        const workspaceId = workspaceIdSchema.parse(via.workspaceId);
+        const ref = {
+          workspaceId: workspaceIdSchema.parse(via.workspaceId),
+          chatId: chatIdSchema.parse(via.chatId),
+        };
         // Again on a stub of its own should the object reset under the
         // call: a second notice of the same decision tells nothing new.
         await callObject(async () => {
-          const chat = workspace(env, workspaceId);
-          await (decided === undefined
-            ? chat.heldChanged(chatIdSchema.parse(via.chatId))
-            : chat.packagesDecided(via.chatId, via.onBehalfOf, decided));
+          await chatSession(env, ref).heldChanged(via.onBehalfOf);
+          if (decided !== undefined) {
+            await workspace(env, ref.workspaceId).packagesDecided(
+              ref.chatId,
+              via.onBehalfOf,
+              decided
+            );
+          }
         });
       } catch (error) {
         log.warn("dependencies.chat_unreached", {
+          workspaceId: via.workspaceId,
           chatId: via.chatId,
           ...errorFields(error),
         });
@@ -271,6 +281,7 @@ export const propose = async (
       endedGeneration: null,
       endedReason: null,
       malwareCheckedAt: null,
+      malwareAttemptedAt: null,
       advisories: null,
     };
     const asked = [
@@ -339,13 +350,12 @@ export const dependencyStatus = async (
 };
 
 /**
- * The requests the agent of `chatId`, `userId`'s own chat, asked for and
- * that still wait: what the chat's card shows them to decide.
+ * The requests the agent of chat `chat` asked for and that still wait:
+ * what the chat's card shows its person to decide.
  */
 export const chatPackageRequests = async (
   env: Env,
-  userId: string,
-  chatId: ChatId
+  { workspaceId, chatId }: ChatRef
 ): Promise<DependencyRequest[]> => {
   const rows = await drizzle(env.DB)
     .select()
@@ -357,8 +367,8 @@ export const chatPackageRequests = async (
         // one's to decide.
         eq(dependencyRequests.subjectType, "app"),
         sql`EXISTS (SELECT 1 FROM json_each(coalesce(${dependencyRequests.requestedIn}, json_array(json(${dependencyRequests.requestedVia})))) AS asked
-          WHERE json_extract(asked.value, '$.chatId') = ${chatId}
-            AND json_extract(asked.value, '$.onBehalfOf') = ${userId})`
+          WHERE json_extract(asked.value, '$.workspaceId') = ${workspaceId}
+            AND json_extract(asked.value, '$.chatId') = ${chatId})`
       )
     )
     .orderBy(dependencyRequests.requestedAt);
@@ -541,5 +551,9 @@ export const decideDependency = async (
     throw dependencyErrors.create("dependency.stale");
   }
   await tellChats(env, decided, status);
+  // What the App's draft builds with changed: its preview builds it anew.
+  if (approved && subject.type === "app") {
+    waitUntil(preparePreview(env, subject.id, { packages: true }));
+  }
   return await toRequest(env, decided);
 };

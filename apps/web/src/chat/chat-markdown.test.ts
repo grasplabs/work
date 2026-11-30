@@ -33,7 +33,7 @@ const answered = (
   ...(failure === undefined ? {} : { failure }),
 });
 
-const none = { sources: [], restricted: false };
+const none = { sources: [] };
 
 describe(chatMarkdown, () => {
   it("writes the title, each question and answer under who said it, and the sources by name, never by ID", () => {
@@ -61,9 +61,12 @@ describe(chatMarkdown, () => {
           },
           answered(4, "| Open |\n| --- |\n| 12 |"),
         ],
-        provenance: { sources: ["conn-1", "conn-9"], restricted: false },
+        provenance: { sources: ["conn-1", "conn-9"] },
         names: new Map([
-          ["conn-1", { name: "Microsoft 365", provider: "microsoft" }],
+          [
+            "conn-1",
+            { name: "Microsoft 365", provider: "microsoft", logo: null },
+          ],
         ]),
         i18n,
       })
@@ -79,7 +82,7 @@ describe(chatMarkdown, () => {
     );
   });
 
-  it("says how an answer ended when it didn't finish, and marks a restricted chat", () => {
+  it("says how an answer ended when it didn't finish", () => {
     expect(
       chatMarkdown({
         title: "Pay",
@@ -93,7 +96,7 @@ describe(chatMarkdown, () => {
           asked(7, "d"),
           answered(8, "", "failed", "model.answer_too_long"),
         ],
-        provenance: { sources: [], restricted: true },
+        provenance: none,
         names: new Map(),
         i18n,
       })
@@ -103,13 +106,11 @@ describe(chatMarkdown, () => {
         "**You:**\n\na",
         "**Grasp:**\n\nThe model couldn't answer. Try again.",
         "**You:**\n\nb",
-        "**Grasp:**\n\nHalf\n\nThe answer was cut off at the model's limit.",
+        "**Grasp:**\n\nHalf\n\nThe model used up its output limit before it finished. Ask it to continue.",
         "**You:**\n\nc",
         "**Grasp:**\n\nStopped.",
         "**You:**\n\nd",
         "**Grasp:**\n\nThis model can't give an answer that long. Pick another model, or ask for less.",
-        "## Sources",
-        "**Restricted**",
       ].join("\n\n")
     );
   });

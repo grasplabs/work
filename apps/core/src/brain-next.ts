@@ -190,6 +190,7 @@ import { brainSpendByPurpose, spendMonth } from "./model-spend.ts";
 import { modelForRole, modelSettings, models } from "./models.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { refusedOr } from "./refused.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import { skillCards, skillCardsKept } from "./skill-cards.ts";
 import type { SkillCardText } from "./skill-cards.ts";
@@ -3071,9 +3072,9 @@ const pinnedVersionRefsSchema = z.array(
  * read it keeps it (`skillVersionRefOf`). Of the shared store, and of
  * their own for those the shared one doesn't answer (with the `person`
  * reach alone): a source is in one of them (`keptIn`). Their own store
- * failing answers none of its own (`ownOr`): what can't be checked is
- * withheld. Refused once they are no longer a member. For the server
- * only, as `addSource`.
+ * refusing answers none of its own; failing, it throws (`refusedOr`), as
+ * what can't be checked is never taken as unreadable. Refused once they
+ * are no longer a member. For the server only, as `addSource`.
  */
 export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   env: BrainEnv & ReaderEnv,
@@ -3104,7 +3105,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const inOwn =
     rest.length === 0 || own === undefined
       ? []
-      : await ownOr(async () => await readableIn(own, reader, rest), []);
+      : await refusedOr(async () => await readableIn(own, reader, rest), []);
   const kept = new Set([...shared, ...inOwn.map((key) => versionKeyOf(key))]);
   const seen = new Set<string>();
   // `asked` is `versions` checked, at the same places.
@@ -3143,9 +3144,10 @@ const readableMemoriesIn = async (
  * that handed them read: below `person`, no memory of their own store is
  * readable, as that store is never asked. For core to check what a chat
  * once handed over before it sends it again (history-access.ts). Each is asked of the store it names, and of
- * no other: the shared one, or their own. Their own store failing answers
- * none of its own (`ownOr`): what can't be checked is withheld. Refused
- * once they are no longer a member. For the server only, as `addSource`.
+ * no other: the shared one, or their own. Their own store refusing
+ * answers none of its own; failing, it throws (`refusedOr`), as what can't
+ * be checked is never taken as unreadable. Refused once they are no longer
+ * a member. For the server only, as `addSource`.
  */
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
@@ -3170,7 +3172,10 @@ export const readableMemoriesAs = async (
     shared.length === 0 ? [] : readableMemoriesIn(brain(env), reader, shared),
     ownIds.length === 0 || own === undefined
       ? []
-      : ownOr(async () => await readableMemoriesIn(own, reader, ownIds), []),
+      : refusedOr(
+          async () => await readableMemoriesIn(own, reader, ownIds),
+          []
+        ),
   ]);
   const kept = new Set([
     ...inShared.map((memory) => memoryKeyOf({ store: "shared", memory })),
@@ -4347,13 +4352,12 @@ const fileOnVersion = async (
 
 /**
  * Why a noted source is not handed over after all, one of a fixed set:
- * its record restricted since, deleted or gone, its details past their
+ * its record deleted or gone, its details past their
  * retention, its reader no longer a member, its reader no longer holding
  * the role it was read under (a run's person, its workflow), or nothing of
  * it to keep (a question of no words).
  */
 export type HandOverSkip =
-  | "restricted"
   | "deleted"
   | "past_retention"
   | "not_a_member"

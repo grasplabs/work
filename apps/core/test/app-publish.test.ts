@@ -7,11 +7,14 @@ import { addMember, removeMember } from "../src/app-members.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { rollback } from "../src/publish.ts";
+import { readDraft } from "../src/drafts.ts";
+import { publish } from "../src/publish.ts";
+import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
-import { commitDefined, markPublished, racingDb } from "./apps.ts";
+import { commitDefined, failingDb, markPublished, racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
 
 // Publishing (app-publish.ts), from its threat model: no path makes code
@@ -89,7 +92,7 @@ const publishingOf = async (app: AppId): Promise<unknown[][]> => {
           "app.release.sealed",
           "app.version.built",
           "app.version.publish_failed",
-          "version.rolled_back",
+          "version.published",
         ].includes(action)
     )
     .map(({ action, detail }) => [
@@ -126,7 +129,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
         ...helloTest("hello"),
       })
     );
-    const made = await rollback(env, appKind, owner, app, 1);
+    const made = await makeLive(env, owner, app, 1);
     const release = await loadRelease(env, app, 1);
     const events = await allEvents();
     const published = events.find(
@@ -144,7 +147,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
       audited: [
         ["app.release.sealed", 1],
         ["app.version.built", 1],
-        ["version.rolled_back", 1],
+        ["version.published", 1],
       ],
       manifestHash: release.manifestHash,
     });
@@ -156,11 +159,11 @@ describe("publishing a version", { timeout: 120_000 }, () => {
         ...helloTest("hello"),
       })
     );
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const failing = await committed(owner, app, helloTest("goodbye"));
     expect({
       refused: await failure(
-        async () => await rollback(env, appKind, owner, app, failing)
+        async () => await makeLive(env, owner, app, failing)
       ),
       current: await currentOf(app),
       status: await statusOf(app, failing),
@@ -174,7 +177,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
       audited: [
         ["app.release.sealed", 1],
         ["app.version.built", 1],
-        ["version.rolled_back", 1],
+        ["version.published", 1],
         ["app.release.sealed", 2],
         ["app.version.publish_failed", 2, "version.tests_failed"],
       ],
@@ -183,7 +186,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
 
   it("refuses a version that doesn't build, and leaves the current one", async () => {
     const { owner, app } = await appWith(helloFiles());
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const broken = await committed(owner, app, {
       "server/hello.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -197,7 +200,7 @@ export const hello = query({
     });
     expect({
       refused: await failure(
-        async () => await rollback(env, appKind, owner, app, broken)
+        async () => await makeLive(env, owner, app, broken)
       ),
       current: await currentOf(app),
       status: await statusOf(app, broken),
@@ -208,34 +211,19 @@ export const hello = query({
     });
   });
 
-  it("refuses a caller's expected version that isn't current", async () => {
-    const { owner, app } = await appWith(helloFiles("one"));
-    await committed(owner, app, helloFiles("two"));
-    await rollback(env, appKind, owner, app, 1);
-    const wrong = await failure(
-      async () => await rollback(env, appKind, owner, app, 2, undefined, null)
-    );
-    const right = await rollback(env, appKind, owner, app, 2, undefined, 1);
-    expect({ wrong, right: right.version }).toStrictEqual({
-      wrong: "draft.conflict",
-      right: 2,
-    });
-  });
-
   it("never makes a version current over a base that changed while it was published", async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await committed(owner, app, helloFiles("two"));
     await committed(owner, app, helloFiles("three"));
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     // Version 3 is published and made current after version 2's publish
     // read version 1 as current, just before version 2 is marked.
     const racing = racingDb(async () => {
-      await rollback(env, appKind, owner, app, 3);
+      await makeLive(env, owner, app, 3);
     }, /^update "app_versions" set "status"/iu);
     expect({
       refused: await failure(
-        async () =>
-          await rollback({ ...env, DB: racing }, appKind, owner, app, 2)
+        async () => await makeLive({ ...env, DB: racing }, owner, app, 2)
       ),
       current: await currentOf(app),
       // Published all the same: a later publish only makes it current.
@@ -251,13 +239,11 @@ export const hello = query({
     const { owner, app } = await appWith(helloFiles("one"));
     await committed(owner, app, helloFiles("two"));
     await committed(owner, app, helloFiles("three"));
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const outcomes = await Promise.all(
       [2, 3].map(
         async (version) =>
-          await failure(
-            async () => await rollback(env, appKind, owner, app, version)
-          )
+          await failure(async () => await makeLive(env, owner, app, version))
       )
     );
     const current = await currentOf(app);
@@ -281,7 +267,7 @@ export const hello = query({
     // Sealed, then the publish stopped before its tests.
     const sealed = await sealRelease(env, { app, version: 1, by: owner });
     await expect(refusedByHand(app, 1)).resolves.toBeTruthy();
-    const made = await rollback(env, appKind, owner, app, 1);
+    const made = await makeLive(env, owner, app, 1);
     const release = await loadRelease(env, app, 1);
     expect({
       current: made.version,
@@ -303,7 +289,7 @@ export const hello = query({
     await sealRelease(env, { app, version: 1, by: owner });
     // Marked, then the publish stopped before making it current.
     await markPublished(app, 1);
-    const made = await rollback(env, appKind, owner, app, 1);
+    const made = await makeLive(env, owner, app, 1);
     expect({
       current: made.version,
       audited: await publishingOf(app),
@@ -311,49 +297,37 @@ export const hello = query({
       current: 1,
       audited: [
         ["app.release.sealed", 1],
-        ["version.rolled_back", 1],
+        ["version.published", 1],
       ],
     });
   });
 
-  it("rolls back to a published version without running its tests again", async () => {
-    const { owner, app } = await appWith(
-      withFiles(helloFiles(), {
-        ...helloTest("hello"),
-      })
-    );
-    await rollback(env, appKind, owner, app, 1);
-    await committed(
-      owner,
-      app,
-      withFiles(helloFiles("two"), {
-        ...helloTest("two"),
-      })
-    );
-    await rollback(env, appKind, owner, app, 2);
-    const back = await rollback(env, appKind, owner, app, 1);
-    expect({
-      current: back.version,
-      published: await audited(app, "app.version.built"),
-    }).toStrictEqual({
-      current: 1,
-      // Version 1's once, as it was first published, and version 2's.
-      published: [
-        ["app.version.built", 1],
-        ["app.version.built", 2],
-      ],
-    });
-  });
-
-  it("refuses a rollback whose release changed in storage since it was published", async () => {
+  /**
+   * App `app`, live at version 1, its version 2 built and passed but never
+   * made current: its publish's batch failed as it went live.
+   */
+  const builtNotLive = async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await committed(owner, app, helloFiles("two"));
-    await rollback(env, appKind, owner, app, 1);
-    await rollback(env, appKind, owner, app, 2);
+    await makeLive(env, owner, app, 1);
+    await failure(
+      async () =>
+        await makeLive(
+          { ...env, DB: failingDb(/update "apps"/iu) },
+          owner,
+          app,
+          2
+        )
+    );
+    return { owner, app };
+  };
+
+  it("refuses a built version whose release changed in storage before it goes live", async () => {
+    const { owner, app } = await builtNotLive();
     const first = await loadRelease(env, app, 1);
     const second = await loadRelease(env, app, 2);
-    const shared = new Set(second.manifest.artifacts.map((a) => a.sha256));
-    const own = first.manifest.artifacts.find(
+    const shared = new Set(first.manifest.artifacts.map((a) => a.sha256));
+    const own = second.manifest.artifacts.find(
       ({ path, sha256 }) => path.startsWith("modules/") && !shared.has(sha256)
     );
     const key = await artifactKey(own?.sha256 ?? "");
@@ -361,49 +335,137 @@ export const hello = query({
     // The isolate's cache of verified releases is warm from the load above.
     await env.FILES.put(key, `${(await stored?.text()) ?? ""} `);
     expect({
-      refused: await failure(
-        async () => await rollback(env, appKind, owner, app, 1)
-      ),
+      refused: await failure(async () => await makeLive(env, owner, app, 2)),
       current: await currentOf(app),
-    }).toStrictEqual({ refused: "version.artifact_corrupt", current: 2 });
+    }).toStrictEqual({ refused: "version.artifact_corrupt", current: 1 });
   });
 
   it("counts a version published only while the release it tested is stored, whoever deleted it", async () => {
-    const { owner, app } = await appWith(helloFiles("one"));
-    await committed(owner, app, helloFiles("two"));
-    await rollback(env, appKind, owner, app, 1);
-    await rollback(env, appKind, owner, app, 2);
+    const { owner, app } = await builtNotLive();
     // Deleted as an earlier release of core's sweep deletes it: the
     // version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 1"
+      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
-    const status = await statusOf(app, 1);
-    const byHand = await refusedByHand(app, 1);
-    const back = await rollback(env, appKind, owner, app, 1);
+    const status = await statusOf(app, 2);
+    const byHand = await refusedByHand(app, 2);
+    const made = await makeLive(env, owner, app, 2);
     expect({
       status,
       byHand,
-      current: back.version,
+      current: made.version,
       published: await audited(app, "app.version.built"),
     }).toStrictEqual({
       status: "published",
       byHand: true,
-      current: 1,
+      current: 2,
       // Sealed anew and tested again before it ran.
       published: [
         ["app.version.built", 1],
         ["app.version.built", 2],
-        ["app.version.built", 1],
+        ["app.version.built", 2],
       ],
+    });
+  });
+
+  it("refuses a version holding what a release revoked as it went live held, its build passed before the revocation", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    // Version 1's code again, as a checkpoint from before restores it.
+    const again = await committed(owner, app, helloFiles("one"));
+    const admin = await person("admin");
+    // Revoked once the copy is built, as it goes live.
+    const racing = racingDb(async () => {
+      await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+    }, /update "apps"/iu);
+
+    expect({
+      refused: await failure(
+        async () => await makeLive({ ...env, DB: racing }, owner, app, again)
+      ),
+      current: await currentOf(app),
+    }).toStrictEqual({ refused: "version.revoked", current: 2 });
+  });
+
+  it("revokes with a version a copy of it made live after the revocation read its releases, audited", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    const copy = await committed(owner, app, helloFiles("one"));
+    const admin = await person("admin");
+    // The copy sealed and made live just before the revocation writes.
+    const racing = racingDb(async () => {
+      await makeLive(env, owner, app, copy);
+    }, /update "sdk_release_manifests"/iu);
+
+    await revokeRelease(
+      { ...env, DB: racing },
+      admin,
+      { app, version: 1 },
+      "Leaks data"
+    );
+    const events = await allEvents();
+
+    expect({
+      live: await currentOf(app),
+      loads: await failure(async () => await loadRelease(env, app, copy)),
+      audited: events
+        .filter(
+          ({ action, target }) =>
+            action === "app.release.revoked" && target?.id === app
+        )
+        .map(({ detail }) => Number(detail.version))
+        .toSorted((left, right) => left - right),
+    }).toStrictEqual({
+      live: copy,
+      loads: "version.revoked",
+      audited: [1, copy],
+    });
+  });
+
+  it("revokes with a version a copy of it, sealed and never live, and refuses that copy as it goes live", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    const copy = await committed(owner, app, helloFiles("one"));
+    await sealRelease(env, { app, version: copy, by: owner });
+    const admin = await person("admin");
+
+    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+
+    expect({
+      loads: await failure(async () => await loadRelease(env, app, copy)),
+      made: await failure(async () => await makeLive(env, owner, app, copy)),
+      live: await currentOf(app),
+    }).toStrictEqual({
+      loads: "version.revoked",
+      // Refused as it is built, its code a revoked version's.
+      made: "version.content_revoked",
+      live: 2,
     });
   });
 
   it("records a failure no code names as an unexpected one, and leaves the current version", async () => {
     const { owner, app } = await appWith(helloFiles("one"));
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const next = await committed(owner, app, helloFiles("two"));
     const put = env.FILES.put.bind(env.FILES);
     Reflect.set(env.FILES, "put", async () => {
@@ -413,7 +475,7 @@ export const hello = query({
     let refused: string;
     try {
       refused = await failure(
-        async () => await rollback(env, appKind, owner, app, next)
+        async () => await makeLive(env, owner, app, next)
       );
     } finally {
       Reflect.set(env.FILES, "put", put);
@@ -440,9 +502,12 @@ export const hello = query({
       role: "builder",
     });
     await removeMember(env, owner, app, { type: "person", id: other.userId });
+    // Its draft changes nothing over version 1, never live: publishing it
+    // would make that version live as it is.
+    const { revision } = await readDraft(env, { kind: "app", id: app });
     expect({
       refused: await failure(
-        async () => await rollback(env, appKind, other, app, 1)
+        async () => await publish(env, appKind, other, app, revision)
       ),
       current: await currentOf(app),
       status: await statusOf(app, 1),
@@ -457,7 +522,7 @@ export const hello = query({
 
   it("refuses a row written already current, new or replacing an App, whoever writes", async () => {
     const { owner, app } = await appWith(helloFiles());
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     await committed(owner, app, helloFiles("two"));
     const forged = crypto.randomUUID();
     const inserted = await failure(

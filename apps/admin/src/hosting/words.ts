@@ -60,17 +60,27 @@ const operationWords: Readonly<Record<ProvisionOperationErrorCode, string>> = {
   wfp_schedule_unqualified:
     "A Worker has cron triggers, which Workers for Platforms doesn't document for user Workers.",
   upload_unobserved:
-    "A script isn't at the release's Durable Object migration after its upload.",
+    "After its upload, a Worker didn't show the release's Durable Object migration, so the upload may not have taken.",
   probe_unqualified:
-    "There's no qualified way to probe core in a Workers for Platforms namespace yet, so its hostname stays unpublished.",
+    "Grasp can't run its signed health check on an organization in a Workers for Platforms namespace yet, so its address stays unpublished.",
   probe_unanswered:
-    "Core didn't answer the admin's signed probe, as a core from a release before the probe doesn't.",
+    "The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
   probe_identity_mismatch:
-    "Core answered the probe as another client or another version than the one live.",
+    "The signed health check was answered as another organization, or by another version than the one live.",
   probe_binding_unanswered:
-    "A private binding the release gives core didn't answer the probe.",
+    "One of the databases, buckets or services the release uses didn't answer the signed health check.",
   probe_clock_unarmed:
-    "Core's clock or connect's isn't armed with tasks after the probe.",
+    "Its scheduled tasks weren't set to run after the signed health check.",
+  probe_release_mismatch:
+    "The signed health check was answered by a different release than the one just deployed, or reported no release.",
+  probe_schema_mismatch:
+    "One of its databases isn't on the release's latest version: not every database change was applied.",
+  probe_assets_not_ready:
+    "Its web pages weren't served yet: Cloudflare still answered with its placeholder for files that aren't deployed.",
+  snapshot_unavailable:
+    "Cloudflare gave no Time Travel bookmark of a database, so nothing was migrated without a restore point.",
+  phase_out_of_order:
+    "A step ran before the one it follows finished for this change: resume it, and every step runs in order.",
   probe_starts_open:
     "The release's core doesn't start a company closed for its onboarding, so its address stays unpublished: put it on a release that does.",
   runner_replaced: "Another attempt took the client over.",
@@ -84,15 +94,19 @@ const operationWords: Readonly<Record<ProvisionOperationErrorCode, string>> = {
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_rolled_back:
-    "It failed its probe once live, so it was rolled back to the release before on its own: look at the release before releasing it again.",
+    "It failed its signed health check once live, so it was put back on the release before by itself: find out why before releasing it again.",
   release_behind_migration:
     "That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
   rollback_past_chat_storage:
     "The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
   release_behind_chat_storage:
     "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
+  restore_refused:
+    "The release failed once it started installing, and going back to the release before was refused, as that one can't open what this one stored: it stays on the release that failed. Release a fix to it.",
+  restore_failed:
+    "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
-    "A try stopped without recording why: Cloudflare ended the admin's run, most often past its memory or CPU limit. Look at the admin's Workers Logs from then for the outcome.",
+    "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
 };
 
 /**
@@ -109,10 +123,17 @@ const startWords: Readonly<Record<string, string>> = {
     "Its attempt is gone, or never started: resume it to start a new one.",
 };
 
+/** Why a deploy stopped, for the deploy's codes the generic words don't explain. */
+const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  assets_upload_timed_out:
+    "Its web pages' files took more than 8 minutes to upload to Cloudflare, so the upload was stopped. The next try sends only the files Cloudflare doesn't have yet.",
+};
+
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
   ...operationWords,
   ...startWords,
+  ...deployWords,
 };
 
 /** What a secret missing from Secrets Store is recorded as, before its name. */
@@ -120,6 +141,19 @@ const storeSecretMissing = /^store_secret_missing: (?<name>\w+)$/u;
 
 /** What a lost attempt is recorded as, before the step it reached (`attemptLostCode`). */
 const attemptLost = /^attempt_lost: (?<step>\w+)$/u;
+
+/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
+const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
+
+/** What Cloudflare answering a request the deploy needed with `status` means, in plain words. */
+const cloudflareWords = (status: number): string => {
+  if (status === 429) {
+    return "Cloudflare refused a request the deploy needed: too many requests at once.";
+  }
+  return status >= 500
+    ? "Cloudflare failed a request the deploy needed, on its side."
+    : "Cloudflare refused a request the deploy needed.";
+};
 
 /**
  * Why an operation stopped, by the code it recorded: its own, the
@@ -136,11 +170,13 @@ export const operationErrorWords = (code: string): string => {
   }
   const step = attemptLost.exec(code)?.groups?.step;
   if (step !== undefined) {
-    return `A try stopped in its ${step} step without recording why: Cloudflare ended the admin's run, most often past its memory or CPU limit. Look at the admin's Workers Logs from then for the outcome.`;
+    return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
   }
-  return code.startsWith("cloudflare_")
-    ? "Cloudflare refused a call: its status and error codes are in the code."
-    : "The deploy steps stopped it: the code says why.";
+  const status = cloudflareStatus.exec(code)?.groups?.status;
+  if (status !== undefined) {
+    return cloudflareWords(Number(status));
+  }
+  return "A step of the deploy stopped it: the code says why.";
 };
 
 /**
@@ -173,6 +209,11 @@ const failureCauses = {
   probe_identity_mismatch: "retry",
   probe_binding_unanswered: "retry",
   probe_clock_unarmed: "retry",
+  probe_release_mismatch: "retry",
+  probe_schema_mismatch: "retry",
+  probe_assets_not_ready: "retry",
+  snapshot_unavailable: "retry",
+  phase_out_of_order: "retry",
   probe_starts_open: "release",
   runner_replaced: "retry",
   operation_gone: "retry",
@@ -184,6 +225,8 @@ const failureCauses = {
   rollback_past_chat_storage: "staff",
   release_behind_chat_storage: "release",
   release_rolled_back: "release",
+  restore_refused: "staff",
+  restore_failed: "staff",
   attempt_lost: "retry",
   // The inventory's.
   destination_unknown: "staff",
@@ -220,6 +263,7 @@ const failureCauses = {
   hostname_taken: "staff",
   generation_behind: "retry",
   router_entry_invalid: "staff",
+  assets_upload_timed_out: "retry",
 } as const satisfies Record<
   ProvisionOperationErrorCode | InventoryErrorCode | DeployErrorCode,
   FailureCause
@@ -228,9 +272,6 @@ const failureCauses = {
 const causesByCode: ReadonlyMap<string, FailureCause> = new Map(
   Object.entries(failureCauses)
 );
-
-/** A Cloudflare answer's code: `cloudflare_<status>`, then its error codes. */
-const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
 
 /**
  * What a provisioning that stopped with `code` needs (`FailureCause`).

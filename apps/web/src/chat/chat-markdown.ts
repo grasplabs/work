@@ -11,7 +11,7 @@ import type { SourceName } from "./sources.tsx";
 
 // A chat as Markdown, for its export (export/export-menu.tsx): its title,
 // each question and answer in turn with how each answer ended, and the
-// sources its answers draw on, marked restricted where the chat is. What
+// sources its answers draw on. What
 // the agent's code returned stays out, as it does in the thread unless
 // opened: the answers say what came of it.
 
@@ -41,7 +41,9 @@ const endNote = (
       return i18n._(msg`Stopped.`);
     }
     case "cut_off": {
-      return i18n._(msg`The answer was cut off at the model's limit.`);
+      return i18n._(
+        msg`The model used up its output limit before it finished. Ask it to continue.`
+      );
     }
     case "failed": {
       return failureMessage(reply.failure, i18n);
@@ -122,14 +124,12 @@ export const chatMarkdown = ({
   const sources = provenance.sources.map(
     (id) => `- ${plainText(names.get(id)?.name ?? i18n._(msg`Unknown source`))}`
   );
-  // What the answers draw on: restricted data first, as the chat marks it.
-  const footer = [
-    ...(provenance.restricted ? [`**${i18n._(msg`Restricted`)}**`] : []),
-    ...(sources.length === 0 ? [] : [sources.join("\n")]),
-  ];
   return [
     `# ${plainText(title)}`,
     ...turns,
-    ...(footer.length === 0 ? [] : [`## ${i18n._(msg`Sources`)}`, ...footer]),
+    // What the answers draw on.
+    ...(sources.length === 0
+      ? []
+      : [`## ${i18n._(msg`Sources`)}`, sources.join("\n")]),
   ].join("\n\n");
 };

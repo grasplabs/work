@@ -1,50 +1,91 @@
 /**
  * Imports the releases CI publishes to R2 (scripts/release/upload-release.ts)
- * into the admin's database, on the admin's cron.
+ * into the admin's database: as soon as R2 tells the admin a manifest was
+ * written (its event notification, through the admin's queue), and on the
+ * admin's cron every minute, which catches whatever the queue doesn't
+ * bring (src/server.ts). Each run is the same import, and reads what the
+ * bucket holds, never what told it to run. One runs at a time: the admin
+ * holds the `releases` lease around it (src/db/lease.ts).
  *
  * CI writes a release's blobs first and its manifest,
  * `releases/<id>/manifest.json`, last, so a release is listed only once its
- * manifest exists. Each new one has every blob checked against its manifest
- * (`verifyReleaseBlobs`, the check CI ran before publishing) and is then
- * recorded with its audit event. Its model files, about 100 MB and never
- * read whole here, are checked by what R2 reports of each: there, at its
- * size, with the SHA-256 R2 computed when CI stored it. This protects
+ * manifest exists. A new one is checked against its manifest, then
+ * recorded with its audit event:
+ *
+ * - its manifest: its id the one its key names, every blob at its content
+ *   address, every static file it indexes one a Worker serves (`blobsOf`);
+ * - each blob the newest imported release checked the same way (the same
+ *   key, size and, for a static file, extension: `checksOf`), most of a
+ *   release, as a merge changes a few files: not read again. Blobs are content-addressed, that release's import read
+ *   and hashed it (or found it so checked by the release before it), and
+ *   the admin keeps every release's blobs for good. Its head says
+ *   it's still there, at its size, and, for a module or migration, with
+ *   the SHA-256 R2 checked as CI stored it (`storedBlobProblem`);
+ * - each other blob: read whole and hashed, as CI hashed it (`checkBlob`);
+ * - its model files, about 100 MB and never read whole here: by their
+ *   heads, there, at their size, with the SHA-256 R2 computed when CI
+ *   stored them.
+ *
+ * So a release imports only with every blob there at its size, every blob
+ * new to it hashed, and every module and migration at its SHA-256 where R2
+ * kept one. What the import doesn't see is a blob an earlier import
+ * checked that has since been rewritten with other bytes of the same size
+ * and, for a module or migration, without a SHA-256. The deploy stops
+ * that before it serves: it hashes every module, migration and static
+ * file as it reads them from the bucket (src/deploy/release.ts), and each
+ * model file as it streams (src/deploy/model-files.ts). This protects
  * against partial or corrupted uploads, not against whoever can write to
  * the bucket: a release that's consistent with its own manifest imports.
  *
- * A release with more blobs than one run reads is checked a batch at a
- * time, over as many runs as it takes: each run records how many of its
- * blobs, in its manifest's order, are checked, for that manifest's sha256
- * (`releaseImportProgress`), and the next run goes on from there. It is
- * imported once the last batch checks out.
+ * A request R2 fails is tried again, after a short wait, a few times. A run
+ * makes at most {@link MAX_REQUESTS_PER_RUN} requests and tries at most
+ * {@link MAX_RELEASES_PER_RUN} releases. How many of a release's blobs, in
+ * its manifest's order, are checked is recorded a batch at a time, for
+ * that manifest's sha256 (`releaseImportProgress`), so a release a run
+ * doesn't finish, fails, or dies in goes on from there.
  *
- * A release that doesn't verify is recorded as failed, audited, and tried
- * again after a wait that doubles with each attempt, so a broken release
- * costs a few reads a day and never holds up the releases after or before
- * it.
+ * Each attempt at a release is counted as it starts, and the next waits
+ * for a time that doubles with each one, so a release that doesn't verify,
+ * or that a run dies in, costs a few reads a day and never holds up the
+ * releases after or before it. One that doesn't verify is audited, and
+ * staff are alerted once (src/alerts/alert.ts): with its refusal's code
+ * where the import refused it (src/releases/import-refusals.ts), else with
+ * the error's message, and when it's tried next.
  *
  * Idempotent: an imported release is skipped, and one imported by a run
- * that overlapped this one is recorded, and audited, once.
+ * that overlapped this one is recorded, and audited, once, with nothing
+ * of the other run's attempt left behind.
  */
 
 import "@tanstack/react-start/server-only";
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  blobCount,
+  blobSize,
+  blobsOf,
+  checkBlob,
+  checksOf,
   manifestKey,
+  mapConcurrently,
+  MAX_BLOBS_PER_RELEASE,
+  MAX_MANIFEST_BYTES,
   releaseManifestSchema,
   sha256OfBytes,
+  storedBlobProblem,
   storedModelFileProblem,
-  verifyReleaseBlobs,
 } from "@grasp-os/shared/release";
-import type { Bytes, ReleaseManifest } from "@grasp-os/shared/release";
+import type {
+  Bytes,
+  ReleaseBlob,
+  ReleaseManifest,
+} from "@grasp-os/shared/release";
 import {
   compareReleaseIds,
   releaseIdSchema,
 } from "@grasp-os/shared/release-id";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
+import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -54,7 +95,13 @@ import {
   releases,
 } from "../db/schema.ts";
 import { toEdge } from "../rollout/channels.ts";
-import { recordBlobs } from "./blobs.ts";
+import {
+  ImportRefusedError,
+  MAX_BLOB_BYTES,
+  reasonOf,
+  RETRY_DELAYS_MS,
+} from "./import-refusals.ts";
+import type { ImportRefusal } from "./import-refusals.ts";
 
 /**
  * The releases bucket, as the import uses it: reading only, so the import
@@ -69,38 +116,58 @@ export type ImportStore = ReleaseStore & Pick<R2Bucket, "head">;
 const RELEASES_PREFIX = "releases/";
 
 /**
- * Most releases one run imports. Every merge is a release, so a run
- * normally finds one or none; this bounds the first run, or one after an
- * outage, and the rest follow on the next runs.
+ * Most releases one run tries, imported, failed or deferred alike. Every
+ * merge is a release, so a run normally finds one or none; this bounds the
+ * first run, or one after an outage, and however many broken releases are
+ * due at once: each costs at most about 13 D1 statements (its attempt,
+ * its progress a batch at a time, its record or its failure), so a run
+ * makes at most about 130 besides its R2 requests.
+ * The rest follow on the next runs.
  */
-export const MAX_IMPORTS_PER_RUN = 5;
+export const MAX_RELEASES_PER_RUN = 10;
 
 /**
- * Most R2 reads a run makes, which count towards the Worker's subrequest
- * limit. A release costs its manifest plus one read per blob (about 700
- * today); what doesn't fit in what the run has left is checked on the
- * next runs.
+ * Most requests to R2 a run makes, heads, reads and their retries alike.
+ * Every call to R2 or D1 is a subrequest, and the Workers Paid plan allows
+ * 10,000 an invocation by default, which the admin keeps (no `limits` of
+ * subrequests in its wrangler.jsonc; "Subrequests" at
+ * developers.cloudflare.com/workers/platform/limits/, read 27 Nov 2026).
+ * The import takes half: the rest is for its D1 statements (bounded by
+ * {@link MAX_RELEASES_PER_RUN}), its listing (a page per 1,000 releases),
+ * and, on the cron, the reconciling and provisioning that share the
+ * invocation. A release built from main today
+ * (1,163 blobs and 3 model files) costs 1,167, so a run imports four; a
+ * release it doesn't finish goes on next run from where it got.
  */
-export const MAX_READS_PER_RUN = 500;
+export const MAX_REQUESTS_PER_RUN = 5000;
 
 /**
- * Most blobs a release may name: about three times today's, read over a
- * few runs. A bound on a broken manifest, not on the runs: the batches
- * keep each run within its reads whatever the count.
+ * Requests in flight at once. A Worker has at most six waiting for their
+ * response headers, and the rest only queue ("Simultaneous open
+ * connections" on the limits page above).
  */
-export const MAX_BLOBS_PER_RELEASE = 2000;
+const REQUESTS_AT_ONCE = 6;
 
 /**
- * Blobs read at once. A release's largest module is about 10 MB today:
- * two at a time, with their hashing, stays well inside the Worker's memory.
+ * Bytes of blobs read whole at once, a blob larger than this read alone:
+ * hashing a static file holds its base64 too (a third more), so what's
+ * read stays well inside the Worker's 128 MB.
  */
-const READ_CONCURRENCY = 2;
+const READ_BYTES_AT_ONCE = MAX_BLOB_BYTES;
 
-/** Largest manifest the import reads; today's is about 35 KB. */
-export const MAX_MANIFEST_BYTES = 1_000_000;
+/**
+ * Blobs checked a batch at a time, in the manifest's order: each batch's
+ * progress is recorded as it checks out, so a run that dies goes on from
+ * the last batch.
+ */
+const BATCH = 250;
 
-/** The wait after a release's first failed attempt: the next run. */
-const FIRST_RETRY_MS = 5 * 60 * 1000;
+/**
+ * The wait after a release's first attempt that didn't import it: the
+ * next cron run, a minute later, a little under so that a run starting a
+ * moment early still tries.
+ */
+const FIRST_RETRY_MS = 50 * 1000;
 /** The longest wait between attempts. */
 const MAX_RETRY_MS = 24 * 60 * 60 * 1000;
 
@@ -109,12 +176,6 @@ export interface ImportResult {
   imported: string[];
   /** Published, but didn't verify: tried again after a wait. */
   failed: string[];
-  /**
-   * Whether it read every release published and not yet imported (those
-   * waiting after a failure were read before): each one's blobs are on
-   * record (src/releases/blobs.ts), so retention may run.
-   */
-  caughtUp: boolean;
 }
 
 /** The id of every release with a manifest in `store`. */
@@ -142,42 +203,166 @@ const publishedIds = async (store: ReleaseStore): Promise<string[]> => {
 /** Newest first, by id (`compareReleaseIds`): local builds last. */
 const newestFirst = (a: string, b: string): number => compareReleaseIds(b, a);
 
-/** Reads from `store`, counting the reads. */
-class Reader {
-  reads = 0;
-  readonly #store: ImportStore;
-
-  constructor(store: ImportStore) {
-    this.#store = store;
-  }
-
-  /** The head of the object at `key`, or null when there's none. */
-  async head(key: string): Promise<R2Object | null> {
-    this.reads += 1;
-    return await this.#store.head(key);
-  }
-
-  /**
-   * The object at `key`, or undefined when there's none. Refuses one whose
-   * size fails `sizeOk` before reading its body.
-   */
-  async read(
-    key: string,
-    sizeOk: (size: number) => boolean,
-    expected: string
-  ): Promise<Bytes | undefined> {
-    this.reads += 1;
-    const object = await this.#store.get(key);
-    if (object === null) {
-      return undefined;
-    }
-    if (!sizeOk(object.size)) {
-      await object.body.cancel();
-      throw new Error(`${key} is ${object.size} bytes; expected ${expected}`);
-    }
-    return new Uint8Array(await object.arrayBuffer());
+/** The run's requests are spent: what it was checking goes on next run. */
+class RequestsSpentError extends Error {
+  constructor() {
+    super("The run's requests to R2 are spent");
+    this.name = "RequestsSpentError";
   }
 }
+
+/** `error` as an Error, whatever was thrown. */
+const asError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error));
+
+/**
+ * `error` as the import's refusal `code`, unless it's a buffer the Worker
+ * couldn't allocate (a `RangeError`): no fault of the release's, so it's
+ * told by its own message and tried again at the release's next attempt,
+ * as any failure the import doesn't name.
+ */
+const refusal = (code: ImportRefusal, error: unknown): Error =>
+  error instanceof RangeError
+    ? error
+    : new ImportRefusedError(code, asError(error).message);
+
+/** What R2 reports of an object: its size and the SHA-256 (hex) it kept, if any. */
+interface StoredObject {
+  size: number;
+  sha256?: string;
+}
+
+/**
+ * Reads from `store` within the run's requests ({@link MAX_REQUESTS_PER_RUN}),
+ * each request R2 fails tried again after a wait (`RETRY_DELAYS_MS`), and
+ * refused as `storage_read_failed` once those are spent.
+ */
+const readerOf = (store: ImportStore) => {
+  let left = MAX_REQUESTS_PER_RUN;
+  const request = async <T>(
+    send: () => Promise<T>,
+    key: string
+  ): Promise<T> => {
+    for (let attempt = 0; ; attempt += 1) {
+      if (left <= 0) {
+        throw new RequestsSpentError();
+      }
+      left -= 1;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- tries in turn
+        return await send();
+      } catch (error) {
+        // A buffer the Worker couldn't allocate is no fault of R2's.
+        if (error instanceof RangeError) {
+          throw error;
+        }
+        const wait = RETRY_DELAYS_MS[attempt];
+        if (wait === undefined) {
+          throw new ImportRefusedError(
+            "storage_read_failed",
+            `${key}: ${asError(error).message}`
+          );
+        }
+        log.warn("release.import_retry", { key, ...errorFields(error) });
+        // oxlint-disable-next-line no-await-in-loop -- waits between tries
+        await scheduler.wait(wait);
+      }
+    }
+  };
+  return {
+    /** Whether the run has requests left. */
+    spent: (): boolean => left <= 0,
+
+    /** What R2 reports of the object at `key`, or null when there's none. */
+    head: async (key: string): Promise<StoredObject | null> => {
+      const head = await request(async () => await store.head(key), key);
+      if (head === null) {
+        return null;
+      }
+      const { sha256 } = head.checksums;
+      return {
+        size: head.size,
+        ...(sha256 === undefined
+          ? {}
+          : { sha256: toHex(new Uint8Array(sha256)) }),
+      };
+    },
+
+    /**
+     * The object at `key`, or undefined when there's none. Refuses one
+     * whose size fails `sizeOk` before reading its body, as `wrongSize`.
+     */
+    read: async (
+      key: string,
+      sizeOk: (size: number) => boolean,
+      expected: string,
+      wrongSize: ImportRefusal
+    ): Promise<Bytes | undefined> => {
+      // Only what R2 fails is tried again, never a size that's wrong.
+      const read = await request(async () => {
+        const object = await store.get(key);
+        if (object === null) {
+          return null;
+        }
+        if (!sizeOk(object.size)) {
+          await object.body.cancel();
+          return { size: object.size };
+        }
+        return { bytes: new Uint8Array(await object.arrayBuffer()) };
+      }, key);
+      if (read === null) {
+        return undefined;
+      }
+      if (!("bytes" in read)) {
+        throw new ImportRefusedError(
+          wrongSize,
+          `${key} is ${read.size} bytes; expected ${expected}`
+        );
+      }
+      return read.bytes;
+    },
+  };
+};
+
+type Reader = ReturnType<typeof readerOf>;
+
+/**
+ * Runs the tasks it's given while those running weigh at most `capacity`
+ * together, the others in the order they came as weight frees up; a task
+ * heavier than that alone.
+ */
+const gate = (capacity: number) => {
+  let free = capacity;
+  const waiting: { weight: number; wake: () => void }[] = [];
+  return async <T>(bytes: number, task: () => Promise<T>): Promise<T> => {
+    const weight = Math.min(bytes, capacity);
+    if (waiting.length === 0 && weight <= free) {
+      free -= weight;
+    } else {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      waiting.push({
+        weight,
+        wake: () => {
+          resolve(true);
+        },
+      });
+      await promise;
+    }
+    try {
+      return await task();
+    } finally {
+      free += weight;
+      // The tasks waiting go in turn, as long as the next one fits.
+      let [next] = waiting;
+      while (next !== undefined && next.weight <= free) {
+        waiting.shift();
+        free -= next.weight;
+        next.wake();
+        [next] = waiting;
+      }
+    }
+  };
+};
 
 /**
  * The manifest at `id`'s key, checked to be release `id`'s, and its text:
@@ -187,17 +372,116 @@ const parseManifest = (
   id: string,
   bytes: Bytes
 ): { manifest: ReleaseManifest; text: string } => {
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
-  const manifest = releaseManifestSchema.parse(JSON.parse(text));
-  if (manifest.releaseId !== id) {
-    throw new Error(
-      `The manifest at ${manifestKey(id)} names release ${manifest.releaseId}`
+  let parsed: { manifest: ReleaseManifest; text: string };
+  try {
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    parsed = { manifest: releaseManifestSchema.parse(JSON.parse(text)), text };
+  } catch (error) {
+    throw refusal("manifest_unreadable", error);
+  }
+  if (parsed.manifest.releaseId !== id) {
+    throw new ImportRefusedError(
+      "manifest_other_release",
+      `The manifest at ${manifestKey(id)} names release ${parsed.manifest.releaseId}`
     );
   }
-  return { manifest, text };
+  return parsed;
+};
+
+/**
+ * What the newest imported release checked of each of its blobs
+ * (`checksOf`), by key: a release shares most of its blobs with the one
+ * before it. Its import read and hashed each, or found it checked the
+ * same way by the release before it, and so on back. Nothing when no
+ * release is imported, or its manifest no longer parses as this admin's
+ * (another manifest version): then every blob is read.
+ */
+const checkedBefore = async (
+  db: AdminDatabase
+): Promise<Map<string, ReadonlySet<string>>> => {
+  const [newest] = await db
+    .select({ manifest: releases.manifest })
+    .from(releases)
+    .orderBy(desc(releases.importedAt))
+    .limit(1);
+  const parsed =
+    newest === undefined
+      ? undefined
+      : releaseManifestSchema.safeParse(JSON.parse(newest.manifest));
+  if (parsed?.success !== true) {
+    return new Map();
+  }
+  return new Map(
+    blobsOf(parsed.data).map((blob) => [blob.key, new Set(checksOf(blob))])
+  );
+};
+
+/**
+ * Checks `blobs` against the manifest, in its order: one whose checks are
+ * all among those `before` holds of its key by its head, any other read
+ * whole. Returns, once every check it started has settled, how many of
+ * them, from the first, checked out, and, when one didn't, why.
+ */
+const checkBlobs = async (
+  reader: Reader,
+  blobs: readonly ReleaseBlob[],
+  before: ReadonlyMap<string, ReadonlySet<string>>
+): Promise<{ checked: number; error?: Error }> => {
+  const done = blobs.map(() => false);
+  const started: Promise<void>[] = [];
+  // Set once one fails: a read still waiting for its turn isn't made.
+  let stopped = false;
+  const whole = gate(READ_BYTES_AT_ONCE);
+  const checkOne = async ([index, blob]: [number, ReleaseBlob]) => {
+    const checked = before.get(blob.key);
+    if (checksOf(blob).every((check) => checked?.has(check) === true)) {
+      const problem = storedBlobProblem(blob, await reader.head(blob.key));
+      if (problem !== undefined) {
+        throw new ImportRefusedError("blob_mismatch", `${blob.key} ${problem}`);
+      }
+    } else {
+      const size = blobSize(blob);
+      await whole(size, async () => {
+        if (stopped) {
+          throw new Error(`${blob.key} wasn't read: another blob failed`);
+        }
+        const bytes = await reader.read(
+          blob.key,
+          (actual) => actual === size,
+          String(size),
+          "blob_mismatch"
+        );
+        try {
+          await checkBlob(blob, bytes);
+        } catch (error) {
+          // Hashing a static file encodes it again (base64): a buffer
+          // that encoding couldn't allocate is no fault of the file's.
+          throw refusal("blob_mismatch", error);
+        }
+      });
+    }
+    done[index] = true;
+  };
+  try {
+    await mapConcurrently(
+      [...blobs.entries()],
+      REQUESTS_AT_ONCE,
+      async (entry) => {
+        const check = checkOne(entry);
+        started.push(check);
+        await check;
+      }
+    );
+    return { checked: blobs.length };
+  } catch (error) {
+    stopped = true;
+    // The run goes on only once nothing of this release is still read.
+    await Promise.allSettled(started);
+    return { checked: done.indexOf(false), error: asError(error) };
+  }
 };
 
 /**
@@ -213,30 +497,64 @@ const checkModelFiles = async (
 ): Promise<void> => {
   for (const file of manifest.modelFiles) {
     // oxlint-disable-next-line no-await-in-loop -- a few files
-    const head = await reader.head(file.r2Key);
-    const sha256 = head?.checksums.sha256;
-    const problem = storedModelFileProblem(
-      file,
-      head === null
-        ? null
-        : {
-            size: head.size,
-            ...(sha256 === undefined
-              ? {}
-              : { sha256: toHex(new Uint8Array(sha256)) }),
-          }
-    );
+    const problem = storedModelFileProblem(file, await reader.head(file.r2Key));
     if (problem !== undefined) {
-      throw new Error(`${file.r2Key} (${file.name}) ${problem}`);
+      throw new ImportRefusedError(
+        "blob_mismatch",
+        `${file.r2Key} (${file.name}) ${problem}`
+      );
     }
   }
 };
 
+/** How many of release `id`'s blobs an earlier attempt checked, for this very manifest. */
+const resumeAt = async (
+  db: AdminDatabase,
+  id: string,
+  manifestSha256: string
+): Promise<number> => {
+  const [progress] = await db
+    .select()
+    .from(releaseImportProgress)
+    .where(eq(releaseImportProgress.releaseId, id));
+  // Another manifest (a broken upload put right) is checked from its start.
+  return progress?.manifestSha256 === manifestSha256
+    ? progress.verifiedBlobs
+    : 0;
+};
+
+/** SQL: release `id` isn't imported, so nothing of its import is left once it is. */
+const notImported = (id: string) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${releases} WHERE ${releases.id} = ${id})`;
+
+/**
+ * Records that the first `verifiedBlobs` of release `id`'s blobs checked
+ * out, unless it's imported (by a run that overlapped this one).
+ */
+const recordChecked = async (
+  db: AdminDatabase,
+  id: string,
+  manifestSha256: string,
+  verifiedBlobs: number
+): Promise<void> => {
+  const updatedAt = new Date();
+  await db
+    .insert(releaseImportProgress)
+    .select(
+      sql`SELECT ${id}, ${manifestSha256}, ${verifiedBlobs}, ${updatedAt.getTime()} WHERE ${notImported(id)}`
+    )
+    .onConflictDoUpdate({
+      target: releaseImportProgress.releaseId,
+      set: { manifestSha256, verifiedBlobs, updatedAt },
+    });
+};
+
 /**
  * Verifies release `id` and records it: `absent` when it has no manifest
- * (yet), `deferred` when the run's reads ran out before its last blob,
- * the blobs checked so far recorded for the next run. Throws when it
- * doesn't verify.
+ * (yet), `deferred` when the run's requests ran out first, the blobs
+ * checked so far recorded for the next run. Throws when it doesn't verify,
+ * the blobs checked before the one that didn't recorded for its next
+ * attempt.
  */
 const importRelease = async (
   reader: Reader,
@@ -246,60 +564,59 @@ const importRelease = async (
   const manifestBytes = await reader.read(
     manifestKey(id),
     (size) => size <= MAX_MANIFEST_BYTES,
-    `at most ${MAX_MANIFEST_BYTES}`
+    `at most ${MAX_MANIFEST_BYTES}`,
+    "manifest_too_large"
   );
   if (manifestBytes === undefined) {
     return "absent";
   }
   const { manifest, text } = parseManifest(id, manifestBytes);
-  const blobs = blobCount(manifest);
-  if (blobs > MAX_BLOBS_PER_RELEASE) {
-    throw new Error(
-      `Release ${id} names ${blobs} blobs; at most ${MAX_BLOBS_PER_RELEASE} are read`
+  const blobs = blobsOf(manifest);
+  if (blobs.length > MAX_BLOBS_PER_RELEASE) {
+    throw new ImportRefusedError(
+      "too_many_blobs",
+      `Release ${id} names ${blobs.length} blobs; at most ${MAX_BLOBS_PER_RELEASE} are read`
     );
   }
-  // Before anything is checked: retention keeps the blobs of a release
-  // that's still being imported, over however many runs it takes, as the
-  // manifest it has now names them.
-  await recordBlobs(db, id, manifest);
+  const oversized = blobs.find((blob) => blobSize(blob) > MAX_BLOB_BYTES);
+  if (oversized !== undefined) {
+    throw new ImportRefusedError(
+      "blob_too_large",
+      `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
+    );
+  }
   const manifestSha256 = await sha256OfBytes(manifestBytes);
-  // Where an earlier run got to, for this very manifest: another (a broken
-  // upload put right) is checked from its start.
-  const [progress] = await db
-    .select()
-    .from(releaseImportProgress)
-    .where(eq(releaseImportProgress.releaseId, id));
-  const from =
-    progress?.manifestSha256 === manifestSha256
-      ? Math.min(progress.verifiedBlobs, blobs)
-      : 0;
-  // What this run may still read.
-  const budget = MAX_READS_PER_RUN - reader.reads;
-  const to = Math.min(blobs, from + Math.max(budget, 0));
-  if (budget < 0 || (to <= from && from < blobs)) {
+  const before = await checkedBefore(db);
+  let failure: Error | undefined;
+  for (
+    let at = Math.min(await resumeAt(db, id, manifestSha256), blobs.length);
+    at < blobs.length && failure === undefined;
+    at += BATCH
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- a batch at a time
+    const { checked, error } = await checkBlobs(
+      reader,
+      blobs.slice(at, at + BATCH),
+      before
+    );
+    if (checked > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- a batch at a time
+      await recordChecked(db, id, manifestSha256, at + checked);
+    }
+    failure = error;
+  }
+  if (failure === undefined) {
+    try {
+      await checkModelFiles(reader, manifest);
+    } catch (modelError) {
+      failure = asError(modelError);
+    }
+  }
+  if (failure instanceof RequestsSpentError) {
     return "deferred";
   }
-  await verifyReleaseBlobs(
-    manifest,
-    async (key, size) =>
-      await reader.read(key, (actual) => actual === size, String(size)),
-    { concurrency: READ_CONCURRENCY, from, to }
-  );
-  if (to === blobs) {
-    // Once, with its last batch: a head per file, a few reads past the
-    // run's bound at most.
-    await checkModelFiles(reader, manifest);
-  }
-  if (to < blobs) {
-    const updatedAt = new Date();
-    await db
-      .insert(releaseImportProgress)
-      .values({ releaseId: id, manifestSha256, verifiedBlobs: to, updatedAt })
-      .onConflictDoUpdate({
-        target: releaseImportProgress.releaseId,
-        set: { manifestSha256, verifiedBlobs: to, updatedAt },
-      });
-    return "deferred";
+  if (failure !== undefined) {
+    throw failure;
   }
   await actIfChanged(
     db,
@@ -327,6 +644,9 @@ const importRelease = async (
     // never leaves it saved, and so skipped from then on, but off Edge.
     toEdge(db, id)
   );
+  // Told only if its import was told as failing (src/alerts/alert.ts):
+  // right as it's saved, before the bookkeeping, which may fail.
+  await alert(db, { kind: "imported", releaseId: id });
   // Bookkeeping only: the import itself is what's audited.
   await db.batch([
     db
@@ -343,27 +663,26 @@ const importRelease = async (
 const MAX_DOUBLINGS = 20;
 
 /**
- * Records a failed attempt at `id` and when to try again, and audits it,
- * in one batch. The count goes up in SQL, and the audit event reads it
- * back from the row, so runs that fail the same release at once each count.
+ * Counts an attempt at release `id` and when the next is due, and returns
+ * its number and that time; undefined when it's imported. Before the attempt's heavy
+ * work, so one a run dies in counts too. Gone once it's imported. The
+ * count goes up in SQL, so runs that try the same release at once each
+ * count.
  */
-const recordFailure = async (
+const recordAttempt = async (
   db: AdminDatabase,
   id: string,
   now: Date
-): Promise<void> => {
+): Promise<{ attempts: number; nextAttemptAt: Date } | undefined> => {
   const at = now.getTime();
-  const { attempts } = releaseImportFailures;
+  const { attempts, nextAttemptAt } = releaseImportFailures;
   // The wait after the nth attempt is FIRST_RETRY_MS * 2^(n - 1): in the
   // update, `attempts` is still the count before this one.
-  const record = db
+  const [attempt] = await db
     .insert(releaseImportFailures)
-    .values({
-      releaseId: id,
-      attempts: 1,
-      failedAt: now,
-      nextAttemptAt: new Date(at + FIRST_RETRY_MS),
-    })
+    .select(
+      sql`SELECT ${id}, 1, ${at}, ${at + FIRST_RETRY_MS} WHERE ${notImported(id)}`
+    )
     .onConflictDoUpdate({
       target: releaseImportFailures.releaseId,
       set: {
@@ -371,25 +690,56 @@ const recordFailure = async (
         failedAt: now,
         nextAttemptAt: sql`${at} + min(${FIRST_RETRY_MS} * (1 << min(${attempts}, ${MAX_DOUBLINGS})), ${MAX_RETRY_MS})`,
       },
-    });
-  const audit = db
+    })
+    .returning({ attempts, nextAttemptAt });
+  return attempt;
+};
+
+/**
+ * Takes back the attempt at release `id` a run's requests ran out in, as
+ * it didn't fail: due again at once, and no wait added.
+ */
+const takeBackAttempt = async (
+  db: AdminDatabase,
+  id: string,
+  now: Date
+): Promise<void> => {
+  const { attempts, releaseId } = releaseImportFailures;
+  await db.batch([
+    db
+      .update(releaseImportFailures)
+      .set({ attempts: sql`${attempts} - 1`, nextAttemptAt: now })
+      .where(eq(releaseId, id)),
+    db
+      .delete(releaseImportFailures)
+      .where(and(eq(releaseId, id), eq(attempts, 0))),
+  ]);
+};
+
+/** Audits attempt `attempt` at release `id` as failed, unless it's imported: whether it did. */
+const recordFailure = async (
+  db: AdminDatabase,
+  id: string,
+  attempt: number,
+  now: Date
+): Promise<boolean> => {
+  const audited = await db
     .insert(auditEvents)
     .select(
-      sql`SELECT ${crypto.randomUUID()}, ${at}, 'system', 'release.import_failed', NULL, ${id}, json_object('attempts', ${attempts}) FROM ${releaseImportFailures} WHERE ${releaseImportFailures.releaseId} = ${id}`
-    );
-  // A failed attempt starts the next from the release's first blob.
-  const restart = db
-    .delete(releaseImportProgress)
-    .where(eq(releaseImportProgress.releaseId, id));
-  await db.batch([record, audit, restart]);
+      sql`SELECT ${crypto.randomUUID()}, ${now.getTime()}, 'system', 'release.import_failed', NULL, ${id}, json_object('attempts', CAST(${attempt} AS INTEGER)) WHERE ${notImported(id)}`
+    )
+    .returning({ id: auditEvents.id });
+  return audited.length > 0;
 };
 
 /**
  * Imports the releases published to `store` that `db` doesn't hold yet,
- * newest first: until {@link MAX_IMPORTS_PER_RUN} are imported or
- * {@link MAX_READS_PER_RUN} are spent, a release the reads ran out in
- * going on from there next run. A release that failed is
- * passed over until its next attempt is due.
+ * newest first: until {@link MAX_RELEASES_PER_RUN} are tried or
+ * {@link MAX_REQUESTS_PER_RUN} are spent, a release the requests ran out in
+ * going on from there next run. A release tried before is passed over
+ * until its next attempt is due. One run at a time (src/server.ts holds
+ * the `releases` lease), though overlapping runs still record and audit a
+ * release once.
  */
 export const importReleases = async (
   store: ImportStore,
@@ -408,40 +758,67 @@ export const importReleases = async (
     .filter((id) => (due.get(id) ?? 0) <= now.getTime())
     .toSorted(newestFirst);
 
-  const reader = new Reader(store);
-  const result: ImportResult = { imported: [], failed: [], caughtUp: false };
+  const reader = readerOf(store);
+  const result: ImportResult = { imported: [], failed: [] };
   let read = 0;
   // One release at a time, to bound the blobs read at once.
   for (const id of pending) {
-    if (
-      result.imported.length >= MAX_IMPORTS_PER_RUN ||
-      reader.reads >= MAX_READS_PER_RUN
-    ) {
+    if (read >= MAX_RELEASES_PER_RUN || reader.spent()) {
       break;
     }
     read += 1;
+    // Counted before anything heavy, so a run that dies in it still makes
+    // the next attempt wait.
+    // oxlint-disable-next-line no-await-in-loop -- one release at a time
+    const attempt = await recordAttempt(db, id, now);
+    if (attempt === undefined) {
+      // Imported since this run listed it.
+      continue;
+    }
     let outcome: Awaited<ReturnType<typeof importRelease>>;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one release at a time
       outcome = await importRelease(reader, db, id);
     } catch (error) {
+      if (error instanceof RequestsSpentError) {
+        // Spent at its manifest: nothing of it checked yet.
+        read -= 1;
+        // oxlint-disable-next-line no-await-in-loop -- once, as the run stops
+        await takeBackAttempt(db, id, now);
+        break;
+      }
       result.failed.push(id);
+      const code = error instanceof ImportRefusedError ? error.code : undefined;
       log.error("release.import_failed", {
         releaseId: id,
+        code,
         ...errorFields(error),
       });
       // oxlint-disable-next-line no-await-in-loop -- one release at a time
-      await recordFailure(db, id, now);
+      const audited = await recordFailure(db, id, attempt.attempts, now);
+      // Told once, at its first failed attempt (src/alerts/alert.ts), and
+      // only as the failure is audited: never for one imported meanwhile.
+      if (audited) {
+        // oxlint-disable-next-line no-await-in-loop -- one release at a time
+        await alert(db, {
+          kind: "import_failed",
+          releaseId: id,
+          ...(code === undefined ? {} : { code }),
+          message: reasonOf(error),
+          retryAt: attempt.nextAttemptAt.getTime(),
+        });
+      }
       continue;
     }
     if (outcome === "deferred") {
-      // The reads ran out in its blobs: the next run goes on from there.
+      // The requests ran out in its blobs: the next run goes on from there.
+      // oxlint-disable-next-line no-await-in-loop -- once, as the run stops
+      await takeBackAttempt(db, id, now);
       break;
     }
     if (outcome === "imported") {
       result.imported.push(id);
     }
   }
-  result.caughtUp = read === pending.length;
   return result;
 };

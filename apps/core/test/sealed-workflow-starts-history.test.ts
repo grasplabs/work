@@ -6,14 +6,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { appKind } from "../src/apps.ts";
-import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { boundIn, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { person, queryReference, seal } from "./sealed-apps.ts";
 import {
   codeOf,
@@ -421,7 +420,7 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
       )
     );
     const next = await seal(fixture, 2);
-    await rollback(env, appKind, owner, app, 2);
+    await makeLive(env, owner, app, 2);
     const nextHistory = queryReference(next, "followUp", "history");
     const askNext = async (input: unknown) => {
       const answer = await callAppFunction(

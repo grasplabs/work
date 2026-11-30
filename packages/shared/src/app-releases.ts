@@ -217,6 +217,8 @@ export const versionErrors = defineErrorFamily({
   "version.store_unbound":
     "This version declares tables, but no store is bound for it.",
   "version.seal_busy": "Sealing this version took too long. Publish it again.",
+  "version.seal_slow":
+    "This draft's server code is still being prepared. Try again in a moment.",
   "version.seal_conflict":
     "This version was already sealed with a different manifest.",
   "version.not_sealed": "This version hasn't been sealed.",
@@ -229,12 +231,14 @@ export const versionErrors = defineErrorFamily({
   "version.export_secret_found":
     "A file of this App or of a workflow it binds holds what looks like a secret, so it can't be exported. Remove it from that file, publish or seal again, then export.",
   "version.format_unsupported":
-    "This version was sealed in a release format this platform doesn't read. Publish a new version.",
+    "This version was sealed in a release format this platform doesn't read. Publish the App again: its draft publishes as it is, sealed on this release.",
   "version.manifest_corrupt":
     "This version's sealed manifest no longer matches its hash.",
   "version.artifact_corrupt":
     "One of this version's sealed artifacts no longer matches its hash.",
   "version.revoked": "This version was revoked and no longer runs.",
+  "version.content_revoked":
+    "This holds the same code and definition as a version an admin revoked.",
   "version.mismatch":
     "That reference belongs to another version or contract than the one that runs.",
   "version.functions_in_use":

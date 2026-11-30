@@ -1,8 +1,10 @@
 import { chatFilesPrefix, chatPictureTypes } from "@grasp-os/shared/chat";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 
 import { identify } from "./auth/identity.ts";
-import { workspace } from "./durable-objects.ts";
+import { streamChatFile } from "./chat-file-store.ts";
+import { chatSession } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { routeMember } from "./staff-audit.ts";
@@ -12,9 +14,10 @@ import { routeMember } from "./staff-audit.ts";
 //
 // How it can go wrong, and what stops it:
 // - Someone but the chat's person reading it, by guessing its address or
-//   knowing it: the route reads only from the signed-in person's own
-//   Workspace, where only their chats are, and only a chat of theirs in
-//   Grasp (`ownChatPicture`): any other chat or file is not found, the
+//   knowing it: the route asks only a chat of the signed-in person's own
+//   Workspace (its object's name), whose object answers only for its own
+//   person's chat in Grasp (`ownPicture`), and reads the bucket under that
+//   chat's prefix alone: any other chat or file is not found, the
 //   same as one that never was. A guest is nobody to `identify`; Grasp
 //   staff are refused, and their asking is in the audit log
 //   (`routeMember`).
@@ -78,19 +81,27 @@ export const chatFileResponse = async (
       requestId
     );
   }
-  const picture = await workspace(
-    env,
-    personalWorkspaceId(person.userId)
-  ).ownChatPicture(chatId, person.userId, fileId);
-  if (picture === undefined) {
+  const chat = chatIdSchema.safeParse(chatId);
+  if (!chat.success) {
+    return notFound();
+  }
+  const ref = {
+    workspaceId: personalWorkspaceId(person.userId),
+    chatId: chat.data,
+  };
+  const type = await chatSession(env, ref).ownPicture(person.userId, fileId);
+  const picture =
+    type === undefined ? null : await streamChatFile(env, ref, fileId);
+  if (type === undefined || picture === null) {
     return notFound();
   }
   // `nosniff` and a policy that runs nothing come with every answer on
-  // this path (security-headers.ts).
-  return new Response(picture.bytes, {
+  // this path (security-headers.ts). Streamed from the bucket, never
+  // loaded whole.
+  return new Response(picture.body, {
     headers: {
-      "content-type": chatPictureTypes[picture.type],
-      "content-length": String(picture.bytes.byteLength),
+      "content-type": chatPictureTypes[type],
+      "content-length": String(picture.size),
       "cache-control": "private, no-store",
     },
   });

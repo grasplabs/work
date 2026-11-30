@@ -74,7 +74,9 @@ const readRequests = async (
 ): Promise<Requests> => {
   try {
     const requests = await core.withSession(
-      async (session) => await session.chats.packageRequests(chatId)
+      async (session) => await session.chats.packageRequests(chatId),
+      undefined,
+      { repeatable: true }
     );
     return { state: "ready", requests };
   } catch (error) {

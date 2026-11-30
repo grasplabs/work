@@ -187,8 +187,9 @@ export const wholeRelease = (
 export const releaseFiles = [
   compilerAssets.source,
   compilerAssets.kit,
-  compilerAssets.kitModules,
-  compilerAssets.kitPreviewModules,
+  compilerAssets.kitFiles,
+  compilerAssets.kitPreviewFiles,
+  compilerAssets.kitCode,
   compilerAssets.workflowSdkModules,
   compilerAssets.serverSdkModules,
   compilerAssets.packageBuilder,
@@ -198,6 +199,7 @@ export const releaseFiles = [
   compilerAssets.checker,
   compilerAssets.types,
   compilerAssets.tsrsWasm,
+  compilerAssets.tsrsNotice,
 ].toSorted();
 
 /**

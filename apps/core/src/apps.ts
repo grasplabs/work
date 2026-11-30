@@ -49,6 +49,8 @@ import { z } from "zod";
 
 import { versionMadeCurrent } from "./access-revocations.ts";
 import {
+  appRoleRead,
+  appRoleReads,
   appsBuiltBy,
   appsFoundBy,
   appsReadableBy,
@@ -78,12 +80,13 @@ import {
   appVersions,
   apps,
   auditOutbox,
+  drafts,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
-import type { DraftKind, DraftState } from "./drafts.ts";
+import type { CentralKind, DraftState } from "./drafts.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 
@@ -302,8 +305,29 @@ export const appFor = async (
   /** For what manages the App without reading its data (`requireAppRole`). */
   options: { managing?: boolean } = {}
 ): Promise<App> => {
-  const app = await findApp(env, input);
-  await requireAppRole(env, by, app, needed, options);
+  const id = appIdSchema.safeParse(input);
+  if (!id.success) {
+    throw appErrors.create("app.not_found");
+  }
+  // The App, as `findApp` reads it, and what decides `by`'s role in it,
+  // in one round trip.
+  const db = drizzle(env.DB);
+  const [[row], shares, grants] = await db.batch([
+    db
+      .select()
+      .from(apps)
+      .where(and(eq(apps.id, id.data), isNull(apps.removedAt)))
+      .limit(1),
+    ...appRoleReads(db, by.userId, id.data),
+  ]);
+  if (row === undefined) {
+    throw appErrors.create("app.not_found");
+  }
+  const app = toApp(row);
+  await requireAppRole(env, by, app, needed, {
+    ...options,
+    read: appRoleRead(shares, grants),
+  });
   return app;
 };
 
@@ -917,6 +941,9 @@ export const createApp = async (
     link: null,
     removedAt: null,
     removedBy: null,
+    draftGeneration: 0,
+    draftFromRevision: null,
+    draftMadeLiveBy: null,
   };
   const app = toApp(row);
   const db = drizzle(env.DB);
@@ -1142,6 +1169,12 @@ export interface DraftCommit {
   files: Map<string, string>;
   /** Null for a draft of an App with no version that holds none. */
   definition: AppDefinition | null;
+  /**
+   * Whether it may be `parent` again, the same files and definition: a
+   * version live in a format this release doesn't read, sealed again
+   * (publish.ts `PublishSteps.outdated`).
+   */
+  again: boolean;
 }
 
 /**
@@ -1149,13 +1182,14 @@ export interface DraftCommit {
  * `by`, one of its builders publishing it (app-publish.ts): not live
  * yet, which the publish makes it. Its files were built as they were
  * checked. A version committed meanwhile takes the number:
- * `draft.conflict`.
+ * `draft.conflict`; one that is its parent again, `draft.empty`, unless
+ * it is to be (`again`).
  */
 export const commitDraft = async (
   env: Env,
   by: Acting,
   app: unknown,
-  { parent, version, files, definition }: DraftCommit
+  { parent, version, files, definition, again }: DraftCommit
 ): Promise<AppVersion> => {
   const { id: appId, name } = await editableApp(env, by, app);
   const latest =
@@ -1167,7 +1201,7 @@ export const commitDraft = async (
     await import("./app-workflow-bindings.ts");
   await requireRecordableBindings(env, by, committed, carried[0] ?? null);
   const stored = await storedVersion(env, appId, files, committed, carried);
-  if (sameVersion(stored, latest)) {
+  if (!again && sameVersion(stored, latest)) {
     throw draftErrors.create("draft.empty");
   }
   const { tree, json } = stored;
@@ -1313,6 +1347,74 @@ const runnableReleaseSql = (app: AppId, version: number) =>
         AND NOT ${liveStoreSql(sql`bound.target_id`, Date.now())})`;
 
 /**
+ * Refuses `version` of `app` once an admin revoked its release
+ * (`version.revoked`): what it holds is never restored to be shared
+ * again.
+ */
+export const requireUnrevoked = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  const row = await drizzle(env.DB)
+    .select({ revokedAt: sdkReleaseManifests.revokedAt })
+    .from(sdkReleaseManifests)
+    .where(
+      and(
+        eq(sdkReleaseManifests.appId, app),
+        eq(sdkReleaseManifests.version, version)
+      )
+    )
+    .get();
+  if ((row?.revokedAt ?? null) !== null) {
+    throw versionErrors.create("version.revoked");
+  }
+};
+
+/**
+ * That `version` of `app` doesn't hold exactly what a version whose
+ * release an admin revoked holds, its files and its definition alike, as
+ * SQL: held in the statement that makes the version live, so a revocation
+ * landing at any time before refuses it.
+ */
+const contentUnrevokedSql = (app: AppId, version: number) =>
+  sql`NOT EXISTS (SELECT 1 FROM app_versions AS this
+    JOIN app_versions AS revoked
+      ON revoked.app_id = this.app_id
+      AND revoked.tree = this.tree
+      AND revoked.definition_hash IS this.definition_hash
+    JOIN sdk_release_manifests AS manifest
+      ON manifest.app_id = revoked.app_id
+      AND manifest.version = revoked.version
+    WHERE this.app_id = ${app} AND this.version = ${version}
+      AND manifest.revoked_at IS NOT NULL)`;
+
+/**
+ * Refuses `version` of `app` when it holds exactly what a version whose
+ * release an admin revoked holds, its files and its definition alike
+ * (`version.content_revoked`, `contentUnrevokedSql`): the exact revoked
+ * code isn't published again as a new version, from a checkpoint or a
+ * version restored. Code changed in the least is another version's: a
+ * guard against bringing the same back by accident, not a review of it.
+ * Checked before its build for a clear refusal, and held again as it goes
+ * live.
+ */
+export const requireContentUnrevoked = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  const row = await drizzle(env.DB)
+    .select({ id: apps.id })
+    .from(apps)
+    .where(and(eq(apps.id, app), sql`NOT ${contentUnrevokedSql(app, version)}`))
+    .get();
+  if (row !== undefined) {
+    throw versionErrors.create("version.content_revoked");
+  }
+};
+
+/**
  * Refuses `version` of `app` unless it has a sealed release that isn't
  * revoked, on a store that isn't deleted: `version.not_sealed`,
  * `version.revoked` or `data.store_unavailable`.
@@ -1383,17 +1485,6 @@ export const isPublished = async (
 };
 
 /**
- * The label a version of App `app` goes live under: the one it went live
- * under before (`held`, a roll back), or the next (`nextLabel`).
- */
-const labelFor = async (
-  env: Env,
-  app: AppId,
-  held: string | null
-): Promise<string> =>
-  held ?? (await nextLabel(env, { kind: "app", id: app }, new Date()));
-
-/**
  * What making `version` of `app` live over `previous` tells besides,
  * with the change (the audit event `eventId`) or not at all: its first
  * live version opens the App to the people it is shared with, which its
@@ -1432,18 +1523,20 @@ const rebound = ({
 
 /**
  * Makes a published version the one that runs, live (app-publish.ts):
- * the App's draft just published, or any other, such as an earlier one to
- * roll back. Only over `basedOn`, the version current when its publish began
+ * the App's draft just published, or the version an App made from a
+ * blueprint has before it ever went live. Only over `basedOn`, the version current when its publish began
  * (null for none), and only while the version is still published, in
  * the statement that makes it current. A version runs only from its
  * release, read back from storage here first, every byte
- * checked, so neither a rollback nor a publish switches to bytes changed
- * since they were sealed. Its tests ran as it was published, never again
- * here. It takes its label (`nextLabel`) the first time it goes live, in
- * the batch that makes it live, and keeps it after; its first live
+ * checked, so a publish never switches to bytes changed since they were
+ * sealed. Its tests ran as it was published, never again
+ * here. It takes its label (`nextLabel`) as it goes live, in the batch
+ * that makes it live, and one that was live before is refused
+ * (`draft.invalid`): a version goes live once. Its first live
  * version opens the App to everyone it is shared with. `alsoWhenLive`
  * adds to that batch what goes only with it: the draft emptied over the
- * version (drafts.ts, `emptyDraftStatements`), audited as `action`. What
+ * version (drafts.ts, `emptyDraftStatements`), audited as
+ * `version.published`. What
  * an admin granted the App stays granted, whichever version runs: only
  * new access waits for an admin, asked for as the version declares it.
  */
@@ -1453,16 +1546,20 @@ export const activateVersion = async (
   app: unknown,
   version: unknown,
   basedOn: number | null,
-  action: "version.published" | "version.rolled_back",
   alsoWhenLive: (live: SQL) => Promise<BatchItem<"sqlite">[]> = async () =>
     await Promise.resolve([])
 ): Promise<App> => {
   const found = await appFor(env, by, app, "builder");
   const appId = found.id;
   const row = await findVersion(env, appId, version);
-  const { version: number, label: held } = row;
+  const { version: number } = row;
   if (found.currentVersion === number) {
     return found;
+  }
+  // A version goes live once, as it is published: one live before never
+  // again, as nothing but a publish makes a version live.
+  if (row.label !== null) {
+    throw draftErrors.create("draft.invalid");
   }
   // Published over the version current then: any other since is a change
   // its publish never saw.
@@ -1476,6 +1573,7 @@ export const activateVersion = async (
   // a clear refusal, and again as the version is made current, so neither
   // a revocation nor the retention sweep's deletion lands in between.
   await requireRunnableRelease(env, appId, number);
+  await requireContentUnrevoked(env, appId, number);
   // Imported here, not at the top: releases reach back into this module.
   const { readBackRelease } = await import("./app-releases.ts");
   const { applyVersionSchema, unfinishedPublish } =
@@ -1491,8 +1589,7 @@ export const activateVersion = async (
   const release = await readBackRelease(env, appId, number);
   const previous = found.currentVersion;
   // No workflow bound to one of the App's functions loses it, or finds it
-  // changed so its calls no longer fit (app-function-bindings.ts): a
-  // publish, a rollback and any older version made current alike.
+  // changed so its calls no longer fit (app-function-bindings.ts).
   const served = await requireBoundFunctionsServed(
     env,
     appId,
@@ -1525,13 +1622,12 @@ export const activateVersion = async (
     }
     throw error;
   }
-  // Its label: the one it went live under before (a roll back), or the
-  // next, taken only by the batch below that makes it live.
-  const label = await labelFor(env, appId, held);
+  // Its label, taken only by the batch below that makes it live.
+  const label = await nextLabel(env, { kind: "app", id: appId }, new Date());
   const event = createAuditEvent(
     subjectEntry(
       by,
-      action,
+      "version.published",
       { kind: "app", id: appId },
       {
         version: number,
@@ -1581,7 +1677,11 @@ export const activateVersion = async (
                 // Archived since `editableApp` let it in: read-only now.
                 isNull(apps.archivedAt),
                 runnableReleaseSql(appId, number),
+                // What a release revoked since its build held, too.
+                contentUnrevokedSql(appId, number),
                 publishedSql(appId, number),
+                // Never live before: the label taken below is its own.
+                sql`(SELECT ${appVersions.label} FROM ${appVersions} WHERE ${appVersions.appId} = ${appId} AND ${appVersions.version} = ${number}) IS NULL`,
                 // A workflow granted a function since it was checked.
                 boundFunctionsServedSql(appId, served),
                 // A workflow it binds deleted, or made live at another
@@ -1655,8 +1755,10 @@ export const activateVersion = async (
       await unfinishedPublish(env, by, appId, number, applied.appliedAt);
     }
     requireNotArchived(await findApp(env, appId));
-    // Revoked or deleted since it was checked: refused as such.
+    // Revoked or deleted since it was checked: refused as such, its own
+    // release or another holding the same.
     await requireRunnableRelease(env, appId, number);
+    await requireContentUnrevoked(env, appId, number);
     // Unpublished since it was checked: its release deleted by the sweep.
     if (!(await isPublished(env, appId, number))) {
       throw versionErrors.create("version.unpublished");
@@ -1678,28 +1780,33 @@ export const activateVersion = async (
 };
 
 /**
- * App `app`'s live version, or while none is live its latest whose
- * publish didn't fail (the first of an App made from a blueprint): what a
- * draft with no changes is over, and the only base a draft is published
- * over (publish.ts). Never simply the latest: after a roll back that is a
- * version nobody uses, and a draft whose publish failed leaves its
- * version behind, which a discard must not bring back.
+ * The version App `app`'s draft is over while it changes nothing, and the
+ * only one it is published over (drafts.ts, publish.ts): the live version;
+ * while none is live, the base its draft stores, which only an act on the
+ * draft moves (a write, a restore, a discard, a publish going live), never
+ * a build; and a draft never written yet is over the version the App was
+ * made with, its first (an App made from a blueprint), if any.
  */
 const liveBase = async (env: Env, app: string): Promise<number | null> => {
   const { id, currentVersion } = await findApp(env, app);
   if (currentVersion !== null) {
     return currentVersion;
   }
-  const latest = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const draft = await db
+    .select({ base: drafts.base })
+    .from(drafts)
+    .where(and(eq(drafts.subjectKind, "app"), eq(drafts.subjectId, id)))
+    .get();
+  if (draft !== undefined) {
+    return draft.base;
+  }
+  const made = await db
     .select({ version: appVersions.version })
     .from(appVersions)
-    .where(
-      and(eq(appVersions.appId, id), sql`${appVersions.status} IS NOT 'failed'`)
-    )
-    .orderBy(desc(appVersions.version))
-    .limit(1)
+    .where(and(eq(appVersions.appId, id), eq(appVersions.version, 1)))
     .get();
-  return latest?.version ?? null;
+  return made?.version ?? null;
 };
 
 /**
@@ -1707,7 +1814,7 @@ const liveBase = async (env: Env, app: string): Promise<number | null> => {
  * written by its builders while it isn't archived, over its live version
  * (`liveBase`). How it is published is app-publish.ts' `appSteps`.
  */
-export const appKind: DraftKind = {
+export const appKind: CentralKind = {
   kind: "app",
   readable: async (env, by, input) => {
     const { id } = await appFor(env, by, input, "builder");

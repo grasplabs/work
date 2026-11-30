@@ -220,7 +220,7 @@ const typeRules: readonly {
   { action: "brain.memory", type: "action" },
   // Core handing a source over to the new Brain (GRA-1727): started, handed
   // over, refused, or skipped with why (a chat's noted question it may no
-  // longer keep: restricted, deleted, not a member, no text), by ids alone.
+  // longer keep: deleted, not a member, no text), by ids alone.
   { action: "brain.source", type: "action" },
   // A file uploaded straight into the Brain (core's brain-uploads.ts):
   // added, refused with why, failed, deleted or a delete failed, by IDs and
@@ -275,11 +275,13 @@ const typeRules: readonly {
   // read, so what it writes for others waits for them (core's
   // private-reads.ts); and a write to an App held for them since (held
   // by the agent's own `agent.call`, which names the hold), confirmed or
-  // declined by them, how a confirmed one ended, or that it waited past
-  // its day unconfirmed (core's held-app-calls.ts).
+  // declined by them, how a confirmed one ended, that it waited past its
+  // day unconfirmed, or that it was withdrawn unconfirmed as something
+  // the chat read was erased (core's held-app-calls.ts).
   { action: "chat.private_read", type: "permission" },
   { action: "chat.app_call.ended", type: "action" },
   { action: "chat.app_call.lapsed", type: "action" },
+  { action: "chat.app_call.withdrawn", type: "action" },
   { action: "chat.app_call", type: "decision" },
   { action: "chat", type: "action" },
   // A call of the chat agent's code that nothing else records: a listing,
@@ -291,8 +293,9 @@ const typeRules: readonly {
   { action: "agent.call", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
-  // A chat or run whose context read restricted sources, and so is held to
-  // them, and a staff member signing in to the deployment.
+  // A chat or App that entered the retired restricted mode (GRA-1940):
+  // no longer recorded, but past records stay. And a staff member signing
+  // in to the deployment.
   { action: "context.restricted", type: "permission" },
   { action: "staff.session", type: "permission" },
   // A call of another App's function, by the calling App (`app.call`)
@@ -426,7 +429,7 @@ const typeRules: readonly {
   // A schedule stopped after its run kept failing to start.
   { action: "workflow.schedule", type: "action" },
   // The draft of an App or a workflow saved, restored or discarded, and a
-  // version of one published or rolled back to (core's drafts.ts and
+  // version of one published (core's drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },

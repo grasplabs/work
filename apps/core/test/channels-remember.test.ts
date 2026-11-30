@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { rememberAs } from "../src/brain-next.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   chatSession,
   inJurisdiction,
@@ -241,7 +241,7 @@ describe("the agent remembering in a person's Teams direct message", () => {
         ann.provider.requests.slice(before).map(({ body }) => body)
       );
       const stub = workspace(env, personalWorkspaceId(ann.userId));
-      const own = await stub.createChat("Questions", ann.userId, chatAgentId);
+      const own = await stub.createChat("Questions", ann.userId);
       const beforeWeb = ann.provider.requests.length;
       await stub.ask(own.id, { text: question, model });
       const inGrasp = JSON.stringify(
@@ -587,11 +587,10 @@ describe("a memory whose notice the person can't see in Teams", () => {
     // restarts: the turn is set up again, refused, and throws.
     await connectModels(`k-${unique()}`, ["mistral/mistral-large-latest"]);
     await restarted(
-      chatSession(
-        env,
-        personalWorkspaceId(ann.userId),
-        chatIdSchema.parse(chatId)
-      )
+      chatSession(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chatId),
+      })
     );
     await posted;
     next.release();

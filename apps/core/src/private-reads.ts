@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { workspace } from "./durable-objects.ts";
+import { chatSession } from "./durable-objects.ts";
 
 // What a chat wrote for others after it used something only its person
 // may read (GRA-1843; the threat model and the decisions are on the
@@ -48,7 +48,8 @@ import { workspace } from "./durable-objects.ts";
 // on. A new chat starts unmarked.
 //
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
-// would write for others. Which writes those are, from the code:
+// would write for others; the mark holds no read. Which writes those are,
+// from the code:
 // - A write to an App (`env.apps.call`, a mutation or an action): its
 //   data is read by the App's members. Held in the chat for its person
 //   (held-app-calls.ts) while the chat is marked, in Grasp's own chat or
@@ -56,17 +57,16 @@ import { workspace } from "./durable-objects.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, held-starts.ts). A marked chat's reads whose
-//   input leaves for a third party (a Composio toolkit's, an HTTP
-//   connection's) are held too: its calls are signed restricted
-//   (bindings.ts `capabilityFor`, GRA-1928), with or without a grant. Its
-//   reads of a native connector go to the company's own tenant, and run.
+//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
+//   one goes only to the connection's vendor, who already sees what it
+//   answers, unless its input names a web address the person didn't
+//   type, which is held in every chat (connect's call.ts `visitsOf`).
 // - A query of an App (`env.apps.call`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a live App's `console`
 //   lines and thrown errors that quote it: server-logs.ts,
 //   app-error-log.ts), which its builders and their agents read: allowed
 //   and audited (GRA-1928). A toolkit read the App makes for it in its
-//   own context isn't held: GRA-2220.
+//   own context isn't held for being asked from a marked chat: GRA-2220.
 // - Building an App or a workflow writes a draft its builders read, and
 //   asking for an App's npm packages (`env.build.resolveDependencies`)
 //   keeps a `purpose` they read: GRA-1918.
@@ -74,7 +74,7 @@ import { workspace } from "./durable-objects.ts";
 /** What a chat handed over that only its person may read. */
 export type PrivateRead = "recall" | "connection";
 
-/** The chat a scope names, as its Workspace keeps it. */
+/** The chat a scope names, as its own object keeps it. */
 type ChatScope = Pick<
   AgentScope,
   "workspaceId" | "chatId" | "agentId" | "personId"
@@ -94,7 +94,7 @@ export const privateReadEntry = (
 /**
  * Marks the chat of `scope`, for good, as having handed over something
  * only its person may read (`read`), audited in the same write the first
- * time. Throws `agent.chat_not_found` for a chat its Workspace doesn't
+ * time. Throws `agent.chat_not_found` for a chat its own object doesn't
  * have: there is nowhere to keep the mark, so nothing may be handed over.
  */
 export const markPrivateRead = async (
@@ -102,8 +102,7 @@ export const markPrivateRead = async (
   scope: ChatScope,
   read: PrivateRead
 ): Promise<void> => {
-  const marked = await workspace(env, scope.workspaceId).markChatPrivateRead(
-    scope.chatId,
+  const marked = await chatSession(env, scope).markPrivateRead(
     privateReadEntry(scope, read)
   );
   if (marked === undefined) {
@@ -114,12 +113,11 @@ export const markPrivateRead = async (
 /**
  * Whether what the chat of `scope` writes where others read waits for its
  * person to confirm it: once it handed over something only they may read,
- * for good. Read fresh, from the chat's Workspace. A chat that can't be
+ * for good. Read fresh, from the chat's own object. A chat that can't be
  * found answers as marked, so nothing is let through for want of it.
  */
 export const mustConfirmForOthers = async (
   env: Env,
   scope: Pick<AgentScope, "workspaceId" | "chatId">
 ): Promise<boolean> =>
-  (await workspace(env, scope.workspaceId).isChatPrivateRead(scope.chatId)) !==
-  false;
+  (await chatSession(env, scope).isPrivateRead()) !== false;

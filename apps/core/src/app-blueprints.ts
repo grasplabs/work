@@ -297,12 +297,12 @@ const createShippedWorkflows = async (
       const version = await workflowSteps.build(env, by, workflow.id, {
         draft: { base: null, changes: {}, definition: null, revision: 0 },
         files: new Map([[workflowFile, definition]]),
+        outdated: false,
       });
       // oxlint-disable-next-line no-await-in-loop -- after it is built
       await workflowSteps.activate(env, by, workflow.id, {
         version,
         basedOn: null,
-        action: "version.published",
         alongside: async () => await Promise.resolve([]),
       });
       created.push({ alias, binding, workflowId: workflow.id, version });
@@ -608,6 +608,9 @@ export const createFromBlueprint = async (
     link: null,
     removedAt: null,
     removedBy: null,
+    draftGeneration: 0,
+    draftFromRevision: null,
+    draftMadeLiveBy: null,
   };
   const versionRow: VersionRow = {
     appId: app,
@@ -667,6 +670,9 @@ export const createFromBlueprint = async (
       link: sql<string | null>`NULL`.as("link"),
       removedAt: sql<Date | null>`NULL`.as("removed_at"),
       removedBy: sql<string | null>`NULL`.as("removed_by"),
+      draftGeneration: sql<number>`0`.as("draft_generation"),
+      draftFromRevision: sql<number | null>`NULL`.as("draft_from_revision"),
+      draftMadeLiveBy: sql<null>`NULL`.as("draft_made_live_by"),
     })
     .from(blueprints)
     .where(
@@ -1019,8 +1025,9 @@ export const blueprintUpdate = async (
  * moved on to the code it took, in one audited batch. Refused as
  * `app.conflict` when what they saw no longer holds: the blueprint
  * changed again, a version was committed meanwhile, or the update was
- * accepted already. Nothing goes live: a builder publishes the version
- * (`VersionsApi.rollback`, publish.ts), and it asks for nothing.
+ * accepted already. Nothing goes live: a builder restores the version as
+ * the draft and publishes it (`VersionsApi.restore`, publish.ts), and it
+ * asks for nothing.
  */
 /**
  * Whether the update is still the one offered: the blueprint at the same

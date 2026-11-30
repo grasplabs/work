@@ -23,7 +23,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Spinner } from "@grasp-os/ui/components/spinner";
+import { toast } from "@grasp-os/ui/components/toast";
 import {
   AppWindowIcon,
   ArchiveIcon,
@@ -36,13 +36,7 @@ import {
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  duration,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -55,6 +49,7 @@ import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
+import { publishFailureText, settled } from "../drafts/publish-errors.ts";
 import {
   ShareWithTeam,
   showsUnpublishedChanges,
@@ -65,14 +60,17 @@ import { StatusBadge } from "../drafts/status-badge.tsx";
 import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar, Updating } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { PageFrame } from "../pages/page-frame.tsx";
-import type { FrameFix } from "../pages/page-frame.tsx";
+import { FrameCover } from "../pages/frame-cover.tsx";
+import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
+import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
 import { useVersionPushes } from "../pages/use-version-pushes.ts";
+import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
+import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
 import { AppLinkDialog } from "./app-own-link.tsx";
@@ -80,14 +78,11 @@ import { sharesApp } from "./app-role.ts";
 import { AppSettings, Read } from "./app-settings.tsx";
 import { AppStart } from "./app-start.tsx";
 import { useStatusMove } from "./app-status.tsx";
-import { DraftPreview } from "./draft-preview.tsx";
+import { DraftPreview, DraftPreviewLoading } from "./draft-preview.tsx";
 import { fixQuestion } from "./fix-with-grasp.ts";
 import { dismissMadeTip, showsMadeTip } from "./made-tip.ts";
-import {
-  PreviewControls,
-  previewWidths,
-  usePreviewControls,
-} from "./preview-controls.tsx";
+import { PreviewCanvas } from "./preview-canvas.tsx";
+import { PreviewControls, usePreviewControls } from "./preview-controls.tsx";
 import type {
   PreviewControlsProps,
   PreviewWidth,
@@ -96,9 +91,10 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 
-// The Code view, with its renderer and highlighter, loads once it opens.
+// The Code view, with its renderer and highlighter, loads once it opens
+// (app-code-load.ts).
 const AppCode = lazy(async () => {
-  const { AppCode: code } = await import("./app-code.tsx");
+  const { AppCode: code } = await loadAppCode();
   return { default: code };
 });
 
@@ -155,12 +151,6 @@ const shownKey = (shown: ReadOnlyShown | undefined): string => {
   return "point" in shown ? `point:${shown.point}` : `version:${shown.version}`;
 };
 
-// What comes over the preview comes in softly.
-const fadeIn = stylex.keyframes({
-  from: { opacity: 0 },
-  to: { opacity: 1 },
-});
-
 const styles = stylex.create({
   // A state in place of the preview, on the page's soft ground.
   place: {
@@ -172,11 +162,13 @@ const styles = stylex.create({
     padding: space[6],
     backgroundColor: colors.muted,
   },
-  // The first build, filling the preview's place.
+  // The first build, filling the preview's place; on a phone, its line
+  // clear of the chat's box at the page's foot (frame/app-frame.tsx).
   building: {
     display: "flex",
     flexGrow: 1,
     minHeight: 0,
+    paddingBlockEnd: { default: 0, [media.maxSm]: space[8] },
   },
   // Where App building stands: the whole room, its own grid inside (a
   // layout only places it, never sets how it lays itself out).
@@ -199,44 +191,22 @@ const styles = stylex.create({
     minWidth: 0,
   },
   hidden: { display: "none" },
-  // The App, Code and Data stand in from the pane's edges as the
-  // reference's app shell sets every page in (28px under the bar, 24px at
-  // the sides, 32px at the foot), as Settings does itself.
+  // Code and Data stand in from the pane's edges as the reference's app
+  // shell sets every page in (28px under the bar, 24px at the sides, 32px
+  // at the foot), as Settings does itself. The App never does: it is the
+  // whole canvas (preview-canvas.tsx).
   inset: {
     boxSizing: "border-box",
     paddingTop: space[7],
     paddingInline: space[6],
     paddingBottom: space[8],
   },
-  // Over the preview: the first build, or a write that broke it mid-turn.
-  over: {
-    position: "absolute",
-    inset: 0,
-    display: "flex",
-    flexDirection: "column",
-  },
   stage: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
   },
-  // Running unseen while Grasp sets it up, so it is there to fade in.
-  frame: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    opacity: 1,
-    transitionProperty: {
-      default: "opacity",
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  unseen: { opacity: 0 },
   // Where the App stands gives way to its name before the name is cut:
   // beside the views, the preview's controls, "…" and Share, the name keeps
   // its words in a bar this wide (the docked chat's beside it at 1440).
@@ -247,20 +217,6 @@ const styles = stylex.create({
     },
   },
   strip: { flexShrink: 0 },
-  // Over the preview's bottom corner, fading in: nothing under the
-  // person's pointer moves for it.
-  corner: {
-    position: "absolute",
-    insetInlineEnd: space[3],
-    insetBlockEnd: space[3],
-    // A width of its own, as the frame's notice has (page-frame.tsx).
-    width: `min(${size.toastWidth}, 100% - 2 * ${space[3]})`,
-    animationName: { default: fadeIn, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
-  },
-  // A preview drawn narrower than its room, in the middle of it.
-  drawn: { width: "100%", marginInline: "auto" },
   padded: { padding: space[4] },
 });
 
@@ -349,12 +305,15 @@ const WorkspaceBar = ({
   chatId,
   onShared,
   preview,
+  status,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
+  /** What the preview's frame is doing besides showing the App. */
+  status?: FrameStatus | undefined;
   identity: Pick<Identity, "staff">;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: Draft | undefined;
@@ -411,6 +370,14 @@ const WorkspaceBar = ({
       }
       back={back}
       name={app.name}
+      // What the preview is doing, up against its controls, never over
+      // the App: there while it shows, so a screen reader hears each
+      // change and nothing moves as it speaks.
+      status={
+        view === "preview" && preview !== undefined ? (
+          <FrameStatusLine status={status} />
+        ) : undefined
+      }
       state={
         members === undefined && !archived ? undefined : (
           <span {...stylex.props(styles.state)}>
@@ -453,58 +420,77 @@ const PreviewState = ({
 );
 
 /**
- * Over the preview, once a call of it was refused as its test data
+ * Above the preview, once a call of it was refused as its test data
  * doesn't fit the draft's data model: core applies the change to the
  * test data only once it is reset (core's sealed-previews.ts), in Data.
- * Over its bottom corner, never in a row above it: it comes with a call
- * the person made, or a write of Grasp's, and goes at the draft's next
- * write, so a row would move the page under their pointer each time; a
- * corner leaves the rest of the page's foot to use.
+ * A band of its own across the canvas's top, as the tip and the
+ * read-only bar stand, never over the App: over it, it covered the App's
+ * own content.
  */
 const StaleTestData = ({ app }: { app: string }) => {
   const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.corner)}>
-      <Alert variant="warning">
-        <AlertTitle>{t`The example data doesn't fit the change`}</AlertTitle>
-        <AlertDescription>
-          <Trans>
-            Reset the example data in Data to try the change. Your team&apos;s
-            records aren&apos;t touched.
-          </Trans>
-        </AlertDescription>
-        <AlertAction>
-          <Button size="xs" variant="outline" asChild>
-            <Link
-              params={{ app }}
-              replace
-              search={(held) => ({ project: held.project, view: "data" })}
-              to="/apps/$app"
-            >
-              {t`Open Data`}
-            </Link>
-          </Button>
-        </AlertAction>
-      </Alert>
-    </div>
+    <Alert appearance="banner" style={styles.strip} variant="warning">
+      <AlertTitle>{t`The example data doesn't fit the change`}</AlertTitle>
+      <AlertDescription>
+        <Trans>
+          Reset the example data in Data to try the change. Your team&apos;s
+          records aren&apos;t touched.
+        </Trans>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="xs" variant="outline" asChild>
+          <Link
+            params={{ app }}
+            replace
+            search={(held) => ({ project: held.project, view: "data" })}
+            to="/apps/$app"
+          >
+            {t`Open Data`}
+          </Link>
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 };
 
 /**
- * The first build: Grasp's cursors assembling an App in the preview's
- * place (app-building/), until there is something to see.
+ * Grasp building or fixing the App with no version of it to show: Grasp's
+ * cursors assembling an App in the preview's place (app-building/), and
+ * one calm line, `step`. Only for work under way: a preview that merely
+ * opens shows the frame's spinner (frame-cover.tsx).
  */
-const FirstBuild = () => {
+const GraspAtWork = ({ step }: { step: string }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.building)}>
       <AppBuilding
         aria-label={t`Grasp is building`}
         style={styles.buildingPlace}
-        step={t`It shows here as soon as there is something to see.`}
+        step={step}
       />
     </div>
   );
+};
+
+/** The first build, until there is something to see. */
+const FirstBuild = () => {
+  const { t } = useLingui();
+  return (
+    <GraspAtWork
+      step={t`It shows here as soon as there is something to see.`}
+    />
+  );
+};
+
+/**
+ * A preview that broke while Grasp's turn still runs, with no version that
+ * works to show: a write on the way, never the error itself, which the
+ * next write's start tries again.
+ */
+const StillWorking = () => {
+  const { t } = useLingui();
+  return <GraspAtWork step={t`Grasp is still working on it.`} />;
 };
 
 /** Whether the App has no page to preview yet: nothing written to it and no version. */
@@ -690,12 +676,30 @@ const MadeTip = ({ app }: { app: string }) => {
   );
 };
 
-/** In the preview's place while a new App is set up: its first build, or that it isn't ready. */
-const SetUpOver = ({ failed, name }: { failed: boolean; name: string }) => (
-  <div {...stylex.props(styles.over)}>
-    {failed ? <SettingUp failed name={name} /> : <FirstBuild />}
-  </div>
-);
+/**
+ * What covers the preview's frame: a new App's first build while Grasp
+ * sets it up (or that it isn't ready), or, failed to start mid-turn, that
+ * Grasp is still at it; none otherwise, the frame showing its own state.
+ */
+const coverOf = ({
+  setUp,
+  running,
+  failed,
+  name,
+}: {
+  setUp: SetUp;
+  running: boolean;
+  failed: boolean;
+  name: string;
+}): ReactNode => {
+  if (setUp === "failed") {
+    return <SettingUp failed name={name} />;
+  }
+  if (setUp === "setting-up") {
+    return <FirstBuild />;
+  }
+  return running && failed ? <StillWorking /> : null;
+};
 
 /**
  * The main area's preview of the builders' working version: the App as
@@ -712,11 +716,13 @@ const PreviewArea = ({
   at,
   width,
   draft,
+  revision,
   shown,
   running,
   setUp,
   onFrame,
   onChanged,
+  onStatus,
 }: {
   app: App;
   /** The page it shows; its first while none was picked. */
@@ -724,6 +730,8 @@ const PreviewArea = ({
   width: PreviewWidth;
   /** The App's draft; none until it is read. */
   draft: Draft | undefined;
+  /** The draft's newest revision, as its watch told it ahead of a read (`useDraft`). */
+  revision: number;
   shown: ReadOnlyShown | undefined;
   running: boolean;
   /** Where a new App's first version stands: the preview shows once ready. */
@@ -732,32 +740,25 @@ const PreviewArea = ({
   onFrame: (state: "running" | "failed", at: number) => void;
   /** Told once the draft changed here. */
   onChanged: () => void;
+  /** Told what its frame is doing besides showing the App. */
+  onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
   // The revision at which a call was refused as the test data doesn't fit.
   const [staleAt, setStaleAt] = useState<number>();
-  // While Grasp builds it, a preview that failed (nothing to render yet,
-  // or a write half done) starts again at the draft's next write, so it
-  // shows the moment it works again: `tries` names each start.
-  const [failedAt, setFailedAt] = useState<number>();
-  const [tries, setTries] = useState(0);
+  // Whether its frame failed to start, until it starts again: at the
+  // draft's next write, or a newer one than its start began at, which the
+  // frame starts afresh at once (page-frame.tsx).
+  const [startFailed, setStartFailed] = useState(false);
   const { name } = app;
-  // The draft is read first: the preview follows its revisions.
+  // The draft is read first: the preview follows its revisions. The
+  // frame's own cover, already, so what the person sees doesn't change
+  // as the frame starts under it.
   if (draft === undefined) {
-    return (
-      <div {...stylex.props(styles.place)}>
-        <Spinner aria-label={t`Loading…`} size="lg" />
-      </div>
-    );
+    return <DraftPreviewLoading width={width} />;
   }
-  const { revision } = draft;
   const ready = setUp === "ready";
-  const building = !ready || running;
-  if (building && failedAt !== undefined && revision > failedAt) {
-    setFailedAt(undefined);
-    setTries(tries + 1);
-  }
   // No page to preview: the App asks what it should do instead.
   if (ready && shown === undefined && hasNoPage(app, draft)) {
     return <NoPageYet app={app.id} running={running} />;
@@ -782,45 +783,42 @@ const PreviewArea = ({
         a tip put over it then would push the page down under their
         pointer, a click meant for the page landing on the tip. */}
       {shown === undefined && ready ? <MadeTip app={app.id} /> : null}
+      {staleAt === revision && shown === undefined && ready ? (
+        <StaleTestData app={app.id} />
+      ) : null}
       {/* Running unseen while Grasp sets it up, so it is there to fade
-        in once its first version runs; nothing of it reached before. */}
-      <div
-        inert={!ready}
-        {...stylex.props(styles.frame, !ready && styles.unseen)}
+        in once its first version runs; and broken mid-turn, never the
+        error while Grasp still works on it. */}
+      <FrameCover
+        cover={coverOf({ setUp, running, failed: startFailed, name })}
       >
         <DraftPreview
           app={app.id}
           at={at}
-          draft={draft}
-          key={tries}
+          revision={revision}
           width={width}
           name={name}
           onEnded={(end) => {
             if (end.status === "failed") {
-              setFailedAt(revision);
+              setStartFailed(true);
               onFrame("failed", revision);
             }
           }}
           onFix={fix}
+          onReload={() => {
+            setStartFailed(false);
+          }}
           onRunning={() => {
+            setStartFailed(false);
             onFrame("running", revision);
           }}
+          onStatus={onStatus}
           onTestDataStale={() => {
             setStaleAt(revision);
           }}
           shown={shown}
         />
-      </div>
-      {staleAt === revision && shown === undefined && ready ? (
-        <StaleTestData app={app.id} />
-      ) : null}
-      {ready ? null : <SetUpOver failed={setUp === "failed"} name={name} />}
-      {/* Broken mid-turn: never the error while Grasp still works on it. */}
-      {ready && running && failedAt === revision ? (
-        <div {...stylex.props(styles.over)}>
-          <Updating name={name} />
-        </div>
-      ) : null}
+      </FrameCover>
     </div>
   );
 };
@@ -830,25 +828,55 @@ const PreviewArea = ({
  * as /apps/$app runs it, as the person, on its real data; nothing while
  * the team has no version. For its builders (`building`), a version with
  * no page (an App of workflows alone) asks what the App should do
- * instead, until the App's next version.
+ * instead, until the App's next version; and a version published before
+ * a Grasp update offers Publish again once the draft is read and has no
+ * changes, which publishes it at the revision read (core seals the same
+ * source on this release, and refuses it as `draft.conflict` once the
+ * draft moved past it); changes are published from the bar, as ever.
  */
 const LivePreview = ({
   app,
   at,
   width,
   building,
+  onStatus,
 }: {
   app: App;
   /** The page it shows; its first while none was picked. */
   at: string | undefined;
   width: PreviewWidth;
-  building?: { running: boolean };
+  /**
+   * With `unchanged`, the draft's revision as read while it has no
+   * changes: what Publish again publishes.
+   */
+  building?: { running: boolean; unchanged: number | undefined };
+  /** Told what its frame is doing besides showing the App. */
+  onStatus: (status?: FrameStatus) => void;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
+  const router = useRouter();
   const pushes = useVersionPushes([app.id])[app.id] ?? 0;
   // The version pushes after which core found no page to run.
   const [endedAt, setEndedAt] = useState<number>();
   const { name } = app;
+  const publishAgain = async (revision: number): Promise<boolean> => {
+    const subject = { kind: "app", id: app.id } as const;
+    const published = await settled(
+      core,
+      async (session) => await session.drafts.publish(subject, revision)
+    );
+    if (!published.ok) {
+      toast.error(publishFailureText(published.error));
+      return false;
+    }
+    await router.invalidate({ sync: true });
+    toast.success(t`${name} is live`);
+    return true;
+  };
+  // Offered for its builders only while Grasp isn't at work on the draft.
+  const publishable =
+    building?.running === false ? building.unchanged : undefined;
   if (building !== undefined && endedAt === pushes) {
     return <NoPageYet app={app.id} running={building.running} />;
   }
@@ -860,10 +888,7 @@ const LivePreview = ({
     );
   }
   return (
-    <section
-      aria-label={t`${name}, as your team sees it`}
-      {...stylex.props(styles.column, styles.drawn, previewWidths[width])}
-    >
+    <PreviewCanvas label={t`${name}, as your team sees it`} width={width}>
       <PageFrame
         app={app.id}
         at={at}
@@ -877,8 +902,12 @@ const LivePreview = ({
             setEndedAt(pushes);
           }
         }}
+        onStatus={onStatus}
+        {...(publishable === undefined
+          ? {}
+          : { onPublish: async () => await publishAgain(publishable) })}
       />
-    </section>
+    </PreviewCanvas>
   );
 };
 
@@ -957,11 +986,7 @@ const MainArea = ({
   modelDraft?: ModelDraft;
 }) => (
   <div {...stylex.props(styles.fill)}>
-    <div
-      {...stylex.props(
-        view === "preview" ? [styles.column, styles.inset] : styles.hidden
-      )}
-    >
+    <div {...stylex.props(view === "preview" ? styles.column : styles.hidden)}>
       {preview}
     </div>
     {view === "code" ? (
@@ -1174,7 +1199,10 @@ const Building = ({
     { kind: "app", id: app.id },
     app.name
   );
-  const { draft, reread } = useDraft({ kind: "app", id: app.id }, worked);
+  const { draft, revision, reread } = useDraft(
+    { kind: "app", id: app.id },
+    worked
+  );
   const changing = hasChanges(draft);
   // Each reset of the test data in Data starts the preview afresh on it,
   // without the alert that it didn't fit.
@@ -1191,7 +1219,7 @@ const Building = ({
     shown,
     busy,
     built,
-    revision: draft?.revision ?? 0,
+    revision: revision ?? 0,
   });
   const settingUp = setUp !== "ready";
   const theirs = showsTeams({ app, draft, env, shown });
@@ -1207,6 +1235,9 @@ const Building = ({
     theirs,
     draft
   );
+  // What the preview's frame is doing besides showing the App, said in
+  // the bar beside its controls.
+  const [status, setStatus] = useState<FrameStatus>();
   return (
     <ItemShell
       bar={
@@ -1225,6 +1256,7 @@ const Building = ({
           preview={controls}
           running={busy}
           settingUp={settingUp}
+          status={status}
           view={view}
         />
       }
@@ -1251,8 +1283,13 @@ const Building = ({
             <LivePreview
               app={app}
               at={page}
-              building={{ running }}
+              building={{
+                running,
+                unchanged:
+                  draft === undefined || changing ? undefined : draft.revision,
+              }}
               key={`live/${reloads}`}
+              onStatus={setStatus}
               width={width}
             />
           ) : (
@@ -1260,10 +1297,12 @@ const Building = ({
               app={app}
               at={page}
               draft={previewed}
+              revision={revision ?? 0}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}
               onFrame={onFrame}
+              onStatus={setStatus}
               running={running}
               setUp={setUp}
               shown={shown}

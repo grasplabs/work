@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { retryAccessRevocations } from "../src/access-revocations.ts";
 import { appHost } from "../src/durable-objects.ts";
+import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened, Pages } from "./page-client.ts";
@@ -16,6 +17,7 @@ import {
   pageFollower,
   titlesOf,
 } from "./page-client.ts";
+import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
 // page is followed and let go of, and the databases, hosts and clocks
@@ -95,7 +97,8 @@ export const refuse = (): never => {
 
 /**
  * Core's database for a connection of its own that goes away right after
- * the first batch it commits, as D1 can: every statement after it fails.
+ * the first batch it commits (one that writes: a check reads in a batch
+ * too), as D1 can: every statement after it fails.
  */
 export const awayAfterTheChange = (): D1Database => {
   const state = { away: false };
@@ -111,7 +114,7 @@ export const awayAfterTheChange = (): D1Database => {
             refuse();
           }
           const results = await target.batch(statements);
-          state.away = true;
+          state.away ||= writes(statements);
           return results;
         };
       }
@@ -127,8 +130,8 @@ export const awayAfterTheChange = (): D1Database => {
 
 /**
  * Core's database for a connection of its own on which `userId` is made
- * an admin just before its first batch, as a promotion landing between a
- * change's reads and its batch would.
+ * an admin just before its first batch that writes, as a promotion
+ * landing between a change's reads and its batch would.
  */
 export const promotedBeforeTheChange = (userId: string): D1Database => {
   const state = { promoted: false };
@@ -136,7 +139,7 @@ export const promotedBeforeTheChange = (userId: string): D1Database => {
     get: (target, property): unknown => {
       if (property === "batch") {
         return async (statements: D1PreparedStatement[]) => {
-          if (!state.promoted) {
+          if (!state.promoted && writes(statements)) {
             state.promoted = true;
             await target
               .prepare("update members set role = 'admin' where user_id = ?")
@@ -155,6 +158,43 @@ export const promotedBeforeTheChange = (userId: string): D1Database => {
     },
   });
 };
+
+/**
+ * The people's objects behind `namespace`, none of which can be told that
+ * someone's session or role changed (identity-changes.ts): what is left to
+ * clear a page is the App's own revocation, as when that telling is lost.
+ */
+export const untoldPeople = (namespace: Env["WORKSPACES"]): Env["WORKSPACES"] =>
+  new Proxy(namespace, {
+    get: (target, property): unknown => {
+      if (property === "getByName") {
+        return (name: string) =>
+          new Proxy(target.getByName(name), {
+            get: (stub, method): unknown => {
+              if (method === "identityChanged") {
+                return async () => {
+                  await Promise.resolve();
+                  throw new Error("The person's object can't be reached.");
+                };
+              }
+              const value: unknown = Reflect.get(stub, method);
+              if (typeof value !== "function") {
+                return value;
+              }
+              // As `unreachableRevocations`: called through, never bound.
+              return (...args: unknown[]): unknown =>
+                Reflect.apply(value, stub, args);
+            },
+          });
+      }
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+  });
 
 /**
  * The App hosts' namespace as a connection that can't reach them to tell
@@ -324,6 +364,35 @@ export const whenLetGo = async (follower: Follower) => {
     last: titlesOf(follower.received.at(-1)),
     released: follower.state.released,
   };
+};
+
+/**
+ * What a removed person's page is left with: its query refused as signed
+ * out, or its whole connection ended as signed out (`closed`), which the
+ * tab answers by stopping every page on it (core-connection.ts), whichever
+ * came first.
+ */
+export const whenSignedOut = async (
+  follower: Follower,
+  closed: Promise<number>,
+  /** How many pushes the page had when the person was removed. */
+  before: number
+) => {
+  const letGo = await whenLetGo(follower);
+  // Nothing of the App reached the page after the removal.
+  const dataAfter = follower.received
+    .slice(before)
+    .filter(({ result }) => result.ok).length;
+  if (letGo.last === "auth.unauthenticated") {
+    return { ...letGo, dataAfter };
+  }
+  const code = await Promise.race([
+    closed,
+    scheduler.wait(deliveryWait.timeout).then(() => 0),
+  ]);
+  return code === sessionEndedCloseCode
+    ? { ...letGo, last: "auth.unauthenticated", dataAfter }
+    : { ...letGo, dataAfter };
 };
 
 /** How long `slowToFollow` holds each connection the App's host takes on. */

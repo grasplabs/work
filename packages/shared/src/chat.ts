@@ -1,11 +1,5 @@
 import { z } from "zod";
 
-import type {
-  AgentChangeDrafted,
-  AgentDraftMade,
-  AgentDraftMake,
-  AgentDrafted,
-} from "./agents.ts";
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { AppId } from "./ids.ts";
@@ -73,10 +67,9 @@ export type ChatChannel = z.infer<typeof chatChannelSchema>;
 /** The longest a chat's name may be. */
 /**
  * The kinds of thing a question may mention: what the person picks with
- * `@` in the composer, an App, a workflow, a member of the organization,
- * or an agent they may ask (`ChatsApi.agents`), which then answers it.
+ * `@` in the composer, an App, a workflow or a member of the organization.
  */
-export const chatMentionKinds = ["app", "workflow", "person", "agent"] as const;
+export const chatMentionKinds = ["app", "workflow", "person"] as const;
 export type ChatMentionKind = (typeof chatMentionKinds)[number];
 
 /** One thing a question mentions: of a kind, by its ID (a person's user ID). */
@@ -125,34 +118,10 @@ export const seedTitleOf = (question: string): string => {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 };
 
-/**
- * One of the company's agents as a person who may talk to it sees it:
- * enough to pick it and to show who answers, never its instructions.
- */
-export interface ChatAgent {
-  id: string;
-  /** What people call it. */
-  name: string;
-  /** The figure it is drawn with. */
-  face: string;
-  /** One line on what it is for. */
-  job: string;
-  /**
-   * The model its turns use, whichever the question names: one an admin
-   * gave it that the organization still has. Null for an agent that
-   * answers with the model its asker picks.
-   */
-  model: string | null;
-  /** Whether it is the person's own, which nobody else sees or asks. */
-  own: boolean;
-}
-
 /** A chat in the person's list. */
 export interface ChatSummary {
   id: string;
   title: string;
-  /** The agent that answers in it (`ChatsApi.agents`), for good. */
-  agentId: string;
   /** When it was made (ISO 8601). */
   createdAt: string;
   /**
@@ -370,9 +339,11 @@ export const shownAt = ({
  */
 export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
   /**
-   * The draft's revision it was opened at; `readOnlyRevision` for an
-   * checkpoint or a version opened read-only. A frame that takes updates
-   * names what its `refresh` shows (`shownAt`) in its reports.
+   * The draft's revision the build it opens on is of, which may be behind
+   * the draft's newest while that one builds (the frame takes it as an
+   * update); `readOnlyRevision` for a checkpoint or a version opened
+   * read-only. A frame that takes updates names what its `refresh` shows
+   * (`shownAt`) in its reports.
    */
   revision: number;
   /**
@@ -391,13 +362,26 @@ export interface PreviewBundle extends Omit<PageBundle, "version" | "lease"> {
    */
   refresh?: PreviewRefresh;
   /**
-   * The draft's changes left it no page that builds at
-   * `refresh.revision`: the frame opened on the App's latest version
-   * instead (`refresh.appVersion`), as a draft that changes nothing shows
-   * it, its calls on that version, and takes the draft's next write that
-   * builds.
+   * The draft's newest change has no page that builds: the frame opened on
+   * what stands in for it, the last build of the draft that built (an
+   * earlier revision, `refresh.revision`) or else the App's latest version
+   * (`refresh.appVersion`), its calls on the draft as it is, and takes the
+   * draft's next write that builds. The problem is being fixed meanwhile.
    */
   fallback?: true;
+  /**
+   * The frame opened on the last build that built while a newer one is on
+   * its way: of an earlier revision (`refresh.revision`), or of this one
+   * by the release before's compiler or kit. It asks for the build of the
+   * revision it knows of, and takes it in place, or starts afresh on it.
+   */
+  behind?: true;
+  /**
+   * The open waited for its build, as core kept none (the first open of
+   * a release, or of a build the sweep took): any other open answers at
+   * once (`PreviewStart.cold`).
+   */
+  cold?: true;
 }
 
 /**
@@ -416,9 +400,10 @@ export interface PreviewRefresh {
   modules: Record<string, number>;
   css: string;
   /**
-   * The kit's modules it imports, by flat name: an update that needs one
-   * the frame didn't load can't come in through Refresh, as the frame's
-   * import map is fixed once it loaded.
+   * The kit's files it loads, each by the hash of its bytes: an update
+   * that needs one the frame didn't load, another release's included,
+   * can't come in through Refresh, as the frame's import map is fixed
+   * once it loaded.
    */
   kit: string[];
   /**
@@ -507,6 +492,7 @@ export const definitionToolNames = [
   "bindWorkflow",
   "moveField",
   "renameFunction",
+  "changeDefinition",
 ] as const;
 
 /**
@@ -736,19 +722,10 @@ export type ChatAsk = z.infer<typeof chatAskSchema>;
  * (`proposePlan`): a page the team opens (an App), something that runs on
  * its own (a workflow), or both, each with a name and one plain sentence,
  * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). A chat started to set up an
- * agent (`kind: "agent"`) asks at most
- * {@link chatMakeLimits.agentQuestions} and drafts it instead
- * (`draftAgent`): nothing is made until they press Make it
- * (`ChatsApi.makeDraftedAgent`).
+ * the person says Build it (`ChatsApi.build`).
  */
 export const chatMakeLimits = {
   questions: 2,
-  // An agent's setup has five choices that change what is made, which an
-  // App's or a workflow's plan doesn't: what it is for, the apps it uses,
-  // what it may do, who may ask it and when it works on its own. Its name
-  // and instructions the chat drafts from those answers, asking nothing.
-  agentQuestions: 5,
   nameLength: 100,
   sentenceLength: 300,
   whoLength: 100,
@@ -763,27 +740,14 @@ export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
 /**
- * What a chat can be started to make: what a plan makes, or one of the
- * company's agents, which the chat drafts (`draftAgent`) for its admin.
+ * What "Make something" started a chat to make, which the chat keeps
+ * (`ChatStart.make`): an App or a workflow, and the project what Build it
+ * makes goes in, shared with everyone in it.
  */
-export const chatMakeKinds = [...chatPlanKinds, "agent"] as const;
-export type ChatMakeKind = (typeof chatMakeKinds)[number];
-
-/**
- * What "Make something" (or New agent's "Set up through chat") started a
- * chat to make, which the chat keeps (`ChatStart.make`): an App, a
- * workflow or an agent, and, for an App or a workflow, the project what
- * Build it makes goes in, shared with everyone in it. An agent is the
- * company's, in no project.
- */
-export const chatMakeSchema = z
-  .strictObject({
-    kind: z.enum(chatMakeKinds),
-    project: z.string().min(1).max(256).optional(),
-  })
-  .refine(({ kind, project }) => kind !== "agent" || project === undefined, {
-    message: "An agent is made in no project",
-  });
+export const chatMakeSchema = z.strictObject({
+  kind: z.enum(chatPlanKinds),
+  project: z.string().min(1).max(256).optional(),
+});
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**
@@ -795,17 +759,12 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * (sent again on a new connection, from a second tab) finds the chat it
  * made. An ID core has already, anyone's (a chat's, or a deleted one's),
  * or a key another start made a chat with, is `agent.chat_not_found`:
- * a start never takes over a chat. With the agent `agentId`, one of
- * `ChatsApi.agents()`, or the company's first agent; an agent the person
- * may not talk to is `agent.unknown`. From "Make something", with what to
- * make (`make`), which it keeps; from New agent's "Set up through chat",
- * `{ kind: "agent" }`, only for the company's own admins (`role.forbidden`
- * for anyone else, Grasp staff among them).
+ * a start never takes over a chat. From "Make something", with what to
+ * make (`make`), which it keeps.
  */
 export const chatStartSchema = z.strictObject({
   key: z.uuid(),
   title: chatTitleSchema,
-  agentId: z.string().min(1).max(256).optional(),
   make: chatMakeSchema.optional(),
 });
 export type ChatStart = z.infer<typeof chatStartSchema>;
@@ -973,11 +932,6 @@ export type ChatMessage =
   | {
       id: number;
       role: "assistant";
-      /**
-       * The agent that gave it (`ChatsApi.agents`); none for an answer
-       * kept before a chat could have several.
-       */
-      agentId?: string;
       /** Its answer, in Markdown. */
       text: string;
       /** The code it asked to run, each run in a code step. */
@@ -999,16 +953,6 @@ export type ChatMessage =
        * (`proposePlan`): shown as a card with Build it.
        */
       planned?: ChatPlanned;
-      /**
-       * The agent it drafted, if it ended its response drafting one
-       * (`draftAgent`): shown as a card with Make it.
-       */
-      agentDraft?: AgentDrafted;
-      /**
-       * The change to an agent it drafted, if it ended its response
-       * drafting one (`draftAgentChange`): shown as a card with Change it.
-       */
-      agentChange?: AgentChangeDrafted;
       end: ChatReplyEnd;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
@@ -1050,8 +994,6 @@ export type ChatMessage =
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {
-  /** The agent writing it: the chat's agent of the turn under way. */
-  agentId?: string;
   text: string;
   code: ChatCode[];
   /** Its calls of other tools so far, their texts cut short. */
@@ -1063,12 +1005,10 @@ export interface ChatPartial {
 /**
  * What a chat's answers may hold: every source the chat has read from
  * (collections and connections, by ID, and the failed run it was started
- * to fix, with its App's sources), and whether it read restricted data,
- * which puts it in restricted mode for good.
+ * to fix, with its App's sources).
  */
 export interface ChatProvenance {
   sources: string[];
-  restricted: boolean;
 }
 
 /**
@@ -1216,14 +1156,43 @@ export interface ChatQueued {
   text: string;
 }
 
+/** What a Build it made: an App or a workflow, by ID. */
+export interface ChatMade {
+  kind: "app" | "workflow";
+  id: string;
+}
+
+/**
+ * The most messages a page of a chat's history holds (`ChatsApi.watch`'s
+ * first update, `ChatsApi.history`), give or take the rest of a turn: a
+ * page starts at a question, never in the middle of its answer. A short
+ * chat is one page.
+ */
+export const chatHistoryPage = 40;
+
 /**
  * What changed in a chat since the last update: the messages stored since,
  * and the chat as it is now. The first update of a `watch` catches up: the
  * messages after the one it named, what the agent is writing then, and
- * the chat's provenance.
+ * the chat's provenance. Watched from the start (`after` null), it carries
+ * the newest page of the chat (`chatHistoryPage`), or everything the person
+ * hasn't seen if that goes further back, and says whether there is more
+ * before it (`older`), which `history` reads a page at a time.
  */
 export interface ChatUpdate {
   messages: ChatMessage[];
+  /**
+   * In the first update of a watch from the start only: whether the chat
+   * has messages before the first one it carries.
+   */
+  older?: boolean;
+  /**
+   * In the first update of a watch from the start only: what each Build it
+   * of the chat made whose turn its agent answered, the last Build it of
+   * each, read from the whole chat, whichever page holds it. After that,
+   * the page reads it from the messages that come.
+   */
+  answeredBuilds?: ChatMade[];
   /**
    * What the response being written gained (`applyPartial`); `null`
    * between responses.
@@ -1365,6 +1334,14 @@ export interface ChatQuestion {
   start?: ChatStart;
 }
 
+/** A page of a chat's history, before a message the page has (`ChatsApi.history`). */
+export interface ChatHistoryPage {
+  /** Oldest first: at most a page (`chatHistoryPage`), from a question on. */
+  messages: ChatMessage[];
+  /** Whether the chat has messages before the first of these. */
+  older: boolean;
+}
+
 /**
  * What changed in the person's list of chats (`ChatsApi.watchList`) since
  * the last update: each chat whose summary changed, whole (made, renamed,
@@ -1389,6 +1366,8 @@ export interface ChatListUpdate {
  */
 export interface ChatSubscriptionApi {
   release: () => Promise<void>;
+  /** Why core let go of it by itself, once it did (pages.ts `SubscriptionApi.endedBy`). */
+  endedBy: () => Promise<"displaced" | null>;
 }
 
 /** The most held App calls one page of `ChatsApi.heldCalls` lists. */
@@ -1417,6 +1396,36 @@ export interface HeldAppCall {
 }
 
 /** The signed-in person's chats with the organization's agent. */
+/** A code step that waits on the person's decision on the calls it held. */
+export interface ChatHeldStep {
+  /** The step's call, which `decide` names. */
+  step: string;
+  calls: {
+    /** The held action's ID, as `pendingActions` lists it. */
+    id: string;
+    state: "waiting" | "decided";
+    /** Why it waits again: its confirmation was refused as it ran. */
+    reason: string | null;
+  }[];
+}
+
+/** The person's decision on one held call of a step (`ChatsApi.decide`). */
+export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({
+    id: z.uuid(),
+    decision: z.literal("approve"),
+    /** The input they were shown, as connect hashed it. */
+    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  }),
+  z.strictObject({ id: z.uuid(), decision: z.literal("decline") }),
+]);
+export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
+
+/** How one decision was taken (`ChatsApi.decide`). */
+export type ChatHeldDecided =
+  | { id: string; outcome: "decided" | "duplicate" }
+  | { id: string; outcome: "refused"; reason: string };
+
 export interface ChatsApi {
   /** The models a question may name, the default first. */
   models: () => Promise<string[]>;
@@ -1452,12 +1461,6 @@ export interface ChatsApi {
    * is `agent.chat_not_found`.
    */
   summary: (chatId: string) => Promise<ChatSummary>;
-  /**
-   * The company's agents the person may talk to here, the first one
-   * first: the ones that are on and have them in their audience. An agent
-   * outside it is never listed.
-   */
-  agents: () => Promise<ChatAgent[]>;
   /**
    * The person's chat for an App or a workflow, where its agent changes it
    * with them: the one that last worked on it, or null while none did,
@@ -1549,6 +1552,28 @@ export interface ChatsApi {
    */
   sendNow: (chatId: string) => Promise<void>;
   /**
+   * The code step of the chat's turn that waits on the person's decision
+   * on the calls it held, with each call, by its held action's ID
+   * (`pendingActions`): `waiting`, or `decided` (and being carried out),
+   * with why it waits again when its confirmation was refused. `null` when
+   * no step waits.
+   */
+  heldStep: (chatId: string) => Promise<ChatHeldStep | null>;
+  /**
+   * Decides calls the chat's code step `step` waits on: one press, or
+   * Approve all and Decline all. Each answers at once, before anything is
+   * carried out: `decided`, `duplicate` for one decided already (another
+   * press, another tab: not an error, the decision that stands holds), or
+   * `refused` with core's reason. Once every call of the step is decided,
+   * the step runs those approved, with the input the person was shown
+   * (`inputHash`), and the agent goes on in the same turn.
+   */
+  decide: (
+    chatId: string,
+    step: string,
+    decisions: ChatHeldDecision[]
+  ) => Promise<ChatHeldDecided[]>;
+  /**
    * Rates an answer of the person's own chat, by its message's `id`, or
    * takes the rating back (`null`). Kept with the chat, where only its
    * person reads it: nobody else sees a rating, and nothing learns from
@@ -1570,31 +1595,6 @@ export interface ChatsApi {
    * refused (`agent.plan_needs_connection`), with nothing made.
    */
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
-  /**
-   * Make it: makes the agent the chat drafted (`make.draft`), as its card
-   * showed it, by the Agents page's own checks: one of the company's for
-   * its admins alone, a person's own for anyone the company lets; each
-   * draft once. Then asks the chat's agent on, in the person's words
-   * (`make.text`). A draft the chat doesn't hold, or made already, is
-   * refused (`agent.draft_not_found`), with nothing made.
-   */
-  makeDraftedAgent: (
-    chatId: string,
-    make: AgentDraftMake
-  ) => Promise<AgentDraftMade>;
-  /**
-   * Change it: changes the agent the chat drafted a change to
-   * (`make.draft`), as its card showed it, by the agent page's own checks,
-   * each draft once; then asks the chat's agent on, in the person's words.
-   * Refused, with nothing changed, for a draft the chat doesn't hold or
-   * changed already (`agent.draft_not_found`), an agent the person may
-   * not change (`agent.unknown`), and one changed since the chat drafted
-   * it (`agent.draft_stale`).
-   */
-  changeDraftedAgent: (
-    chatId: string,
-    make: AgentDraftMake
-  ) => Promise<AgentDraftMade>;
   /**
    * What the chat's agent worked on, the most recently written first: each
    * App or workflow whose draft it wrote (`ChatWork`).
@@ -1643,15 +1643,21 @@ export interface ChatsApi {
   declineHeldCall: (chatId: string, id: string) => Promise<void>;
   /**
    * Follows the chat: `onUpdate` gets the messages after the one with ID
-   * `after` (all of them for `null`) and what the agent is writing, then
-   * every change. Watching again with the last message seen resumes after
-   * a lost connection; with `null`, after a reload.
+   * `after` (for `null`, the newest page, `ChatUpdate.older`) and what the
+   * agent is writing, then every change. Watching again with the last
+   * message seen resumes after a lost connection, sending only what came
+   * since; with `null`, after a reload.
    */
   watch: (
     chatId: string,
     after: number | null,
     onUpdate: (update: ChatUpdate) => void
   ) => Promise<ChatSubscriptionApi>;
+  /**
+   * The page of the chat's messages before the one with ID `before`, as
+   * `watch` sends them: what the page reads as the person scrolls back.
+   */
+  history: (chatId: string, before: number) => Promise<ChatHistoryPage>;
   /**
    * Follows the person's list of chats, as `list` gives it: `onUpdate`
    * gets the whole list, then what changes in it, as it changes, from

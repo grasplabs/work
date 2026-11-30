@@ -20,11 +20,10 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { reviewDraft } from "../src/app-review.ts";
 import { appStartFiles } from "../src/app-start-files.ts";
-import { appFor, appKind, findApp } from "../src/apps.ts";
+import { appFor, findApp } from "../src/apps.ts";
 import type { Acting, Member } from "../src/auth/identity.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -37,6 +36,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
@@ -170,7 +170,7 @@ const reviewsApp = async () => {
     builder.acting
   );
   await seal(fixture);
-  await rollback(env, appKind, builder.acting, fixture.app, 1);
+  await makeLive(env, builder.acting, fixture.app, 1);
   const asked = await requestPermission(
     env,
     builder.acting,
@@ -972,10 +972,7 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
     const review = await reviewOf(fixture, version);
     // Made current, each alias it declares held to what it binds.
     const current = await outcome(
-      fixture.builder.api.versions.rollback(
-        { kind: "app", id: fixture.app },
-        version
-      )
+      makeLive(env, await fixture.builder.api.whoami(), fixture.app, version)
     );
 
     expect({

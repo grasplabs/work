@@ -12,6 +12,7 @@ import {
 } from "../build-blueprints.ts";
 import { catalogOf } from "../build-connector-catalog.ts";
 import buildExtractor from "../build-extractor.ts";
+import { writeSealCode } from "../build-seal-code.ts";
 import {
   bundleConnect,
   connectBundle,
@@ -77,8 +78,10 @@ const prepare = async (): Promise<void> => {
   // has a blueprint to write while the release ships none: into the
   // tests' module, never the one core's build ships.
   writeBlueprints([blueprintsDir, testBlueprintsDir], testBlueprintsModule);
-  // The guides the agent reads, as core's build embeds them.
+  // The guides the agent reads, and the version of the seal's code, as
+  // core's build writes them.
   writeAgentDocs();
+  writeSealCode();
   // The builds below, reused when their inputs are those of a build kept
   // earlier (prebuilt.ts).
   const files = {

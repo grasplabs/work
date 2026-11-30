@@ -2,6 +2,16 @@ import { authFor, mayNotAct } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
 import type { LinkCaller } from "./store.ts";
 
+/**
+ * The most one model call on someone's interview may write, its thinking
+ * included: whoever holds the interview asks for each one, a turn's line
+ * and notes or a part's story, up to the store's calls a minute, the
+ * threat model's "run up the bill". Well below a model's maximum, with
+ * room for a short think before six short lines, a turn's facts or a
+ * short story.
+ */
+export const linkAnswerTokens = 4000;
+
 // Who calls a route of someone's interview (GRA-1790): `/api/interview`,
 // its turns, stories and recordings, a line said on it, and its live
 // transcription. Every one of them needs a session from the company's

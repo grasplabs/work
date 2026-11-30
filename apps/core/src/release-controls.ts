@@ -9,7 +9,7 @@ import type { AppRelease } from "@grasp-os/shared/apps";
 import type { AppId } from "@grasp-os/shared/ids";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { findApp } from "./apps.ts";
@@ -107,9 +107,33 @@ const releasesOf = async (
             )
           )
           .orderBy(asc(sdkReleasePins.pinnedAt), asc(sdkReleasePins.holderId));
+  // The App's other versions holding the same code and definition, whose
+  // releases may still run: revoked with each (release-retention.ts).
+  const alike =
+    manifests.length === 0
+      ? []
+      : await db.all<{ version: number; other: number }>(
+          sql`SELECT this.version AS version, other.version AS other
+            FROM app_versions AS this
+            JOIN app_versions AS other ON other.app_id = this.app_id
+              AND other.tree = this.tree
+              AND other.definition_hash IS this.definition_hash
+              AND other.version != this.version
+            JOIN sdk_release_manifests AS manifest
+              ON manifest.app_id = other.app_id
+              AND manifest.version = other.version
+              AND manifest.revoked_at IS NULL
+            WHERE this.app_id = ${app}
+              AND this.version BETWEEN ${manifests.at(-1)?.version ?? 0}
+                AND ${manifests[0]?.version ?? 0}
+            ORDER BY other.version DESC`
+        );
   return manifests.map((manifest) => ({
     app,
     version: manifest.version,
+    alike: alike
+      .filter((row) => row.version === manifest.version)
+      .map((row) => row.other),
     manifestHash: manifest.manifestHash,
     sealedAt: manifest.sealedAt.toISOString(),
     revokedAt: manifest.revokedAt?.toISOString() ?? null,

@@ -1,8 +1,6 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
-import { permissionErrors } from "@grasp-os/shared/permissions";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -24,7 +22,6 @@ import type { FilesGate } from "./agent-builds-harness.ts";
 import {
   buildingApisIn,
   chatOf,
-  codeResults,
   codeStep,
   says,
   toolResults,
@@ -41,8 +38,7 @@ import { stoppingUltracite } from "./ultracite-stops.ts";
 // person in a draft of its own, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
-// doesn't build), or not at all for someone who does; a chat that read
-// restricted data writes it into code others read; the agent writes a
+// doesn't build), or not at all for someone who does; the agent writes a
 // workflow into an App, whose calls no admin approves binding by binding;
 // the agent's draft and a builder's commits overwrite each other; a draft
 // that doesn't pass reaches the App; and a repair loop that never ends.
@@ -242,6 +238,59 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       read: ["readFile", true],
       edited: ["editFile", false],
       draft: { "AGENTS.md": "# Mine\n" },
+    });
+  });
+
+  it("knows a file as its own write saved it, and still refuses an edit over another builder's change since", async () => {
+    const { builder, existing, chat } = await setUp((app) => [
+      // Edited after by what the write saved, unread since.
+      toolStep("writeFile", { app, files: { "AGENTS.md": "# Mine\n" } }),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Mine",
+        newText: "# Ours",
+      }),
+      says("Written."),
+      toolStep("editFile", {
+        app,
+        path: "AGENTS.md",
+        oldText: "# Theirs",
+        newText: "# Ours",
+      }),
+      says("Stopped."),
+    ]);
+    await chat.ask("Name the notes");
+    // Another builder's chat changes the file after the agent wrote it.
+    const draft = await readDraft(env, { kind: "app", id: existing });
+    await saveDraft(
+      env,
+      appKind,
+      appIdSchema.parse(existing),
+      { ...draft, base: 1 },
+      { changes: { "AGENTS.md": "# Theirs\n" }, unchanged: [] },
+      await agentWriting(builder, crypto.randomUUID())
+    );
+
+    await chat.ask("Rename them");
+
+    const [written, edited, refused] = await toolResults(
+      chat.stub,
+      chat.chat.id
+    );
+    const { changes } = await readDraft(env, { kind: "app", id: existing });
+    expect({
+      written: [written?.tool, written?.isError],
+      edited: [edited?.tool, edited?.isError],
+      refused: [refused?.tool, refused?.isError],
+      says: refused?.text.includes("changed in the draft since you last read"),
+      draft: changes,
+    }).toStrictEqual({
+      written: ["writeFile", false],
+      edited: ["editFile", false],
+      refused: ["editFile", true],
+      says: true,
+      draft: { "AGENTS.md": "# Theirs\n" },
     });
   });
 
@@ -492,9 +541,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     expect({
       tool: [tool?.isError, tool?.text.includes(refused)],
       code: returned(code?.text),
+      // Refused before its turn and step are asked: not the chat's work.
+      worked: await stranger.api.chats.worked(chat.chat.id),
     }).toStrictEqual({
       tool: [true, true],
       code: { write: refused },
+      worked: [],
     });
   });
 
@@ -600,26 +652,6 @@ export const list = query({ args: {}, handler: async () => [] });
       generated: true,
       forged: false,
       draftForged: false,
-    });
-  });
-
-  it("writes no App code from a restricted chat, though building needs no grant", async () => {
-    const { chat } = await setUp((app) => [
-      codeStep(
-        tryEach({
-          write: `await env.build.write(${JSON.stringify(app)}, { "AGENTS.md": "# Refused\\n" }, { revision: (await env.build.files(${JSON.stringify(app)})).revision })`,
-        })
-      ),
-      says("No."),
-    ]);
-    await runInDurableObject(chat.stub, (instance) =>
-      instance.restrictChat(chatIdSchema.parse(chat.chat.id))
-    );
-    await chat.ask("Build something now");
-
-    const [restricted] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(restricted?.text)).toStrictEqual({
-      write: permissionErrors.create("permission.restricted").message,
     });
   });
 });

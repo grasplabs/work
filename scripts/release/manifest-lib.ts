@@ -23,8 +23,11 @@ import { gzipSync } from "node:zlib";
 import {
   assetKey,
   bindingNameSchema as bindingName,
+  blobsOf,
   d1IdPlaceholder,
   MANIFEST_VERSION,
+  MAX_BLOBS_PER_RELEASE,
+  MAX_MANIFEST_BYTES,
   migrationKey,
   modelBlobKey,
   modelFilesBinding,
@@ -34,7 +37,11 @@ import {
   sha256OfBytes,
   verifyReleaseBlobs,
 } from "@grasp-os/shared/release";
-import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
+import type {
+  ReleaseCommit,
+  ReleaseManifest,
+  WorkerEntry,
+} from "@grasp-os/shared/release";
 import { z } from "zod";
 
 import { stableStringify } from "./hash-lib.ts";
@@ -304,6 +311,8 @@ export interface ReleaseInfo {
   commit: string;
   createdAt: string;
   notes: string;
+  /** The commits on main up to its own, newest first (`MAX_RELEASE_COMMITS`). */
+  commits: ReleaseCommit[];
   wranglerVersion: string;
   packages: Record<string, string>;
   /** The model files the Worker that binds `modelFilesBinding` runs. */
@@ -487,6 +496,19 @@ export const writeRelease = (
   manifest: ReleaseManifest,
   workers: WorkerBuild[]
 ): void => {
+  const text = stableStringify(manifest);
+  const size = Buffer.byteLength(text);
+  if (size > MAX_MANIFEST_BYTES) {
+    throw new Error(
+      `manifest.json is ${size} bytes; the admin imports at most ${MAX_MANIFEST_BYTES}`
+    );
+  }
+  const blobs = blobsOf(manifest).length;
+  if (blobs > MAX_BLOBS_PER_RELEASE) {
+    throw new Error(
+      `the release names ${blobs} blobs; the admin imports at most ${MAX_BLOBS_PER_RELEASE}`
+    );
+  }
   clearReleaseDir(outDir);
   for (const worker of workers) {
     for (const module of worker.modules) {
@@ -499,7 +521,7 @@ export const writeRelease = (
       writeBlob(outDir, assetKey(hash), bytes);
     }
   }
-  writeFileSync(path.join(outDir, "manifest.json"), stableStringify(manifest));
+  writeFileSync(path.join(outDir, "manifest.json"), text);
 };
 
 /** A release directory checked against its manifest (see {@link verifyRelease}). */
@@ -558,4 +580,35 @@ export const verifyRelease = async (
     blobs.set(file.r2Key, bytes);
   }
   return { manifest, manifestBytes, blobs };
+};
+
+/**
+ * Writes the modules of `worker` (`core`, `connect`) of a verified release
+ * into `dir`, each at its name, the bytes the admin uploads: the Worker as
+ * the release ships it, for plain workerd (startup-time.ts) or wrangler
+ * dev without bundling (the e2e stack, e2e/build.ts) to run. Its source
+ * map too, which neither runs. Returns the modules written.
+ */
+export const writeWorkerModules = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string,
+  dir: string
+): WorkerEntry["modules"] => {
+  const entry = manifest.workers[worker];
+  if (entry === undefined) {
+    throw new Error(`the release has no ${worker}`);
+  }
+  for (const { name, sha256 } of entry.modules) {
+    const bytes = blobs.get(moduleKey(sha256));
+    const file = path.resolve(dir, name);
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    if (!file.startsWith(`${path.resolve(dir)}${path.sep}`)) {
+      throw new Error(`${worker}'s module ${name} names a path outside it`);
+    }
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, bytes);
+  }
+  return entry.modules;
 };

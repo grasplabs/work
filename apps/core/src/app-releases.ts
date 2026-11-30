@@ -2,7 +2,7 @@ import {
   compilerVersion,
   graphsOfModules,
   isPageFile,
-  kitModules,
+  kitFiles,
   serverSdkModules,
 } from "@grasp-os/compiler";
 import {
@@ -90,7 +90,7 @@ import {
   migrationEvidence,
   requireMigrationsTarget,
 } from "./migration-run.ts";
-import { graphApproved } from "./packages/approvals.ts";
+import { bundlesRevoked } from "./packages/approvals.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
 import type { BuildProfile, BuiltPage, PageBuildResult } from "./pages.ts";
 import {
@@ -336,18 +336,39 @@ const pageArtifactPath = "pages.json";
  */
 const surfacesArtifactPath = "surfaces.json";
 
-/** Sealed pages, as their artifact holds them: core's own build of them. */
+const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
+
+/**
+ * Sealed pages, as their artifact holds them: core's own build of them,
+ * the kit's files they load (`FrameCode.kitCode`) with it, so they open on
+ * the kit they were sealed with whatever release runs.
+ */
 const sealedPageSchema = z.strictObject({
   code: z.strictObject({
     entry: z.string(),
     runtime: z.string(),
     modules: z.record(z.string(), z.string()),
     addresses: z.record(z.string(), z.string()),
-    kit: z.record(z.string(), z.string()),
+    kit: z.record(z.string(), kitFileSchema),
+    kitCode: z.record(kitFileSchema, z.string()),
+    lazyKit: z.array(kitFileSchema),
     css: z.string(),
   }),
   artifact: z.string(),
 });
+
+/**
+ * Whether `sealed` is pages sealed before the kit was files: their kit's
+ * modules' code by name, with no `kitCode`. Refused as a format this
+ * release doesn't read, to publish a new version.
+ */
+const sealedBeforeKitFiles = (sealed: unknown): boolean => {
+  const code: unknown =
+    typeof sealed === "object" && sealed !== null
+      ? Reflect.get(sealed, "code")
+      : undefined;
+  return typeof code === "object" && code !== null && !("kitCode" in code);
+};
 
 /** Sealed surfaces, as their artifact holds them. */
 const sealedSurfacesSchema = z.array(
@@ -636,11 +657,8 @@ export const loadRelease = async (
   // A release whose approved packages were revoked as malware since
   // loads none of them: every call of it is refused until a version
   // without them is published.
-  for (const graph of graphsOfModules(Object.keys(kept.modules))) {
-    // oxlint-disable-next-line no-await-in-loop -- one graph a release, at most
-    if (!(await graphApproved(env, graph))) {
-      throw dependencyErrors.create("dependency.revoked");
-    }
+  if (await bundlesRevoked(env, graphsOfModules(Object.keys(kept.modules)))) {
+    throw dependencyErrors.create("dependency.revoked");
   }
   return { ...kept, manifestHash: hash };
 };
@@ -674,8 +692,10 @@ export const readBackRelease = async (
  * its release sealed, read back and checked against the manifest's hash
  * of them and the build's own (`artifact`, what an admin approves),
  * never built. `page.not_sealed` when the release seals no pages,
- * `version.artifact_corrupt` when their bytes are missing or changed, and
- * the refusals of a release that can't load (`checkedManifest`).
+ * `version.artifact_corrupt` when their bytes are missing or changed,
+ * `version.format_unsupported` for pages sealed before the kit was files
+ * (`sealedBeforeKitFiles`), and the refusals of a release that can't load
+ * (`checkedManifest`).
  */
 export const sealedPage = async (
   env: Env,
@@ -689,8 +709,17 @@ export const sealedPage = async (
     throw pageErrors.create("page.not_sealed");
   }
   const text = await artifactText(await storedArtifacts(env, manifest), entry);
+  let parsed: unknown = undefined;
   try {
-    const sealed = sealedPageSchema.parse(JSON.parse(text));
+    parsed = JSON.parse(text);
+  } catch {
+    // Read as corrupt below.
+  }
+  if (sealedBeforeKitFiles(parsed)) {
+    throw versionErrors.create("version.format_unsupported");
+  }
+  try {
+    const sealed = sealedPageSchema.parse(parsed);
     if (
       // Sealed releases hold production's builds alone: a preview's
       // artifact never passes for one.
@@ -742,7 +771,7 @@ export const sealedSurfaces = async (
   }
 };
 
-/** A draft release as its keeper stores it (draft-runs.ts). */
+/** A draft release as its sealed entry keeps it (draft-seals.ts). */
 export interface StoredDraft {
   /** Its manifest's canonical text. */
   readonly manifest: string;
@@ -756,8 +785,8 @@ export interface StoredDraft {
  * shape and naming `key`, binding no store; then every artifact `read`
  * gives back against its hash and size, and the contracts against the
  * manifest. `version.manifest_corrupt` or `version.artifact_corrupt` for
- * one that no longer matches what was sealed. Its keeper loads it once
- * for each preview it starts, and keeps what loaded while that runs.
+ * one that no longer matches what was sealed. Every read of a sealed
+ * draft's entry loads it so (draft-seals.ts), its MAC held or not.
  */
 export const loadDraftRelease = async (
   key: { app: AppId; version: number },
@@ -1153,7 +1182,7 @@ const packaged = async (
   const { manifest, generated, final, sdk, schema, evidence, inspection } =
     built;
   const contracts = generated[generatedPaths.contracts] ?? "";
-  const kit = await kitModules(env.ASSETS);
+  const kit = await kitFiles(env.ASSETS);
   // What the release is, before what it seals: the check's evidence is
   // recorded against these, and the manifest names its hash.
   const identity = {
@@ -1223,7 +1252,7 @@ export interface SealedDraft extends StoredDraft {
  * Seals `files` and `definition`, the draft of App `key.app`, as the
  * release of the version it would become (`key.version`), exactly as
  * `sealRelease` seals a version (see the header), but bound to no store
- * and stored nowhere: its keeper (draft-runs.ts) keeps what this answers,
+ * and stored nowhere: its keeper (draft-seals.ts) keeps what this answers,
  * and loads it back through `loadDraftRelease`. Stored nowhere a
  * version's release is, so nothing that runs a version (`loadRelease`)
  * ever finds it, even when it names a committed one (a read-only

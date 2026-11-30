@@ -27,12 +27,6 @@ import { models } from "./models.ts";
 /** How long the title may take: past it, the chat keeps its seed. */
 const titleTimeoutMs = 20_000;
 
-/**
- * The most an answer may take: a title is a few tokens, the rest room
- * for a model that thinks before it answers.
- */
-const titleAnswerTokens = 1024;
-
 /** The most of the question the model reads: a title needs its start. */
 const questionChars = 4000;
 
@@ -102,7 +96,6 @@ export const generatedTitle = async (
       effort: "low",
       system: titleInstructions,
       input: question.slice(0, questionChars),
-      maxTokens: titleAnswerTokens,
       timeoutMs: titleTimeoutMs,
       // One request: a title that fails is skipped, never sent again.
       providerRetries: false,

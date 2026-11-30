@@ -13,14 +13,12 @@ export const agentErrors = defineErrorFamily({
   "agent.chat_not_found": "There's no such chat.",
   "agent.held_call_not_found":
     "Nothing like this waits for you in this chat: it was decided already, or waited past its day.",
+  "agent.held_asked_before_update":
+    "This was asked for before an update, so it can't be carried out: ask again.",
   "agent.held_call_in_chat_app":
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
     "The App refused or failed this write, so it may not have been done. It no longer waits for you.",
-  "agent.paused":
-    "This agent is paused, so it doesn't answer now. An admin can turn it back on.",
-  "agent.not_for_you":
-    "This agent isn't set up to answer you here. An admin decides who may use it, and where.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid": "That isn't an agent's name, job or picture.",
   "agent.unknown": "The company has no such agent.",
@@ -31,10 +29,7 @@ export const agentErrors = defineErrorFamily({
   "agent.own_off":
     "Your company has turned off agents of people's own. An admin can turn them back on.",
   "agent.app_unknown": "That isn't an app your company offers.",
-  "agent.apps_unread":
-    "The apps it needs couldn't be worked out just now: no AI model answered. Add them by hand, or try again.",
-  "agent.first_stays":
-    "The company's first agent can't be deleted. Pause it to stop it answering.",
+  "agent.first_stays": "The company's first agent can't be deleted.",
   "agent.model_unknown":
     "That isn't a model your organization has chosen. Pick one in Settings › Models.",
   // An agent's documents (core's agent-documents.ts).
@@ -70,22 +65,19 @@ export const agentErrors = defineErrorFamily({
     "Too many of your pages follow chats at once. Close some, then try again.",
   "agent.question_too_long":
     "This question, with what the agent reads before it, is too long for this model. Shorten it, or choose a model that reads more.",
-  "agent.chat_full":
-    "This chat is too long to go on. Start a new chat to ask more.",
+  "agent.chat_full": "This chat is full. Start a new chat to go on.",
   "agent.run_ended":
     "This code run has ended, so its APIs don't answer any more.",
   "agent.file_unsupported":
     "Only PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV and JSON files can be attached, with a name that ends in .pdf, .docx, .xlsx, .md, .txt, .csv or .json, and PNG, JPEG, WebP and GIF pictures.",
   "agent.file_too_large": `A file attached to a question is at most ${chatFileMaxBytes / 1024 / 1024} MB, and its text at most 1 MB. A picture is at most ${chatPictureMaxBytes / 1024 / 1024} MB and ${chatPictureMaxPixels} pixels a side.`,
+  "agent.search_unavailable":
+    "Searching your chats isn't available right now. Your chats are all still here.",
   "agent.too_many_files": `A question carries at most ${chatFilesPerQuestionMax} files, and a chat keeps at most ${chatFilesMax}. Start a new chat to attach more.`,
   "agent.file_busy":
     "The file's text couldn't be read just now. Attach it again in a moment.",
   "agent.plan_not_found":
     "There's no such plan in this chat, or it was built already.",
-  "agent.draft_stale":
-    "This agent changed after the chat drafted the change. Ask again to draft it on the agent as it is now.",
-  "agent.draft_not_found":
-    "There's no such agent drafted in this chat, or it was made already.",
   "agent.plan_needs_connection":
     "This plan needs a connection that isn't there yet. Connect it, then build it.",
   "agent.file_not_found":
@@ -94,6 +86,10 @@ export const agentErrors = defineErrorFamily({
     "A permission of this chat's agent was revoked while this code run was under way, so its APIs don't answer any more.",
   "agent.history_revoked":
     "This turn read something its chat can no longer read, so it stopped. Ask again to go on without it.",
+  "agent.history_unchecked":
+    "What this chat read couldn't be checked just now, so nothing more was sent. Ask again in a moment.",
+  "agent.erasure_unchecked":
+    "What this chat read can't be checked against what was erased right now. Try again in a moment.",
   "agent.turn_overdue":
     "This answer ran for too long without ending, so it was stopped. Ask again.",
   "agent.turn_lost":

@@ -1,7 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
-import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import {
@@ -13,10 +12,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
+import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
-import { endedRunsKept } from "../src/workspace.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStep,
   model,
@@ -123,7 +125,7 @@ describe("chat agent", () => {
       outcome: "answered",
       answer: "You are the person this chat belongs to.",
       // It read nothing: nothing to label it with.
-      provenance: { sources: [], restricted: false },
+      provenance: { sources: [] },
       // In Grasp's own app: no chat app's check line, nor its text.
       check: null,
       channelText: null,
@@ -243,7 +245,7 @@ describe("chat agent", () => {
   });
 
   it("audits every model request as the workspace's agent, acting for the chat's person, in the chat", async () => {
-    const { id, chat, personId, ask } = await newChat(
+    const { agent, chat, personId, ask } = await newChat(
       codeStep("export default async () => 1 + 1;"),
       says("Two.")
     );
@@ -252,8 +254,8 @@ describe("chat agent", () => {
 
     const events = await modelCallsBy(personId, 2);
     expect(events.map(({ actor }) => actor)).toStrictEqual([
-      { type: "agent", agentId: id, onBehalfOf: personId },
-      { type: "agent", agentId: id, onBehalfOf: personId },
+      { type: "agent", agentId: agent.agentId, onBehalfOf: personId },
+      { type: "agent", agentId: agent.agentId, onBehalfOf: personId },
     ]);
     expect(events.map(({ detail }) => detail)).toStrictEqual([
       expect.objectContaining({
@@ -273,15 +275,9 @@ describe("chat agent", () => {
 
   it("names the chat platform a chat came through in the audit of its turns", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const id = workspaceIdSchema.parse(crypto.randomUUID());
-    const stub = workspace(env, id);
-    const chat = await stub.createChat(
-      "Questions",
-      userId,
-      id,
-      undefined,
-      "teams"
-    );
+    const agentId = chatAgentId;
+    const stub = workspace(env, personalWorkspaceId(userId));
+    const chat = await stub.createChat("Questions", userId, undefined, "teams");
     await fakeProvider(says("Hello."));
 
     await stub.ask(chat.id, { text: "Hi.", model });
@@ -290,7 +286,7 @@ describe("chat agent", () => {
     expect(chat.via).toBe("teams");
     expect(event?.actor).toStrictEqual({
       type: "agent",
-      agentId: id,
+      agentId,
       onBehalfOf: userId,
       via: "teams",
     });
@@ -359,7 +355,7 @@ describe("chat agent turns", () => {
       },
       { timeout: 10_000 }
     );
-    await stub.cancel(chat.id, personId);
+    await chatObjectOf(stub, chat.id).cancel(personId);
 
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     // pi ends the aborted call with its own result; the run's record says
@@ -369,15 +365,9 @@ describe("chat agent turns", () => {
     ]);
     await vi.waitFor(async () => {
       await expect(
-        runInDurableObject(stub, (_instance, state) =>
-          state.storage.sql
-            .exec<{ status: string }>(
-              // The code step's run, never the recall's before the question.
-              "SELECT status FROM chat_code_runs WHERE chat_id = ? AND tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\'",
-              chat.id
-            )
-            .toArray()
-            .map(({ status }) => status)
+        // The code step's run, never the recall's before the question.
+        runRecords(stub, chat.id).then((records) =>
+          records.map(({ status }) => status)
         )
       ).resolves.toStrictEqual(["cancelled"]);
     });
@@ -397,7 +387,9 @@ describe("chat agent turns", () => {
       },
       { timeout: 10_000 }
     );
-    await expect(stub.cancel(chat.id, personId)).resolves.toBeTruthy();
+    await expect(
+      chatObjectOf(stub, chat.id).cancel(personId)
+    ).resolves.toBeTruthy();
 
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     const [event] = await modelCallsBy(personId, 1);
@@ -418,7 +410,7 @@ describe("chat agent turns", () => {
     );
 
     await expect(codeOf(ask("Second."))).resolves.toBe("agent.busy");
-    await stub.cancel(chat.id, personId);
+    await chatObjectOf(stub, chat.id).cancel(personId);
     await expect(first).resolves.toMatchObject({ outcome: "cancelled" });
   });
 
@@ -483,7 +475,9 @@ describe("chat agent turns", () => {
       },
       { timeout: 10_000 }
     );
-    await cancelled.stub.cancel(cancelled.chat.id, cancelled.personId);
+    await chatObjectOf(cancelled.stub, cancelled.chat.id).cancel(
+      cancelled.personId
+    );
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     expect({
       cached: await cacheOfTurns(chat.id, 3),
@@ -544,9 +538,12 @@ describe("chat agent after a restart", () => {
       .bind(personId)
       .run();
     // The turn is set up again as the object wakes, for a person who left.
-    await runInDurableObject(chatSession(env, id, chat.id), (_, state) => {
-      state.abort("Restarted by the test");
-    }).catch(() => {
+    await runInDurableObject(
+      chatSession(env, { workspaceId: id, chatId: chat.id }),
+      (_, state) => {
+        state.abort("Restarted by the test");
+      }
+    ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
 
@@ -605,7 +602,7 @@ describe("chat agent after a restart", () => {
       { timeout: 10_000 }
     );
     // The chat's object restarts mid-step, as a crash would cut it short.
-    const session = chatSession(env, id, chat.id);
+    const session = chatSession(env, { workspaceId: id, chatId: chat.id });
     await runInDurableObject(session, (_instance, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
@@ -616,7 +613,9 @@ describe("chat agent after a restart", () => {
     const woken = await restart(id);
     const { running } = await woken.chatSummary(chat.id, personId);
     // Its heartbeat alarm picks the turn up again, if it hasn't yet.
-    await runDurableObjectAlarm(chatSession(env, id, chat.id));
+    await runDurableObjectAlarm(
+      chatSession(env, { workspaceId: id, chatId: chat.id })
+    );
     answer.release();
     await vi.waitFor(
       async () => {
@@ -667,15 +666,18 @@ describe("chat agent after a restart", () => {
     // The Workspace first, so nothing asks for the turn again, then the
     // chat's object, mid-step.
     const woken = await restart(id);
-    await runInDurableObject(chatSession(env, id, chat.id), (_, state) => {
-      state.abort("Restarted by the test");
-    }).catch(() => {
+    await runInDurableObject(
+      chatSession(env, { workspaceId: id, chatId: chat.id }),
+      (_, state) => {
+        state.abort("Restarted by the test");
+      }
+    ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
     // The chat's object resets under the note's own call too, as one that
     // opens cold under load can: the note is made again, and told.
     await runInDurableObject(
-      chatSession(env, id, chat.id),
+      chatSession(env, { workspaceId: id, chatId: chat.id }),
       (instance, state) => {
         // On the class, as a call reaches its methods there, and only once:
         // the object that starts again has the method as it is.
@@ -722,29 +724,29 @@ describe("chat agent after a restart", () => {
 
 describe("chat agent code run retention", () => {
   it("keeps no more closed leases than it may, however many runs end", async () => {
-    const { stub, chat } = await newChat();
-    const chatId = chatIdSchema.parse(chat.id);
+    const { stub, chat, personId } = await newChat();
+    const object = chatObjectOf(stub, chat.id);
     const runs = endedRunsKept + 50;
 
     // Leases opened and closed as runs do, past the most it keeps.
-    const kept = await runInDurableObject(stub, (instance) => {
-      const ids: string[] = [];
-      for (let run = 0; run < runs; run += 1) {
-        const id = instance.openCodeRun(
-          chatId,
-          crypto.randomUUID(),
-          testRunOpening
-        );
-        instance.closeCodeRun(chatId, id, "completed");
-        ids.push(id);
-      }
-      return {
-        retention: instance.codeRunRetention(),
-        // The oldest are forgotten, and answer as ended, unlogged.
-        oldest: instance.callFromCodeRun(chatId, ids[0] ?? ""),
-        newest: instance.callFromCodeRun(chatId, ids.at(-1) ?? ""),
-      };
-    });
+    const ids: string[] = [];
+    for (let run = 0; run < runs; run += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      const id = await object.openCodeRun(
+        personId,
+        crypto.randomUUID(),
+        testRunOpening
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await object.closeCodeRun(personId, id, "completed");
+      ids.push(id);
+    }
+    const kept = {
+      retention: await object.codeRunRetention(),
+      // The oldest are forgotten, and answer as ended, unlogged.
+      oldest: await object.callFromCodeRun(personId, ids[0] ?? ""),
+      newest: await object.callFromCodeRun(personId, ids.at(-1) ?? ""),
+    };
 
     expect(kept).toStrictEqual({
       retention: { open: 0, closed: endedRunsKept, outputs: 0 },
@@ -772,10 +774,12 @@ describe("chat agent code run retention", () => {
       await ask("Run them.");
     }
 
-    // Read from the object's own state after the runs, not inferred from
-    // their cleanup. What the runtime holds for them can't be read.
+    // Read from the chat's own object's state after the runs, not inferred
+    // from their cleanup. What the runtime holds for them can't be read.
     await expect(
-      runInDurableObject(stub, (instance) => instance.codeRunRetention())
+      runInDurableObject(chatObjectOf(stub, chat.id), (instance) =>
+        instance.codeRunRetention()
+      )
     ).resolves.toStrictEqual({
       open: 0,
       // Each turn's recall before the question is a run of its own too.

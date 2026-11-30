@@ -296,7 +296,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     });
   });
 
-  it("follow the live version: each publish and roll back is audited on them, and their owner told when someone else made it", async () => {
+  it("follow the live version: each publish, an earlier version's published again too, is audited on them, and their owner told when someone else made it", async () => {
     const { owner, workflow, trigger } = await ownerWithTrigger();
     const coBuilder = await personApi("builder");
     await owner.api.workflowResources.members.add(workflow, {
@@ -309,7 +309,9 @@ describe("an independent workflow's triggers over /rpc", () => {
     await publishOverRpc(owner.api, workflow, definitionOf("2"));
     const toldOfOwn = await changedFor(owner);
     await publishOverRpc(coBuilder.api, workflow, definitionOf("3"));
-    await coBuilder.api.versions.rollback(subject, 2, undefined, 4);
+    const { revision } = await coBuilder.api.drafts.get(subject);
+    const restored = await coBuilder.api.versions.restore(subject, 2, revision);
+    await coBuilder.api.drafts.publish(subject, restored.revision);
     const events = await allEvents();
     const updates = events.flatMap(({ action, actor, target, detail }) =>
       action === "trigger.updated" && target?.id === trigger.id
@@ -344,7 +346,7 @@ describe("an independent workflow's triggers over /rpc", () => {
         },
         {
           actor: coBuilder.userId,
-          detail: { workflowVersion: 2, previous: 4 },
+          detail: { workflowVersion: 5, previous: 4 },
         },
       ],
       // Its configuration as it was.

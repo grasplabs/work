@@ -77,7 +77,10 @@ const router = createRouter({
 });
 
 // What the page throws and never catches, reported with the route's pattern.
-reportUncaughtErrors(() => router.state.matches.at(-1)?.fullPath);
+reportUncaughtErrors(
+  () => router.state.matches.at(-1)?.fullPath,
+  import.meta.url
+);
 
 /**
  * The interview, mounted afresh in each language, as the app's routes are

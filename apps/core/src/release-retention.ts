@@ -14,7 +14,6 @@ import {
   auditedBatch,
   outboxedEventWhere,
   outboxedIfChanged,
-  storedEvent,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
@@ -37,7 +36,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 //
 // - A release is deleted while something still runs on it, or might: it
 //   is kept while it is the App's current version, while it is
-//   one of the App's last `keptReleases` releases (a rollback's), for a
+//   one of the App's last `keptReleases` releases, for a
 //   day after its seal (a publish under way), while an open page's lease
 //   on it holds (15 minutes from the last renewal), while any pin holds
 //   it (a compatible migration, a pinned trigger, an admin's legal hold),
@@ -78,7 +77,7 @@ import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 /** How long an open page's lease on its release lasts without renewal. */
 export const frameLeaseMs = 15 * 60_000;
 
-/** How many of an App's latest releases are kept, to roll back to. */
+/** How many of an App's latest releases are kept. */
 export const keptReleases = 10;
 
 /** How long a release is kept after its seal: a publish under way. */
@@ -316,12 +315,16 @@ export const releaseHold = async (
 };
 
 /**
- * Revokes release `key`, as an admin of the organization: it runs no
- * more, from the next load and the next authorization of a call already
- * running (`version.revoked`), and it is kept, bytes and all. Audited
- * once, with its manifest hash and why. Its App's open pages are told
- * to look again (access-revocations.ts), so a live query of a build of it
- * ends now, not at the App's next change.
+ * Revokes release `key`, as an admin of the organization, with every other
+ * release of its App's versions holding the same code and definition, the
+ * live one included: each runs no more, from the next load and the next
+ * authorization of a call already running (`version.revoked`), and each is
+ * kept, bytes and all, audited with its manifest hash and why. One
+ * statement revokes them all, chosen by their content as it runs, so one
+ * sealed or made live meanwhile is revoked with them; one not sealed yet
+ * is refused as it goes live (apps.ts, `contentUnrevokedSql`). The App's
+ * open pages are told to look again (access-revocations.ts), so a live
+ * query of a build of one ends now, not at the App's next change.
  */
 export const revokeRelease = async (
   env: Env,
@@ -330,31 +333,70 @@ export const revokeRelease = async (
   reason: string
 ): Promise<void> => {
   requireMemberAdmin(by);
-  const hash = await sealedHash(env, key);
+  await sealedHash(env, key);
   const db = drizzle(env.DB);
-  const event = createAuditEvent(
-    releaseEntry(by, "app.release.revoked", key, {
-      manifestHash: hash,
-      reason: reason.slice(0, 500),
-    }),
-    "core"
+  const at = new Date();
+  const alike = sql`SELECT other.version FROM app_versions AS this
+    JOIN app_versions AS other ON other.app_id = this.app_id
+      AND other.tree = this.tree
+      AND other.definition_hash IS this.definition_hash
+    WHERE this.app_id = ${key.app} AND this.version = ${key.version}`;
+  const unrevoked = and(
+    eq(sdkReleaseManifests.appId, key.app),
+    isNull(sdkReleaseManifests.revokedAt),
+    sql`${sdkReleaseManifests.version} IN (${alike})`
   );
-  const [revoked, , kept] = await auditedBatch(env, db, [
+  /** Its event's statement, stored only if this request revoked it. */
+  const audit = ({ version, hash }: { version: number; hash: string }) =>
+    outboxedEventWhere(
+      db,
+      createAuditEvent(
+        releaseEntry(
+          by,
+          "app.release.revoked",
+          { app: key.app, version },
+          { manifestHash: hash, reason: reason.slice(0, 500) }
+        ),
+        "core"
+      ),
+      sql`EXISTS (SELECT 1 FROM sdk_release_manifests WHERE app_id = ${key.app}
+        AND version = ${version} AND revoked_at = ${at.getTime()})`
+    );
+  // Those sealed now, audited in the batch that revokes them.
+  const expected = await db
+    .select({
+      version: sdkReleaseManifests.version,
+      hash: sdkReleaseManifests.manifestHash,
+    })
+    .from(sdkReleaseManifests)
+    .where(unrevoked);
+  const [revoked, kept] = await auditedBatch(env, db, [
     db
       .update(sdkReleaseManifests)
-      .set({ revokedAt: new Date() })
-      .where(
-        and(
-          releaseIs(key),
-          isNull(sdkReleaseManifests.revokedAt),
-          stillAdminSql(by)
-        )
-      )
-      .returning({ hash: sdkReleaseManifests.manifestHash }),
-    outboxedEventWhere(db, event, sql`changes() > 0`),
-    // Only when it was recorded, so only when it landed.
-    revocationsOf(db, eq(apps.id, key.app), null, storedEvent(event.id)),
+      .set({ revokedAt: at })
+      .where(and(unrevoked, stillAdminSql(by)))
+      .returning({
+        version: sdkReleaseManifests.version,
+        hash: sdkReleaseManifests.manifestHash,
+      }),
+    // Only when one was revoked here.
+    revocationsOf(
+      db,
+      eq(apps.id, key.app),
+      null,
+      sql`EXISTS (SELECT 1 FROM sdk_release_manifests WHERE app_id = ${key.app}
+        AND revoked_at = ${at.getTime()})`
+    ),
+    ...expected.map(audit),
   ]);
+  // One sealed between that read and the write, revoked by its content
+  // all the same: audited now, from what the write answered.
+  const [late, ...later] = revoked.filter(
+    ({ version }) => !expected.some((each) => each.version === version)
+  );
+  if (late !== undefined) {
+    await auditedBatch(env, db, [audit(late), ...later.map(audit)]);
+  }
   await tellKept(env, kept);
   if (revoked.length === 0) {
     // Revoked already, or `by` is no longer an admin: only that refuses.

@@ -1,6 +1,5 @@
 import { applyOutput } from "@grasp-os/shared/chat";
-import type { ChatOutput, ChatUpdate } from "@grasp-os/shared/chat";
-import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { ChatOutput } from "@grasp-os/shared/chat";
 import { redact } from "@grasp-os/shared/redact";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,6 +10,7 @@ import {
   utf8Bytes,
 } from "../src/code-mode.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStep,
   readResult,
@@ -23,6 +23,8 @@ import {
   toolCallIds,
   watchOutput,
 } from "./agent-code-runs.ts";
+import { followedChat } from "./chat-follow.ts";
+import type { Frame } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
@@ -43,7 +45,8 @@ describe("chat agent code output", () => {
     // Put together as the page does, noting what showed before the result.
     let output: ChatOutput | null = null;
     const seen: { output: ChatOutput | null; result: boolean }[] = [];
-    await stub.watch(chat.id, personId, null, async (update: ChatUpdate) => {
+    const object = chatObjectOf(stub, chat.id);
+    await followedChat(object, personId, null, null, (update) => {
       output = applyOutput(output, update.output);
       seen.push({
         output,
@@ -53,7 +56,6 @@ describe("chat agent code output", () => {
             message.role === "result" && !message.callId.startsWith("recall_")
         ),
       });
-      await Promise.resolve();
     });
 
     await ask("Log it.");
@@ -82,8 +84,8 @@ describe("chat agent code output", () => {
     // A line that comes after the run closed shows nowhere.
     const [record] = await runRecords(stub, chat.id);
     const shown = seen.length;
-    await stub.codeRunOutput(
-      chatIdSchema.parse(chat.id),
+    await object.codeRunOutput(
+      personId,
       String(record?.id),
       callId ?? "",
       "late"
@@ -149,11 +151,16 @@ describe("chat agent code output", () => {
 
   it("tells a new watch what output there is in its first update, none included", async () => {
     const { stub, chat, personId } = await newChat();
-    const first = Promise.withResolvers<ChatUpdate>();
-    await stub.watch(chat.id, personId, null, async (update: ChatUpdate) => {
-      first.resolve(update);
-      await Promise.resolve();
-    });
+    const first = Promise.withResolvers<Frame>();
+    await followedChat(
+      chatObjectOf(stub, chat.id),
+      personId,
+      null,
+      null,
+      (update) => {
+        first.resolve(update);
+      }
+    );
 
     // Explicitly none, so a page that had output from an earlier watch
     // (before a reconnect) drops it, rather than keep it as unchanged.
@@ -164,9 +171,9 @@ describe("chat agent code output", () => {
 
   it("takes no more lines of a run than one may log, whatever is sent", async () => {
     const { stub, chat, personId } = await newChat();
-    const chatId = chatIdSchema.parse(chat.id);
-    const run = await stub.openCodeRun(
-      chatId,
+    const object = chatObjectOf(stub, chat.id);
+    const run = await object.openCodeRun(
+      personId,
       crypto.randomUUID(),
       testRunOpening
     );
@@ -174,7 +181,7 @@ describe("chat agent code output", () => {
 
     for (let line = 0; line < codeLimits.logLines + 500; line += 1) {
       // oxlint-disable-next-line no-await-in-loop -- in order, as a run sends them
-      await stub.codeRunOutput(chatId, run, "call_test", `line ${line}`);
+      await object.codeRunOutput(personId, run, "call_test", `line ${line}`);
     }
 
     // Every line it may log, then the marker that more was cut.
@@ -197,16 +204,16 @@ describe("chat agent code output", () => {
     "shows what fits of a line too large for its bytes, %s, never half a character, and says it was cut",
     async (_, line) => {
       const { stub, chat, personId } = await newChat();
-      const chatId = chatIdSchema.parse(chat.id);
-      const run = await stub.openCodeRun(
-        chatId,
+      const object = chatObjectOf(stub, chat.id);
+      const run = await object.openCodeRun(
+        personId,
         crypto.randomUUID(),
         testRunOpening
       );
       const { latest } = await watchOutput(stub, chat.id, personId);
 
-      await stub.codeRunOutput(chatId, run, "call_test", line);
-      await stub.codeRunOutput(chatId, run, "call_test", "after the cut");
+      await object.codeRunOutput(personId, run, "call_test", line);
+      await object.codeRunOutput(personId, run, "call_test", "after the cut");
 
       await vi.waitFor(
         () => {
@@ -246,11 +253,16 @@ describe("chat agent code output", () => {
     );
     let output: ChatOutput | null = null;
     let longest = 0;
-    await stub.watch(chat.id, personId, null, async (update: ChatUpdate) => {
-      output = applyOutput(output, update.output);
-      longest = Math.max(longest, utf8Bytes(output?.text ?? ""));
-      await Promise.resolve();
-    });
+    await followedChat(
+      chatObjectOf(stub, chat.id),
+      personId,
+      null,
+      null,
+      (update) => {
+        output = applyOutput(output, update.output);
+        longest = Math.max(longest, utf8Bytes(output?.text ?? ""));
+      }
+    );
 
     await ask("Flood it.");
 

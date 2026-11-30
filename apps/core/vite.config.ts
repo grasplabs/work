@@ -482,6 +482,7 @@ export default {
       // only: vite.stephen-model.config.ts.
       "test/stephen-real-model.test.ts",
       "build-blueprints.test.ts",
+      "build-seal-code.test.ts",
       "host-json.bundle.test.ts",
     ],
   }),

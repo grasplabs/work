@@ -1,11 +1,14 @@
 /** Reading imported releases from the admin's database. */
 import "@tanstack/react-start/server-only";
-import { releaseManifestSchema } from "@grasp-os/shared/release";
-import type { ReleaseManifest } from "@grasp-os/shared/release";
-import { desc, eq, isNull, sql } from "drizzle-orm";
+import { commitsSince, releaseManifestSchema } from "@grasp-os/shared/release";
+import type { ReleaseCommit, ReleaseManifest } from "@grasp-os/shared/release";
+import { compareReleaseIds } from "@grasp-os/shared/release-id";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
-import { releases } from "../db/schema.ts";
+import { alerts, releaseImportFailures, releases } from "../db/schema.ts";
+import { importRefusals, importRefusalWords } from "./import-refusals.ts";
 
 /** How many releases the list shows: the newest. */
 export const RELEASE_LIST_LIMIT = 100;
@@ -19,9 +22,8 @@ export interface ReleaseSummary {
   builtAt: Date;
   importedAt: Date;
   /**
-   * When its bundle files were deleted, as a release that was never
-   * promoted past Edge is after 14 days (src/releases/retention.ts); null
-   * while they're kept. Its record stays for good.
+   * When its bundle files were deleted, before the admin kept every
+   * release's; null for every other release. Its record stays for good.
    */
   bundleDeletedAt: Date | null;
 }
@@ -42,11 +44,28 @@ export interface WorkerView {
   durableObjectMigrations: string[];
 }
 
+/**
+ * What a release holds beyond another, newest first: the commits on main
+ * after `since`'s (`commitsSince`), and whether that's all of them;
+ * `since` null for one with none before it. For a move of a channel,
+ * `direction` says which way: the commits it `adds` beyond the channel's
+ * release `since`; those the channel's release holds beyond `since`, the
+ * release it moves to, which it `removes`; or `unknown`, with none.
+ */
+export interface ReleaseChanges {
+  direction: "adds" | "removes" | "unknown";
+  since: string | null;
+  commits: ReleaseCommit[];
+  complete: boolean;
+}
+
 /** A release as its page shows it. */
 export interface ReleaseView extends ReleaseSummary {
   manifestSha256: string;
   compatibilityDate: string;
   workers: WorkerView[];
+  /** What it holds beyond the release built before it. */
+  changes: ReleaseChanges;
 }
 
 const summaryColumns = {
@@ -78,10 +97,10 @@ export const listReleases = async (
 };
 
 /**
- * Every release whose bundle is kept, newest first: all a channel may be
- * set to, however many newer releases the list shows instead
- * (`RELEASE_LIST_LIMIT`). Retention never deletes the bundle of a
- * channel's release (src/releases/retention.ts), so each channel's is here.
+ * Every release with its bundle, newest first: all a channel may be set
+ * to, however many newer releases the list shows instead
+ * (`RELEASE_LIST_LIMIT`). No channel's release lost its bundle, so each
+ * channel's is here.
  */
 export const listDeployableReleases = async (
   db: AdminDatabase
@@ -114,6 +133,25 @@ const getStoredRelease = async (
   };
 };
 
+/** The release imported that was built right before `release`, in the list's order; null for none. */
+const releaseBefore = async (
+  db: AdminDatabase,
+  release: Pick<ReleaseSummary, "id" | "builtAt">
+): Promise<{ id: string; commitSha: string } | null> => {
+  const [row] = await db
+    .select({ id: releases.id, commitSha: releases.commitSha })
+    .from(releases)
+    .where(
+      or(
+        lt(releases.builtAt, release.builtAt),
+        and(eq(releases.builtAt, release.builtAt), lt(releases.id, release.id))
+      )
+    )
+    .orderBy(desc(releases.builtAt), desc(releases.id))
+    .limit(1);
+  return row ?? null;
+};
+
 /** Release `id` as its page shows it, or null when it isn't imported. */
 export const getRelease = async (
   db: AdminDatabase,
@@ -124,8 +162,22 @@ export const getRelease = async (
     return null;
   }
   const { manifest, ...release } = stored;
+  const before = await releaseBefore(db, release);
   return {
     ...release,
+    changes:
+      before === null
+        ? {
+            direction: "adds",
+            since: null,
+            commits: manifest.commits,
+            complete: false,
+          }
+        : {
+            direction: "adds",
+            since: before.id,
+            ...commitsSince(manifest, before.commitSha),
+          },
     compatibilityDate: manifest.compatibilityDate,
     workers: Object.entries(manifest.workers).map(([app, worker]) => ({
       app,
@@ -139,4 +191,74 @@ export const getRelease = async (
       ),
     })),
   };
+};
+
+/** A release that didn't import, as the pages show it. */
+export interface ImportFailure {
+  releaseId: string;
+  /** When its last try failed. */
+  failedAt: Date;
+  /** When it's tried again. */
+  nextAttemptAt: Date;
+  /** Why, in plain words, as its alert said it (src/alerts/message.ts); its last try's failure when unknown. */
+  why: string;
+}
+
+/** What a release's import alert recorded of why it failed. */
+const importAlertSchema = z.object({
+  kind: z.literal("import_failed"),
+  code: z.enum(importRefusals).optional(),
+  message: z.string(),
+});
+
+/**
+ * Every release that didn't import and is tried again, the newest failure
+ * first, each with why, as its alert told it: only those whose alert says
+ * it fails (not one whose first try is under way, nor one that recovered),
+ * and none older than a release that imported since, which made it moot.
+ * Home's banner counts these, and Platform and the releases page list them.
+ */
+export const importFailures = async (
+  db: AdminDatabase
+): Promise<ImportFailure[]> => {
+  const failing = await db
+    .select({
+      releaseId: releaseImportFailures.releaseId,
+      failedAt: releaseImportFailures.failedAt,
+      nextAttemptAt: releaseImportFailures.nextAttemptAt,
+      event: alerts.event,
+    })
+    .from(releaseImportFailures)
+    .innerJoin(
+      alerts,
+      sql`${alerts.key} = 'import:' || ${releaseImportFailures.releaseId} AND ${alerts.failing} = 1`
+    )
+    .orderBy(desc(releaseImportFailures.failedAt));
+  const imported = await db.select({ id: releases.id }).from(releases);
+  let newest: string | null = null;
+  for (const { id } of imported) {
+    if (newest === null || compareReleaseIds(id, newest) > 0) {
+      newest = id;
+    }
+  }
+  const rows = failing.filter(
+    ({ releaseId }) =>
+      newest === null || compareReleaseIds(releaseId, newest) > 0
+  );
+  return rows.map(({ event, ...row }) => {
+    let parsed: z.infer<typeof importAlertSchema> | null = null;
+    try {
+      const read = importAlertSchema.safeParse(JSON.parse(event ?? "null"));
+      parsed = read.success ? read.data : null;
+    } catch {
+      parsed = null;
+    }
+    let why = "Its last try failed; the reason wasn't recorded.";
+    if (parsed?.code !== undefined) {
+      ({ why } = importRefusalWords[parsed.code]);
+    } else if (parsed !== null) {
+      why = `It failed with this error: ${parsed.message}`;
+    }
+    return { ...row, why };
+  });
 };

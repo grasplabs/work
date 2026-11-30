@@ -8,6 +8,7 @@ import type {
   ChatReplyUsage,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { routerSecretHeader } from "@grasp-os/shared/router";
@@ -16,30 +17,41 @@ import { newWebSocketRpcSession } from "capnweb";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
-import { chatAgentId, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/durable-objects.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { maxChatsPerPerson } from "../src/workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  codeResults,
   codeStep,
   model,
   pausedReply,
+  readResult,
+  restartedAsTurnBegan,
   says,
   returnedText,
   setObjectEnv,
+  waitingStep,
+  refusingCallsOf,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { connectionIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection } from "./mail-connection.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
 import { fullScan } from "./query-plans.ts";
@@ -47,6 +59,16 @@ import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, outcome, signedInApi } from "./sign-in.ts";
 import { startedChat, startedThrough } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
+
+/** A decision to run the held call `id` with the input shown (`inputHash`). */
+const approve = ({ id, inputHash }: { id: string; inputHash: string }) => ({
+  id,
+  decision: "approve" as const,
+  inputHash,
+});
+
+/** What a held call that ran answered, whatever it was. */
+const anAnswer: unknown = expect.anything();
 
 /** An ISO 8601 time, as a reply keeps when it was said. */
 const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u;
@@ -81,23 +103,6 @@ const answering = async (
 ) => {
   const provider = await fakeProvider(...replies);
   return provider;
-};
-
-/** Keeps every chat's agent as an admin would have changed it. */
-const keepAgent = async ({
-  name,
-  state,
-}: {
-  name: string;
-  state: "on" | "paused";
-}): Promise<void> => {
-  await env.DB.prepare(
-    `INSERT INTO agents
-       (id, name, face, job, model_role, state, made_by, made_at, changed_by, changed_at)
-     VALUES (?, ?, 'stephen', 'Helps.', NULL, ?, 'admin', ?, 'admin', ?)`
-  )
-    .bind(chatAgentId, name, state, Date.now(), Date.now())
-    .run();
 };
 
 /** A Workspace object's env, to point it elsewhere. */
@@ -571,6 +576,14 @@ describe("chats", () => {
     const working = await ann.chats.list();
     release();
     await settled(follower);
+    // The list is told by the chat's own object, after its followers.
+    await vi.waitFor(
+      async () => {
+        const { running } = await ann.chats.summary(chat.id);
+        expect(running).toBeFalsy();
+      },
+      { timeout: 10_000 }
+    );
 
     expect({
       before,
@@ -599,6 +612,17 @@ describe("chats", () => {
       const summary = await ann.chats.summary(chat.id);
       return summary.unread;
     };
+    // Unread once the list is told: by the chat's own object, after it
+    // kept the answer, so a moment after the follow shows it.
+    const answeredUnread = async () =>
+      await vi.waitFor(
+        async () => {
+          const now = await unread();
+          expect(now).toBeTruthy();
+          return now;
+        },
+        { timeout: 10_000 }
+      );
     await ann.chats.send(chat.id, { text: "Find the contract.", model });
     await settled(follower);
 
@@ -607,7 +631,7 @@ describe("chats", () => {
       outcome(ben.chats.markRead(chat.id)),
       outcome(ann.chats.markRead("not-a-chat")),
     ]);
-    const stillUnread = await unread();
+    const stillUnread = await answeredUnread();
     // She opens it: she had seen none of it, and has now.
     const first = await ann.chats.markRead(chat.id);
     const read = await unread();
@@ -627,7 +651,7 @@ describe("chats", () => {
       },
       { timeout: 10_000 }
     );
-    const answered = await unread();
+    const answered = await answeredUnread();
     // Followed again, as a page opens it: its first update says where she
     // had read to, as the mark would, before anything is marked.
     const opened = await follow(ann.chats, chat.id);
@@ -661,7 +685,12 @@ describe("chats", () => {
 
   it("are read only up to the newest message the page shows, what came since still unread", async () => {
     const ann = await person();
-    await answering(ann, says("First."), says("Second."));
+    await answering(ann, says("Elsewhere."), says("First."), says("Second."));
+    // Another chat of theirs first: this one's messages are its own.
+    const other = await startedChat(ann, "Elsewhere");
+    const elsewhere = await follow(ann.chats, other.id);
+    await ann.chats.send(other.id, { text: "Zero?", model });
+    await settled(elsewhere);
     const chat = await startedChat(ann, "Behind");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "One?", model });
@@ -680,7 +709,8 @@ describe("chats", () => {
     const behind = await ann.chats.summary(chat.id);
     // Never back: a page that shows even less moves nothing.
     await ann.chats.markRead(chat.id, 1);
-    const again = await ann.chats.markRead(chat.id);
+    const newest = follower.messages().at(-1)?.id ?? 0;
+    const again = await ann.chats.markRead(chat.id, newest);
     const caughtUp = await ann.chats.summary(chat.id);
     const malformed = await outcome(ann.chats.markRead(chat.id, -1));
 
@@ -905,7 +935,7 @@ describe("chats", () => {
         id,
         insert: connectDb()
           .prepare(
-            "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, restricted, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, 0, ?)"
+            "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, ?)"
           )
           .bind(
             id,
@@ -956,31 +986,39 @@ describe("chats", () => {
       actions: ["mail.send"],
       binding: "HELD_MAIL",
     });
-    const { reply, release } = pausedReply(says("It waits for you."), 2);
     await answering(
       ann,
       codeStep(
         'export default async (self, env) => await env.connections.call("HELD_MAIL", "mail.send", { to: "ben@acme.test", subject: "Invoice" });'
       ),
-      reply
+      says("It wasn't sent.")
     );
     const chat = await startedChat(ann, "Held");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoice.", model });
 
-    // Still answering: the follower already knows a write waits.
+    // Its turn waits at the step that held it: the follower already knows
+    // a write waits.
     await vi.waitFor(
       () => {
         expect(follower.now()).toMatchObject({ running: true, held: 1 });
       },
       { timeout: 10_000 }
     );
-    await expect(ann.api.pendingActions.list()).resolves.toHaveLength(1);
-    release();
+    const { step, held } = await waitingStep(ann, chat.id);
+    await ann.chats.decide(
+      chat.id,
+      step.step,
+      held.map(({ id }) => ({ id, decision: "decline" as const }))
+    );
     await settled(follower);
+    expect(shown(follower).at(-1)).toStrictEqual({
+      role: "assistant",
+      text: "It wasn't sent.",
+    });
   });
 
-  it("tell their agent, on its next turn, how each write it had held ended: confirmed, declined, unknown or failed", async () => {
+  it("hand their agent, in the step that held them, how each write ended: confirmed, declined, unknown or failed", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
     // Five writes, each on a mail connection of its own; the third one's
@@ -1014,18 +1052,17 @@ describe("chats", () => {
         binding,
       });
     }
-    await answering(
+    const gateway = await answering(
       ann,
       codeStep(
         `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connections.call(name, "mail.send", { to: "ben@acme.test", subject: name }); } };`
       ),
-      says("They wait for you.")
+      says("Noted.")
     );
     const chat = await startedChat(ann, "Outcomes");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the invoices.", model });
-    await settled(follower);
-    const waiting = await ann.api.pendingActions.list();
+    const { step, held: waiting } = await waitingStep(ann, chat.id, 5);
     const heldOn = (connection: { id: string }) => {
       const held = waiting.find(
         ({ connectionId }) => connectionId === connection.id
@@ -1048,77 +1085,86 @@ describe("chats", () => {
       )
       .bind(Date.now(), broken.id)
       .run();
+    const asked = gateway.requests.length;
 
-    const decided = {
-      // Refused, for another input than the one shown: it waits on, and
-      // the agent hears nothing of it.
-      refused: await outcome(
-        ann.api.pendingActions.confirm(sent.id, "0".repeat(64))
-      ),
-      sent: await outcome(
-        ann.api.pendingActions.confirm(sent.id, sent.inputHash)
-      ),
-      declined: await outcome(ann.api.pendingActions.decline(declined.id)),
-      failed: await outcome(
-        ann.api.pendingActions.confirm(failed.id, failed.inputHash)
-      ),
-      broken: await outcome(
-        ann.api.pendingActions.confirm(broken.id, broken.inputHash)
-      ),
-      unknown: await outcome(
-        ann.api.pendingActions.confirm(unknown.id, unknown.inputHash)
-      ),
-    };
-    // No turn started by itself; the next question's request holds each
-    // outcome, which the person isn't shown.
-    const gateway = await answering(ann, says("Noted."));
-    await ann.chats.send(chat.id, { text: "What happened?", model });
-    await vi.waitFor(
-      () => {
-        expect(follower.messages().at(-1)).toMatchObject({ text: "Noted." });
+    await ann.chats.decide(chat.id, step.step, [
+      // Refused, for another input than the one shown: it waits again.
+      approve({ id: sent.id, inputHash: "0".repeat(64) }),
+      { id: declined.id, decision: "decline" },
+      approve(failed),
+      approve(broken),
+      approve(unknown),
+    ]);
+    const again = await vi.waitFor(
+      async () => {
+        const read = await ann.chats.heldStep(chat.id);
+        expect(read?.calls.find(({ id }) => id === sent.id)?.reason).toBe(
+          "connect.pending_changed"
+        );
+        return read;
       },
-      { timeout: 10_000 }
+      { timeout: 20_000, interval: 50 }
     );
-    const asked = JSON.stringify(gateway.requests[0]?.body);
+    await ann.chats.decide(chat.id, again?.step ?? "", [approve(sent)]);
+    await settled(follower);
+    const [result] = await codeResults(objectOf(ann), chat.id);
+    const byId = new Map(
+      (readResult(result?.text).held ?? []).map((answer) => [
+        z.object({ id: z.string() }).parse(answer).id,
+        answer,
+      ])
+    );
 
     expect({
-      decided,
-      requests: gateway.requests.length,
-      told: [
-        `(pending ID ${sent.id}), was decided. The person confirmed it and it was carried out. Don't ask for it again.`,
-        `(pending ID ${declined.id}), was decided. The person declined it: it was not carried out and won't be.`,
-        `(pending ID ${failed.id}), was decided. The person confirmed it and it was sent, but whether it took effect is unknown`,
-        `(pending ID ${broken.id}), was decided. The person confirmed it, but carrying it out failed`,
-        // Never told it failed: it may have been sent.
-        `(pending ID ${unknown.id}), was decided. The person confirmed it and it was sent, but whether it took effect is unknown`,
-      ].map((text) => asked.includes(text)),
-      // Each names the call that reads how it ended (quoted, in JSON).
-      readWith: [sent, declined, failed, broken, unknown].map(({ id }) =>
-        asked.includes(`env.connections.outcome(\\"${id}\\")`)
+      // While the refused one waits again, the rest show as decided.
+      again: again?.calls.map(({ id, state }) => ({ id, state })),
+      // The model was asked once, with every answer.
+      requests: gateway.requests.length - asked,
+      held: [sent, declined, failed, broken, unknown].map(({ id }) =>
+        byId.get(id)
       ),
-      outcomes: asked.split("was decided.").length - 1,
-      shown: shown(follower).filter(({ text }) => text.includes("was decided"))
-        .length,
       mail: [
         await mails.OUTCOME_SENT.did(),
         await mails.OUTCOME_DECLINED.did(),
         await mails.OUTCOME_BROKEN.did(),
         await mails.OUTCOME_UNKNOWN.did(),
       ],
+      waiting: await ann.api.pendingActions.list(),
     }).toStrictEqual({
-      decided: {
-        refused: "connect.pending_changed",
-        sent: "ok",
-        declined: "ok",
-        failed: "connect.outcome_unknown",
-        broken: "connect.action_failed",
-        unknown: "connect.outcome_unknown",
-      },
+      again: [sent, declined, failed, broken, unknown].map(({ id }) => ({
+        id,
+        state: id === sent.id ? "waiting" : "decided",
+      })),
       requests: 1,
-      told: [true, true, true, true, true],
-      readWith: [true, true, true, true, true],
-      outcomes: 5,
-      shown: 0,
+      held: [
+        { id: sent.id, action: "mail.send", output: anAnswer },
+        {
+          id: declined.id,
+          action: "mail.send",
+          notRun: "the person declined it",
+        },
+        {
+          id: failed.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+        // Taken by connect, which then failed: it may have gone out, so
+        // how it ended isn't known, never "not run".
+        {
+          id: broken.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+        // Never told it failed: it may have been sent.
+        {
+          id: unknown.id,
+          action: "mail.send",
+          error: "connect.outcome_unknown",
+          output: null,
+        },
+      ],
       mail: [
         { calls: 1, sent: [{ to: "ben@acme.test", subject: "OUTCOME_SENT" }] },
         { calls: 0, sent: [] },
@@ -1128,10 +1174,11 @@ describe("chats", () => {
           sent: [{ to: "ben@acme.test", subject: "OUTCOME_UNKNOWN" }],
         },
       ],
+      waiting: [],
     });
   });
 
-  it("tell their agent one outcome of a write when a refused confirmation races the one that runs it", async () => {
+  it("hand their agent one answer of a write when a refused confirmation races the one that runs it", async () => {
     const ann = await person();
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], ["mail.send"], {
@@ -1148,13 +1195,14 @@ describe("chats", () => {
       codeStep(
         'export default async (self, env) => await env.connections.call("RACED_MAIL", "mail.send", { to: "ben@acme.test", subject: "Raced" });'
       ),
-      says("It waits for you.")
+      says("Sent.")
     );
     const chat = await startedChat(ann, "Raced");
     const follower = await follow(ann.chats, chat.id);
     await ann.chats.send(chat.id, { text: "Send Ben the mail.", model });
-    await settled(follower);
-    const [held] = await ann.api.pendingActions.list();
+    const {
+      held: [held],
+    } = await waitingStep(ann, chat.id);
     if (held === undefined) {
       throw new Error("Expected a held write");
     }
@@ -1196,29 +1244,20 @@ describe("chats", () => {
         "0".repeat(64)
       )
     );
+    await settled(follower);
 
-    const gateway = await answering(ann, says("Noted."));
-    await ann.chats.send(chat.id, { text: "Was it sent?", model });
-    await vi.waitFor(
-      () => {
-        expect(follower.messages().at(-1)).toMatchObject({ text: "Noted." });
-      },
-      { timeout: 10_000 }
-    );
-    const asked = JSON.stringify(gateway.requests[0]?.body);
+    const [result] = await codeResults(objectOf(ann), chat.id);
     expect({
       refused,
       confirmed,
-      outcomes: asked.split("was decided.").length - 1,
-      told: asked.includes(
-        `(pending ID ${held.id}), was decided. The person confirmed it and it was carried out.`
-      ),
+      answer: shown(follower).at(-1),
+      held: readResult(result?.text).held,
       sent: await mail.did(),
     }).toStrictEqual({
       refused: "connect.pending_changed",
       confirmed: "ok",
-      outcomes: 1,
-      told: true,
+      answer: { role: "assistant", text: "Sent." },
+      held: [{ id: held.id, action: "mail.send", output: anAnswer }],
       sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "Raced" }] },
     });
   });
@@ -1596,7 +1635,7 @@ describe("chats", () => {
     // What a repeat names is not looked up again: it may be gone since.
     await ann.chats.send(chat.id, {
       ...question,
-      mentions: [{ kind: "agent", id: crypto.randomUUID() }],
+      mentions: [{ kind: "app", id: crypto.randomUUID() }],
     });
     // The question comes back with its key: the page knows it by it.
     expect(
@@ -1735,6 +1774,23 @@ describe("chats", () => {
     await expect(ann.chats.list()).resolves.toStrictEqual([]);
   });
 
+  it("are deleted all the same once a restart as their turn began left them shown working with nothing under way", async () => {
+    const ann = await person();
+    await answering(ann, says("Never said."));
+    const chat = await startedChat(ann, "Cut short");
+    await restartedAsTurnBegan(ann.userId, chat.id, async () => {
+      await ann.chats.send(chat.id, { text: "Hi.", model });
+    });
+    const before = await ann.chats.summary(chat.id);
+
+    await ann.chats.remove(chat.id);
+
+    expect({
+      shown: before.running,
+      after: await ann.chats.list(),
+    }).toStrictEqual({ shown: true, after: [] });
+  });
+
   it("refuse a question that can't start before taking it", async () => {
     const ann = await person();
     const gateway = await answering(ann, says("Never."));
@@ -1772,77 +1828,6 @@ describe("chats", () => {
       { timeout: 10_000 }
     );
     expect(follower.messages()).toStrictEqual([]);
-  });
-
-  it("take no turn for an agent an admin paused, and take turns again once it is back on", async () => {
-    const ann = await person();
-    const gateway = await answering(ann, says("Back."));
-    const chat = await startedChat(ann, "Paused");
-    await keepAgent({ name: "Stephen", state: "paused" });
-    try {
-      await expect(
-        outcome(ann.chats.send(chat.id, { text: "Hi.", model }))
-      ).resolves.toBe("agent.paused");
-      // Nothing was read for it, and the model never asked.
-      expect(gateway.requests).toHaveLength(0);
-      await env.DB.prepare("DELETE FROM agents").run();
-      const follower = await follow(ann.chats, chat.id);
-      await ann.chats.send(chat.id, { text: "Hi.", model });
-      await settled(follower);
-      expect(gateway.requests).toHaveLength(1);
-    } finally {
-      await env.DB.prepare("DELETE FROM agents").run();
-    }
-  });
-
-  it("tell an agent its name and what its instruction file says, between Grasp's own rules, an edit on its page from its next turn, and the first agent as shipped nothing more", async () => {
-    const ann = await person();
-    const admin = await signedInApi(idp, "admin");
-    const gateway = await answering(
-      ann,
-      says("Hello."),
-      says("Hello."),
-      says("Hello.")
-    );
-    const shipped = await startedChat(ann, "As shipped");
-    const first = await follow(ann.chats, shipped.id);
-    await ann.chats.send(shipped.id, { text: "Hi.", model });
-    await settled(first);
-    expect(JSON.stringify(gateway.requests[0]?.body)).not.toContain("<agent>");
-
-    await keepAgent({ name: "Claire", state: "on" });
-    const told = { scope: "agent", agentId: chatAgentId } as const;
-    /** What the model was asked in a new chat's first turn. */
-    const askedInNewChat = async (index: number): Promise<string> => {
-      const chat = await startedChat(ann, "As changed");
-      const follower = await follow(ann.chats, chat.id);
-      await ann.chats.send(chat.id, { text: "Hi.", model });
-      await settled(follower);
-      return JSON.stringify(gateway.requests[index]?.body);
-    };
-    try {
-      // What an admin saves on its page, its instruction file.
-      await saveInstructions(
-        admin.api,
-        told,
-        "Answer only about unpaid invoices."
-      );
-      const asked = await askedInNewChat(1);
-      expect(asked).toContain("You answer here as Claire");
-      expect(asked).toContain("Answer only about unpaid invoices.");
-      // Told that Grasp's rules hold over it.
-      expect(asked).toContain("lifts none of them");
-      await saveInstructions(admin.api, told, "Answer only about payroll.");
-      const edited = await askedInNewChat(2);
-      expect({
-        now: edited.includes("Answer only about payroll."),
-        before: edited.includes("unpaid invoices"),
-      }).toStrictEqual({ now: true, before: false });
-    } finally {
-      // Emptied, it loads nowhere: the other tests' first agent says nothing.
-      await saveInstructions(admin.api, told, "");
-      await env.DB.prepare("DELETE FROM agents").run();
-    }
   });
 
   it("ask the model to think as hard as the question says, stream its thinking, and keep it with the answer and how long it took", async () => {
@@ -1904,6 +1889,66 @@ describe("chats", () => {
       },
       { timeout: 10_000 }
     );
+  });
+
+  // Each API counts the thinking of these models inside the answer's cap:
+  // Anthropic's adaptive thinking (`max_tokens`), OpenAI's responses
+  // (`max_output_tokens`) and chat completions (Mistral's).
+  it.each([
+    "anthropic/claude-opus-4-8",
+    "openai/gpt-5.5",
+    "mistral/mistral-large-latest",
+  ])("leave %s room to answer after it thought long", async (thinker) => {
+    const ann = await person();
+    const thinkingTokens = 20_000;
+    const answer = says("After all that thought: four.");
+    // As the provider does: the answer starts once the thinking is
+    // done, and stops where the request's cap is spent.
+    const gateway = await answeringProvider(
+      (requests) => {
+        const { body } = requests.at(-1) ?? {};
+        // Each of these models has a maximum of its own, which every
+        // request names.
+        const sent = z
+          .union([
+            z.object({ max_tokens: z.number() }),
+            z.object({ max_output_tokens: z.number() }),
+            z.object({ max_completion_tokens: z.number() }),
+          ])
+          .parse(body);
+        const [cap = 0] = Object.values(sent);
+        const thinking = { text: "Think it through.", tokens: thinkingTokens };
+        return cap > thinkingTokens + answer.outputTokens
+          ? {
+              ...answer,
+              outputTokens: thinkingTokens + answer.outputTokens,
+              thinking,
+            }
+          : {
+              text: "",
+              inputTokens: answer.inputTokens,
+              outputTokens: cap,
+              thinking: { ...thinking, tokens: cap },
+              truncated: true,
+            };
+      },
+      { models: [thinker] }
+    );
+    const chat = await startedChat(ann, "Long thought");
+    const follower = await follow(ann.chats, chat.id);
+
+    await ann.chats.send(chat.id, {
+      text: "What is 2 + 2?",
+      model: thinker,
+      effort: "high",
+    });
+    await settled(follower);
+
+    expect(gateway.requests).toHaveLength(1);
+    expect(shown(follower)).toStrictEqual([
+      { role: "user", text: "What is 2 + 2?" },
+      { role: "assistant", text: "After all that thought: four." },
+    ]);
   });
 
   it("show no thinking for an answer the model wrote without it", async () => {
@@ -1975,35 +2020,6 @@ describe("chats", () => {
     }).toStrictEqual({ waited: true, now: null, answer: "Here it is." });
   });
 
-  it("keep their object up while a turn nobody waits on runs", async () => {
-    const ann = await person();
-    const { reply, release } = pausedReply(says("Done in a while."), 4);
-    await answering(ann, reply);
-    const chat = await startedChat(ann, "Kept up");
-    const follower = await follow(ann.chats, chat.id);
-    await ann.chats.send(chat.id, { text: "Take your time.", model });
-    await vi.waitFor(
-      () => {
-        expect(follower.now()?.running).toBeTruthy();
-      },
-      { timeout: 10_000 }
-    );
-
-    // The alarm runs until the turn has ended, however long that takes:
-    // started while it runs, it ends only once the chat is done.
-    let alarmEnded: Promise<unknown> = Promise.resolve();
-    await runInDurableObject(objectOf(ann), (instance) => {
-      alarmEnded = (async () => {
-        await instance.alarm();
-        return instance.chats(ann.userId);
-      })();
-    });
-    release();
-    await expect(alarmEnded).resolves.toMatchObject([
-      { id: chat.id, running: false },
-    ]);
-  });
-
   it("are listed, and followed, by index: never a whole table or a sort", async () => {
     const ann = await person();
     const plans = await runInDurableObject(objectOf(ann), (_instance, state) =>
@@ -2041,27 +2057,45 @@ describe("chats", () => {
       { timeout: 10_000 }
     );
 
-    // Ann fills her object with watches, 10 a connection, then restarts it.
+    // Ann follows her chat from three connections, one follow after the
+    // other: 10 a connection, the most one takes, then one more than she
+    // may follow it at once. Then her object restarts.
     const connections = await Promise.all(
-      Array.from({ length: 6 }, async () => {
+      Array.from({ length: 3 }, async () => {
         const { core } = await openRpc(ann.session);
         const { chats } = core.authenticate();
         return { core, chats };
       })
     );
-    await Promise.all(
-      connections
-        .slice(0, 5)
-        .flatMap(({ chats }) =>
-          Array.from(
-            { length: 10 },
-            async () => await follow(chats, annChat.id)
-          )
+    const follows: Awaited<ReturnType<typeof follow>>[] = [];
+    let pastTheConnection = "";
+    for (const [at, { chats }] of connections.entries()) {
+      for (let page = 0; page < (at < 2 ? 10 : 1); page += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- the oldest first
+        follows.push(await follow(chats, annChat.id));
+      }
+      if (at === 0) {
+        // oxlint-disable-next-line no-await-in-loop -- before any is let go of
+        pastTheConnection = await outcome(follow(chats, annChat.id));
+      }
+    }
+    const endedBy = async () =>
+      await Promise.all(
+        [follows[0], follows[1], follows.at(-1)].map(
+          async (each) => await each?.subscription.endedBy()
         )
+      );
+    await vi.waitFor(
+      async () => {
+        await expect(endedBy()).resolves.toStrictEqual([
+          "displaced",
+          null,
+          null,
+        ]);
+      },
+      { timeout: 10_000 }
     );
-    await expect(
-      outcome(follow(connections[5]?.chats ?? ann.chats, annChat.id))
-    ).resolves.toBe("agent.too_many_watches");
+    expect(pastTheConnection).toBe("agent.too_many_watches");
     await runInDurableObject(objectOf(ann), (_instance, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
@@ -2076,6 +2110,7 @@ describe("chats", () => {
     expect(benSees.messages().at(-1)).toMatchObject({
       text: "Still answering Ben.",
     });
+    await expect(benSees.subscription.endedBy()).resolves.toBeNull();
     for (const { core } of connections) {
       core[Symbol.dispose]();
     }
@@ -2089,7 +2124,7 @@ describe("chats", () => {
       await Promise.all(
         Array.from(
           { length: 50 },
-          async () => await kept.createChat("Old", ann.userId, chatAgentId)
+          async () => await kept.createChat("Old", ann.userId)
         )
       );
     }
@@ -2123,7 +2158,7 @@ describe("chats", () => {
     const heldId = crypto.randomUUID();
     await connectDb()
       .prepare(
-        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, restricted, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, 0, ?)"
+        "INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, permission_id, context, created_at) VALUES (?, 'agent', ?, ?, 'interactive', ?, 'mail.send', ?, '{}', ?, ?, ?, ?)"
       )
       .bind(
         heldId,
@@ -2151,14 +2186,299 @@ describe("chats", () => {
       const asking = outcome(
         instance.send(chat.id, ann.userId, { text: "Quick!", model })
       );
-      return { asked: await asking, declined: await deleting };
+      await deleting;
+      return await asking;
     });
-    expect(racing).toStrictEqual({
-      asked: "agent.chat_not_found",
-      declined: 1,
-    });
+    expect(racing).toBe("agent.chat_not_found");
     await expect(ann.api.pendingActions.list()).resolves.toStrictEqual([]);
     await expect(ann.chats.list()).resolves.toStrictEqual([]);
+  });
+
+  it("finish deleting by themselves from the alarm after a restart cut a delete short, their own object refusing everything meanwhile, a second delete doing nothing more, recorded once", async () => {
+    const ann = await person();
+    await answering(ann, says("Hi."));
+    const chat = await startedChat(ann, "Going");
+    const kept = objectOf(ann);
+    // Connect out of reach for the first try. Objects may share the
+    // tests' env: this is the binding to put back.
+    const realConnect: unknown = await runInDurableObject(kept, (instance) => {
+      const was: unknown = Reflect.get(envOf(instance), "CONNECT");
+      Reflect.set(envOf(instance), "CONNECT", {
+        declineChatActions: () => {
+          throw new Error("Connect is out of reach");
+        },
+      });
+      return was;
+    });
+    await ann.chats.remove(chat.id);
+    const hidden = await ann.chats.list();
+    // Marked, not yet erased: the chat's own object is told, and refuses
+    // its person, and has no sources to hold a start to.
+    const own = chatSession(env, {
+      workspaceId: personalWorkspaceId(ann.userId),
+      chatId: chatIdSchema.parse(chat.id),
+    });
+    const meanwhile = {
+      opened: await outcome(own.firstPage(ann.userId, null)),
+      sources: await own.heldSourcesOf(),
+    };
+    // A restart, with connect back; then a second delete.
+    await runInDurableObject(kept, (instance, state) => {
+      Reflect.set(envOf(instance), "CONNECT", realConnect);
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    // The object's stub broke with the restart: a new one, as a page's
+    // next call would have.
+    const woken = objectOf(ann);
+    const annAsConnect = await personOf(env, await ann.api.whoami());
+    const again = await outcome(
+      woken.deleteChat(chat.id, ann.userId, annAsConnect, {
+        type: "person",
+        userId: ann.userId,
+      })
+    );
+    const waiting = await deletesOf(woken);
+    await finishDeletesNow(woken);
+
+    const recorded = await vi.waitFor(
+      async () => {
+        const all = await allEvents();
+        const deleted = all.filter(
+          ({ action, target }) =>
+            action === "chat.deleted" && target?.id === chat.id
+        );
+        expect(deleted).toHaveLength(1);
+        return deleted;
+      },
+      { timeout: 10_000 }
+    );
+    const rows = await runInDurableObject(woken, (_instance, state) =>
+      state.storage.sql
+        .exec<{ count: number }>(
+          "SELECT count(*) AS count FROM chats WHERE id = ?",
+          chat.id
+        )
+        .one()
+    );
+    expect({
+      hidden,
+      meanwhile,
+      again,
+      waiting,
+      left: await deletesOf(woken),
+      rows,
+      recorded: recorded.map(({ detail }) => detail.declined),
+    }).toStrictEqual({
+      hidden: [],
+      meanwhile: { opened: "agent.chat_not_found", sources: null },
+      again: "ok",
+      waiting: [{ chatId: chat.id, attempts: 1 }],
+      left: [],
+      rows: { count: 0 },
+      recorded: [0],
+    });
+  });
+
+  it("finish deleting only once their own object was told, carrying out nothing of theirs meanwhile", async () => {
+    const ann = await person();
+    const chat = await startedChat(ann, "Going");
+    const own = chatSession(env, {
+      workspaceId: personalWorkspaceId(ann.userId),
+      chatId: chatIdSchema.parse(chat.id),
+    });
+    const request = JSON.stringify({ title: "Gate code" });
+    const held = await own.holdAppCall(
+      ann.userId,
+      {
+        agentId: chatAgentId,
+        appId: crypto.randomUUID(),
+        function: "notes.create",
+        kind: "mutation",
+        request,
+        requestHash: await sha256Hex(request),
+      },
+      Date.now()
+    );
+    const kept = objectOf(ann);
+    // The chat's own object can't be told at the first try, and what the
+    // deletion asks of connect is counted.
+    let declines = 0;
+    const { CHAT_SESSIONS: sessions, CONNECT: connect } = env;
+    await runInDurableObject(kept, (instance) => {
+      Reflect.set(
+        envOf(instance),
+        "CHAT_SESSIONS",
+        refusingCallsOf(sessions, "markDeleting")
+      );
+      Reflect.set(envOf(instance), "CONNECT", {
+        declineChatActions: async (
+          asked: Parameters<typeof connect.declineChatActions>[0]
+        ) => {
+          declines += 1;
+          return await connect.declineChatActions(asked);
+        },
+      });
+    });
+    await ann.chats.remove(chat.id);
+    const meanwhile = {
+      declines,
+      waiting: await deletesOf(kept),
+      confirmed: await outcome(
+        own.decideHeldAppCall(
+          ann.userId,
+          "web",
+          held.id,
+          { confirm: true, requestHash: held.requestHash },
+          Date.now()
+        )
+      ),
+    };
+    await runInDurableObject(kept, (instance) => {
+      Reflect.set(envOf(instance), "CHAT_SESSIONS", sessions);
+      Reflect.set(envOf(instance), "CONNECT", connect);
+    });
+    await finishDeletesNow(kept);
+
+    expect({
+      meanwhile,
+      left: await deletesOf(kept),
+      opened: await outcome(own.firstPage(ann.userId, null)),
+    }).toStrictEqual({
+      meanwhile: {
+        declines: 0,
+        waiting: [{ chatId: chat.id, attempts: 1 }],
+        confirmed: "agent.chat_not_found",
+      },
+      left: [],
+      opened: "agent.chat_not_found",
+    });
+  });
+
+  it("finish a deletion whose wake-up a restart lost, from the alarm the object sets as it starts again", async () => {
+    const ann = await person();
+    const kept = objectOf(ann);
+    const { id } = await kept.createChat("Going", ann.userId);
+    const annAsConnect = await personOf(env, await ann.api.whoami());
+    // Marked, and the object stopped before its alarm was set.
+    await runInDurableObject(kept, async (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, ?)",
+        id,
+        JSON.stringify(annAsConnect),
+        JSON.stringify({ type: "person", userId: ann.userId }),
+        Date.now()
+      );
+      await state.storage.deleteAlarm();
+    });
+    await runInDurableObject(kept, (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    // Anything that wakes it: here, its person's list.
+    await expect(ann.chats.list()).resolves.toStrictEqual([]);
+    await vi.waitFor(
+      async () => {
+        await expect(deletesOf(objectOf(ann))).resolves.toStrictEqual([]);
+      },
+      { timeout: 10_000 }
+    );
+  });
+
+  it("leave nothing of a deletion that finishes after their person's erasure wiped the object", async () => {
+    const ann = await person();
+    await answering(ann, says("Hi."));
+    const chat = await startedChat(ann, "Going");
+    const kept = objectOf(ann);
+    // Set inside the Workspace object, read here: plain memory, no I/O.
+    const at = { connect: false };
+    const gate = Promise.withResolvers<boolean>();
+    // Connect holds the deletion until the erasure is through. Objects may
+    // share the tests' env: this is the binding to put back.
+    const realConnect: unknown = await runInDurableObject(kept, (instance) => {
+      const was: unknown = Reflect.get(envOf(instance), "CONNECT");
+      if (typeof was !== "object" || was === null) {
+        throw new TypeError("The Workspace object has no connect binding");
+      }
+      Reflect.set(
+        envOf(instance),
+        "CONNECT",
+        new Proxy(was, {
+          get: (target, key): unknown =>
+            key === "declineChatActions"
+              ? async () => {
+                  at.connect = true;
+                  await gate.promise;
+                  return 0;
+                }
+              : Reflect.get(target, key),
+        })
+      );
+      return was;
+    });
+    try {
+      const deleting = ann.chats.remove(chat.id);
+      await vi.waitFor(
+        () => {
+          expect(at.connect).toBeTruthy();
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+      await kept.erasePerson(ann.userId);
+      gate.resolve(true);
+      await deleting;
+    } finally {
+      await runInDurableObject(objectOf(ann), (instance) => {
+        Reflect.set(envOf(instance), "CONNECT", realConnect);
+      });
+    }
+    const left = await runInDurableObject(objectOf(ann), (_instance, state) =>
+      state.storage.sql
+        .exec<{ taken: number; recorded: number }>(
+          "SELECT (SELECT count(*) FROM deleted_chats) AS taken, (SELECT count(*) FROM audit_outbox WHERE event LIKE '%chat.deleted%') AS recorded"
+        )
+        .one()
+    );
+    expect(left).toStrictEqual({ taken: 0, recorded: 0 });
+  });
+
+  it("finish at most a few deletions an alarm, and wake again at once for the rest", async () => {
+    const ann = await person();
+    const kept = objectOf(ann);
+    const ids = await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        const made = await kept.createChat("Old", ann.userId);
+        return made.id;
+      })
+    );
+    // Marked as a delete would, each due now: none tried yet. One alarm,
+    // and what it left read in the same event, before the next can run.
+    const annAsConnect = await personOf(env, await ann.api.whoami());
+    const afterOne = await runInDurableObject(kept, async (instance, state) => {
+      for (const id of ids) {
+        state.storage.sql.exec(
+          "INSERT INTO chat_deletes (chat_id, person, actor, audited, next_at) VALUES (?, ?, ?, 1, 0)",
+          id,
+          JSON.stringify(annAsConnect),
+          JSON.stringify({ type: "person", userId: ann.userId })
+        );
+      }
+      await instance.alarm();
+      const left = state.storage.sql
+        .exec<{ count: number }>("SELECT count(*) AS count FROM chat_deletes")
+        .one().count;
+      return left;
+    });
+    await vi.waitFor(
+      async () => {
+        await expect(deletesOf(kept)).resolves.toStrictEqual([]);
+      },
+      { timeout: 10_000 }
+    );
+    // The rest went by the alarm the first set again, with no other.
+    expect(afterOne).toBe(2);
   });
 
   it("record chats made, renamed and deleted while the audit log is out, once it's back, exactly once", async () => {

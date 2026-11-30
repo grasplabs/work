@@ -1,4 +1,3 @@
-import { failureText } from "@grasp-os/shared/errors";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card, CardContent } from "@grasp-os/ui/components/card";
@@ -18,6 +17,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { PauseNote, useArmed } from "../answer-pause.tsx";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 
 // An ask for the person's yes in the Inbox (a held change, a start an
@@ -107,7 +107,7 @@ const settled = async (
   try {
     await work();
   } catch (error) {
-    failed(failureText(error));
+    failed(changeFailureText(error));
     throw error;
   } finally {
     settle();

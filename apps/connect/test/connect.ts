@@ -14,6 +14,7 @@ import type {
   StartConnection,
   connectCallSchema,
 } from "@grasp-os/shared/connect";
+import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -23,7 +24,7 @@ import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { clockTasks, report } from "../src/clock.ts";
 import { connectionTokens, connections } from "../src/db/schema.ts";
@@ -154,13 +155,67 @@ export const capabilityFor = async (
   );
 
 /**
- * What core signs into a capability besides the call itself; the origin
- * is `originOf` the authority unless it says another.
+ * `token`, its claims with `extra` among them, signed again with `key` as
+ * every capability is (HMAC-SHA256 over its payload, capability.ts): a
+ * capability as a core a release behind signs it.
  */
-export type Signed = Partial<
+const resigned = async (
+  token: string,
+  extra: Record<string, unknown>,
+  key: string
+): Promise<string> => {
+  const [payload = ""] = token.split(".");
+  const claims: unknown = JSON.parse(
+    new TextDecoder().decode(fromBase64Url(payload))
+  );
+  const altered = toBase64Url(
+    new TextEncoder().encode(
+      JSON.stringify({
+        ...z.record(z.string(), z.unknown()).parse(claims),
+        ...extra,
+      })
+    )
+  );
+  const macKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(key),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    macKey,
+    new TextEncoder().encode(`grasp-os capability v1\n${altered}`)
+  );
+  return `${altered}.${toBase64Url(new Uint8Array(mac))}`;
+};
+
+/**
+ * The capability core signs for `scope`, by `authority`; with `restricted`,
+ * as a core a release behind signs it for a context in the retired
+ * restricted mode, for up to 15 minutes after a deploy (GRA-1940).
+ */
+export const signedAs = async (
+  authority: Authority,
+  { restricted, ...scope }: CapabilityScope & { restricted?: boolean },
+  key: string = env.CAPABILITY_SIGNING_KEY,
+  now?: number
+): Promise<string> => {
+  const token = await signCapability(key, authority, scope, now);
+  return restricted === undefined
+    ? token
+    : await resigned(token, { restricted }, key);
+};
+
+/**
+ * What core signs into a capability besides the call itself; the origin
+ * is `originOf` the authority unless it says another. `restricted` only as
+ * a core a release behind signs it (`signedAs`).
+ */
+export type Signed = { restricted?: boolean } & Partial<
   Pick<
     CapabilityScope,
-    | "restricted"
     | "readOnly"
     | "unattended"
     | "toolClass"
@@ -175,8 +230,8 @@ export type Signed = Partial<
 
 /**
  * Makes `call` for `authority`, as core does: with a capability that also
- * says what `signed` says (whether the caller's context is restricted,
- * where it comes from), none of which the call itself names.
+ * says what `signed` says (whether the caller may only read, where it
+ * comes from), none of which the call itself names.
  */
 export const callAs = async (
   authority: Authority,
@@ -186,7 +241,7 @@ export const callAs = async (
 ): Promise<ConnectResult> =>
   await connect.call({
     ...call,
-    capability: await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
+    capability: await signedAs(authority, {
       origin: originOf(authority),
       ...call,
       ...signed,

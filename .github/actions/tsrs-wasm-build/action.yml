@@ -1,0 +1,106 @@
+# Builds tsrs.wasm from the checkout (packages/compiler/tsrs-wasm/build.sh)
+# into $RUNNER_TEMP/tsrs-wasm, and compares it with the release
+# packages/compiler/tsrs-wasm/release.ts names when that exists: the build
+# is reproducible, so a release that isn't this build's bytes fails it.
+# build.sh itself fails unless the pinned commit is the catalog's
+# @tsrs/wasm version's source, and unless tsrs's own build of it is that
+# npm package's tsrs.wasm byte for byte. With `check`, as CI's check of a
+# pull request that changes the build, its pin or the catalog's version:
+# the release must exist, and its digest, pin.json's sha256 and this
+# build must be one, so a pin is proven before it merges, whoever
+# published it. Needs no token beyond the job's read-only one, and runs
+# nothing with write access: the build runs the build scripts and
+# proc-macros of tsrs's whole dependency tree.
+name: Build tsrs.wasm
+description: Build tsrs.wasm and compare it with the release pin.json names
+
+inputs:
+  check:
+    description: "Fail unless the release exists and its digest, the pin and this build match: true or false"
+    default: "false"
+
+outputs:
+  release:
+    description: The release release.ts names
+    value: ${{ steps.pin.outputs.release }}
+  tsrs:
+    description: tsrs's commit it was built from
+    value: ${{ steps.pin.outputs.tsrs }}
+  version:
+    description: The catalog's @tsrs/wasm version
+    value: ${{ steps.pin.outputs.version }}
+  published:
+    description: Whether the release exists already
+    value: ${{ steps.published.outputs.sha256 != '' }}
+  sha256:
+    description: This build's SHA-256
+    value: ${{ steps.built.outputs.sha256 }}
+
+runs:
+  using: composite
+  steps:
+    # Node.js alone, for release.ts and tsrs's build scripts: nothing is
+    # installed.
+    - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+      with:
+        node-version-file: .node-version
+        cache: false
+        run-install: false
+    - id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "release=$(node packages/compiler/tsrs-wasm/release.ts)"
+          echo "version=$(node packages/compiler/tsrs-wasm/release.ts --version)"
+          echo "tsrs=$(jq -r .tsrs packages/compiler/tsrs-wasm/pin.json)"
+          echo "pinned=$(jq -r .sha256 packages/compiler/tsrs-wasm/pin.json)"
+        } >> "$GITHUB_OUTPUT"
+    - id: published
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RELEASE: ${{ steps.pin.outputs.release }}
+      run: |
+        set -euo pipefail
+        if gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE" --jq '.assets[] | select(.name == "tsrs.wasm") | .digest')
+          # A release without its module is a publish that stopped halfway:
+          # the next one can't create it again.
+          if [ -z "$digest" ]; then
+            echo "::error::$RELEASE exists but has no tsrs.wasm (a publish that didn't finish): delete it (gh release delete $RELEASE --cleanup-tag --repo $GITHUB_REPOSITORY) and run the Build tsrs WASM workflow again"
+            exit 1
+          fi
+          echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+        fi
+    - shell: bash
+      run: packages/compiler/tsrs-wasm/build.sh "$RUNNER_TEMP/tsrs-wasm"
+    - id: built
+      shell: bash
+      run: echo "sha256=$(sha256sum "$RUNNER_TEMP/tsrs-wasm/tsrs.wasm" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+    - shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+        RELEASE: ${{ steps.pin.outputs.release }}
+        PUBLISHED: ${{ steps.published.outputs.sha256 }}
+        PINNED: ${{ steps.pin.outputs.pinned }}
+        BUILT: ${{ steps.built.outputs.sha256 }}
+      run: |
+        set -euo pipefail
+        if [ "$CHECK" = true ]; then
+          if [ -z "$PUBLISHED" ]; then
+            echo "::error::$RELEASE isn't published: push the branch (the Build tsrs WASM workflow runs on a push that changes packages/compiler/tsrs-wasm), or run it (gh workflow run build-tsrs-wasm.yml --ref <branch>), and pin the SHA-256 it prints in packages/compiler/tsrs-wasm/pin.json"
+            exit 1
+          fi
+          if [ "$PINNED" != "$PUBLISHED" ]; then
+            echo "::error::packages/compiler/tsrs-wasm/pin.json pins $PINNED, but $RELEASE's tsrs.wasm is $PUBLISHED"
+            exit 1
+          fi
+        fi
+        if [ -n "$PUBLISHED" ] && [ "$BUILT" != "$PUBLISHED" ]; then
+          echo "::error::$RELEASE's tsrs.wasm has SHA-256 $PUBLISHED, but this build of the same commit and build has $BUILT"
+          exit 1
+        fi
+        if [ -n "$PUBLISHED" ]; then
+          echo "$RELEASE's tsrs.wasm is this build, byte for byte: SHA-256 \`$BUILT\`." >> "$GITHUB_STEP_SUMMARY"
+        fi

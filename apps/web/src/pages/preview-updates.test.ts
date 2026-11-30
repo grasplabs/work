@@ -1,5 +1,6 @@
 import type { PreviewApplied, PreviewLoad } from "@grasp-os/runtime/page";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { appErrors } from "@grasp-os/shared/apps";
 import type {
   PreviewAt,
   PreviewRefresh,
@@ -8,7 +9,7 @@ import type {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PreviewUpdates } from "./preview-updates.ts";
 import type { PreviewHealth } from "./preview-updates.ts";
@@ -66,12 +67,12 @@ interface Handed {
  * each version it is handed, after evaluating, as a browser does, the
  * modules of it it hasn't at that address (visit and address). The frame
  * opened at `opened`, the App's latest version in place of the draft's
- * page when `fallback`.
+ * page when `fallback`, and with a newer build on its way when `behind`.
  */
 const following = (
   answers: (() => Promise<PreviewUpdate>)[],
   frameSays: (handed: Handed) => PreviewApplied = () => "applied",
-  { opened = refreshAt(1), fallback = false } = {}
+  { opened = refreshAt(1), fallback = false, behind = false } = {}
 ) => {
   const versions = new Map<string, PreviewRefresh>([[opened.entry, opened]]);
   const moduleMap = new Set(
@@ -120,7 +121,7 @@ const following = (
         seen.moved.push(at);
       },
     },
-    fallback
+    { fallback, behind }
   );
   const toFrame = async ({ entry, visit }: PreviewLoad) => {
     await Promise.resolve();
@@ -151,6 +152,11 @@ const revisionsOf = (handed: Handed[]): number[] =>
   handed.map(({ revision }) => revision);
 
 describe("a preview taking its draft's writes in the frame it has open", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("hands the frame each newer revision, loading only the modules a write changed, its calls following", async () => {
     const { updates, seen, toFrame } = following([answered(refreshAt(2))]);
     updates.follow(toFrame);
@@ -161,6 +167,198 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     expect(seen.handed).toStrictEqual([
       { revision: 2, visit: 0, evaluated: ["desk-2"] },
     ]);
+  });
+
+  it("says it shows an earlier build while a newer revision is on its way, and no more once that shows, or once there is none to show", async () => {
+    const building = Promise.withResolvers<PreviewUpdate>();
+    const { updates, seen, toFrame } = following([
+      async () => await building.promise,
+      // The draft moved past it meanwhile: nothing to hand.
+      async () =>
+        await Promise.reject(appErrors.create("app.preview_outdated")),
+    ]);
+    updates.follow(toFrame);
+    updates.revise(2);
+    await vi.waitFor(() => {
+      expect(seen.askedFor).toStrictEqual([2]);
+    });
+    const whileBuilding = [...seen.health];
+    building.resolve({ app, refresh: refreshAt(2) });
+    await vi.waitFor(() => {
+      expect(seen.moved).toStrictEqual([2]);
+    });
+    const shown = [...seen.health];
+    updates.revise(3);
+    await vi.waitFor(() => {
+      expect(seen.health).toHaveLength(4);
+    });
+
+    expect({ whileBuilding, shown, after: seen.health }).toStrictEqual({
+      whileBuilding: ["behind"],
+      shown: ["behind", "working"],
+      after: ["behind", "working", "behind", "working"],
+    });
+  });
+
+  it("opened behind on a build of the revision it shows, asks for that revision once more and takes the other build of it, starting afresh when it needs another kit, or the same code on a kit of other bytes", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(1, { desk: "desk-rebuilt" }))],
+      undefined,
+      { behind: true }
+    );
+    const opened = updates.health;
+    updates.follow(toFrame);
+    await vi.waitFor(() => {
+      expect(seen.handed).toHaveLength(1);
+    });
+    const kitChanged = following(
+      [
+        answered(
+          refreshAt(1, {
+            desk: "desk-rebuilt",
+            kit: ["react.js", "kit~other.js"],
+          })
+        ),
+      ],
+      undefined,
+      { behind: true }
+    );
+    kitChanged.updates.follow(kitChanged.toFrame);
+    // A release of the kit: the same App code, on a kit module of the
+    // same name holding other bytes, so at another address.
+    const kitReleased = following(
+      [answered(refreshAt(1, { kit: ["react-released.js"] }))],
+      undefined,
+      { behind: true }
+    );
+    kitReleased.updates.follow(kitReleased.toFrame);
+    await vi.waitFor(() => {
+      expect([kitChanged.seen.resets, kitReleased.seen.resets]).toStrictEqual([
+        1, 1,
+      ]);
+    });
+
+    expect({
+      opened,
+      askedFor: seen.askedFor,
+      handed: seen.handed,
+      health: seen.health,
+      kitChanged: {
+        askedFor: kitChanged.seen.askedFor,
+        handed: kitChanged.seen.handed,
+      },
+      kitReleased: {
+        askedFor: kitReleased.seen.askedFor,
+        handed: kitReleased.seen.handed,
+      },
+    }).toStrictEqual({
+      opened: "behind",
+      askedFor: [1],
+      handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
+      health: ["working"],
+      kitChanged: { askedFor: [1], handed: [] },
+      kitReleased: { askedFor: [1], handed: [] },
+    });
+  });
+
+  it("opened behind on a build of the App's version it shows, asks for another build of it naming no version shown, so core answers the build", async () => {
+    const { updates, seen, toFrame } = following(
+      [answered(refreshAt(1, { desk: "desk-rebuilt", appVersion: 1 }))],
+      undefined,
+      { opened: refreshAt(1, { appVersion: 1 }), behind: true }
+    );
+    updates.follow(toFrame);
+    await vi.waitFor(() => {
+      expect(seen.handed).toHaveLength(1);
+    });
+    expect({
+      showing: seen.showing,
+      callsAt: updates.runningAt(),
+    }).toStrictEqual({
+      showing: [undefined],
+      callsAt: { appVersion: 1 },
+    });
+  });
+
+  it("opened behind on a build core stopped at a bound, asks for it again after a pause, still behind, and takes it once it builds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // The jitter's draw, fixed: each pause half its ceiling.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const startedAt = Date.now();
+    const askedAt: number[] = [];
+    const { updates, seen, toFrame } = following(
+      [
+        async () => {
+          askedAt.push(Date.now() - startedAt);
+          return await Promise.reject(pageErrors.create("page.build_slow"));
+        },
+        async () => {
+          askedAt.push(Date.now() - startedAt);
+          return await answered(refreshAt(1, { desk: "desk-rebuilt" }))();
+        },
+      ],
+      undefined,
+      { behind: true }
+    );
+    updates.follow(toFrame);
+    await vi.advanceTimersByTimeAsync(999);
+    const whileStopped = updates.health;
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect({
+      whileStopped,
+      askedAt,
+      handed: seen.handed,
+      health: seen.health,
+    }).toStrictEqual({
+      whileStopped: "behind",
+      // At once, then after half of 2 s.
+      askedAt: [0, 1000],
+      handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
+      health: ["working"],
+    });
+  });
+
+  it("says a problem is being fixed once core keeps stopping on the build after a few asks, each after a longer pause, then asks nothing more until the draft's next write", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const startedAt = Date.now();
+    const askedAt: number[] = [];
+    const stopped = async (): Promise<PreviewUpdate> => {
+      askedAt.push(Date.now() - startedAt);
+      return await Promise.reject(pageErrors.create("page.build_slow"));
+    };
+    const { updates, seen, toFrame } = following(
+      [stopped, stopped, stopped, stopped, answered(refreshAt(2))],
+      undefined,
+      { behind: true }
+    );
+    updates.follow(toFrame);
+    const said: PreviewHealth[] = [];
+    for (let at = 0; at < 60_000; at += 500) {
+      said.push(updates.health);
+      // oxlint-disable-next-line no-await-in-loop -- one step of the clock after the other
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    const asks = seen.asked;
+    updates.revise(2);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({
+      // Never nothing: behind while it asks again, then being fixed.
+      said: [...new Set(said)],
+      askedAt,
+      asks,
+      health: seen.health,
+      handed: revisionsOf(seen.handed),
+    }).toStrictEqual({
+      said: ["behind", "fixing"],
+      // At once, then after half of 2, 4 and 8 s; none in the minute after.
+      askedAt: [0, 1000, 3000, 7000],
+      asks: 4,
+      health: ["fixing", "working"],
+      handed: [2],
+    });
   });
 
   it("asks for the revision the chat named, one at a time, then only the newest it named meanwhile", async () => {
@@ -246,7 +444,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     updates.follow(toFrame);
     updates.revise(2);
     await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["fixing"]);
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
     });
     updates.revise(3);
     await vi.waitFor(() => {
@@ -262,14 +460,15 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       handed: seen.handed,
       health: seen.health,
     }).toStrictEqual({
-      whileBroken: { health: ["fixing"], moved: [] },
+      // Behind while its first write was on its way, which didn't build.
+      whileBroken: { health: ["behind", "fixing"], moved: [] },
       handed: [
         { revision: 3, visit: 0, evaluated: ["desk-3"] },
         // The version it opened with, back.
         { revision: 1, visit: 1, evaluated: ["desk-1", "part"] },
         { revision: 4, visit: 1, evaluated: ["desk-4"] },
       ],
-      health: ["fixing", "working"],
+      health: ["behind", "fixing", "working"],
     });
   });
 
@@ -288,7 +487,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
     updates.follow(toFrame);
     updates.revise(2);
     await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["fixing"]);
+      expect(seen.health).toStrictEqual(["behind", "fixing"]);
     });
     updates.revise(3);
     await vi.waitFor(() => {
@@ -305,9 +504,9 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       handed: revisionsOf(seen.handed),
       health: seen.health,
     }).toStrictEqual({
-      whileUnbuilt: ["fixing"],
+      whileUnbuilt: ["behind", "fixing"],
       handed: [3, 4],
-      health: ["fixing", "working"],
+      health: ["behind", "fixing", "working"],
     });
   });
 
@@ -471,7 +670,7 @@ describe("a preview taking its draft's writes in the frame it has open", () => {
       await vi.waitFor(() => {
         expect(run.seen.moved).toStrictEqual([2]);
       });
-      expect(run.seen.health).toStrictEqual(["fixing"]);
+      expect(run.seen.health).toStrictEqual(["behind", "fixing"]);
     }
   );
 

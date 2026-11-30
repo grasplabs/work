@@ -544,7 +544,6 @@ export const readKickoff = async (
         },
       ],
       schema: answerSchema,
-      maxTokens: 8000,
       timeoutMs: readingTimeoutMs,
       purpose: "onboarding.kickoff",
       trigger: by,

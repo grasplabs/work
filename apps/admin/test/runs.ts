@@ -3,6 +3,7 @@
  * each run's own object (Workerflow, src/workflow-runs.ts), as time
  * passing, a crash or a duplicate delivery would.
  */
+import { Workflow } from "@grasp-os/workerflow/binding";
 import { decode } from "@grasp-os/workerflow/codec";
 import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 import { runObjectName } from "@grasp-os/workerflow/identity";
@@ -123,8 +124,10 @@ export const deliverAlarm = async (
 
 /**
  * Times out the attempt run `id` has out, as if its timeout had passed:
- * its deadline moved to now and its alarm delivered, so the engine ends
- * it as timed out; then its retry made due at once, and delivered
+ * journaled as its own activation journals a timeout that came once it
+ * was no longer current (its deadline passed, the attempt `superseded`),
+ * and its alarm delivered, so the engine ends it as timed out rather
+ * than cut off; then its retry made due at once, and delivered
  * (`retried`). The attempt itself goes on wherever it is, as one that
  * timed out does.
  */
@@ -135,8 +138,8 @@ export const timeOutAttempt = async (
   const stub = runObject(workflow, id);
   await runInDurableObject(stub, (_object, state) => {
     state.storage.sql.exec(
-      "UPDATE attempts SET deadline = ? WHERE ended_at IS NULL",
-      Date.now() - 1
+      "UPDATE attempts SET deadline = ?1, ended_at = ?1, ended = 'superseded' WHERE ended_at IS NULL",
+      Date.now()
     );
   });
   await deliverAlarm(workflow, id);
@@ -289,6 +292,24 @@ export const holdSecretReadsOf = async (
   };
 };
 
+/**
+ * Has the run in `stub` reach its binding `name` as `wrap` makes it of
+ * its own: a binding that answers otherwise, as a test sets it. Set up
+ * before the run starts.
+ */
+export const wrapBindingOf = async <Name extends keyof Env>(
+  stub: RunStub,
+  name: Name,
+  wrap: (own: Env[Name]) => Env[Name]
+): Promise<void> => {
+  await runInDurableObject(stub, (object) => {
+    if (!hasEnv(object)) {
+      throw new TypeError("The run's object keeps no env");
+    }
+    object.env = { ...object.env, [name]: wrap(object.env[name]) };
+  });
+};
+
 /** `holdBatchOf` for the run's first batch, whatever it wrote. */
 export const holdFirstBatchOf = async (stub: RunStub): Promise<LostWrite> =>
   await holdBatchOf(stub, async () => await Promise.resolve(true));
@@ -419,9 +440,18 @@ const hurryEveryMs = 50;
  * Records each run of any of the admin's workflows the engine creates
  * from now on, and keeps their retries and sleeps due at once (`hurry`),
  * until disposed: what a test of runs that start runs of their own (a
- * rollout's fleet clients) follows them by.
+ * rollout's fleet clients) follows them by. `beforeStart` gets each
+ * run's object, and the workflow it's a run of, before its start reaches
+ * it, as for `startsOf`.
  */
-export const followAdminRuns = (): FollowedRuns => {
+export const followAdminRuns = (
+  beforeStart: (
+    stub: RunStub,
+    workflow: string
+  ) => Promise<unknown> = async () => {
+    await Promise.resolve();
+  }
+): FollowedRuns => {
   const started: StartedRun[] = [];
   const done = new Set<string>();
   const namespace = env.ADMIN_RUNS;
@@ -432,6 +462,7 @@ export const followAdminRuns = (): FollowedRuns => {
       get: (target, property): unknown => {
         if (property === "start") {
           return async (command: StartCommand) => {
+            await beforeStart(stub, command.definition);
             const outcome = await target.start(command);
             if (outcome === "created") {
               started.push({
@@ -542,3 +573,83 @@ export const stepResult = async (
     },
     { ...waitFor, timeout: 30_000 }
   );
+
+/** How long `settleRuns` waits for a run's code to finish. */
+export const settleTimeoutMs = 60_000;
+
+/**
+ * The runs started since `trackRuns`, for `settleRuns`: each by its
+ * workflow and id, as an instance is bound to the request that made it.
+ */
+const tracked: { workflow: Workflow; id: string }[] = [];
+
+/**
+ * Notes each run the admin creates from now on (`Workflow.create`), for
+ * `settleRuns` to settle before the test's stand-ins go.
+ */
+export const trackRuns = (): void => {
+  // oxlint-disable-next-line typescript/unbound-method -- called on its own `this` below
+  const { create } = Workflow.prototype;
+  vi.spyOn(Workflow.prototype, "create").mockImplementation(
+    async function track(this: Workflow, options) {
+      const instance = await create.call(this, options);
+      tracked.push({ workflow: this, id: instance.id });
+      return instance;
+    }
+  );
+};
+
+/** Statuses of a run whose code may still be under way. */
+const busyStatuses: ReadonlySet<string> = new Set([
+  "queued",
+  "running",
+  "waitingForPause",
+  "rollingBack",
+]);
+
+/** Settles runs `runs`, as `settleRuns` below does. */
+const settleEach = async (
+  runs: readonly { workflow: Workflow; id: string }[]
+): Promise<void> => {
+  await Promise.all(
+    runs.map(async ({ workflow, id }) => {
+      const instance = await workflow.get(id);
+      const { status } = await vi.waitFor(
+        async () => {
+          const now = await instance.status();
+          if (busyStatuses.has(now.status)) {
+            throw new Error(
+              `Run ${instance.id} is still ${now.status} after its test`
+            );
+          }
+          return now;
+        },
+        { interval: 50, timeout: settleTimeoutMs }
+      );
+      if (!endedStatuses.has(status)) {
+        await instance.terminate();
+      }
+    })
+  );
+};
+
+/**
+ * Settles every run noted since `trackRuns`: once none has code under way
+ * (each ended, or waiting, paused, with nothing out), one that hasn't
+ * ended is terminated, so it starts nothing more. A run left going after
+ * its test reached the bindings the test had stood in for once they were
+ * gone (the dispatch namespace, the fake Cloudflare API) and failed outside
+ * any test, as an unhandled rejection that failed the whole file.
+ */
+export const settleRuns = async (): Promise<void> => {
+  // Until no run is left: a run's end may run the rollout pass, which
+  // starts more, each noted as it's created.
+  for (
+    let runs = tracked.splice(0);
+    runs.length > 0;
+    runs = tracked.splice(0)
+  ) {
+    // oxlint-disable-next-line no-await-in-loop -- the runs the last ones started
+    await settleEach(runs);
+  }
+};

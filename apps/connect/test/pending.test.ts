@@ -1,4 +1,3 @@
-import { signCapability } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
@@ -28,15 +27,15 @@ import {
   outcome,
   runMaintenance,
   serverUrl,
+  signedAs,
   someone,
 } from "./connect.ts";
 import type { Call, Signed } from "./connect.ts";
 import { fakeMcpServer } from "./mcp-server.ts";
 
 // Side effects held until the person they act for confirms them (threat
-// model R7, R12, CN7, CN8, CN15). The ways it can fail come first: a write
-// from chat, or from a context that read restricted data, runs before the
-// person confirms it; confirming twice runs it twice; someone else
+// model R7, CN7, CN8, CN15). The ways it can fail come first: a write
+// from chat runs before the person confirms it; confirming twice runs it twice; someone else
 // confirms it (another member, Grasp staff, the agent itself with a
 // capability of its own); it runs after its connection was disconnected or
 // reconnected to another account, or with another input than the person
@@ -112,7 +111,7 @@ const confirm = async (
     person,
     id: held.id,
     inputHash,
-    capability: await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
+    capability: await signedAs(authority, {
       connectionId: held.connectionId,
       resource: held.resource ?? undefined,
       action: held.action,
@@ -138,7 +137,7 @@ const readOutcome = async (
   };
   return await exports.default.heldOutcome({
     ...stated,
-    capability: await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
+    capability: await signedAs(authority, {
       ...stated,
       origin: chatOrigin,
       ...signed,
@@ -271,7 +270,6 @@ describe("a side effect from chat", () => {
         // describe nothing connect shows.
         connectionName: "mail",
         resource: null,
-        restricted: false,
         action: "mail.send",
         idempotencyKey: call.idempotencyKey,
         input: JSON.stringify(call.input),
@@ -314,7 +312,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("on a native connection is shown as its tool describes it, in the input's own values, with the connection's name", async () => {
+  it("on a native connection is shown as its tool describes it, in the input's own values, with the connection's name and what it makes", async () => {
     const anna = someone();
     const connectionId = await addConnection({
       provider: "microsoft",
@@ -350,6 +348,8 @@ describe("a side effect from chat", () => {
           { input: "body", label: "Body", value: input.body },
         ],
         complete: true,
+        // What it makes, as the tool says: its card shows it as an email.
+        shows: "email",
       },
       input: JSON.stringify(input),
     });
@@ -399,6 +399,7 @@ describe("a side effect from chat", () => {
           { input: "subject", label: "Subject", value: "Invoice" },
         ],
         complete: false,
+        shows: "email",
       },
       input: JSON.stringify(input),
     });
@@ -668,7 +669,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a workflow run without a key is refused, not held under a key of connect's", async () => {
+  it("from a workflow run without a key, as a core a release behind signs it restricted, is refused, not held under a key of connect's", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const { idempotencyKey: _key, ...call } = mail(connectionId);
@@ -1238,56 +1239,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a chat that read restricted data is held too, marked so, and runs once confirmed", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    const result = await hold(inChat(anna), mail(connectionId), {
-      restricted: true,
-    });
-    const held = await heldFor(anna);
-    const confirmed = await confirm(anna, held, {
-      signed: { restricted: true },
-    });
-    const audited = await audit.events();
-    expect({
-      held: { pending: result.pending?.id, restricted: held.restricted },
-      confirmed: confirmed.output,
-      ran: server.ran.length,
-      events: audited
-        .filter(({ target }) => target?.id === connectionId)
-        .map(({ action, detail }) => ({
-          action,
-          restricted: detail.restricted ?? false,
-        })),
-    }).toStrictEqual({
-      held: { pending: held.id, restricted: true },
-      confirmed: '{"sent":"ben@acme.test"}',
-      ran: 1,
-      events: [
-        { action: "connection.call", restricted: true },
-        { action: "connection.action.confirmed", restricted: true },
-        { action: "connection.call", restricted: true },
-      ],
-    });
-  });
-
-  it("records a restricted confirmation when its chat read restricted data after it was held", async () => {
-    const anna = someone();
-    const connectionId = await addConnection();
-    await hold(inChat(anna), mail(connectionId));
-    const held = await heldFor(anna);
-    await confirm(anna, held, { signed: { restricted: true } });
-    const audited = await audit.events();
-    expect({
-      heldRestricted: held.restricted,
-      ran: server.ran.length,
-      confirmed: audited.find(
-        ({ action }) => action === "connection.action.confirmed"
-      )?.detail.restricted,
-    }).toStrictEqual({ heldRestricted: false, ran: 1, confirmed: true });
-  });
-
-  it("from an App that read restricted data is held too, for the person using it", async () => {
+  it("from a person using an App is held for them", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const inApp = {
@@ -1295,22 +1247,21 @@ describe("a side effect from chat", () => {
       mode: "interactive" as const,
     };
     const result = await callAs(inApp, mail(connectionId), {
-      restricted: true,
       origin: appOrigin,
     });
     const held = await heldFor(anna);
     const confirmed = await confirm(anna, held, {
       authority: inApp,
-      signed: { restricted: true, origin: appOrigin },
+      signed: { origin: appOrigin },
     });
     expect({
       pending: result.pending?.id,
-      shown: { restricted: held.restricted, context: held.context },
+      shown: held.context,
       confirmed: confirmed.output,
       ran: server.ran.length,
     }).toStrictEqual({
       pending: held.id,
-      shown: { restricted: true, context: appOrigin.context },
+      shown: appOrigin.context,
       confirmed: '{"sent":"ben@acme.test"}',
       ran: 1,
     });
@@ -1325,11 +1276,9 @@ describe("a side effect from chat", () => {
       mode: "interactive" as const,
     });
     await callAs(inApp(removed), mail(connectionId), {
-      restricted: true,
       origin: originOf(removed),
     });
     await callAs(inApp("app-crm"), mail(connectionId, "cleo@acme.test"), {
-      restricted: true,
       origin: appOrigin,
     });
     await exports.default.dropForRemovedApp({ appId: removed });
@@ -1355,7 +1304,7 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("from a run that read restricted data waits for the person it acts for, and its retries get the answer", async () => {
+  it("from a run, as a core a release behind signs it restricted, waits for the person it acts for, and its retries get the answer", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const run = appFor(anna.userId, "app-crm");
@@ -1371,7 +1320,7 @@ describe("a side effect from chat", () => {
     expect({
       first,
       retry,
-      shown: { mode: held.mode, restricted: held.restricted },
+      shown: held.mode,
       before,
       afterConfirm,
       ran: server.ran.length,
@@ -1379,14 +1328,14 @@ describe("a side effect from chat", () => {
       // Retryable: the step tries again under the same key.
       first: { code: "connect.held", pendingActionId: held.id },
       retry: { code: "connect.held", pendingActionId: held.id },
-      shown: { mode: "workflow", restricted: true },
+      shown: "workflow",
       before: 0,
       afterConfirm: { code: "ok", output: '{"sent":"ben@acme.test"}' },
       ran: 1,
     });
   });
 
-  it("from a run, declined or dropped, fails its retries for good, and waits no more", async () => {
+  it("from a run, as a core a release behind signs it restricted, declined or dropped, fails its retries for good, and waits no more", async () => {
     const anna = someone();
     const admin = someone("admin");
     const [declinedOn, droppedOn] = await Promise.all([
@@ -1434,14 +1383,14 @@ describe("a side effect from chat", () => {
     });
   });
 
-  it("of an independent run are all dropped once its retention is over, whichever App its calls reached", async () => {
+  it("of an independent run, as a core a release behind signs them restricted, are all dropped once its retention is over, whichever App its calls reached", async () => {
     const anna = someone();
     const [reached, other] = await Promise.all([
       addConnection(),
       addConnection(),
     ]);
-    // A restricted independent run called App A, whose export called App
-    // B: B's call carries the run's key, under B.
+    // An independent run called App A, whose export called App B: B's
+    // call carries the run's key, under B.
     const run = `run-${crypto.randomUUID()}`;
     const appB = appFor(anna.userId, "app-b");
     const signed = { restricted: true, origin: runOrigin };
@@ -1521,7 +1470,7 @@ describe("a side effect from chat", () => {
     ]);
   });
 
-  it("from a run that read nothing restricted isn't held", async () => {
+  it("from a run isn't held", async () => {
     const anna = someone();
     const connectionId = await addConnection();
     const result = await callAs(appFor(anna.userId), mail(connectionId), {

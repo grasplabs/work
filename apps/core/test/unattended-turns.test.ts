@@ -1,12 +1,17 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  askHolding,
   chatOf,
   codeResults,
   codeStep,
   model,
+  readResult,
   says,
   returnedText,
+  transcript,
+  turnEnded,
+  waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -33,6 +38,12 @@ const calls = (action: string, input: unknown) =>
   );
 
 const filing = { query: "invoices due" };
+
+/** Any held call's ID, as a step's result names it. */
+const anId: unknown = expect.any(String);
+
+/** What a held call that ran answered, whatever it was. */
+const answered: unknown = expect.anything();
 
 /**
  * A change of the company's own things: the mail app's search, which the
@@ -69,75 +80,173 @@ const setUp = async (...replies: Parameters<typeof chatOf>[1][]) => {
 
 describe("a turn nobody was there for", setUpTime, () => {
   it("holds a change through a connection for its person, said as unattended and ending with the day, and makes it once they confirm", async () => {
-    const { person, mail, woken, said } = await setUp(
+    const { person, mail, chat, woken, said } = await setUp(
       changes,
-      says("It waits for you.")
+      says("Filed.")
     );
-    await woken("File the invoices that are due.");
+    let before: unknown;
+    let again = "";
+    const answer = await askHolding(
+      person,
+      chat,
+      woken("File the invoices that are due."),
+      async ({ held: [held] }) => {
+        const others = await person.api.pendingActions.list();
+        before = {
+          action: held?.action,
+          input: held?.input,
+          unattended: held?.unattended,
+          ends: held?.endsAt === undefined ? "never" : "with the day",
+          others: others.length - 1,
+          searched: await mail.searched(),
+        };
+        await person.api.pendingActions.confirm(
+          held?.id ?? "",
+          held?.inputHash ?? ""
+        );
+        // Taken: it can't be confirmed, and so made, a second time.
+        again = await outcome(
+          person.api.pendingActions.confirm(
+            held?.id ?? "",
+            held?.inputHash ?? ""
+          )
+        );
+      }
+    );
 
-    const [held, ...others] = await person.api.pendingActions.list();
-    const { calls: reached } = await mail.did();
+    const [result] = await said();
     expect({
-      said: await said(),
-      action: held?.action,
-      input: held?.input,
-      unattended: held?.unattended,
-      ends: held?.endsAt === undefined ? "never" : "with the day",
-      others: others.length,
-      calls: reached,
-    }).toStrictEqual({
-      said: [returnedText("held")],
-      action: "mail.search",
-      input: JSON.stringify(filing),
-      unattended: true,
-      ends: "with the day",
-      others: 0,
-      calls: 0,
-    });
-
-    const confirmed = await outcome(
-      person.api.pendingActions.confirm(held?.id ?? "", held?.inputHash ?? "")
-    );
-    const again = await outcome(
-      person.api.pendingActions.confirm(held?.id ?? "", held?.inputHash ?? "")
-    );
-    expect({
-      confirmed,
+      before,
       again,
+      answer,
+      result: readResult(result),
+      searched: await mail.searched(),
       waiting: await person.api.pendingActions.list(),
     }).toStrictEqual({
-      confirmed: "ok",
+      before: {
+        action: "mail.search",
+        input: JSON.stringify(filing),
+        unattended: true,
+        ends: "with the day",
+        others: 0,
+        searched: [],
+      },
       again: "connect.pending_not_found",
+      answer: "Filed.",
+      result: {
+        readFrom: [`connection ${mail.id} (mail.search)`],
+        returned: "held",
+        held: [{ id: anId, action: "mail.search", output: answered }],
+      },
+      searched: [filing.query],
       waiting: [],
     });
   });
 
   it("holds a Composio tool's change for its person, as its admin allowed it, and sends nothing meanwhile", async () => {
-    const { person, mail, woken, said } = await setUp(
+    const { person, mail, chat, woken, said } = await setUp(
       sendsMail,
-      says("It waits for you.")
+      says("It wasn't sent.")
     );
-    await woken("Send the invoices that are due.");
-    const waiting = await person.api.pendingActions.list();
+    let before: unknown;
+    await askHolding(
+      person,
+      chat,
+      woken("Send the invoices that are due."),
+      async ({ step, held }) => {
+        before = {
+          waiting: held.map(({ action }) => action),
+          sent: await mail.did(),
+        };
+        await person.api.chats.decide(
+          chat.chat.id,
+          step.step,
+          held.map(({ id }) => ({ id, decision: "decline" as const }))
+        );
+      }
+    );
+    const [result] = await said();
     expect({
-      said: await said(),
-      waiting: waiting.map(({ action }) => action),
+      before,
+      result: readResult(result),
       sent: await mail.did(),
     }).toStrictEqual({
-      said: [returnedText("held")],
-      waiting: ["mail.send"],
+      before: { waiting: ["mail.send"], sent: { calls: 0, sent: [] } },
+      result: {
+        returned: "held",
+        held: [
+          { id: anId, action: "mail.send", notRun: "the person declined it" },
+        ],
+      },
       sent: { calls: 0, sent: [] },
     });
   });
 
   it("holds what a person asks for in the same chat without saying unattended, and for as long as they take", async () => {
-    const { person, chat } = await setUp(sendsMail, says("It waits for you."));
-    await chat.ask("Send Ben the invoice.");
-    const [held] = await person.api.pendingActions.list();
+    const { person, chat } = await setUp(sendsMail, says("It wasn't sent."));
+    let held: unknown;
+    await askHolding(
+      person,
+      chat,
+      chat.ask("Send Ben the invoice."),
+      async ({ step, held: [waiting] }) => {
+        held = {
+          unattended: waiting !== undefined && "unattended" in waiting,
+          ends: waiting?.endsAt === undefined ? "never" : "with the day",
+        };
+        await person.api.chats.decide(chat.chat.id, step.step, [
+          { id: waiting?.id ?? "", decision: "decline" },
+        ]);
+      }
+    );
+    expect(held).toStrictEqual({ unattended: false, ends: "never" });
+  });
+
+  it("stops once its person writes while its step waits on them, declining what waits, and answers them in a turn of their own", async () => {
+    const { person, mail, chat, woken } = await setUp(
+      sendsMail,
+      says("Nothing was sent. Two invoices are due.")
+    );
+    const asked = await woken("Send the invoices that are due.");
+    await waitingStep(person, chat.chat.id, 1);
+
+    // Sent as the page sends it while the chat shows its turn running.
+    await person.api.chats.send(chat.chat.id, {
+      text: "Don't send anything. What is due?",
+      model,
+    });
+    await vi.waitFor(
+      async () => {
+        const messages = await transcript(chat.stub, chat.chat.id);
+        const last = messages.findLast(({ role }) => role === "assistant");
+        expect(
+          last?.role === "assistant"
+            ? last.content.flatMap((part) =>
+                part.type === "text" ? [part.text] : []
+              )
+            : []
+        ).toStrictEqual(["Nothing was sent. Two invoices are due."]);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await turnEnded(chat);
+
     expect({
-      unattended: held !== undefined && "unattended" in held,
-      ends: held?.endsAt === undefined ? "never" : "with the day",
-    }).toStrictEqual({ unattended: false, ends: "never" });
+      asked: asked.outcome,
+      // The wake's step ended where it stood, as a stop ends it.
+      results: await codeResults(chat.stub, chat.chat.id),
+      toModel: JSON.stringify(chat.provider.requests.at(-1)?.body).includes(
+        "Don't send anything. What is due?"
+      ),
+      sent: await mail.did(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      asked: "waiting",
+      results: [{ isError: true, text: "Tool executeCode was aborted" }],
+      toModel: true,
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
   });
 
   it("offers no workflow to start on a card, in a chat that came through a chat app", async () => {
@@ -152,7 +261,6 @@ describe("a turn nobody was there for", setUpTime, () => {
     const inTeams = await chat.stub.createChat(
       "From Teams",
       person.userId,
-      chat.id,
       undefined,
       "teams"
     );

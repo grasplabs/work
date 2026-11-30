@@ -19,6 +19,7 @@ import {
   workflowResourceVersions,
 } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
+import type { Who } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { PublishSteps } from "./publish.ts";
 import { triggersFollowing } from "./trigger-resources.ts";
@@ -31,7 +32,8 @@ import {
 } from "./workflow-resources.ts";
 
 // Publishing an independent workflow (GRA-1665): its steps of
-// publish.ts's publish and roll back (`workflowSteps`). Its draft is one
+// publish.ts's publish (`workflowSteps`); nothing else changes what it
+// runs. Its draft is one
 // file, `workflow.json`; building it checks it as the profile and the catalog
 // do and compiles it once into the version's sealed build
 // (workflow-resources.ts, `buildWorkflowVersion`); activating a version
@@ -40,7 +42,7 @@ import {
 //
 // Threat model, and how each is closed:
 //
-// - Two publishes, or a publish and a roll back, at once: each makes its
+// - Two publishes at once: each makes its
 //   version live only over the version live when it began, compared and
 //   set in the statement that does it; the other is `draft.conflict`.
 // - A run changing under its feet: a run keeps the version it started on
@@ -56,7 +58,7 @@ import {
 //   (workflow-bindings.ts), so going live copies nothing: a version that
 //   declares a binding no active approval serves waits for an admin's,
 //   and its starts are refused until then; a revoked one stays revoked
-//   for every version, a roll back included.
+//   for every version, an earlier one published again included.
 // - An App's pages naming what the workflow no longer takes: an App's
 //   binding follows the workflow's live version, so a version whose
 //   events, decisions or listen tasks differ from what an App binding it
@@ -75,7 +77,7 @@ import {
 /**
  * Makes `version` of workflow `id` live for `by`, who builds it, over
  * `basedOn`, the version live when the publish began, audited as
- * `action`, with `alongside` in the batch (`PublishSteps.activate`): its
+ * `version.published`, with `alongside` in the batch (`PublishSteps.activate`): its
  * label, given now the first time it goes live; its triggers' owners
  * told. A version live already is answered its label.
  */
@@ -86,12 +88,10 @@ const activate = async (
   {
     version,
     basedOn,
-    action,
     alongside,
   }: {
     version: number;
     basedOn: number | null;
-    action: "version.published" | "version.rolled_back";
     alongside: (live: SQL) => Promise<BatchItem<"sqlite">[]>;
   }
 ): Promise<string> => {
@@ -122,7 +122,7 @@ const activate = async (
   const event = createAuditEvent(
     subjectEntry(
       by,
-      action,
+      "version.published",
       { kind: "workflow", id: workflow.id },
       { version, label, previous: basedOn }
     ),
@@ -203,6 +203,33 @@ const activate = async (
   await requireBoundAppsDeclare(env, workflow.id, version);
   throw draftErrors.create("draft.conflict");
 };
+
+/**
+ * The statement that records who published version `version` of
+ * workflow `id`, `by`, and from which draft revision, in the batch that
+ * makes it live, after the statement that did (whose trigger cleared
+ * both): only while `version` is the one live, so a retry after another
+ * publish never writes over that one's, and only if `live` holds. What
+ * its draft's object follows (draft-store.ts, the fence).
+ */
+export const madeLiveOf = (
+  env: Env,
+  id: string,
+  version: number,
+  revision: number,
+  by: Who,
+  live: SQL
+): BatchItem<"sqlite"> =>
+  drizzle(env.DB)
+    .update(workflowResources)
+    .set({ draftFromRevision: revision, draftMadeLiveBy: by })
+    .where(
+      and(
+        eq(workflowResources.id, id),
+        eq(workflowResources.currentVersion, version),
+        live
+      )
+    );
 
 /**
  * How a workflow's draft is published (publish.ts): its one file,

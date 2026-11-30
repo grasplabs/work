@@ -99,8 +99,8 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 // The trusted test runner for an App's tests (spec 28.2): every suite in
 // `tests/**.test.ts` runs whenever a version of the App is published,
 // and a failing test refuses it (`requireAppTestsPass`, called by
-// app-publish.ts); a rollback to a version published already runs none
-// again. The suites are
+// app-publish.ts), an older version restored and published included. The
+// suites are
 // App code, written with `appTest` (`@grasp-os/sdk/testing`); the host
 // they call is core's, and real. Threat model, and how each is closed:
 //

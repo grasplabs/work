@@ -5,7 +5,7 @@ import { defineErrorFamily } from "./errors.ts";
 import {
   agentIdSchema,
   appIdSchema,
-  chatIdSchema,
+  chatRefSchema,
   connectionIdSchema,
   identifierMaxLength,
   identifierSchema,
@@ -13,9 +13,8 @@ import {
   teamIdSchema,
   triggerIdSchema,
   workflowResourceIdSchema,
-  workspaceIdSchema,
 } from "./ids.ts";
-import type { PermissionId } from "./ids.ts";
+import type { ChatRef, PermissionId } from "./ids.ts";
 import { stableIdPattern } from "./store-limits.ts";
 import type { TriggerSummary } from "./workflow-triggers.ts";
 
@@ -512,7 +511,7 @@ export type BlueprintWorkflow = z.infer<typeof blueprintWorkflowSchema>;
  * An App's active permission on a connection or to start a workflow goes
  * back to requested when someone who couldn't grant
  * it (Grasp staff included) makes another version of the App current
- * (`drafts.publish`, `versions.rollback`), until an admin
+ * (`drafts.publish`), until an admin
  * grants it again.
  */
 export const permissionStatusSchema = z.enum([
@@ -556,14 +555,13 @@ export interface Permission {
    */
   requestedVia: AgentProposer | null;
   /**
-   * The ID of the one chat it holds in, for `requestedBy` alone: a shared
-   * connection the chat's agent asked for there, which an admin grants.
-   * It goes with the chat. (A chat's request for its person's own
-   * personal connection is theirs alone to see and decide: it is never
-   * listed here.) Null for a permission that holds wherever its App or
-   * agent works.
+   * The one chat it holds in, `requestedBy`'s: a shared connection the
+   * chat's agent asked for there, which an admin grants. It goes with the
+   * chat. (A chat's request for its person's own personal connection is
+   * theirs alone to see and decide: it is never listed here.) Null for a
+   * permission that holds wherever its App or agent works.
    */
-  chat: string | null;
+  chat: ChatRef | null;
   /**
    * For a live trigger holding it, what the trigger is (its kind and what
    * starts it), so whoever decides it knows which trigger asks. Absent for
@@ -675,17 +673,13 @@ export const authoritySchema = z
 export type Authority = z.infer<typeof authoritySchema>;
 
 /**
- * Where an App, agent or independent workflow works, and keeps its
- * restricted mode: a chat, an App, or a run of an independent workflow
+ * Where an App, agent or independent workflow works: a chat, an App, or a
+ * run of an independent workflow
  * (`workflowRun`, core's workflows/resource-calls.ts). The host sets it,
  * like the authority.
  */
 export const workContextSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("chat"),
-    workspaceId: workspaceIdSchema,
-    chatId: chatIdSchema,
-  }),
+  chatRefSchema.extend({ type: z.literal("chat") }),
   z.strictObject({ type: z.literal("app"), appId: appIdSchema }),
   z.strictObject({
     type: z.literal("workflowRun"),
@@ -706,8 +700,6 @@ export const permissionErrors = defineErrorFamily({
   "permission.denied": "This App or agent has no permission to do that.",
   "permission.context_invalid":
     "This App or agent can't work in that chat or App, or it doesn't exist.",
-  "permission.restricted":
-    "This chat, App or run has read restricted data, so it can no longer act on or fetch from outside systems.",
   "permission.person_inactive":
     "The person this acts for no longer has access to this deployment.",
   "permission.invalid": "That isn't a valid permission request.",

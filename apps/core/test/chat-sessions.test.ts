@@ -1,7 +1,7 @@
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatUpdate } from "@grasp-os/shared/chat";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,23 +10,31 @@ import { z } from "zod";
 import { questionDataOf } from "../src/chat-harness.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
   model,
   pausedReply,
   personalChatsOf,
+  readResult,
   says,
   setObjectEnv,
+  transcript,
+  turnEnded,
+  waitingStep,
 } from "./agent-chat.ts";
 import { runRecords } from "./agent-code-runs.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { mockIdp } from "./idp.ts";
+import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -40,12 +48,9 @@ import { startedThrough } from "./started-chats.ts";
 const idp = mockIdp();
 
 /** The tables `chatId`'s object holds, by name. */
-const tablesOf = async (
-  id: Parameters<typeof chatSession>[1],
-  chatId: string
-): Promise<string[]> =>
+const tablesOf = async (id: WorkspaceId, chatId: string): Promise<string[]> =>
   await runInDurableObject(
-    chatSession(env, id, chatIdSchema.parse(chatId)),
+    chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chatId) }),
     (_instance, state) =>
       state.storage.sql
         .exec<{ name: string }>(
@@ -54,6 +59,9 @@ const tablesOf = async (
         .toArray()
         .map(({ name }) => name)
   );
+
+/** What a held call that ran answered, whatever it was. */
+const anAnswer: unknown = expect.anything();
 
 /** A model of a 32,768-token window, as pi's catalog has it. */
 const smallModel = "mistral/voxtral-small-latest";
@@ -89,10 +97,10 @@ const decidingWhile = async (
   await Promise.all([ended, ...decided]);
 };
 
-/** A turn's answer, or the message of the error it was refused with. */
-const outcomeOf = async (turn: Promise<{ answer: string }>): Promise<string> =>
+/** How a turn ended, or the message of the error it was refused with. */
+const outcomeOf = async (turn: Promise<{ outcome: string }>): Promise<string> =>
   await turn.then(
-    ({ answer }) => answer,
+    ({ outcome }) => outcome,
     (error: unknown) => z.object({ message: z.string() }).parse(error).message
   );
 
@@ -104,7 +112,8 @@ const sessionOf = (
   { id, chat }: Awaited<ReturnType<typeof chatOf>>,
   personId: string
 ) => ({
-  session: () => chatSession(env, id, chatIdSchema.parse(chat.id)),
+  session: () =>
+    chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chat.id) }),
   request: (turnId: string, text: string, asked = model) => ({
     turnId,
     sentAt: Date.now(),
@@ -123,27 +132,71 @@ const sessionOf = (
   }),
 });
 
-/** The chat's messages as its Workspace keeps them: each role, and how it stopped. */
+/** The chat's messages as its own object keeps them: each role, and how it stopped. */
 const keptOf = async (
   stub: ReturnType<typeof workspace>,
   chatId: string
-): Promise<string[]> =>
-  await runInDurableObject(stub, (_instance, state) =>
-    state.storage.sql
-      .exec<{ message: string }>(
-        "SELECT message FROM chat_messages WHERE chat_id = ? ORDER BY id",
-        chatId
-      )
-      .toArray()
-      .map(({ message }) => {
-        const { role, stopReason } = z
-          .object({ role: z.string(), stopReason: z.string().optional() })
-          .parse(JSON.parse(message));
-        return stopReason === undefined ? role : `${role}:${stopReason}`;
-      })
+): Promise<string[]> => {
+  const kept = await transcript(stub, chatId);
+  return kept.map((message) =>
+    message.role === "assistant"
+      ? `${message.role}:${message.stopReason}`
+      : message.role
   );
+};
+
+/** How many attempts `callObject` makes when the first throws `error`. */
+const attemptsAfter = async (error: Error): Promise<number> => {
+  let attempts = 0;
+  try {
+    // oxlint-disable-next-line require-await -- a call that answers at once
+    await callObject(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw error;
+      }
+    });
+  } catch {
+    // Not retried: the attempts say so.
+  }
+  return attempts;
+};
+
+/** An error as workerd marks it. */
+const platformError = (message: string, marks: Record<string, boolean>) =>
+  Object.assign(new Error(message), marks);
 
 describe("a chat's ChatSession", () => {
+  it("keeps its own tables beside pi's, and none once erased", async () => {
+    const { id, chat } = await chatOf(`own-tables-${crypto.randomUUID()}`);
+    const chatId = chat.id;
+    const object = chatSession(env, {
+      workspaceId: id,
+      chatId: chatIdSchema.parse(chatId),
+    });
+    // Made as the object first serves its chat.
+    await object.holdsChat();
+    const before = await tablesOf(id, chatId);
+    await object.erase();
+    expect({
+      before: before.toSorted(),
+      after: await tablesOf(id, chatId),
+    }).toStrictEqual({
+      before: [
+        "audit_outbox",
+        "code_runs",
+        "files",
+        "held_app_calls",
+        "messages",
+        "run_sources",
+        "sources",
+        "tool_events",
+        "work",
+      ],
+      after: [],
+    });
+  });
+
   it("takes one question at a time: another turn's is refused before it is taken, and the same turn's joins it", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
@@ -194,7 +247,11 @@ describe("a chat's ChatSession", () => {
   it("takes the next question when both objects restarted before the chat's own object took the last", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { id, stub, chat } = await chatOf(userId, says("Hi."));
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     // The chat's object takes nothing until the test says, then restarts.
     // Waited on by flags: workerd won't let one request wait on another's
     // promise.
@@ -237,6 +294,35 @@ describe("a chat's ChatSession", () => {
     await expect(
       woken.ask(chat.id, { text: "Hello again?", model })
     ).resolves.toMatchObject({ outcome: "answered", answer: "Hi again." });
+  });
+
+  it("answers an ask asked again while its turn is still being prepared with that turn's answer, the turn taken once", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { id, chat, provider } = await chatOf(userId, says("Once."));
+    const asked = {
+      unattended: false,
+      turnId: crypto.randomUUID(),
+    } as const;
+    // Its asker's way broke as the turn was prepared, and it asks again.
+    const [first, again] = await runInDurableObject(
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      }),
+      async (instance) => {
+        const listed = { title: chat.title, make: null };
+        const question = { text: "Hello?", model };
+        const asking = instance.ask(userId, listed, question, asked);
+        const askedAgain = instance.ask(userId, listed, question, asked);
+        return await Promise.all([asking, askedAgain]);
+      }
+    );
+
+    expect({
+      first: first.answer.answer,
+      again: again.answer.answer,
+      requests: provider.requests.length,
+    }).toStrictEqual({ first: "Once.", again: "Once.", requests: 1 });
   });
 
   it("keeps a stopped turn's end once, however often the turn is asked again", async () => {
@@ -298,10 +384,8 @@ describe("a chat's ChatSession", () => {
       // The first turn's stop, sent again after the way back broke.
       await session().abort("turn-a");
       second.release();
-      await expect(asked).resolves.toMatchObject({
-        outcome: "answered",
-        answer: "Second.",
-      });
+      const end = await asked;
+      expect(end.answer).toBe("Second.");
     } finally {
       second.release();
     }
@@ -375,11 +459,11 @@ describe("a chat's ChatSession", () => {
     // the thinking's start. How long the turn took to get there is no part
     // of it.
     const shown = Promise.withResolvers<number>();
-    await stub.watch(chat.id, userId, null, async (update: ChatUpdate) => {
+    const object = chatObjectOf(stub, chat.id);
+    await followedChat(object, userId, null, null, (update) => {
       if ((update.partial?.reasoning.text ?? "") !== "") {
         shown.resolve(Date.now());
       }
-      await Promise.resolve();
     });
     const reply = ask("How many days?");
     const since = await shown.promise;
@@ -388,11 +472,10 @@ describe("a chat's ChatSession", () => {
     const held = Date.now() - since;
     thought.resolve(true);
     await reply;
-    const [kept] = await runInDurableObject(stub, (_instance, state) =>
+    const [kept] = await runInDurableObject(object, (_instance, state) =>
       state.storage.sql
         .exec<{ thinking_ms: number | null }>(
-          "SELECT thinking_ms FROM chat_messages WHERE chat_id = ? AND thinking_ms IS NOT NULL",
-          chat.id
+          "SELECT thinking_ms FROM messages WHERE thinking_ms IS NOT NULL"
         )
         .toArray()
     );
@@ -408,7 +491,10 @@ describe("a chat's ChatSession", () => {
       binding: "MAIL",
       decision: "granted",
     });
-    const session = chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = chatSession(env, {
+      workspaceId: id,
+      chatId: chatIdSchema.parse(chat.id),
+    });
     const alarmOf = async () =>
       await runInDurableObject(
         session,
@@ -425,6 +511,143 @@ describe("a chat's ChatSession", () => {
     });
   });
 
+  it(
+    "tells a chat a decision though its object holds its calls past the platform's limit and resets, and one beside it at once",
+    { timeout: 120_000 },
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const { id, stub, newChat } = await personalChatsOf(userId);
+      const { chat: held } = await newChat();
+      const { chat: beside } = await newChat();
+      // Calls held past the platform's 30 s, as an object starved of CPU
+      // may hold them as it opens: the platform resets the object, and
+      // every call that waited fails with that reset, before it ran.
+      const hold = { reached: false };
+      const overran = runInDurableObject(
+        chatSession(env, {
+          workspaceId: id,
+          chatId: chatIdSchema.parse(held.id),
+        }),
+        async (_instance, state) => {
+          await state.blockConcurrencyWhile(async () => {
+            hold.reached = true;
+            await scheduler.wait(31_000);
+          });
+        }
+      ).catch(() => "reset");
+      await vi.waitFor(() => {
+        expect(hold.reached).toBeTruthy();
+      });
+      const decide = async (chatId: string) => {
+        await stub.connectionDecided(chatId, userId, {
+          binding: "MAIL",
+          decision: "denied",
+        });
+      };
+      const told = decide(held.id);
+      // The chat beside it, in the same isolate, opens and is told meanwhile.
+      // Neither touches the other: an error of one object's reaching the
+      // other would fail the run as an unhandled error.
+      await decide(beside.id);
+      await expect(told).resolves.toBeUndefined();
+      await expect(overran).resolves.toBe("reset");
+    }
+  );
+
+  it("takes a decision told twice, after both objects restarted, as one signal, and waits on for the step's other call", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["mail.send"], {
+      audience: "everyone",
+    });
+    const mails = ["One", "Two"].map((subject) => ({
+      to: "ben@acme.test",
+      subject,
+    }));
+    const asking = await chatOf(
+      person.userId,
+      codeStep(
+        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connections.call("MAIL", "mail.send", mail); } };`
+      ),
+      says("Both sent.")
+    );
+    await requestGranted(idp, admin, {
+      subject: asking.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send"],
+      binding: "MAIL",
+    });
+    const { session } = sessionOf(asking, person.userId);
+    const waiting = await asking.ask("Send Ben both mails.");
+    const {
+      held: [first, second],
+    } = await waitingStep(person, asking.chat.id, 2);
+    if (first === undefined || second === undefined) {
+      throw new Error("Expected two held calls");
+    }
+    // Both objects restart while the step waits, as an eviction does.
+    for (const stub of [session(), workspace(env, asking.id)]) {
+      // oxlint-disable-next-line no-await-in-loop -- one restart after the other
+      await runInDurableObject(stub, (_instance, state) => {
+        state.abort("Restarted by the test");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+    }
+    // Confirmed outside the chat, which tells the chat once; then its
+    // decider tells it again, as it does when its call broke
+    // (pending-actions.ts `tellChat`). A stub of its own: one to an
+    // object that restarted stays broken.
+    await person.api.pendingActions.confirm(first.id, first.inputHash);
+    await workspace(env, asking.id).heldDecided(
+      asking.chat.id,
+      person.userId,
+      { id: first.id, action: first.action },
+      "confirmed"
+    );
+    const read = await person.api.chats.heldStep(asking.chat.id);
+    const meanwhile = {
+      read: read?.calls.map(({ id, state }) => ({ id, state })),
+      asked: asking.provider.requests.length,
+    };
+    await person.api.pendingActions.confirm(second.id, second.inputHash);
+    const answer = await turnEnded(asking);
+
+    const results = await codeResults(
+      workspace(env, asking.id),
+      asking.chat.id
+    );
+    expect({
+      outcome: waiting.outcome,
+      meanwhile,
+      answer,
+      asked: asking.provider.requests.length - meanwhile.asked,
+      results: results.length,
+      held: readResult(results[0]?.text).held,
+      sent: await mail.did(),
+      waiting: await person.api.pendingActions.list(),
+    }).toStrictEqual({
+      outcome: "waiting",
+      meanwhile: {
+        read: [
+          { id: first.id, state: "decided" },
+          { id: second.id, state: "waiting" },
+        ],
+        asked: 1,
+      },
+      answer: "Both sent.",
+      asked: 1,
+      results: 1,
+      held: [first, second].map(({ id }) => ({
+        id,
+        action: "mail.send",
+        output: anAnswer,
+      })),
+      sent: { calls: 2, sent: mails },
+      waiting: [],
+    });
+  });
+
   it("ends a turn whose step pi parked after restarts cut it off, so the chat can be deleted and its person erased", async () => {
     const { userId, person: signedIn } = await signedInWithRole(idp, "user");
     const never = Promise.withResolvers<boolean>();
@@ -436,7 +659,11 @@ describe("a chat's ChatSession", () => {
       stuck
     );
     const { chat } = await newChat();
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     // pi parks a task a restart cut off this many times without progress.
     const restore = await setObjectEnv(stub, { CHAT_RESTART_LIMIT: "1" });
     try {
@@ -489,7 +716,11 @@ describe("a chat's ChatSession", () => {
       stuck
     );
     const { chat, ask } = await newChat();
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     const woken = workspace(env, id);
     let restore: (() => Promise<void>) | undefined;
     try {
@@ -650,7 +881,7 @@ describe("a chat's ChatSession", () => {
     const ended = await session()
       .run(request("turn-a", "Stored?"))
       .then(
-        (end) => end.stopped ?? end.outcome,
+        (end) => ("stopped" in end ? end.stopped : undefined) ?? end.outcome,
         (error: unknown) =>
           z.object({ message: z.string() }).parse(error).message
       );
@@ -680,7 +911,11 @@ describe("a chat's ChatSession", () => {
       says("Stored.")
     );
     const { chat, ask } = await newChat();
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     try {
       void ask("Stored?").catch(() => "cut short");
       await vi.waitFor(
@@ -758,7 +993,11 @@ describe("a chat's ChatSession", () => {
       says("Answered now.")
     );
     const { chat, ask } = await newChat();
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     try {
       void ask("Hello?").catch(() => "settled");
       await vi.waitFor(
@@ -844,7 +1083,11 @@ describe("a chat's ChatSession", () => {
       says("Answered after all.")
     );
     const { chat, ask } = await newChat();
-    const session = () => chatSession(env, id, chatIdSchema.parse(chat.id));
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
     try {
       void ask("Hello?").catch(() => "settled");
       await vi.waitFor(
@@ -997,14 +1240,17 @@ describe("a chat's ChatSession", () => {
       stub.deleteChat(chat.id, userId, person, { type: "person", userId })
     );
     // Whatever still reaches the chat's object once it is erased.
-    const late = await chatSession(env, id, chatIdSchema.parse(chat.id))
-      .note("The connection you asked for was granted.")
+    const late = await chatSession(env, {
+      workspaceId: id,
+      chatId: chatIdSchema.parse(chat.id),
+    })
+      .note("The connection you asked for was granted.", crypto.randomUUID())
       .then(
         () => "taken",
         () => "refused"
       );
     expect({
-      before: before.length > 0,
+      before: before.some((name) => name.startsWith("pi_")),
       late,
       after: await tablesOf(id, chat.id),
     }).toStrictEqual({ before: true, late: "refused", after: [] });
@@ -1026,7 +1272,7 @@ describe("a chat's ChatSession", () => {
     const before = await Promise.all(
       chats.map(async (chat) => {
         const tables = await tablesOf(id, chat.id);
-        return tables.length > 0;
+        return tables.some((name) => name.startsWith("pi_"));
       })
     );
     const [first] = chats;
@@ -1194,7 +1440,7 @@ describe("a turn a restart cuts off", () => {
       const end = await session().run(request("turn-a", "Again?"));
       expect({
         outcome: end.outcome,
-        error: end.error,
+        error: "error" in end ? end.error : undefined,
         requests: provider.requests.length,
       }).toStrictEqual({
         outcome: "failed",
@@ -1235,19 +1481,10 @@ describe("a turn a restart cuts off", () => {
       const restore = await setObjectEnv(session(), vars);
       try {
         const end = await session().run(request("turn-a", "Fail?"));
-        const failed = await runInDurableObject(
-          asking.stub,
-          (_instance, state) =>
-            state.storage.sql
-              .exec<{ message: string }>(
-                "SELECT message FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1",
-                asking.chat.id
-              )
-              .one().message
-        );
+        const failed = await transcript(asking.stub, asking.chat.id);
         const answer = z
           .object({ errorMessage: z.string() })
-          .parse(JSON.parse(failed));
+          .parse(failed.at(-1));
         expect({
           outcome: end.outcome,
           requests: provider.requests.length,
@@ -1313,10 +1550,17 @@ const restoreFixture = async (
   { id, chat, personId }: Awaited<ReturnType<typeof chatOf>>
 ): Promise<void> => {
   const { ids, objects } = piFixtureSchema.parse(fixture);
+  // The workspace and its agent by what names them first: a fixture may
+  // have one ID for both, as a test's workspace once was its agent's.
+  // (in JSON kept inside a JSON string, its quotes escaped).
+  const named: Record<string, string> = {
+    [String.raw`workspaceId\":\"${ids.workspaceId}`]: String.raw`workspaceId\":\"${id}`,
+    [String.raw`agentId\":\"${ids.agentId}`]: String.raw`agentId\":\"${chat.agentId}`,
+  };
   const now: Record<string, string> = {
-    [ids.workspaceId]: id,
     [ids.chatId]: chat.id,
     [ids.personId]: personId,
+    [ids.workspaceId]: id,
     [ids.agentId]: chat.agentId,
   };
   const swapped = (value: string | number | null) => {
@@ -1324,13 +1568,16 @@ const restoreFixture = async (
       return value;
     }
     let text = value;
-    for (const [was, is] of Object.entries(now)) {
+    for (const [was, is] of [
+      ...Object.entries(named),
+      ...Object.entries(now),
+    ]) {
       text = text.replaceAll(was, is);
     }
     return text;
   };
   await runInDurableObject(
-    chatSession(env, id, chatIdSchema.parse(chat.id)),
+    chatSession(env, { workspaceId: id, chatId: chatIdSchema.parse(chat.id) }),
     (_instance, state) => {
       for (const { sql } of objects) {
         state.storage.sql.exec(sql);
@@ -1374,11 +1621,10 @@ describe("a chat Pi 1.4 wrote", () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId, says("Again, on this Pi."));
     await restoreFixture(settledOnPi14, asking);
-    const session = chatSession(
-      env,
-      asking.id,
-      chatIdSchema.parse(asking.chat.id)
-    );
+    const session = chatSession(env, {
+      workspaceId: asking.id,
+      chatId: chatIdSchema.parse(asking.chat.id),
+    });
     /** The newest version each of pi's own documents is stored at. */
     const versions = async () =>
       await runInDurableObject(session, (_instance, state) =>
@@ -1408,11 +1654,10 @@ describe("a chat Pi 1.4 wrote", () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId, says("Answered on this Pi."));
     await restoreFixture(midRequestOnPi14, asking);
-    const session = chatSession(
-      env,
-      asking.id,
-      chatIdSchema.parse(asking.chat.id)
-    );
+    const session = chatSession(env, {
+      workspaceId: asking.id,
+      chatId: chatIdSchema.parse(asking.chat.id),
+    });
     // Opened as the object next serves a call: the turn its record holds
     // is the one under way, and goes on, its alarms waking it.
     const active = await session.activeTurn();
@@ -1473,6 +1718,49 @@ describe("what a question's entry keeps", () => {
         },
       },
       none: { files: [] },
+    });
+  });
+});
+
+describe("a call to an object (callObject)", () => {
+  it("retries a call whose object reset, or reset for holding its calls too long, and nothing else the platform marks overloaded", async () => {
+    const overrun =
+      "A call to blockConcurrencyWhile() in a Durable Object waited for too long. The call was canceled and the Durable Object was reset.";
+    expect({
+      reset: await attemptsAfter(
+        platformError("Durable Object reset because its code was updated.", {
+          durableObjectReset: true,
+        })
+      ),
+      overloaded: await attemptsAfter(
+        platformError(
+          "Durable Object is overloaded. Too many requests queued.",
+          {
+            overloaded: true,
+          }
+        )
+      ),
+      overrun: await attemptsAfter(
+        platformError(overrun, { durableObjectReset: true, overloaded: true })
+      ),
+      lostConnection: await attemptsAfter(
+        platformError("Network connection lost.", { retryable: true })
+      ),
+      otherOverloadedReset: await attemptsAfter(
+        platformError(
+          "Durable Object's isolate exceeded its memory limit and was reset.",
+          {
+            durableObjectReset: true,
+            overloaded: true,
+          }
+        )
+      ),
+    }).toStrictEqual({
+      reset: 2,
+      overloaded: 1,
+      overrun: 2,
+      lostConnection: 2,
+      otherOverloadedReset: 1,
     });
   });
 });

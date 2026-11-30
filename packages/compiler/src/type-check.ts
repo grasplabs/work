@@ -5,6 +5,23 @@
  * (`KitTypes`, build.ts) under `/node_modules`, and a tsconfig with the
  * target's options. Each check is a fresh instance of the module that
  * keeps nothing: it runs in an isolate of its own (checker.ts).
+ *
+ * With lazy declaration parsing (`TSRS_LAZY_DTS`), the part of tsrs's
+ * `--fast` preset that saves its memory, and nothing else of it. tsrs
+ * parses a declaration file's members only as they are read, and only in
+ * a run that checks no declaration file (`skipLibCheck`, which `typeCheck`
+ * sets unless the App has declaration files of its own: then every file
+ * is parsed whole and checked). What the checker decides is the same; the
+ * rest of the preset (checker scheduling and history, lazy members) can
+ * add or remove diagnostics in known cases, and lazy declaration parsing
+ * is "separate from lazy checker members" (tsrs's docs/USAGE.md,
+ * "Performance options", in its repository at tag v0.20.1,
+ * github.com/oxc-project/tsrs: the npm package ships no docs), so the
+ * rest stays off. Every App fixture, kit demo and core test's check gave
+ * the same diagnostics with it as without (November 2026; held by
+ * build-type-check.test.ts), and it took a check of the `hello`
+ * blueprint's pages from 130 MB of WebAssembly memory to 114 MB, of an
+ * App at its limits from 167 MB to 134 MB.
  */
 import {
   EXIT_CRASHED,
@@ -13,10 +30,14 @@ import {
   parseReply,
   runTsc,
 } from "@tsrs/wasm/core";
-import type { Diagnostic as TscDiagnostic } from "@tsrs/wasm/core";
+import type {
+  HostFileSystem,
+  Diagnostic as TscDiagnostic,
+} from "@tsrs/wasm/core";
 
 import { generatedModules, serverSdkImports, testExpect } from "./app-code.ts";
 import type { Diagnostic } from "./diagnostic.ts";
+import { hostGeneratedFolder } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
@@ -191,11 +212,14 @@ const kitRoot = "/node_modules/";
  */
 const hiddenKitRoot = "/.kit/node_modules/";
 
-/** An App file a check reads: TypeScript, declarations included. */
-const checkedFile = /^(?!\/)(?:[^/]+\/)*[^/]+\.tsx?$/u;
+/** An App file a check reads: TypeScript, declarations included, by a path of `/` alone. */
+const checkedFile = /^(?!\/)(?:[^/\\]+\/)*[^/\\]+\.tsx?$/u;
 
-/** What no App file's path holds: a place the check's own files are. */
-const reservedSegment = /(?:^|\/)(?:node_modules|\.kit)(?:\/|$)/u;
+/**
+ * What no App file's path holds: a place the check's own files are, or a
+ * segment that would lead elsewhere as the file system reads it.
+ */
+const reservedSegment = /(?:^|\/)(?:node_modules|\.kit|\.{1,2})(?:\/|$)/u;
 
 const severities: Partial<Record<number, Diagnostic["severity"]>> = {
   0: "warning",
@@ -211,6 +235,90 @@ const flattened = (diagnostic: TscDiagnostic, indent = 0): string =>
       flattened(next, indent + 1)
     ),
   ].join("");
+
+/** What tsrs is run with: lazy declaration parsing alone (see above). */
+export const tsrsEnvironment = { TSRS_LAZY_DTS: "1" };
+
+/** A path as tsrs's `memoryFileSystem` keys it: absolute, with no `.`, `..` or empty segment. */
+const normalized = (path: string): string => {
+  const parts: string[] = [];
+  for (const part of path.replaceAll("\\", "/").split("/")) {
+    if (part === "..") {
+      parts.pop();
+    } else if (part !== "" && part !== ".") {
+      parts.push(part);
+    }
+  }
+  return `/${parts.join("/")}`;
+};
+
+const encoder = new TextEncoder();
+
+/**
+ * The files a check reads: the App's (and its tsconfig) in tsrs's
+ * `memoryFileSystem`, and the kit's (`kit`, by path) through an index of
+ * their directories, made at each check, answered as `memoryFileSystem`
+ * answers them, in the same order (held by build-type-check.test.ts).
+ * Its own looks at every file for each directory it is asked about, and
+ * encodes every file before the run: over the kit's 1,500 files, that
+ * took about a quarter of a large App's check. The kit's files are
+ * encoded once each, as they are read.
+ */
+export const checkFileSystem = (
+  kit: Readonly<Record<string, string>>,
+  app: Readonly<Record<string, string>>
+): HostFileSystem => {
+  const files = new Map<string, string>();
+  const directories = new Map<string, Map<string, "f" | "d">>();
+  for (const [path, text] of Object.entries(kit)) {
+    const at = normalized(path);
+    files.set(at, text);
+    const names = at.split("/").slice(1);
+    let directory = "/";
+    for (const [index, name] of names.entries()) {
+      const entries =
+        directories.get(directory) ?? new Map<string, "f" | "d">();
+      directories.set(directory, entries);
+      entries.set(name, index === names.length - 1 ? "f" : "d");
+      directory = `${directory === "/" ? "" : directory}/${name}`;
+    }
+  }
+  const own = memoryFileSystem(app);
+  const encoded = new Map<string, Uint8Array>();
+  const bytesOf = (at: string, text: string): Uint8Array => {
+    const bytes = encoded.get(at) ?? encoder.encode(text);
+    encoded.set(at, bytes);
+    return bytes;
+  };
+  const entriesOf = (at: string): ["f" | "d", string][] =>
+    [...(directories.get(at) ?? [])].map(([name, kind]) => [kind, name]);
+  return {
+    ...own,
+    readFile: (path) => {
+      const at = normalized(path);
+      const text = files.get(at);
+      return text === undefined ? own.readFile(path) : bytesOf(at, text);
+    },
+    stat: (path) => {
+      const at = normalized(path);
+      const text = files.get(at);
+      if (text !== undefined) {
+        return { kind: "f", size: bytesOf(at, text).length, mtimeNs: 0n };
+      }
+      return at !== "/" && directories.has(at)
+        ? { kind: "d", size: 0, mtimeNs: 0n }
+        : own.stat(path);
+    },
+    // The root holds both, the kit's first, as its files came first.
+    readDir: (path) => {
+      const at = normalized(path);
+      if (at === "/") {
+        return [...entriesOf(at), ...own.readDir(path)];
+      }
+      return directories.has(at) ? entriesOf(at) : own.readDir(path);
+    },
+  };
+};
 
 /** A refusal of the check as a whole: never a pass. */
 const stopped = (message: string): Diagnostic[] => [
@@ -316,6 +424,15 @@ export const diagnosticsOfRun = (
   });
 };
 
+/** What one type check found, and what it took. */
+export interface TypeCheckRun {
+  readonly diagnostics: Diagnostic[];
+  /** How many files it read: the App's, the kit's it reached, its tsconfig. */
+  readonly files: number;
+  /** tsrs's peak WebAssembly memory, in bytes, its 8 MiB shadow stack included (tsrs-wasm/build.sh). */
+  readonly memoryBytes: number;
+}
+
 /**
  * Type-checks the App files of `request` (paths relative to the App, e.g.
  * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
@@ -328,21 +445,27 @@ export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
   { files, options, allowed, unreported }: TypeCheckRequest
-): Diagnostic[] => {
+): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
     (path) => !checkedFile.test(path) || reservedSegment.test(path)
   );
   if (strays.length > 0) {
-    return stopped(
-      `The type check reads only the App's TypeScript files: ${strays.join(", ")} can't be one.`
-    );
+    return {
+      diagnostics: stopped(
+        `The type check reads only the App's TypeScript files: ${strays.join(", ")} can't be one.`
+      ),
+      files: 0,
+      memoryBytes: 0,
+    };
   }
   const root = allowed === undefined ? kitRoot : hiddenKitRoot;
-  const memory: Record<string, string> = {};
+  const kitFiles: Record<string, string> = {};
   for (const [path, text] of Object.entries(kit.files)) {
-    memory[`${root}${path.slice(kitRoot.length)}`] = text;
+    kitFiles[`${root}${path.slice(kitRoot.length)}`] = text;
   }
+  /** The App's files and its tsconfig. */
+  const memory: Record<string, string> = {};
   const paths: Record<string, unknown> = {};
   if (allowed !== undefined) {
     for (const name of allowed) {
@@ -367,28 +490,48 @@ export const typeCheck = (
       ...options,
       paths,
       // The kit's declarations are never checked (only App files'
-      // diagnostics count), and skipping them is most of a check's time:
-      // only an App with declaration files of its own, which must be
-      // checked, has the library checked with them.
-      skipLibCheck: !app.some((path) => path.endsWith(".d.ts")),
+      // diagnostics count), and skipping them is most of a check's time
+      // and lets tsrs parse them lazily: only an App with declaration
+      // files of its own, which must be checked, has the library checked
+      // with them. The host's under `.grasp/` (an approved package's
+      // `declare module` line, worker.ts `packageDeclarations`) are not
+      // the App's: with them, a check took 32 to 51 MB more memory and
+      // twice to four times the time (November 2026).
+      skipLibCheck: !app.some(
+        (path) =>
+          path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
+      ),
     },
     files: app.map((path) => `./${path}`),
   });
   const errors: string[] = [];
   const decoder = new TextDecoder();
-  const { exitCode, reply } = runTsc(
+  const host = checkFileSystem(kitFiles, memory);
+  const read = new Set<string>();
+  const { exitCode, reply, memoryBytes } = runTsc(
     module,
     makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
-    memoryFileSystem(memory),
     {
-      env: {},
+      ...host,
+      readFile: (path) => {
+        const bytes = host.readFile(path);
+        read.add(normalized(path));
+        return bytes;
+      },
+    },
+    {
+      env: tsrsEnvironment,
       stderr: (chunk) => {
         errors.push(decoder.decode(chunk, { stream: true }));
       },
     }
   );
-  return diagnosticsOfRun(
-    { exitCode, reply, stderr: errors.join("") },
-    { files, root, ...(unreported === undefined ? {} : { unreported }) }
-  );
+  return {
+    diagnostics: diagnosticsOfRun(
+      { exitCode, reply, stderr: errors.join("") },
+      { files, root, ...(unreported === undefined ? {} : { unreported }) }
+    ),
+    files: read.size,
+    memoryBytes,
+  };
 };

@@ -19,6 +19,7 @@ import type {
   WorkerUpload,
 } from "../src/cloudflare/workers.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 
 const token = "test-deployer-token-0123456789";
 const cloudflare = mockCloudflareApi(token);
@@ -439,6 +440,13 @@ describe("uploads that fail part way", () => {
     expect(account.assets.size).toBe(15);
   });
 
+  it("answers the startup time Cloudflare measured for the script it uploaded", async () => {
+    const account = namespaced();
+    await expect(
+      uploadTargetScript(api, core(account.id), release("26.01.1"))
+    ).resolves.toBe(scriptStartupTimeMs);
+  });
+
   it("retries a script upload after a server error, unless it migrates Durable Objects", async () => {
     const account = namespaced();
     // The upload fails once.
@@ -461,6 +469,68 @@ describe("uploads that fail part way", () => {
       })
     ).rejects.toMatchObject({ status: 500 });
     expect(cloudflare.calls).toHaveLength(3);
+  });
+});
+
+/** An upload of the script `core` names. */
+const isScriptPut = ({ method, path }: { method: string; path: string }) =>
+  method === "PUT" && path.endsWith("/scripts/grasp-os-core");
+
+describe("an upload replayed after its answer was lost", () => {
+  it("is done when a retry is refused as a replay and the script runs the attempt before it; otherwise the refusal stands", async () => {
+    const account = namespaced();
+    const target = core(account.id);
+    const upload = async (landed: boolean) => {
+      const assetsJwt = await uploadTargetAssets(api, target, [
+        await file("/index.html", "<h1>Hi</h1>", "text/html"),
+      ]);
+      // Applied, and its answer lost: the retry spends its token again.
+      cloudflare.failNext(isScriptPut, "lost");
+      const asked: string[] = [];
+      const outcome = await uploadTargetScript(
+        api,
+        target,
+        release("26.01.1", assetsJwt),
+        {
+          landed: async () => {
+            asked.push("landed");
+            return await Promise.resolve(landed);
+          },
+        }
+      ).then(
+        () => "done",
+        (error: unknown) =>
+          z.object({ codes: z.array(z.number()) }).parse(error)
+      );
+      return { outcome, asked };
+    };
+    const spentJwt = await uploadTargetAssets(api, target, [
+      await file("/index.html", "<h1>Hi</h1>", "text/html"),
+    ]);
+    await uploadTargetScript(api, target, release("26.01.0", spentJwt));
+
+    expect({
+      landed: await upload(true),
+      notLanded: await upload(false),
+      // Refused on its first attempt: nothing of it went out before, so it
+      // isn't asked whether it landed.
+      first: await uploadTargetScript(
+        api,
+        target,
+        release("26.01.2", spentJwt),
+        {
+          landed: async () => await Promise.resolve(true),
+        }
+      ).then(
+        () => "done",
+        (error: unknown) =>
+          z.object({ codes: z.array(z.number()) }).parse(error)
+      ),
+    }).toStrictEqual({
+      landed: { outcome: "done", asked: ["landed"] },
+      notLanded: { outcome: { codes: [100_312] }, asked: ["landed"] },
+      first: { codes: [100_312] },
+    });
   });
 });
 

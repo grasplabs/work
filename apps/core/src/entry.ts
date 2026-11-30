@@ -92,7 +92,11 @@ import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
-import { pageFrameResponse, pageModuleResponse } from "./page-frame.ts";
+import {
+  kitFileResponse,
+  pageFrameResponse,
+  pageModuleResponse,
+} from "./page-frame.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -253,8 +257,8 @@ const linkResponse = async (
 };
 
 /**
- * The code pages' frames load, their modules, never to the product page
- * itself (`isRefusedToProductPage`).
+ * The code pages' frames load: the kit's files, public, and their App
+ * modules, never to the product page itself (`isRefusedToProductPage`).
  */
 const frameCodeResponse = async (
   request: Request,
@@ -269,7 +273,9 @@ const frameCodeResponse = async (
       requestId
     );
   }
-  return await pageModuleResponse(env, url);
+  return (
+    (await kitFileResponse(env, url)) ?? (await pageModuleResponse(env, url))
+  );
 };
 
 /**
@@ -570,6 +576,14 @@ const withRequestId = (response: Response, requestId: string): Response => {
   return tagged;
 };
 
+/**
+ * The isolate serving requests here, as each request's log line names it:
+ * an ID, and how many requests it has served, so the first (1) is one that
+ * waited for the isolate to start. Made by its first request, as a Worker
+ * may make no random value as it's imported.
+ */
+let isolate: { id: string; requests: number } | undefined;
+
 /** Every request to core starts here, static files included. */
 export const handleRequest = async (
   request: Request,
@@ -578,6 +592,9 @@ export const handleRequest = async (
 ): Promise<Response> => {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  isolate ??= { id: crypto.randomUUID(), requests: 0 };
+  isolate.requests += 1;
+  const served = { isolate: isolate.id, isolateRequests: isolate.requests };
   const url = new URL(request.url);
   const { response, level, fields } = await respond(
     request,
@@ -594,6 +611,7 @@ export const handleRequest = async (
     path: withoutSourceToken(url.pathname),
     status: response.status,
     durationMs: Date.now() - startedAt,
+    ...served,
     ...fields,
   });
   const tagged = withRequestId(response, requestId);

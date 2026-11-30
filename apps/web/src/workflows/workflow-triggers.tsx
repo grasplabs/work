@@ -591,7 +591,9 @@ const startFormOf = async (
 ): Promise<WorkflowStartForm | undefined> => {
   try {
     return await core.withSession(
-      async (session) => await session.workflowResources.startForm(workflow)
+      async (session) => await session.workflowResources.startForm(workflow),
+      undefined,
+      { repeatable: true }
     );
   } catch {
     return undefined;
@@ -1042,7 +1044,9 @@ const TriggersRead = ({
                 ? session.workflowResources.sources.list()
                 : Promise.resolve([]),
               accountsOf(async () => await session.connections.list()),
-            ])
+            ]),
+          undefined,
+          { repeatable: true }
         );
         if (!stopped) {
           setFailure(undefined);

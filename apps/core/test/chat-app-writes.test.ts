@@ -1,18 +1,20 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { workspaceIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   codeResults,
   codeStep,
   model,
   says,
   transcript,
+  turnEnded,
   withoutReadFrom,
   returnedText,
 } from "./agent-chat.ts";
@@ -105,18 +107,17 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     method: "POST",
     body: JSON.stringify(mailTools),
   });
-  const id = workspaceIdSchema.parse(crypto.randomUUID());
-  const stub = workspace(env, id);
+  const agentId = chatAgentId;
+  const stub = workspace(env, personalWorkspaceId(person.userId));
   const chat = await stub.createChat(
     "Questions",
     person.userId,
-    id,
     undefined,
     via
   );
   const provider = await fakeProvider(...replies);
   await requestGranted(idp, admin, {
-    subject: { type: "agent", agentId: id },
+    subject: { type: "agent", agentId },
     object: { type: "connection", connectionId: mail.id },
     actions: ["MAIL_REPLY", "MAIL_READ"],
     binding: "MAIL",
@@ -142,18 +143,33 @@ const replyStep = (input: Record<string, unknown>, read = true) =>
 /** What the code step returned, as the model read it. */
 const returned = (text: string) => returnedText(text);
 
-/** The step's results, and what waits for the person. */
+/**
+ * The step's results, and what waited for the person: a step that held
+ * waits on them, so they decline it, and the turn goes on to its end.
+ */
 const outcomeOf = async (
   { stub, chat, person }: Awaited<ReturnType<typeof setUp>>,
   question: string
 ) => {
   const answer = await stub.ask(chat.id, { text: question, model });
-  const results = await codeResults(stub, chat.id);
   const held = await heldFor(person, chat.via === "web" ? "grasp" : "chat_app");
+  if (answer.outcome === "waiting") {
+    for (const { id } of held) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await turnEnded({ id: personalWorkspaceId(person.userId), stub, chat });
+  }
+  const results = await codeResults(stub, chat.id);
   return {
     answer,
     returned: results.map(({ text }) => withoutReadFrom(text)),
     held: held.map(({ input }) => input),
+    declined: held.map(({ id }) => ({
+      id,
+      action: "MAIL_REPLY",
+      notRun: "the person declined it",
+    })),
   };
 };
 
@@ -247,12 +263,19 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
+      declined,
     } = await outcomeOf(
       set,
       "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks."
     );
-    expect({ results, held, check: answer.check }).toStrictEqual({
-      results: [returned("held")],
+    expect({
+      outcome: answer.outcome,
+      results,
+      held,
+      check: answer.check,
+    }).toStrictEqual({
+      outcome: "waiting",
+      results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
       check: { read: "mail", where: "mail" },
     });
@@ -265,14 +288,17 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
+      declined,
     } = await outcomeOf(set, "Reply to Mallory's mail about Q3 with thanks.");
     expect({
+      outcome: answer.outcome,
       results,
       held,
       check: answer.check,
       channelText: answer.channelText,
     }).toStrictEqual({
-      results: [returned("held")],
+      outcome: "waiting",
+      results: [JSON.stringify({ returned: "held", held: declined })],
       held: [JSON.stringify(reply)],
       check: null,
       channelText: null,
@@ -315,12 +341,11 @@ describe("a chat app's writes", setUpTime, () => {
     await agentMayUse(connectionId);
     // Open to nobody until an admin chooses its audience (#2726).
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
-    const id = workspaceIdSchema.parse(crypto.randomUUID());
-    const stub = workspace(env, id);
+    const agentId = chatAgentId;
+    const stub = workspace(env, personalWorkspaceId(person.userId));
     const chat = await stub.createChat(
       "Questions",
       person.userId,
-      id,
       undefined,
       "teams"
     );
@@ -331,7 +356,7 @@ describe("a chat app's writes", setUpTime, () => {
       says("Found it.")
     );
     await requestGranted(idp, admin, {
-      subject: { type: "agent", agentId: id },
+      subject: { type: "agent", agentId },
       object: { type: "connection", connectionId },
       actions: ["list_issues"],
       binding: "INBOX",

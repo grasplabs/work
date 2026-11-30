@@ -75,6 +75,14 @@ export const connectCallSchema = z.strictObject({
    * hands: only core's workflow host sets it.
    */
   attachments: attachmentBytesSchema.optional(),
+  /**
+   * Of the web addresses `input` names (the runtime's `webAddressesIn`),
+   * those the chat's person typed in the chat, as core finds them: on a
+   * call of a chat's agent whose input names any, empty when they typed
+   * none. Connect holds a read of a remote server that names any other for
+   * the person, as a visit (call.ts `visitsOf`).
+   */
+  typedAddresses: z.array(z.string().min(1)).optional(),
 });
 export type ConnectCall = z.infer<typeof connectCallSchema>;
 
@@ -111,8 +119,8 @@ export interface ConnectResult {
   keep?: true;
   /**
    * Set when connect held the call for the person it acts for to confirm
-   * (a side effect from chat, from a person using an App, or from a context
-   * that read restricted data): nothing was done yet, so `output` is the
+   * (a side effect from chat, from a person using an App, or from a turn
+   * nobody was there for): nothing was done yet, so `output` is the
    * JSON text `"null"` and `provenance` is empty. A repeat with the same
    * idempotency key finds the same held action until it is decided, and
    * the action's answer once it ran; a repeat of a call without a key
@@ -1854,9 +1862,9 @@ export type CatalogToolsRequest = z.input<typeof catalogToolsRequestSchema>;
 export const catalogLogoRequestSchema = catalogToolsRequestSchema;
 export type CatalogLogoRequest = CatalogToolsRequest;
 
-// Side effects held for their person (threat model R7, R12). Connect
-// holds a side effect from chat, from a person using an App, or from any
-// context that read restricted data, until the person it acts for confirms
+// Side effects held for their person (threat model R7). Connect holds a
+// side effect from chat, from a person using an App, or from a turn nobody
+// was there for, until the person it acts for confirms
 // it on a view of the exact input it will run with; confirming runs that
 // input, once; declining drops it. Core names the person from their
 // session, as for connecting accounts, and signs the confirmed call's
@@ -1882,7 +1890,16 @@ export interface ActionDescription {
    * so: the exact input (`PendingAction.input`) holds more.
    */
   complete: boolean;
+  /** What the call makes, as its tool declares (`ActionShows`): its card shows it as that. */
+  shows?: ActionShows;
 }
+
+/**
+ * What a held call makes, when its tool says a person knows it by its
+ * look: an email it sends, an event it puts in a calendar, a task it
+ * adds.
+ */
+export type ActionShows = "email" | "event" | "task";
 
 /**
  * Where a held action was held: in Grasp (a chat in Grasp, an App, a
@@ -1901,6 +1918,29 @@ export type HeldIn = z.infer<typeof heldInSchema>;
  */
 export type InputWithheld = "revoked" | "unchecked";
 
+/** A text that starts with a URL scheme. */
+const schemed = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
+
+/**
+ * The host a web address names, as a URL parser reads the whole of it; one
+ * without a scheme as if it had `https://`. Empty when none reads.
+ */
+export const hostOf = (address: string): string =>
+  URL.parse(schemed.test(address) ? address : `https://${address}`)?.host ?? "";
+
+/**
+ * The hosts a held visit's addresses (`PendingAction.visits`) name, each
+ * once: an address no host reads from as it is.
+ */
+export const visitedHosts = (visits: readonly string[]): string[] => [
+  ...new Set(
+    visits.map((address) => {
+      const host = hostOf(address);
+      return host === "" ? address : host;
+    })
+  ),
+];
+
 /** A held action, as the person it waits for sees it. */
 export interface PendingAction {
   id: string;
@@ -1913,17 +1953,24 @@ export interface PendingAction {
   /** The chat, App or run it came from. */
   context: WorkContext;
   /**
-   * Asked for by a chat, App or run that had read restricted data, or, as
-   * core lists it, from one that has read restricted data by now: what it
-   * sends out may carry that data. Show the person a warning; the
-   * confirmation and its events record it.
+   * Only as core lists it, what to warn the person of before they confirm
+   * it: `privateRead`, it comes from a chat that read what only its person
+   * may read by now (core's private-reads.ts), so what it sends out may
+   * carry that; `unknown`, where it comes from couldn't be checked (a
+   * context that can't be read, an App's action naming no version).
    */
-  restricted: boolean;
+  warning?: "privateRead" | "unknown";
   /**
    * The permission that allowed it; null for a read that needs no grant
-   * (core's ungranted-reads.ts), held because of where it was asked.
+   * (core's ungranted-reads.ts), held because it would visit a web address.
    */
   permissionId: string | null;
+  /**
+   * The web addresses a read held for its person would visit, none of them
+   * typed by the person (`ConnectCall.typedAddresses`): it is shown as a visit
+   * to their hosts. Absent for any other held call.
+   */
+  visits?: string[];
   connectionId: string;
   /**
    * The connection as people know it, by what it reaches and its account,
@@ -3205,10 +3252,8 @@ export const connectErrors = defineErrorFamily({
   "connect.catalog_entry_not_found": "There's no such entry in the catalog.",
   "connect.catalog_unavailable":
     "Composio's toolkits can't be listed right now. Try again shortly.",
-  "connect.agent_app_off":
-    "This agent doesn't have this app. Whoever manages it can add the app on its page.",
   "connect.class_off":
-    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, on the company's first agent's page under What he may do (for another agent, on that agent's page). There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
+    "Your company hasn't turned this kind of action on for you, so it wasn't done. An admin turns it on in Grasp, under Agents, on the company's first agent's Access part, under What he may do. There, for Microsoft 365, Google Workspace, shared mailboxes and apps added by their URL: a change of the company's things is Change the company's, a message to other people is Reach others, and reading the company's mailboxes, calendars and files is Read the company's; a turn nobody was there for never sends a message to other people through them.",
   "connect.class_unknown":
     "It isn't known what kind of action this is, so it wasn't done: a tool of an app its admin didn't allow, or set to Never (each tool's Never, Read or Write, on the app's page in Grasp under Connectors), or one Grasp doesn't know.",
   "connect.class_changed":

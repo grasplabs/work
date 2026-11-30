@@ -11,7 +11,7 @@ An App doesn't contain workflows. It starts them, and follows their runs. This g
 
 ## Declaring the workflows an App starts
 
-An App declares each workflow it starts as a permission in its definition, with `addPermission`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every permission, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published or rolled back to, and a run keeps the version it started on.
+An App declares each workflow it starts as a permission in its definition, with `addPermission`: an alias, the `args` a run starts with and what it `returns`, in `v`'s words, as a function declares them. Like every permission, it grants nothing yet. The App's builders bind the alias to a workflow, and an admin grants the App permission to start it. Until both, every start fails. A start always runs the workflow's live version, the one its builders last published, and a run keeps the version it started on. To go back to an earlier version, restore it from the workflow's History as its draft and publish it again: it goes live as a new version.
 
 Grasp generates the permission into `grasp.config.ts`, which exports it as `permissions.<alias>`:
 
@@ -46,7 +46,7 @@ export default defineApp({
 
 A workflow that waits for events from the App, or asks people to decide, declares them too: the `events` its Pages and mutations send (each event's `type` and `data`), the `listens` tasks waiting on them, and the `decisions` people answer (each one's `value` and the `context` they review). They are the contract the App relies on, and what `workflows.<alias>` in `@server/_generated/api` names and types. Binding the workflow in the draft writes them in from its live version, with the `bindWorkflow` definition tool, as `review` above declares them.
 
-An App binds a workflow only through its draft: the workflow is bound as the App version you publish becomes current, and an older App version's workflows are bound again if you roll back to it. Publishing checks that the workflow's live version still has everything the App declares, with the same shapes; what else it has is no concern of the App's.
+An App binds a workflow only through its draft: the workflow is bound as the App version you publish becomes current, and an older App version's workflows are bound again if you restore it from History and publish it. Publishing checks that the workflow's live version still has everything the App declares, with the same shapes; what else it has is no concern of the App's.
 
 So a workflow and the Apps bound to it change without downtime:
 
@@ -213,7 +213,7 @@ A `call` step reaches the run's own files through a `files` permission: `read` (
 
 Its result names the kept file (`invoice.file`) in place of its content, which a later step reads (`{ "files": "runFiles", "action": "read", "args": { "file": { "$expr": "invoice.file.file" } } }`) or attaches.
 
-Each `ctx` call is a durable step: its result is recorded, and a run that picks up again after a failure gets it back rather than calling again. `{ step: "send" }` names the canvas step it belongs to. A step fails with an error that has a `code`, such as `connect.rate_limited`, a `message` and sometimes `details`; a `try` step's `catch` takes errors by `code`, and a `raise` step fails the run with an error of the workflow's own, in its own namespace (`billing.too_large`), never the platform's.
+Each `ctx` call is a durable step: its result is recorded, and a run that picks up again after a failure gets it back rather than calling again. Until its result is recorded, a step may run more than once: Grasp tries it again after a failure that trying again may fix (a timeout, a busy service), and when Grasp itself restarted while it ran, which counts as no failure (a step restarted 10 times fails). To a connector written on `@grasp-os/sdk/connector`, as Grasp's own are (see [Connectors](/guides/connectors)), every run of a step's call goes out with the same key (`call.key`), so one that keeps the key, or finds the effect it made, makes a change only once. Any other connection's server gets no key: for it, a write whose outcome is unknown is never sent again. `{ step: "send" }` names the canvas step it belongs to. A step fails with an error that has a `code`, such as `connect.rate_limited`, a `message` and sometimes `details`; a `try` step's `catch` takes errors by `code`, and a `raise` step fails the run with an error of the workflow's own, in its own namespace (`billing.too_large`), never the platform's.
 
 ### Calling an App's functions
 

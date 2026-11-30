@@ -15,8 +15,9 @@ import { useState } from "react";
 import { useCoreRead } from "./use-core-read.ts";
 
 // The preview's own controls while the App's preview shows: how wide it
-// is drawn, at the top of the sidebar's section (app-section.tsx), kept in
-// the address (`?width=`); and in the bar's middle (app-workspace.tsx) a
+// is drawn (preview-canvas.tsx), at the top of the sidebar's section
+// (app-section.tsx), kept in the address (`?width=`); and in the bar's
+// middle (app-workspace.tsx) a
 // Reload, which of the App's pages it shows, and Open in a new tab. A
 // phone has none of them: its bar has no room, and its preview is as wide
 // as the phone; the bar's "…" opens the App full page.
@@ -165,16 +166,6 @@ export const usePreviewControls = (
   };
   return { controls, width, page, reloads };
 };
-
-/**
- * The width a preview is drawn at: a small tablet held upright, and as wide
- * as a common phone's viewport.
- */
-export const previewWidths = stylex.create({
-  desktop: { maxWidth: "none" },
-  tablet: { maxWidth: "768px" },
-  phone: { maxWidth: "390px" },
-});
 
 /** The preview's controls, as the workspace holds them. */
 export interface PreviewControlsProps {

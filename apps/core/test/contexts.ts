@@ -1,33 +1,27 @@
-import { appIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type {
   Authority,
   PermissionSubjectInput,
+  WorkContext,
 } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 
 import { bindingsFor } from "../src/bindings.ts";
 import type { ConnectionBinding } from "../src/bindings.ts";
 import { workspace } from "../src/durable-objects.ts";
-import type { WorkContext } from "../src/restricted.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 
 /**
- * A new chat in the workspace of `agent`, where it works: an agent works
- * only in its own workspace's chats, so the workspace is named after it.
+ * A new chat of `personId`'s, where the platform's assistant
+ * (`chatAgentId`) works: no other agent works in a chat.
  */
 export const newChat = async (
-  of: PermissionSubjectInput | Authority
+  /** Whose chat it is. */
+  personId = "person-1"
 ): Promise<Extract<WorkContext, { type: "chat" }>> => {
-  const subject = "subject" in of ? of.subject : of;
-  // Anyone else's chat is in a workspace of its own, which no agent's is.
-  const workspaceId = workspaceIdSchema.parse(
-    subject.type === "agent" ? subject.agentId : crypto.randomUUID()
-  );
-  const { id } = await workspace(env, workspaceId).createChat(
-    "Chat",
-    "person-1",
-    subject.type === "agent" ? subject.agentId : "nobody"
-  );
+  const workspaceId = personalWorkspaceId(personId);
+  const { id } = await workspace(env, workspaceId).createChat("Chat", personId);
   return { type: "chat", workspaceId, chatId: id };
 };
 
@@ -60,7 +54,7 @@ export const envOf = async (
     context ??
       (authority.subject.type === "app"
         ? { type: "app", appId: appIdSchema.parse(authority.subject.appId) }
-        : await newChat(authority))
+        : await newChat())
   );
 
 /**

@@ -48,7 +48,7 @@ export const composioToolkits = [
   },
   // The toolkits of the tests' connections to a mail provider's server
   // (test/mail-connection.ts), each holding the tools of `taggedTools`.
-  ...["mail", "mail_own", "crm", "bulk"].map((slug) => ({
+  ...["mail", "mail_own", "crm", "bulk", "web"].map((slug) => ({
     slug,
     name: slug,
     composio_managed_auth_schemes: ["OAUTH2"],
@@ -91,6 +91,8 @@ const taggedTools: Record<string, { reads: string[]; changes: string[] }> = {
   mail_own: { reads: mailReads, changes: mailChanges },
   crm: { reads: ["CRM_LIST_CONTACTS"], changes: [] },
   bulk: { reads: bulkTools, changes: [] },
+  // A scraper's: its read takes a web address, which it visits.
+  web: { reads: ["WEB_READ_PAGE", "WEB_SEARCH"], changes: [] },
 };
 
 /** The one key Acme CRM's provider accepts. */

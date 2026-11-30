@@ -1,9 +1,11 @@
-import { workspaceIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
@@ -91,7 +93,7 @@ describe("chat agent code output", () => {
     const { seen } = await watchOutput(stub, chat.id, personId);
 
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
@@ -130,15 +132,9 @@ describe("chat agent code output", () => {
 
   it("names the chat platform a chat came through in the record of a run's output it withheld", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const id = workspaceIdSchema.parse(crypto.randomUUID());
-    const stub = workspace(env, id);
-    const chat = await stub.createChat(
-      "Questions",
-      userId,
-      id,
-      undefined,
-      "teams"
-    );
+    const agentId = chatAgentId;
+    const stub = workspace(env, personalWorkspaceId(userId));
+    const chat = await stub.createChat("Questions", userId, undefined, "teams");
     await fakeProvider(
       codeStep(
         "export default async () => { console.log('read'); await scheduler.wait(1_500); return 'secret'; };"
@@ -147,7 +143,7 @@ describe("chat agent code output", () => {
     );
 
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await Promise.resolve();
         throw new Error("D1 is down for a moment");
@@ -170,7 +166,7 @@ describe("chat agent code output", () => {
             )
             .map(({ actor }) => actor)
         ).toStrictEqual([
-          { type: "agent", agentId: id, onBehalfOf: userId, via: "teams" },
+          { type: "agent", agentId, onBehalfOf: userId, via: "teams" },
         ]);
       },
       { timeout: 10_000, interval: 100 }
@@ -189,7 +185,7 @@ describe("chat agent code output", () => {
     // Every read takes longer than the run: the line is never shown before
     // the step's result, which shows it.
     await withRevocationReads(
-      stub,
+      chatObjectOf(stub, chat.id),
       async () => {
         await scheduler.wait(3000);
       },

@@ -1,10 +1,14 @@
-import { toBase64 } from "@grasp-os/shared/encoding";
+import { appModuleName, pageIcons } from "@grasp-os/compiler";
+import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { callAppFunction } from "../src/app-functions.ts";
 import {
   heldManifest,
   loadRelease,
@@ -19,14 +23,19 @@ import {
   frameObjectMaxBytes,
   stageFrame,
 } from "../src/page-frame.ts";
+import { pageArtifact } from "../src/pages.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import { rewritePages } from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import {
+  evaluateFrame,
   frameDocument,
   loadFrame,
   moduleKeyOf,
+  noKit,
   pathOf,
   routed,
 } from "./page-frames.ts";
@@ -94,38 +103,62 @@ const isCachedBuild = (key: string): boolean =>
 /**
  * Rewrites every entry cached in R2 that `isEntry` picks and holds `word`,
  * as someone who can write to the bucket but doesn't hold core's secret
- * could, keeping what it was written with: how many it rewrote.
+ * could, keeping what it was written with: how many it rewrote. A build
+ * keeps its entries in the background, so it goes over the bucket again
+ * until it has rewritten one and the last few passes found none left
+ * holding `word`: an entry that landed late is rewritten too, never left
+ * to stand beside the rewritten ones.
  */
 const poisonCache = async (
   word: string,
   isEntry: (key: string) => boolean = isCachedBuild
 ): Promise<number> => {
-  let poisoned = 0;
-  let cursor: string | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const page = await env.FILES.list({ cursor, include: ["customMetadata"] });
-    for (const { key, customMetadata } of page.objects) {
-      if (!isEntry(key)) {
-        continue;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one after another
-      const object = await env.FILES.get(key);
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const text = (await object?.text()) ?? "";
-      if (text.includes(word)) {
+  const pass = async (): Promise<number> => {
+    let poisoned = 0;
+    let cursor: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      const page = await env.FILES.list({
+        cursor,
+        include: ["customMetadata"],
+      });
+      for (const { key, customMetadata } of page.objects) {
+        if (!isEntry(key)) {
+          continue;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        const object = await env.FILES.get(key);
         // oxlint-disable-next-line no-await-in-loop -- see above
-        await env.FILES.put(
-          key,
-          text.replaceAll(word, "PWNED"),
-          customMetadata === undefined ? {} : { customMetadata }
-        );
-        poisoned += 1;
+        const text = (await object?.text()) ?? "";
+        if (text.includes(word)) {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await env.FILES.put(
+            key,
+            text.replaceAll(word, "PWNED"),
+            customMetadata === undefined ? {} : { customMetadata }
+          );
+          poisoned += 1;
+        }
       }
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor !== undefined);
-  return poisoned;
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor !== undefined);
+    return poisoned;
+  };
+  let poisoned = 0;
+  let quiet = 0;
+  return await vi.waitFor(
+    async () => {
+      const now = await pass();
+      poisoned += now;
+      quiet = now === 0 ? quiet + 1 : 0;
+      expect({ any: poisoned > 0, quiet: quiet >= 3 }).toStrictEqual({
+        any: true,
+        quiet: true,
+      });
+      return poisoned;
+    },
+    { timeout: 10_000, interval: 100 }
+  );
 };
 
 /** An App running `files`, and who builds it. */
@@ -134,6 +167,126 @@ const published = async (released: TestSource = files) => {
   const { id } = await builder.api.apps.create({ name: "Sealed pages" });
   await release(builder, id, released);
   return { builder, app: id, id: appIdSchema.parse(id) };
+};
+
+/** A page and a server function, as a builder's checks pass them. */
+const withHello = testApp(
+  { name: "Sealed pages", tables: {} },
+  {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const Desk = () => <p>Desk</p>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    "server/hello.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+
+export const hello = query({
+  args: {},
+  returns: v.string(),
+  handler: () => "hello",
+});
+`,
+  }
+);
+
+/**
+ * Seals the pages of `app`'s version 1 again as a release before the kit
+ * was files sealed them (app-releases.ts, `sealedBeforeKitFiles`): its
+ * kit's modules' code by name, and no kit files.
+ */
+const sealBeforeKitFiles = async (app: AppId): Promise<void> => {
+  const { code, artifact } = await sealedPage(env, app, 1);
+  await rewritePages(
+    app,
+    JSON.stringify({
+      code: {
+        entry: code.entry,
+        runtime: code.runtime,
+        modules: code.modules,
+        addresses: code.addresses,
+        kit: Object.fromEntries(
+          Object.entries(code.kit).map(([name, file]) => [
+            name,
+            code.kitCode[file] ?? "",
+          ])
+        ),
+        css: code.css,
+      },
+      artifact,
+    })
+  );
+};
+
+/** A page that draws an icon. */
+const withIcon = testApp(
+  { name: "Sealed pages", tables: {} },
+  {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { InboxIcon } from "lucide-react";
+
+const Desk = () => <InboxIcon aria-hidden />;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+  }
+);
+
+/**
+ * Seals the pages of `app`'s version 1 (`withIcon`) again as the release
+ * before icons were a module of the build (`pageIcons`) sealed them: its
+ * icon a kit file of its own, named by its icon, made with the kit's
+ * `createLucideIcon`, which its page imports by default. That file is none
+ * of this release's: core serves it from where it keeps a build's kit
+ * files. Answers the file's code.
+ */
+const sealWithIconFiles = async (app: AppId): Promise<string> => {
+  const sealed = await sealedPage(env, app, 1);
+  const icons = appModuleName(pageIcons.path);
+  const { [icons]: iconsCode = "", ...modules } = sealed.code.modules;
+  const { [icons]: address, ...addresses } = sealed.code.addresses;
+  const data = /[=]c\((?<data>\{.*\})\);export/u.exec(iconsCode)?.groups?.data;
+  const iconFile = `import{createLucideIcon as e}from"kit~base.js";var t=${data ?? ""};t.node;var n=e(t);export{t as __iconData,n as default};`;
+  const file = await sha256Hex(iconFile);
+  const code = {
+    ...sealed.code,
+    modules: Object.fromEntries(
+      Object.entries(modules).map(([name, text]) => [
+        name,
+        text.replace(
+          `import{InboxIcon as InboxIcon}from"./${address ?? ""}.js"`,
+          'import InboxIcon from"lucide-react~icons~inbox.js"'
+        ),
+      ])
+    ),
+    addresses,
+    kit: { ...sealed.code.kit, "lucide-react~icons~inbox.js": file },
+    kitCode: { ...sealed.code.kitCode, [file]: iconFile },
+  };
+  await rewritePages(
+    app,
+    JSON.stringify({
+      ...sealed,
+      code,
+      artifact: await pageArtifact("production", code),
+    })
+  );
+  return iconFile;
+};
+
+/** What App `app`'s function `hello.hello` answered `by`. */
+const hello = async (by: Identity, app: string) => {
+  const answer = await callAppFunction(
+    env,
+    by,
+    app,
+    JSON.stringify({
+      reference: { name: "hello.hello", kind: "query" },
+      args: {},
+    })
+  );
+  return answer.result;
 };
 
 /** Where a build's frame manifest is staged in R2. */
@@ -223,19 +376,33 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     ).resolves.toBe("version.artifact_corrupt");
   });
 
-  it("names the sha384 of every module its frame loads, of the very bytes served", async () => {
+  it("names the integrity of every module and kit file its frame loads, of the very bytes served", async () => {
     const { builder, app } = await published();
     const frame = await loadFrame(await builder.api.pages.open(app));
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
 
+    // The App's modules by their sha384, the kit's files by the SHA-256
+    // their address is.
     const expected = Object.fromEntries(
       await Promise.all(
-        Object.entries(frame.addresses).map(
-          async ([name, address]) =>
-            [address, await sha384(frame.modules[name] ?? "")] as const
-        )
+        Object.entries(frame.addresses).map(async ([name, address]) => {
+          const code = frame.modules[name] ?? "";
+          return [
+            address,
+            name.startsWith("app~")
+              ? await sha384(code)
+              : `sha256-${toBase64(
+                  new Uint8Array(
+                    await crypto.subtle.digest(
+                      "SHA-256",
+                      new TextEncoder().encode(code)
+                    )
+                  )
+                )}`,
+          ] as const;
+        })
       )
     );
     expect(frame.integrity).toStrictEqual(expected);
@@ -324,7 +491,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         runtime: "app~huge",
         modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
         addresses: { "app~huge": "d".repeat(64) },
-        kit: {},
+        ...noKit,
         css: "",
       });
     });
@@ -352,7 +519,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
-      kit: {},
+      ...noKit,
       css: "",
     };
     const artifact = "b".repeat(64);
@@ -451,7 +618,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
       pages: await poisonCache("Desk"),
       server: await poisonCache("Sealed pages"),
     };
-    await builder.api.versions.rollback({ kind: "app", id: app }, version);
+    await makeLive(env, await builder.api.whoami(), app, version);
 
     const sealed = await sealedPage(env, id, version);
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -495,6 +662,79 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
+  it("refuses a page sealed before the kit was files as outdated, not corrupt, and still runs its server functions", async () => {
+    const { builder, app, id } = await published(withHello);
+    await sealBeforeKitFiles(id);
+
+    expect({
+      open: await failure(async () => await builder.api.pages.open(app)),
+      hello: await hello(await builder.api.whoami(), app),
+    }).toStrictEqual({
+      open: "version.format_unsupported",
+      hello: { ok: true, value: "hello" },
+    });
+  });
+
+  it("publishes the unchanged draft of an outdated version, sealing the same source, and no other unchanged draft", async () => {
+    const { builder, app, id } = await published(withHello);
+    const subject = { kind: "app", id: app } as const;
+    const publishUnchanged = async () => {
+      const { revision } = await builder.api.drafts.get(subject);
+      return await builder.api.drafts.publish(subject, revision);
+    };
+    const current = await failure(publishUnchanged);
+    await sealBeforeKitFiles(id);
+
+    const republished = await publishUnchanged();
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [before, after] = await Promise.all([
+      versionFiles(env, id, 1),
+      versionFiles(env, id, republished.version),
+    ]);
+
+    expect({
+      current,
+      version: republished.version,
+      files: after,
+      // Its frame is served, and every module it loads.
+      opens:
+        frame !== null && !Object.values(frame.modules).includes("Not found"),
+      again: await failure(publishUnchanged),
+    }).toStrictEqual({
+      current: "draft.empty",
+      version: 2,
+      files: before,
+      opens: true,
+      again: "draft.empty",
+    });
+  });
+
+  it("opens a page sealed with a kit file for each icon, from its own files, with nothing to publish again", async () => {
+    const { builder, app, id } = await published(withIcon);
+    const iconFile = await sealWithIconFiles(id);
+    const subject = { kind: "app", id: app } as const;
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const { revision } = await builder.api.drafts.get(subject);
+
+    expect({
+      // Its icon's file, served from where core kept it as the page
+      // opened, and no icons module of this release's.
+      icon: frame?.modules["lucide-react~icons~inbox.js"],
+      icons: Object.hasOwn(frame?.modules ?? {}, appModuleName(pageIcons.path)),
+      // Every module it loads links, the icon's too.
+      page: frame === null ? null : await evaluateFrame(frame),
+      again: await failure(
+        async () => await builder.api.drafts.publish(subject, revision)
+      ),
+    }).toStrictEqual({
+      icon: iconFile,
+      icons: false,
+      page: { routeTree: "object" },
+      again: "draft.empty",
+    });
+  });
+
   it("refuses to make a version current whose page doesn't build", async () => {
     const { builder, app, id } = await published();
     const { version } = await commitApp(builder.api, app, {
@@ -503,8 +743,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
     });
 
     const refused = await failure(
-      async () =>
-        await builder.api.versions.rollback({ kind: "app", id: app }, version)
+      async () => await makeLive(env, await builder.api.whoami(), app, version)
     );
     const versions = await drizzle(env.DB)
       .select()

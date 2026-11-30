@@ -400,6 +400,41 @@
       "when": 1795292382001,
       "tag": "0056_client_closed_from",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1795809845359,
+      "tag": "0057_rollouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1795817264031,
+      "tag": "0058_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1795872317757,
+      "tag": "0059_platform_faults",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1795897173976,
+      "tag": "0060_startup_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1795970285159,
+      "tag": "0061_maintenance_windows",
+      "breakpoints": true
     }
   ]
 }

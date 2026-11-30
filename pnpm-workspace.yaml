@@ -6,22 +6,6 @@ packages:
 # Supply-chain defaults: new versions wait 3 days, exotic sub-dependencies are
 # blocked, and only the packages listed here may run install scripts.
 minimumReleaseAge: 4320
-# Pi 1.6.1 (25 November 2026) before its three days, approved by the owner
-# for the Pi upgrade: these packages alone, at this version alone, each
-# published by Pi's release workflow with provenance and no install scripts.
-# Removed (#2781) after 28 November 2026, 13:37 UTC, when 1.6.1 is three
-# days old.
-# And Damsko's code block highlighter, approved by the owner, younger than
-# the rule until 29 November 2026, 01:53 UTC; removed (#2795) once it is
-# three days old.
-minimumReleaseAgeExclude:
-  - "@earendil-works/chord@1.6.1"
-  - "@earendil-works/pi-ai@1.6.1"
-  - "@earendil-works/pi-codemode@1.6.1"
-  - "@earendil-works/pi-durable@1.6.1"
-  - "@earendil-works/pi-schema@1.6.1"
-  - "@earendil-works/pi-telemetry@1.6.1"
-  - "@pierre/highlights@0.6.0"
 blockExoticSubdeps: true
 strictDepBuilds: true
 allowBuilds:
@@ -149,6 +133,10 @@ catalog:
   # Node's conditions, in the package builder's isolate.
   modern-tar: 0.8.6
   resolve.exports: 2.0.4
+  # The named exports of an approved package's CommonJS entry, read as
+  # Node reads them for an ES module's import (Node's own lexer), in the
+  # package builder's isolate.
+  cjs-module-lexer: 2.3.0
   # The import specifiers of an App's compiled modules, which the compiler
   # points at flat names and at each page module's content-hashed address:
   # Vite's lexer.
@@ -269,7 +257,8 @@ catalog:
   "@vitejs/plugin-react": 6.1.1
   babel-plugin-react-compiler: 1.0.0
   class-variance-authority: 0.7.1
-  clsx: 2.1.1
+  # The kit's class merging (lib/utils), as the stock components import it.
+  cn: 0.5.2
   # Flags beside the languages and a provider's region in Settings
   # (frame/flag.tsx), as the reference draws them.
   country-flag-icons: 1.6.20
@@ -298,7 +287,7 @@ catalog:
   react-dom: 19.3.0
   # recharts' peer; same release as react.
   react-is: 19.3.0
-  # Markdown, rendered in the frontend and the kit: no raw HTML.
+  # Markdown, rendered in the frontend: no raw HTML.
   react-markdown: 10.1.0
   # Fast Refresh in a chat's preview frame (spec 19.2.1): the runtime the
   # preview kit carries and the Babel plugin preview builds instrument with.
@@ -313,8 +302,14 @@ catalog:
   # DiffViewer's diffs (packages/ui): jsdiff.
   diff: 9.0.0
   remark-gfm: 4.0.1
+  # The kit's message scroller and questionnaire, upstream's unstyled parts.
+  "@shadcn/react": 0.3.1
+  # The kit's code block: its highlighter, on the JavaScript regex engine.
+  shiki: 4.6.0
   shadcn: 4.23.0
-  tailwind-merge: 3.7.0
+  # The kit's Markdown (components/markdown): model output, half-written
+  # Markdown completed as it streams; no raw HTML.
+  streamdown: 2.8.1
   tailwindcss: 4.3.3
   tw-animate-css: 1.4.0
 
@@ -332,18 +327,20 @@ catalogs:
     oxc-parser: 0.156.0
     oxfmt: 0.75.0
     oxlint: 1.90.0
-  # The admin deploys with Cloudflare's cf CLI, whose Vite builds need the
-  # Cloudflare Vite plugin's v2, still in beta (apps/admin/cloudflare.config.ts).
-  # Core, connect and the web stay on the catalog's v1 until v2 is stable.
   # TypeScript 6 for the SDK docs' build alone (apps/docs/build.ts):
   # TypeDoc reads the SDK through TypeScript's JavaScript API, which 7 has
   # none of. Blume depends on 6 itself (^6.0.3), so the docs bring it in
   # either way; nothing that runs in a Worker or checks App code uses it.
   typescript6:
     typescript: 6.0.3
+  # The admin deploys with Cloudflare's cf CLI, whose Vite builds need the
+  # Cloudflare Vite plugin's v2, still a release candidate
+  # (apps/admin/cloudflare.config.ts), at the version cf pins the same
+  # miniflare and @cloudflare/config with. Core, connect and the web stay on
+  # the catalog's v1 until v2 is stable.
   cf:
-    "@cloudflare/vite-plugin": 2.0.0-beta.v.8
-    cf: 1.0.0-beta.26
+    "@cloudflare/vite-plugin": 2.0.0-rc.5
+    cf: 1.0.0-rc.6
 
 # Vite+ replaces Vite and pins Vitest for every package in the workspace.
 overrides:

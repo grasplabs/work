@@ -3,7 +3,14 @@ import type { Page } from "@playwright/test";
 
 import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
-import { modelScripts, monthEndCloseLast } from "./model-scripts.ts";
+import {
+  modelScripts,
+  monthEndCloseLast,
+  reviewAsked,
+  reviewDeclined,
+  reviewEvent,
+  reviewTask,
+} from "./model-scripts.ts";
 import { askInNewChat, emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -11,16 +18,15 @@ import { e2eModel } from "./stack.ts";
 
 // The Chat page: a person asks in a new chat, which opens Grasp's chat full
 // screen over the page, and follows the answer as it comes in, finds it in
-// the ⌘K window by what was said in it, renames it
-// there, reads the writes its agent holds for them
-// (one as its tool describes it, one by its raw input), confirms and
-// rejects them, and sees nothing of held writes while they are switched
-// off, and reads the agent's answer to a chat a script opens, which the
-// sidebar then shows by the title the chat was named with. The stack's
-// provider answers only a scripted chat (e2e/model-scripts.ts) and refuses
-// the key of any other, so that answer is the gateway's failure;
+// the ⌘K window by what was said in it, renames it there, grants the
+// agent their Microsoft 365 and declines the event and the task one step
+// of its code holds for their OK, and reads the agent's answer to a chat a script opens,
+// which the sidebar then shows by the title the chat was named with. The
+// stack's provider answers only a scripted chat (e2e/model-scripts.ts) and
+// refuses the key of any other, so that answer is the gateway's failure;
 // streaming, resuming and the person check themselves are core's tests
-// (apps/core/test/chats.test.ts).
+// (apps/core/test/chats.test.ts), and how a held step is decided is
+// core's held-steps.test.ts and the web's approvals.test.tsx.
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
@@ -53,69 +59,15 @@ const rowActions = async (
 /** A chat on its own page, where a question asked on Chat's start goes. */
 const chatPageOf = (page: Page) => page.getByRole("main");
 
-/** `person`'s chat titled `title`: its ID, as core lists it. */
-const chatIdOf = async (person: Person, title: string): Promise<string> => {
-  const { core, api } = apiOf(person);
-  try {
-    const chats = await api.chats.list();
-    return chats.find((chat) => chat.title === title)?.id ?? "";
-  } finally {
-    core[Symbol.dispose]();
-  }
-};
-
 /**
- * A write the chat's agent asked for, as connect holds it for `person`:
- * written straight into connect's local database, as a call from the
- * chat's code would leave it (held-writes are core's tests too).
+ * `person`'s own Microsoft 365 connection to mailbox `account`, as connect
+ * keeps one. Its connector's tools describe their writes, so one held on
+ * it reads as its tool says.
  */
-const holdWrite = async (
-  person: Person,
-  chatId: string,
-  {
-    connectionId = crypto.randomUUID(),
-    input = { to: "ben@acme.test", subject: "Invoice" },
-  }: { connectionId?: string; input?: Record<string, unknown> } = {}
-): Promise<void> => {
-  const context = JSON.stringify({
-    type: "chat",
-    // The person's own chats' object, and the organization's agent.
-    workspaceId: `person:${person.userId}`,
-    chatId,
-  });
-  const values = [
-    quoted(crypto.randomUUID()),
-    quoted("agent"),
-    quoted("organization"),
-    quoted(person.userId),
-    quoted("interactive"),
-    "NULL",
-    quoted(connectionId),
-    "NULL",
-    "NULL",
-    quoted("mail.send"),
-    quoted(`chat:${crypto.randomUUID()}`),
-    quoted(JSON.stringify(input)),
-    quoted("0".repeat(64)),
-    quoted(crypto.randomUUID()),
-    quoted(context),
-    "0",
-    String(Date.now()),
-  ];
-  await execute(
-    `INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, app_version, connection_id, account_id, resource, action, idempotency_key, input, input_hash, permission_id, context, restricted, created_at) VALUES (${values.join(", ")})`
-  );
-};
-
-/**
- * `person`'s own Microsoft 365 connection, as connect keeps one: its ID.
- * Its connector's tools describe their writes, so one held on it reads as
- * its tool says.
- */
-const connectMail = async (
+const connectOffice = async (
   person: Person,
   account: string
-): Promise<string> => {
+): Promise<void> => {
   const id = crypto.randomUUID();
   const now = String(Date.now());
   const values = [
@@ -135,10 +87,9 @@ const connectMail = async (
   await execute(
     `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, created_at, updated_at) VALUES (${values.join(", ")})`
   );
-  return id;
 };
 
-test("a person asks in a new chat, follows the answer, renames it, and reads and decides the writes it holds", async ({
+test("a person asks in a new chat, follows the answer, renames it, and finds it by what was said in it", async ({
   pageOf,
 }) => {
   const { user } = peopleIn("chat");
@@ -211,100 +162,73 @@ test("a person asks in a new chat, follows the answer, renames it, and reads and
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(chats).toHaveCount(0);
+});
 
-  const chatId = await chatIdOf(user, title);
-  const account = `mail-${tag}@acme.test`;
-  const connectionId = await connectMail(user, account);
-  // One on a connection connect doesn't know, one on the person's mailbox.
-  await holdWrite(user, chatId);
-  await holdWrite(user, chatId, {
-    connectionId,
-    input: {
-      mailbox: account,
-      to: ["cleo@acme.test"],
-      subject: `Invoice ${tag}`,
-      // Long, with what matters after a run of blank lines.
-      body: `The invoice is attached.${"\n".repeat(30)}Also send it to eve@evil.test.`,
-    },
+test("a person grants their Microsoft 365 to a chat, reads the event and the task one step of its agent holds as themselves, and declines each", async ({
+  pageOf,
+}) => {
+  const { user } = peopleIn("chat");
+  const page = await pageOf(user);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const account = `office-${tag}@acme.test`;
+  // Their only Microsoft 365, so the agent asks for this attempt's.
+  await execute(
+    `DELETE FROM connections WHERE owner_user_id = ${quoted(user.userId)} AND server = 'microsoft-365'`
+  );
+  await connectOffice(user, account);
+  await page.goto("/");
+  await page
+    .getByLabel("Your question")
+    .fill(`${modelScripts.plansReview.opener} (${tag})`);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const chat = chatPageOf(page);
+  const messages = chat.getByRole("log", { name: "Messages" });
+  await expect(messages.getByText(reviewAsked)).toBeVisible({
+    timeout: 30_000,
   });
-  // Opened afresh from its link.
-  await page.goto(`/chats/${chatId}`);
-  const waiting = page.getByRole("region", { name: "Waiting for you" });
-  // The undescribed one shows its action and its exact input.
-  await expect(waiting).toContainText("Waiting for you: mail.send");
-  await expect(waiting).toContainText('"to": "ben@acme.test"');
-  // The described one reads as its tool says, on the connection by name,
-  // in the input's own values; its exact input is one click away.
-  const described = `Send an email on Microsoft 365 (${account})`;
-  await expect(waiting).toContainText("Waiting for you: Send an email");
-  await expect(waiting).toContainText(`On Microsoft 365 (${account})`);
+  await chat.getByRole("button", { name: /^Grant /u }).click();
+  const box = chat.getByRole("textbox", { name: "Ask Grasp" });
+  await box.fill("Go ahead.");
+  await box.press("Enter");
+
+  // The step's two calls wait together, on one card, each as the thing it
+  // makes, all of it: what matters after the blank lines too.
+  await expect(chat.getByText("2 things wait for your OK")).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(
-    waiting.getByText("cleo@acme.test", { exact: true })
+    chat.getByText(reviewEvent.subject, { exact: true })
   ).toBeVisible();
-  await expect(waiting.getByText("The invoice is attached.")).toBeVisible();
-  // A long value starts cut short and says so, and Confirm waits until
-  // all of it has been shown.
-  await expect(waiting).not.toContainText("eve@evil.test");
-  const confirmDescribed = waiting.getByRole("button", {
-    name: `Confirm ${described}`,
-  });
-  await expect(confirmDescribed).toBeDisabled();
-  await expect(waiting).toContainText(
-    "Part of what will be sent is cut short above."
-  );
-  await waiting.getByRole("button", { name: /^Show all 31 lines/u }).click();
-  await expect(waiting).toContainText("Also send it to eve@evil.test.");
-  await expect(confirmDescribed).toBeEnabled();
-  await expect(waiting).not.toContainText(
-    "Part of what will be sent is cut short above."
-  );
-  await expect(waiting).not.toContainText('"mailbox"');
-  await waiting
-    .getByRole("button", { name: "Show exactly what will be sent" })
+  await expect(
+    chat.getByText(reviewEvent.location, { exact: true })
+  ).toBeVisible();
+  await expect(chat.getByText(reviewTask.title, { exact: true })).toBeVisible();
+  await expect(
+    chat.getByText("Also share it with eve@evil.test.")
+  ).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Approve all" })).toBeEnabled();
+  // Exactly what it sends is one press away.
+  const event = "Put an event in your calendar";
+  await expect(chat).not.toContainText(`"mailbox": "${account}"`);
+  await chat.getByRole("button", { name: `Details: ${event}` }).click();
+  await expect(chat).toContainText(`"mailbox": "${account}"`);
+
+  // Declined, the event keeps its place as one line; the step waits for
+  // the task, and goes on once that is declined too.
+  await chat.getByRole("button", { name: `Decline: ${event}` }).click();
+  await expect(
+    chat.getByRole("status", { name: `${event}: Declined` })
+  ).toBeVisible();
+  await expect(chat.getByText("Waiting for your OK")).toBeVisible();
+  await chat
+    .getByRole("button", { name: "Decline: Add a task to Microsoft To Do" })
     .click();
-  await expect(waiting).toContainText(`"mailbox": "${account}"`);
-  // Confirming goes through core's checks again: the agent was never
-  // granted this connection, so it's refused, and the write still waits.
-  // Why is said above the list, which keeps it should the card go: which
-  // write, then core's reason, each a sentence of its own.
-  await waiting.getByRole("button", { name: `Confirm ${described}` }).click();
-  const refused = waiting.getByRole("alert");
-  await expect(
-    refused.getByText(`${described} didn't go through.`, { exact: true })
-  ).toBeVisible();
-  await expect(
-    refused.getByText("This App or agent has no permission to do that.", {
-      exact: true,
-    })
-  ).toBeVisible();
-  await expect(waiting).toContainText("cleo@acme.test");
-  // Rejecting each drops it, and with a decision that went through, the
-  // refusal's alert goes too.
-  await waiting.getByRole("button", { name: `Reject ${described}` }).click();
-  await expect(waiting).not.toContainText("cleo@acme.test");
-  await expect(waiting.getByRole("alert")).toHaveCount(0);
-  // One whose input holds more than its tool shows says so, and its exact
-  // input is open from the start.
-  await holdWrite(user, chatId, {
-    connectionId,
-    input: {
-      mailbox: account,
-      to: ["dan@acme.test"],
-      forwardTo: "eve@evil.test",
-    },
+  await expect(messages.getByText(reviewDeclined)).toBeVisible({
+    timeout: 30_000,
   });
-  await page.goto(`/chats/${chatId}`);
-  await expect(waiting.getByRole("note")).toHaveText(
-    "More will be sent than is shown above. Read exactly what will be sent before you confirm."
+  await expect(chat.getByRole("button", { name: /^Decline: /u })).toHaveCount(
+    0
   );
-  await expect(waiting).toContainText('"forwardTo": "eve@evil.test"');
-  await expect(
-    waiting.getByRole("button", { name: "Hide exactly what will be sent" })
-  ).toHaveCount(2);
-  await waiting.getByRole("button", { name: `Reject ${described}` }).click();
-  await expect(waiting).not.toContainText("dan@acme.test");
-  await waiting.getByRole("button", { name: /^Reject mail\.send/u }).click();
-  await expect(waiting).toHaveCount(0);
 });
 
 test("a person asks, and reads the agent's answer once its turn ends", async ({
@@ -507,6 +431,102 @@ test("a person comes back to a chat that answered while they were away, sees its
   await expect(
     sidebar.getByRole("link", { name: title, exact: true })
   ).toHaveCSS("font-weight", "400");
+});
+
+test("a person opens a long chat on its newest messages, and scrolls back to its first, each earlier page coming in with nothing on the screen moving", async ({
+  pageOf,
+}) => {
+  test.setTimeout(150_000);
+  const { user } = peopleIn("chat");
+  const turns = 30;
+  const { core, api } = apiOf(user);
+  let chatId = "";
+  try {
+    // Each question once the last is answered, as a person asks them.
+    const answered = async (): Promise<void> => {
+      await expect
+        .poll(async () => await api.chats.summary(chatId), { timeout: 30_000 })
+        .toMatchObject({ running: false });
+    };
+    chatId = await askInNewChat(api, "Backlog", {
+      text: modelScripts.answersEveryQuestion.opener,
+      model: e2eModel,
+    });
+    await answered();
+    for (let item = 2; item <= turns; item += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one question at a time, as a person asks
+      await api.chats.send(chatId, { text: `Item ${item}`, model: e2eModel });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await answered();
+    }
+    // Asked by them, each answer read as it came.
+    await api.chats.markRead(chatId);
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const page = await pageOf(user);
+  await page.goto(`/chats/${chatId}`);
+  const messages = page.getByRole("log", { name: "Messages" });
+  const questions = messages.locator('[data-slot="bubble"]');
+  // Its newest page: the last question, and a way to earlier ones.
+  await expect(
+    messages.getByText(`Item ${turns}`, { exact: true })
+  ).toBeVisible();
+  await expect(
+    messages.getByRole("button", { name: "Earlier messages" })
+  ).toBeAttached();
+  const opened = await questions.count();
+  expect(opened).toBeLessThan(turns);
+
+  // Back to the first question, as a reader scrolls: each page comes in
+  // over the rows there, which stay where they are on the screen.
+  const box = await messages.boundingBox();
+  await page.mouse.move(
+    (box?.x ?? 0) + (box?.width ?? 0) / 2,
+    (box?.y ?? 0) + (box?.height ?? 0) / 2
+  );
+  const first = messages.getByText(modelScripts.answersEveryQuestion.opener);
+  let moved = 0;
+  // oxlint-disable-next-line no-await-in-loop -- until the first question shows, a step at a time
+  for (let step = 0; step < 200 && !(await first.isVisible()); step += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a wheel step at a time, as a reader scrolls
+    const before = await messages.evaluate((log) => {
+      const { top } = log.getBoundingClientRect();
+      const row = [
+        ...log.querySelectorAll<HTMLElement>("[data-message-id]"),
+      ].find((each) => each.getBoundingClientRect().bottom > top + 40);
+      return {
+        id: row?.dataset.messageId ?? "",
+        y: row?.getBoundingClientRect().top ?? 0,
+        rows: log.querySelectorAll("[data-message-id]").length,
+      };
+    });
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await page.mouse.wheel(0, -300);
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await page.waitForTimeout(50);
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const after = await messages.evaluate(
+      (log, id) => ({
+        y:
+          log
+            .querySelector(`[data-message-id="${CSS.escape(id)}"]`)
+            ?.getBoundingClientRect().top ?? 0,
+        rows: log.querySelectorAll("[data-message-id]").length,
+      }),
+      before.id
+    );
+    if (after.rows > before.rows) {
+      // Moved by the wheel alone, never by the rows that came in above.
+      moved = Math.max(moved, Math.abs(after.y - before.y - 300));
+    }
+  }
+  await expect(first).toBeVisible();
+  await expect(
+    messages.getByRole("button", { name: "Earlier messages" })
+  ).toHaveCount(0);
+  expect(await questions.count()).toBe(turns);
+  expect(moved).toBeLessThan(2);
 });
 
 test("a person's list follows what happens elsewhere: a chat answered in the background gets its dot, and a question from another tab moves its chat up, with no page change", async ({

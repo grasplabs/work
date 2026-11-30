@@ -1,0 +1,130 @@
+import type { ChatPlan } from "@grasp-os/shared/chat";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { chatSession } from "../src/durable-objects.ts";
+import { chatOf, pausedReply, says, toolStep } from "./agent-chat.ts";
+import { mockIdp } from "./idp.ts";
+import type { ProviderReply } from "./model-provider.ts";
+import { outcome, signedInWithRole } from "./sign-in.ts";
+
+// Build it takes a call of the chat's agent once, in the chat's own
+// object (chat-session.ts `takePlan`): the behaviour its Workspace's take
+// has (make.test.ts), asserted again where it now lives, and kept across
+// the take-over.
+
+const idp = mockIdp();
+
+const plan = {
+  parts: [{ kind: "app", name: "Desk", does: "A list of open questions." }],
+  who: "Just me",
+} as const satisfies ChatPlan;
+
+/** A step of the model calling `tool` with `input`, and that call's ID. */
+const called = (tool: string, input: Record<string, unknown>) => {
+  const step = toolStep(tool, input);
+  return { step, callId: step.toolCalls?.[0]?.id ?? "" };
+};
+
+/** A builder's chat answered by `replies`, its object, and an ask that waits until the object holds the turn. */
+const chatFor = async (...replies: ProviderReply[]) => {
+  const { userId } = await signedInWithRole(idp, "builder");
+  const made = await chatOf(userId, ...replies);
+  const ref = {
+    workspaceId: made.id,
+    chatId: chatIdSchema.parse(made.chat.id),
+  };
+  const object = chatSession(env, ref);
+  const asked = async (text: string, callId: string) => {
+    await made.ask(text);
+    // The chat's transcript holds the call once its turn is copied.
+    await vi.waitFor(
+      async () => {
+        const held = await runInDurableObject(object, (_instance, state) =>
+          state.storage.sql
+            .exec<{ message: string }>("SELECT message FROM messages")
+            .toArray()
+            .some(({ message }) => message.includes(callId))
+        );
+        expect(held).toBeTruthy();
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+  };
+  return { ...made, userId, ref, object, asked };
+};
+
+describe("a press taking a call in the chat's own object", () => {
+  it("takes a plan once, gives it back when Build it made nothing, and refuses another person or a call the chat doesn't hold", async () => {
+    const proposed = called("proposePlan", plan);
+    const chat = await chatFor(proposed.step);
+    await chat.asked("Keep track of open questions.", proposed.callId);
+    const { userId: other } = await signedInWithRole(idp, "builder");
+
+    const taken = await chat.object.takePlan(chat.userId, proposed.callId);
+    const again = await outcome(
+      chat.object.takePlan(chat.userId, proposed.callId)
+    );
+    await chat.object.releaseCall(chat.userId, "proposePlan", proposed.callId);
+    const released = await chat.object.takePlan(chat.userId, proposed.callId);
+
+    expect({
+      taken,
+      again,
+      released,
+      unknown: await outcome(chat.object.takePlan(chat.userId, "call_none")),
+      notAString: await outcome(chat.object.takePlan(chat.userId, 7)),
+      otherPerson: await outcome(chat.object.takePlan(other, proposed.callId)),
+    }).toStrictEqual({
+      taken: plan,
+      again: "agent.plan_not_found",
+      released: plan,
+      unknown: "agent.plan_not_found",
+      notAString: "agent.plan_not_found",
+      otherPerson: "agent.chat_not_found",
+    });
+  });
+
+  it("takes nothing the tool refused back to the model", async () => {
+    // A plan with no part: refused to the model, which goes on.
+    const empty = called("proposePlan", { parts: [], who: "Just me" });
+    const chat = await chatFor(empty.step, says("Let me try again."));
+    await chat.asked("Keep track of open questions.", empty.callId);
+
+    await expect(
+      outcome(chat.object.takePlan(chat.userId, empty.callId))
+    ).resolves.toBe("agent.plan_not_found");
+  });
+
+  it("takes nothing while the chat's agent works, and the plan after", async () => {
+    const proposed = called("proposePlan", plan);
+    const working = pausedReply(says("Still thinking it over."), 5);
+    const chat = await chatFor(proposed.step, working.reply);
+    await chat.asked("Keep track of open questions.", proposed.callId);
+    const answering = chat.ask("And one more thing?");
+    await vi.waitFor(
+      async () => {
+        await expect(chat.object.activeTurn()).resolves.toBeDefined();
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+    const busy = await outcome(
+      chat.object.takePlan(chat.userId, proposed.callId)
+    );
+    working.release();
+    await answering;
+    await vi.waitFor(
+      async () => {
+        await expect(chat.object.activeTurn()).resolves.toBeUndefined();
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+
+    expect({
+      busy,
+      after: await chat.object.takePlan(chat.userId, proposed.callId),
+    }).toStrictEqual({ busy: "agent.busy", after: plan });
+  });
+});

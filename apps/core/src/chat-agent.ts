@@ -2,26 +2,27 @@ import { awaitWithContext } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Message, UserMessage } from "@earendil-works/pi-ai";
 import {
-  estimateContextTokens,
-  estimateMessageTokens,
-} from "@earendil-works/pi-ai/utils/estimate";
-import {
   CompactionEntry,
   CompactionTask,
   defineDoc,
   defineExtension,
   GenerationTask,
   hook,
+  InboxDoc,
+  LiveDoc,
   ResetEntry,
   section,
-  SystemEntry,
   UserEntry,
 } from "@earendil-works/pi-durable";
 import type {
+  ContextEdit,
+  ContextView,
   Conversation,
+  Cursor,
   EntryId,
   EntryRecord,
   Extension,
+  Harness,
   HookApi,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
@@ -33,7 +34,6 @@ import {
 } from "@grasp-os/shared/chat";
 import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
-import { z } from "zod";
 
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
@@ -46,8 +46,6 @@ import {
   makeQuestionsLeft,
   offersPlans,
   pictureLine,
-  draftAgent,
-  draftAgentChange,
   proposePlan,
   readApi,
   resultRunId,
@@ -55,7 +53,12 @@ import {
   withheldAssistant,
   withheldResult,
 } from "./agent.ts";
-import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
+import type {
+  CodeRuns,
+  HeldSteps,
+  QuestionAbout,
+  TurnContext,
+} from "./agent.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -79,14 +82,15 @@ import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
 // What the chat can no longer read never reaches the model, and the chat
 // keeps its context: once a code run whose result the chat holds read
 // what its agent may no longer read for its person (a revoked grant, a
-// team left, a document erased), the host starts the chat's context afresh
-// with a pi reset and appends the chat's history again after it, each
-// entry as it was but that run's result, and what the model wrote after it
-// in its turn, as a note (`rebase`). Nothing from before the reset is sent
-// again, a summary pi made of it included; pi's own compaction summarizes
-// the history again as it needs to, from what may be read. Until the host
-// has done so, no request carries what the chat read and no compaction
-// summarizes it: pi's hooks can't append to a transcript, only the host can.
+// team left, a document erased), the host writes one pi entry whose edits
+// replace that run's result in the model's context, and what the model
+// wrote after it in its turn, by a note (`withhold`). pi applies an
+// entry's edits to every context it reads after it, after a restart and a
+// compaction too, and keeps the entries as they were. A summary pi made
+// earlier that may hold the result is replaced by a note in the same
+// write. Until the host has written it, no request carries what the chat
+// read and no compaction summarizes it: pi's hooks can't append to a
+// transcript, only the host can.
 
 /** What a chat's turn runs with: the tools' APIs, whom they act for, and its guards. */
 export interface ChatAgent {
@@ -103,6 +107,8 @@ export interface ChatAgent {
   sandbox?: () => Fetcher | undefined;
   /** Each code run's wall-clock limit (`codeTimeoutMs`). */
   codeTimeoutMs: number;
+  /** How a step whose code held calls waits and goes on (held-steps.ts). */
+  held: HeldSteps;
   /**
    * The chat's transcript as the turn starts: the files it read or wrote,
    * which `editFile` may change.
@@ -135,8 +141,8 @@ export interface ChatAgent {
   /**
    * Stops the turn, for `reason`: a hook can't end a run itself, so the
    * host aborts the chat's conversation (`Conversation.abort`), and for
-   * `agent.history_revoked` rebases its context (`rebase`). The request
-   * being prepared goes out with nothing the chat read.
+   * `agent.history_revoked` withholds what it must (`withhold`). The
+   * request being prepared goes out with nothing the chat read.
    */
   stop: (reason: Error) => void;
 }
@@ -145,26 +151,27 @@ export interface ChatAgent {
 export const chatAgentName = (chatId: string): string => `grasp.chat.${chatId}`;
 
 /**
- * Where a conversation's context starts (`rebase`): the reset of its last
- * rebase, the runs whose results it left out, and whether a rebase is
- * under way, one a restart cut short being done again.
+ * The runs whose results a conversation's context withholds (`withhold`),
+ * in the same commit as the edits that keep them out: for good, as those
+ * edits are, even once the chat may read them again. And the newest entry
+ * `mustWithhold` checked for a reset this code never writes.
  */
-const BaseDoc = defineDoc<{
-  base: EntryId | null;
-  dropped: string[];
-  rebasing: boolean;
-}>({
-  kind: "grasp.base",
+const WithheldDoc = defineDoc<{ runs: string[]; checked: EntryId | null }>({
+  kind: "grasp.withheld",
   version: 1,
   scope: "conversation",
   history: "latest",
   fork: "current",
-  initial: () => ({ base: null, dropped: [], rebasing: false }),
+  initial: () => ({ runs: [], checked: null }),
   checkpointWhen: () => true,
 });
 
-/** An entry of the history a rebase appended again, with its own kind as `data`. */
-export const historyKind = "grasp.history";
+/** The entry that withholds results from the model: pi's edits alone, nothing shown. */
+const withheldKind = "grasp.withheld";
+
+/** What a summary pi made reads as once it may hold what is withheld. */
+export const withheldSummary =
+  "(summary withheld: it may hold what this chat can no longer read)";
 
 /** A person's question: it starts a turn. */
 export const questionKind = "grasp.question";
@@ -183,22 +190,9 @@ export const noticeKind = "grasp.notice";
  */
 export const noteKind = "grasp.note";
 
-const copiedSchema = z.object({ kind: z.string() });
-
-/** An entry's own kind, a copy's as it was. */
-const kindOf = (entry: EntryRecord): string => {
-  if (entry.kind !== historyKind) {
-    return entry.kind;
-  }
-  const copied = copiedSchema.safeParse(entry.data);
-  return copied.success ? copied.data.kind : entry.kind;
-};
-
 /** Whether `entry` starts a turn: a question, or pi's plain input. */
-const startsTurn = (entry: EntryRecord): boolean => {
-  const kind = kindOf(entry);
-  return kind === questionKind || kind === UserEntry.kind;
-};
+const startsTurn = (entry: EntryRecord): boolean =>
+  entry.kind === questionKind || entry.kind === UserEntry.kind;
 
 // A question carries what the recall before it found (`recallForTurn` in
 // turn-recall.ts) as a part of its own, in a `<recall>` tag that names the
@@ -298,11 +292,11 @@ const withRecallsNoted = (
   return { message: read ? { ...message, content } : message, read };
 };
 
-/** Whether every run in `withheld` was left out of the context. */
+/** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
   withheld: ReadonlySet<string>,
-  dropped: readonly string[]
-): boolean => [...withheld].every((run) => dropped.includes(run));
+  runs: readonly string[]
+): boolean => [...withheld].every((run) => runs.includes(run));
 
 /** Whether the model may read the context as it is: nothing withheld in it. */
 const mayRead = async (
@@ -314,241 +308,264 @@ const mayRead = async (
   if (withheld.size === 0) {
     return true;
   }
-  const base = await api.snapshot(BaseDoc, api.conversationId, context);
-  return leftOut(withheld, base?.dropped ?? []);
+  const doc = await api.snapshot(WithheldDoc, api.conversationId, context);
+  return leftOut(withheld, doc?.runs ?? []);
 };
 
 /**
- * Whether `conversation`'s context must be rebased before its next turn:
- * it holds what `withheld` withholds, or a rebase was cut short.
+ * Whether a `pi.reset` came after entry `checked` (none: from the start),
+ * and the newest entry. This code writes none: one is an earlier release's
+ * rebase (a deploy's overlap, or a roll back), whose copies of the history
+ * after it hold, as they were, the results only this release withheld.
  */
-export const needsRebase = async (
+const resetSince = async (
   conversation: Conversation,
-  withheld: ReadonlySet<string>,
+  checked: EntryId | null,
   context: Context
-): Promise<boolean> =>
-  await conversation.commit(async (tx) => {
-    const base = await tx.doc(BaseDoc, conversation.id);
-    return base.rebasing || !leftOut(withheld, base.dropped);
-  }, context);
-
-/**
- * The entries of `conversation`'s history since `base`, the reset of its
- * last rebase: the model's messages of each, without pi's own system
- * entries, resets and summaries, nor what a rebase cut short appended.
- */
-const historySince = async (
-  conversation: Conversation,
-  base: EntryId | null,
-  context: Context
-): Promise<EntryRecord[]> => {
-  const history: EntryRecord[] = [];
-  let afterLaterReset = false;
-  let cursor;
+): Promise<{ reset: boolean; newest?: EntryId }> => {
+  let newest: EntryId | undefined;
+  let cursor: Cursor | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- page after page
+    // oxlint-disable-next-line no-await-in-loop -- newest first, page after page
     const page = await conversation.entries(
-      { order: "ascending", ...(base === null ? {} : { minEntryId: base }) },
-      200,
+      checked === null ? {} : { minEntryId: checked },
+      100,
       cursor,
       context
     );
     for (const entry of page.items) {
-      if (ResetEntry.is(entry)) {
-        afterLaterReset ||= entry.id !== base;
-      } else if (
-        !SystemEntry.is(entry) &&
-        !CompactionEntry.is(entry) &&
-        !(entry.kind === historyKind && afterLaterReset) &&
-        (entry.model?.length ?? 0) > 0
-      ) {
-        history.push(entry);
+      newest ??= entry.id;
+      if (entry.id !== checked && ResetEntry.is(entry)) {
+        return { reset: true, newest };
       }
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return history;
+  return newest === undefined ? { reset: false } : { reset: false, newest };
 };
 
-/** An entry of a rebased history: its own kind, and its messages as they may be sent. */
-interface Copied {
-  kind: string;
-  model: Message[];
-}
+/**
+ * Whether `conversation`'s context must withhold more before its next
+ * request (`withhold`): a run in `withheld` it doesn't withhold yet, or
+ * any once an earlier release reset the context since (`resetSince`).
+ */
+export const mustWithhold = async (
+  conversation: Conversation,
+  withheld: ReadonlySet<string>,
+  context: Context
+): Promise<boolean> => {
+  if (withheld.size === 0) {
+    return false;
+  }
+  const checked = await conversation.commit(async (tx) => {
+    const doc = await tx.doc(WithheldDoc, conversation.id);
+    return doc.checked;
+  }, context);
+  const since = await resetSince(conversation, checked, context);
+  return await conversation.commit(async (tx) => {
+    const doc = await tx.doc(WithheldDoc, conversation.id);
+    if (since.reset) {
+      doc.runs = [];
+    }
+    doc.checked = since.newest ?? doc.checked;
+    return !leftOut(withheld, doc.runs);
+  }, context);
+};
+
+/** The runs whose results `message` holds: a code step's, or a recall's. */
+const runsIn = (message: Message): string[] => {
+  if (message.role === "toolResult") {
+    const run = resultRunId(message);
+    return run === undefined ? [] : [run];
+  }
+  if (message.role !== "user" || typeof message.content === "string") {
+    return [];
+  }
+  return message.content.flatMap((part) => recallRunOf(part) ?? []);
+};
 
 /**
- * The entries of `history` as a rebased context may hold them while
- * `withheld` is withheld: the result of each run in it, a code step's or
- * a recall's, read as a note, and so is everything the model wrote after
- * it in its turn, which may repeat what it read, up to the next question.
- * A notice steered in mid-turn ends no turn. Each call keeps its ID and
- * its result; the person's words stay as they are. The note never says
- * what was read, from where or how long it was.
+ * pi's edits that keep `withheld`'s runs out of `view`, the context as the
+ * model reads it now, each replacing what one entry gives the model: the
+ * result of each run in it, a code step's or a recall's, read as a note,
+ * and so is everything the model wrote after it in its turn, which may
+ * repeat what it read, up to the next question. A notice steered in
+ * mid-turn ends no turn. Each call keeps its ID and its result; the
+ * person's words stay as they are. The note never says what was read,
+ * from where or how long it was. An entry already read so gets none.
+ * `cut` are the runs read earlier in the turn the context starts in, when
+ * pi's summary cut it (`cutRuns`): one withheld notes the turn's rest.
+ *
+ * And the summary pi made at the context's head, once a run in `added`
+ * has no entry in the context: that run's result came before the
+ * summary's head, so the summary may say what it read. It reads as
+ * {@link withheldSummary} instead, and the context goes on from what pi
+ * kept after it. A summary made after a run was withheld read it as a
+ * note (pi summarizes the context as edited), so only `added`, the runs
+ * withheld now, count. One that left no result in the chat counts too.
  *
  * Accepted residual: what the model wrote in a later turn, without reading
  * again, from its own earlier answer stays: that turn's reads were its
  * own. And nothing is withheld for a run that recorded no source.
  */
-const withheldFrom = (
-  history: readonly EntryRecord[],
-  withheld: ReadonlySet<string>
-): Copied[] => {
-  let after = false;
-  return history.map((entry) => {
+const editsFor = (
+  view: ContextView,
+  withheld: ReadonlySet<string>,
+  added: ReadonlySet<string>,
+  cut: readonly string[]
+): ContextEdit[] => {
+  const edits: ContextEdit[] = [];
+  const kept = new Set<string>();
+  let after = cut.some((run) => withheld.has(run));
+  for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
       after = false;
     }
-    const model = (entry.model ?? []).map((message): Message => {
+    for (const run of (entry.model ?? []).flatMap(runsIn)) {
+      kept.add(run);
+    }
+    const given = view.contributions[index] ?? [];
+    const messages: Message[] = [];
+    for (const message of given) {
+      const run = resultRunId(message);
       if (message.role === "user") {
         const noted = withRecallsNoted(message, withheld);
         after ||= noted.read;
-        return noted.message;
-      }
-      if (message.role === "toolResult") {
-        const run = resultRunId(message);
-        if (!after && (run === undefined || !withheld.has(run))) {
-          return message;
-        }
+        messages.push(noted.message);
+      } else if (
+        message.role === "toolResult" &&
+        (after || (run !== undefined && withheld.has(run)))
+      ) {
         after = true;
-        return {
+        messages.push({
           ...message,
           content: [{ type: "text", text: withheldResult }],
-        };
+        });
+      } else {
+        messages.push(
+          message.role === "assistant" && after
+            ? withheldAssistant(message)
+            : message
+        );
       }
-      return message.role === "assistant" && after
-        ? withheldAssistant(message)
-        : message;
+    }
+    if (JSON.stringify(messages) !== JSON.stringify(given)) {
+      edits.push({ target: entry.id, action: "replace", messages });
+    }
+  }
+  const { head } = view;
+  if (CompactionEntry.is(head) && [...added].some((run) => !kept.has(run))) {
+    edits.push({
+      target: head.id,
+      action: "replace",
+      messages: [
+        { role: "user", content: withheldSummary, timestamp: Date.now() },
+      ],
     });
-    return { kind: kindOf(entry), model };
-  });
+  }
+  return edits;
 };
 
-/** The tokens `copied`'s messages take, as pi estimates them. */
-const tokensOf = (copied: Copied): number =>
-  copied.model.reduce(
-    (sum, message) => sum + estimateMessageTokens(message),
-    0
-  );
-
-/** What a rebased context keeps of a result too large for the model's window. */
-export const tooLargeResult =
-  "[This result was too large to keep in the chat's context, so it was left out when the context was rebuilt.]";
-
-/** What a rebased context keeps of a response too large for the model's window. */
-export const tooLargeResponse =
-  "[This response was too large to keep in the chat's context, so it was left out when the context was rebuilt.]";
+/**
+ * The runs read in the turn `view` starts in before pi's summary cut it:
+ * from the summary's first kept entry back to the turn's question, read
+ * from pi's history, which compaction never changes. None when the
+ * context starts at a question, or at no summary.
+ */
+const cutRuns = async (
+  conversation: Conversation,
+  view: ContextView,
+  context: Context
+): Promise<string[]> => {
+  const [head, first] = view.entries;
+  if (!CompactionEntry.is(head) || first === undefined || startsTurn(first)) {
+    return [];
+  }
+  const runs: string[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start
+    const page = await conversation.entries(
+      { maxEntryId: first.id },
+      50,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      if (ResetEntry.is(entry)) {
+        return runs;
+      }
+      if (entry.id !== first.id && entry.head === undefined) {
+        runs.push(...(entry.model ?? []).flatMap(runsIn));
+        if (startsTurn(entry)) {
+          return runs;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return runs;
+};
 
 /**
- * `copied` with each of its results read as {@link tooLargeResult}, and
- * what each response wrote or thought as {@link tooLargeResponse}, its
- * calls kept.
+ * Withholds from `conversation`'s context, for good, the results of the
+ * runs in `withheld` it doesn't withhold yet: one pi write of the edits
+ * that keep them out (`editsFor`), placed at once as the conversation is
+ * idle, and the runs it now withholds (`WithheldDoc`), in one commit.
+ *
+ * Each compaction under way stops first, as its summary may hold what it
+ * read before the write; the next reads the context as edited. A summary
+ * that came while a run went waits in pi's queue (`pi.inbox`, kept through
+ * a stop) for the next write with edits, and would land with this one,
+ * over the context the edits were made for: a write with no edits places
+ * it first. The commit is refused (`agent.busy`) should a run go,
+ * anything wait in the queue, or another summary head the context than
+ * the one read: the guard then still holds every request, and the next
+ * turn withholds again.
  */
-const tooLargeNoted = (copied: Copied): Copied => ({
-  ...copied,
-  model: copied.model.map((message): Message => {
-    if (message.role === "toolResult") {
-      return { ...message, content: [{ type: "text", text: tooLargeResult }] };
-    }
-    if (message.role !== "assistant") {
-      return message;
-    }
-    const calls = message.content.filter(({ type }) => type === "toolCall");
-    return calls.length === message.content.length
-      ? message
-      : {
-          ...message,
-          content: [{ type: "text", text: tooLargeResponse }, ...calls],
-        };
-  }),
-});
-
-/**
- * Starts `conversation`'s context afresh without what `withheld` withholds,
- * keeping the rest: a pi reset, then its history since its last rebase
- * again, entry by entry, each run in `withheld` read as a note in place of
- * its result (`withheldFrom`). The history is compacted by pi as it is
- * appended, whenever it holds more than `room` tokens (the model's window
- * less pi's reserve), so pi's summarizer never takes more than a window.
- * Only while the conversation is idle. A rebase a restart cut short is
- * done again from the same history (`needsRebase`).
- */
-export const rebase = async (
+export const withhold = async (
+  harness: Harness,
   conversation: Conversation,
   withheld: ReadonlySet<string>,
-  room: number,
   context: Context
 ): Promise<void> => {
-  const start = await conversation.commit(async (tx) => {
-    const base = await tx.doc(BaseDoc, conversation.id);
-    return { base: base.base, dropped: [...base.dropped] };
-  }, context);
-  // What the context leaves out: what is withheld now, and what an earlier
-  // rebase left out. A rebase a restart cut short already recorded its runs
-  // as left out, yet reads its history from before it again; those stay
-  // out even when access came back meanwhile.
-  const dropped = new Set([...start.dropped, ...withheld]);
-  const history = withheldFrom(
-    await historySince(conversation, start.base, context),
-    dropped
-  );
-  const reset = await conversation.commit(async (tx) => {
-    const entry = await tx.appendEntry(conversation.id, {
-      kind: ResetEntry.kind,
-      head: "self",
-    });
-    const base = await tx.doc(BaseDoc, conversation.id);
-    base.dropped = [...dropped];
-    base.rebasing = true;
-    return entry.id;
-  }, context);
-  let pending: Copied[] = [];
-  let tokens = 0;
-  const append = async (): Promise<void> => {
-    const drafts = pending;
-    pending = [];
-    await conversation.commit(async (tx) => {
-      for (const { kind, model } of drafts) {
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        await tx.appendEntry(conversation.id, {
-          kind: historyKind,
-          model,
-          data: { kind },
-        });
-      }
-    }, context);
-  };
-  for (const entry of history) {
-    // An entry the room can't hold on its own keeps its results as a note:
-    // nothing appended is past what pi's summarizer takes.
-    let copied = tokensOf(entry) > room ? tooLargeNoted(entry) : entry;
-    let size = tokensOf(copied);
-    // The context so far compacted first when this entry would take it
-    // past the room, so the prefix pi summarizes always fits.
-    if (tokens + size > room && tokens > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- appended before compacted
-      await append();
-      // oxlint-disable-next-line no-await-in-loop -- one compaction at a time
-      await conversation.compact(undefined, context);
-      // oxlint-disable-next-line no-await-in-loop -- its summary placed first
-      await conversation.waitForIdle(context);
-      // oxlint-disable-next-line no-await-in-loop -- what is left of the context
-      const view = await conversation.context(context);
-      ({ tokens } = estimateContextTokens(view.messages));
-      // pi keeps the most recent turns as they are: an entry that still
-      // can't join what is left keeps its results as a note.
-      if (tokens + size > room) {
-        copied = tooLargeNoted(copied);
-        size = tokensOf(copied);
-      }
-    }
-    pending.push(copied);
-    tokens += size;
+  const live = await harness.snapshot(LiveDoc, conversation.id, context);
+  for (const { taskId } of live?.compactions ?? []) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await harness.abortTask(taskId, context);
   }
-  await append();
+  const queued = await harness.snapshot(InboxDoc, conversation.id, context);
+  if ((queued?.items.length ?? 0) > 0) {
+    await conversation.submit(
+      { type: "write", entry: { kind: withheldKind, edits: [] } },
+      context
+    );
+  }
+  const view = await conversation.context(context);
+  const cut = await cutRuns(conversation, view, context);
   await conversation.commit(async (tx) => {
-    const base = await tx.doc(BaseDoc, conversation.id);
-    base.base = reset;
-    base.rebasing = false;
+    const running = await tx.doc(LiveDoc, conversation.id);
+    const inbox = await tx.doc(InboxDoc, conversation.id);
+    const head = await tx.latestHeadMarker(conversation.id);
+    if (
+      running.run !== undefined ||
+      inbox.items.length > 0 ||
+      head?.id !== view.head?.id
+    ) {
+      throw agentErrors.create("agent.busy");
+    }
+    const doc = await tx.doc(WithheldDoc, conversation.id);
+    const added = new Set(
+      [...withheld].filter((run) => !doc.runs.includes(run))
+    );
+    const edits = editsFor(view, withheld, added, cut);
+    if (edits.length > 0) {
+      await conversation.admit(tx, {
+        type: "write",
+        entry: { kind: withheldKind, edits },
+      });
+    }
+    doc.runs.push(...added);
   }, context);
 };
 
@@ -600,9 +617,9 @@ const unreadable = (error: unknown): Error =>
  * it must. While the context holds nothing withheld: everything, each
  * section of the system prompt given only where it was given last, so a
  * stale one (memory a person lost) never reaches the model. Once it does,
- * until the host rebased it, or when that can't be told: only the system
- * prompt and the person's last words, and the turn stops. Never throws, as
- * pi sends the request unchanged past a hook that throws.
+ * until the host withheld it (`withhold`), or when that can't be told:
+ * only the system prompt and the person's last words, and the turn stops.
+ * Never throws, as pi sends the request unchanged past a hook that throws.
  */
 const guarded = async (
   agent: Pick<ChatAgent, "withheld">,
@@ -848,7 +865,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   const asksLeft =
     agent.context.make === undefined
       ? chatAskLimits.questions
-      : makeQuestionsLeft(agent.history, agent.context.make.kind);
+      : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context, scope.unattended === true);
   const tools: ToolRegistration[] = [
     executeCode(agent),
@@ -867,16 +884,6 @@ export const chatAgent = (agent: ChatAgent): Extension => {
       ? [askQuestions(Math.min(asksLeft, chatAskLimits.questions))]
       : []),
     ...(plans ? [proposePlan()] : []),
-    // An agent drafted for the person, only in a turn they asked for in
-    // their own chat in Grasp (`TurnContext.drafts`).
-    ...(agent.context.drafts === undefined
-      ? []
-      : [
-          draftAgent(agent.context.drafts, {
-            appsNamed: agent.context.make?.kind === "agent",
-          }),
-          draftAgentChange(agent.context.drafts),
-        ]),
   ];
   return defineExtension({
     name: chatAgentName(scope.chatId),
@@ -906,7 +913,7 @@ export const chatAgent = (agent: ChatAgent): Extension => {
         },
       }),
       // pi's summarizer reads the context as stored: declined while it
-      // holds what is withheld, until the host rebased it.
+      // holds what is withheld, until the host withheld it.
       hook(CompactionTask, {
         beforeCompact: async (_part, api, context) => {
           try {

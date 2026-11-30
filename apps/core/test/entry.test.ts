@@ -3,7 +3,8 @@ import { connectVersionPath } from "@grasp-os/shared/provision-probe";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import worker from "../src/index.ts";
 import { routed } from "./sign-in.ts";
@@ -319,6 +320,38 @@ describe("routing", () => {
       status: 500,
       code: "internal.unexpected",
       requestIdMatches: true,
+    });
+  });
+});
+
+/** A request's log line, the part that says who served it. */
+const requestLine = z.object({
+  event: z.literal("request"),
+  requestId: z.string(),
+  isolate: z.string(),
+  isolateRequests: z.number(),
+});
+
+describe("each request's log line", () => {
+  it("names the isolate that served it, and how many it has served", async () => {
+    const logged = vi.spyOn(console, "info");
+    const first = await routed("/health");
+    const second = await routed("/health");
+    const lines = logged.mock.calls.flatMap(([fields]: unknown[]) => {
+      const line = requestLine.safeParse(fields);
+      return line.success ? [line.data] : [];
+    });
+    logged.mockRestore();
+    const lineOf = (response: Response) =>
+      lines.find(
+        ({ requestId }) => requestId === response.headers.get(requestIdHeader)
+      );
+    const before = lineOf(first);
+    expect(lineOf(second)).toStrictEqual({
+      event: "request",
+      requestId: second.headers.get(requestIdHeader),
+      isolate: before?.isolate,
+      isolateRequests: (before?.isolateRequests ?? 0) + 1,
     });
   });
 });

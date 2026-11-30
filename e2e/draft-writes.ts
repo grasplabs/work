@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 
 import { canonicalJson } from "@grasp-os/shared/json";
 
-import { execute, quoted } from "./connections-seed.ts";
+import { execute, executeInObject, quoted } from "./connections-seed.ts";
 
 // An App's draft written straight into core's database, as a chat's
 // agent's `env.build.write` leaves it, through the dev server's own D1
-// API (`execute`, connections-seed.ts, as it writes into connect's): the
-// local stack reaches no model.
+// API (`execute`, connections-seed.ts, as it writes into connect's), and
+// the App as the chat's work in the chat's own object (core's
+// chat-work.ts), through its object API (`executeInObject`): the local
+// stack reaches no model.
 
 /** The SHA-256 of `text`'s UTF-8 bytes, as hex, as core hashes them. */
 const sha256 = (text: string): string =>
@@ -18,7 +20,7 @@ const sha256 = (text: string): string =>
  * in chat `chatId` writes it: the draft at its next revision (a publish
  * leaves a draft behind, empty over the version it made live) holding
  * only `files`, and its next checkpoint, naming the chat, as core's
- * drafts.ts keeps them. With `definition` (its text, as
+ * drafts.ts keeps them; and the App as the latest the chat worked on. With `definition` (its text, as
  * `definitionText` writes it), the draft's own App definition too, as the
  * agent's definition tools leave it; without, the base's.
  */
@@ -46,7 +48,7 @@ export const writeDraft = async (
         ([path, content]) =>
           `INSERT INTO draft_files (subject_kind, subject_id, path, content) VALUES ('app', ${id}, ${quoted(path)}, ${quoted(content)});`
       ),
-      `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, base, definition, content_hash, person_id, chat_id, created_at) SELECT 'app', ${id}, COALESCE(MAX(number), 0) + 1, (SELECT revision FROM drafts WHERE ${ofApp}), ${base}, ${defined}, ${quoted(sha256(canonicalJson({ base, files: hashes, definition: definition === null ? null : sha256(definition) })))}, ${quoted(userId)}, ${quoted(chatId)}, ${now} FROM draft_checkpoints WHERE ${ofApp};`,
+      `INSERT INTO draft_checkpoints (subject_kind, subject_id, number, revision, base, definition, content_hash, person_id, workspace_id, chat_id, created_at) SELECT 'app', ${id}, COALESCE(MAX(number), 0) + 1, (SELECT revision FROM drafts WHERE ${ofApp}), ${base}, ${defined}, ${quoted(sha256(canonicalJson({ base, files: hashes, definition: definition === null ? null : sha256(definition) })))}, ${quoted(userId)}, ${quoted(`person:${userId}`)}, ${quoted(chatId)}, ${now} FROM draft_checkpoints WHERE ${ofApp};`,
       ...Object.entries(files).map(
         ([path, content]) =>
           `INSERT OR IGNORE INTO draft_blobs (subject_kind, subject_id, sha256, content) VALUES ('app', ${id}, ${quoted(hashes[path] ?? "")}, ${quoted(content)});`
@@ -58,4 +60,16 @@ export const writeDraft = async (
     ].join("\n"),
     "core"
   );
+  // As the chat's object keeps it when the write asks for its turn and
+  // step (`ChatSession.codeRunOf`): a write from no code run names none.
+  await executeInObject("ChatSession", `person:${userId}/${chatId}`, [
+    {
+      sql: "DELETE FROM work WHERE subject_kind = 'app' AND subject_id = ?",
+      params: [app],
+    },
+    {
+      sql: "INSERT INTO work (subject_kind, subject_id, turn_id, call_id, at) VALUES ('app', ?, NULL, NULL, ?)",
+      params: [app, now],
+    },
+  ]);
 };

@@ -23,6 +23,8 @@ import type { PreviewProblem } from "@grasp-os/shared/chat";
 import type { DefinitionPlan } from "@grasp-os/shared/data-model";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { httpContract } from "@grasp-os/shared/http-contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -30,7 +32,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import type { Permission } from "@grasp-os/shared/permissions";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { WorkerEntrypoint, exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -47,6 +48,7 @@ import {
   changePlan,
   definitionPlan,
   generatedPaths,
+  maxDefinitionOperations,
   operationDetail,
   refuseGeneratedFiles,
 } from "./app-definition.ts";
@@ -68,19 +70,14 @@ import {
 import { memberOf } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
+import { timedStage, withStages } from "./build-stages.ts";
 import { inspectDraft } from "./draft-references.ts";
 import type { DraftInspection } from "./draft-references.ts";
 import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
-import {
-  changesAnything,
-  draftOf,
-  filesOf,
-  saveDraft,
-  turnSubjects,
-} from "./drafts.ts";
+import { changesAnything, draftOf, filesOf, saveDraft } from "./drafts.ts";
 import type { DraftState, DraftWriter } from "./drafts.ts";
-import { appPreview, workspace } from "./durable-objects.ts";
+import { appPreview, chatSession } from "./durable-objects.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { admitPreviewCall } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
@@ -89,12 +86,12 @@ import { isPlainData } from "./plain-data.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
-import { isRestricted } from "./restricted.ts";
 import {
   buildOnSave,
   draftLintBuild,
   draftServerBuild,
 } from "./save-builds.ts";
+import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await env.build.write(app, { ... })`. The
 // chat's agent creates Apps (new, or from a blueprint the person may
@@ -147,9 +144,8 @@ import {
 // for them, and grants nothing (what the App asks for waits for an admin,
 // and a version goes live only when a builder publishes it). Asking
 // for one instead stopped every admin and builder from making an App in a
-// new deployment, where nothing can grant one. A chat
-// that read restricted data writes no App code: what it read would reach
-// everyone who builds the App. Every call is audited as `agent.call`, and
+// new deployment, where nothing can grant one. Every call is audited as
+// `agent.call`, and
 // what changes an App (`app.created`, `app.draft.defined`,
 // `permission.requested`) as the agent acting for the person.
 
@@ -349,6 +345,12 @@ export interface DraftWrite extends DraftFailures {
   revision: number;
   /** The paths it changed (null content: deleted), sorted. */
   changed: string[];
+  /**
+   * The SHA-256 of each file it wrote, by path, as it saved it (fixed and
+   * formatted): what the draft holds there at `revision`, so whoever
+   * wrote it knows it without reading the draft again.
+   */
+  saved: Record<string, string>;
 }
 
 /**
@@ -644,8 +646,8 @@ const tidied = async (
 const overSchema = z.strictObject({ revision: z.number().int().min(0) });
 
 /**
- * The chat's person as an App build acts for them: refused from a chat
- * that read restricted data, and with the chat's agent as the actor the
+ * The chat's person as an App build acts for them, in a chat that is its
+ * agent's (work-contexts.ts), with the chat's agent as the actor the
  * audit log records for what it changes, in this chat.
  */
 export const buildingAs = async (
@@ -654,9 +656,7 @@ export const buildingAs = async (
   person: Member
 ): Promise<Acting> => {
   const authority = chatAuthority(scope);
-  if (await isRestricted(env, authority, chatContext(scope))) {
-    throw permissionErrors.create("permission.restricted");
-  }
+  await requireWorkContext(env, authority, chatContext(scope));
   return {
     ...person,
     actor: delegateActorOf(authority),
@@ -699,96 +699,104 @@ export const saveDraftChanges = async (
     definition?: AppDefinition;
   },
   admit?: () => Promise<void>
-): Promise<{ changed: string[]; revision: number }> => {
-  const definitionAt = async (version: number | null) =>
-    await definitionToBuildOn(env, id, version);
-  const filesAt = async (version: number | null) =>
-    await filesOf(env, appKind, id, { base: version, changes: {} });
-  // A draft left over an older version (a write that landed while a
-  // publish went live, a roll back) reads as its base while it changes
-  // anything, and as the live version once it changes nothing. So only
-  // what both have is no change: either way the draft reads the same.
-  const liveVersion = await appKind.liveBase(env, id);
-  const overLive = liveVersion === draft.base;
-  const base = await filesAt(draft.base);
-  const live = overLive ? base : await filesAt(liveVersion);
-  // The base's definition, read once: what the draft's own falls back to,
-  // and what it is no copy of once it is the same again (and the live
-  // version's, as the files are).
-  const baseDefinition = await definitionAt(draft.base);
-  const liveDefinition = overLive
-    ? baseDefinition
-    : await definitionAt(liveVersion);
-  let own: AppDefinition;
-  if (definition !== undefined) {
-    own = definition;
-  } else if (draft.definition === null) {
-    own = baseDefinition?.definition ?? emptyDefinition(name);
-  } else {
-    ({ definition: own } = await readStored({ definition: draft.definition }));
-  }
-  // Changed in place (`applyChanges`): the draft as it is written, its
-  // TypeScript fixed and formatted first (`tidied`).
-  // The code generated from the definition is kept as generated, never
-  // tidied: every commit must hold it exactly so.
-  const generated = Object.entries(changes).filter(([path]) =>
-    generatedPaths.has(path)
-  );
-  const code = Object.entries(changes).filter(
-    ([path]) => !generatedPaths.has(path)
-  );
-  const written = applyChanges(
-    files,
-    {
-      // A change of the definition alone has no code to tidy.
-      ...(code.length === 0 && generated.length > 0
-        ? {}
-        : await tidied(env, id, Object.fromEntries(code))),
-      ...Object.fromEntries(generated),
-    },
-    own
-  );
-  refuseAppWorkflows(
-    written.flatMap(([path, content]) => (content === null ? [] : [path]))
-  );
-  // Only what differs is kept: a path written back as the base and the
-  // live version have it (a deleted file that isn't there, too) is a
-  // change no more. A draft holds at most the base's paths and the files
-  // it adds, which the App's limits bound. So with its definition: theirs
-  // again is none of its own.
-  const noChange = ([path, content]: [string, string | null]) =>
-    (content ?? undefined) === base.get(path) &&
-    (content ?? undefined) === live.get(path);
-  const kept = written.filter((change) => !noChange(change));
-  const unchanged = written.flatMap((change) =>
-    noChange(change) ? [change[0]] : []
-  );
-  const ownText = definitionText(own);
-  const saved = await saveDraft(
-    env,
-    appKind,
-    id,
-    draft,
-    {
-      changes: Object.fromEntries(kept),
-      unchanged,
-      definition:
-        baseDefinition?.text === ownText && liveDefinition?.text === ownText
-          ? null
-          : ownText,
-    },
-    writer,
-    admit
-  );
-  const changed = new Set([
-    ...Object.keys(draft.changes),
-    ...kept.map(([path]) => path),
-  ]);
-  for (const path of unchanged) {
-    changed.delete(path);
-  }
-  return { changed: [...changed].toSorted(), revision: saved.revision };
-};
+): Promise<{ changed: string[]; revision: number }> =>
+  // The write's own stages, for the line of the change it makes
+  // (drafts.ts `build.gate`): its tidy, and how long it took to land.
+  await withStages({}, async () => {
+    const definitionAt = async (version: number | null) =>
+      await definitionToBuildOn(env, id, version);
+    const filesAt = async (version: number | null) =>
+      await filesOf(env, appKind, id, { base: version, changes: {} });
+    // A draft left over an older version (a write that landed while a
+    // publish went live) reads as its base while it changes
+    // anything, and as the live version once it changes nothing. So only
+    // what both have is no change: either way the draft reads the same.
+    const liveVersion = await appKind.liveBase(env, id);
+    const overLive = liveVersion === draft.base;
+    const base = await filesAt(draft.base);
+    const live = overLive ? base : await filesAt(liveVersion);
+    // The base's definition, read once: what the draft's own falls back to,
+    // and what it is no copy of once it is the same again (and the live
+    // version's, as the files are).
+    const baseDefinition = await definitionAt(draft.base);
+    const liveDefinition = overLive
+      ? baseDefinition
+      : await definitionAt(liveVersion);
+    let own: AppDefinition;
+    if (definition !== undefined) {
+      own = definition;
+    } else if (draft.definition === null) {
+      own = baseDefinition?.definition ?? emptyDefinition(name);
+    } else {
+      ({ definition: own } = await readStored({
+        definition: draft.definition,
+      }));
+    }
+    // Changed in place (`applyChanges`): the draft as it is written, its
+    // TypeScript fixed and formatted first (`tidied`).
+    // The code generated from the definition is kept as generated, never
+    // tidied: every commit must hold it exactly so.
+    const generated = Object.entries(changes).filter(([path]) =>
+      generatedPaths.has(path)
+    );
+    const code = Object.entries(changes).filter(
+      ([path]) => !generatedPaths.has(path)
+    );
+    const written = applyChanges(
+      files,
+      {
+        // A change of the definition alone has no code to tidy.
+        ...(code.length === 0 && generated.length > 0
+          ? {}
+          : await timedStage(
+              "tidyMs",
+              async () => await tidied(env, id, Object.fromEntries(code))
+            )),
+        ...Object.fromEntries(generated),
+      },
+      own
+    );
+    refuseAppWorkflows(
+      written.flatMap(([path, content]) => (content === null ? [] : [path]))
+    );
+    // Only what differs is kept: a path written back as the base and the
+    // live version have it (a deleted file that isn't there, too) is a
+    // change no more. A draft holds at most the base's paths and the files
+    // it adds, which the App's limits bound. So with its definition: theirs
+    // again is none of its own.
+    const noChange = ([path, content]: [string, string | null]) =>
+      (content ?? undefined) === base.get(path) &&
+      (content ?? undefined) === live.get(path);
+    const kept = written.filter((change) => !noChange(change));
+    const unchanged = written.flatMap((change) =>
+      noChange(change) ? [change[0]] : []
+    );
+    const ownText = definitionText(own);
+    const saved = await saveDraft(
+      env,
+      appKind,
+      id,
+      draft,
+      {
+        changes: Object.fromEntries(kept),
+        unchanged,
+        definition:
+          baseDefinition?.text === ownText && liveDefinition?.text === ownText
+            ? null
+            : ownText,
+      },
+      writer,
+      admit
+    );
+    const changed = new Set([
+      ...Object.keys(draft.changes),
+      ...kept.map(([path]) => path),
+    ]);
+    for (const path of unchanged) {
+      changed.delete(path);
+    }
+    return { changed: [...changed].toSorted(), revision: saved.revision };
+  });
 
 /**
  * The definition of the App's draft of `app`, as an operation changes
@@ -1046,9 +1054,9 @@ export interface TurnCheck {
 }
 
 /**
- * Checks the drafts the chat's agent wrote this turn (drafts.ts,
- * `turnSubjects`) as the turn would answer (chat-harness.ts): each as
- * publishing checks it (`checkFiles`), so the agent fixes what fails in
+ * Checks the drafts the chat's agent wrote this turn (as the chat's work
+ * names them: chat-work.ts) as the turn would answer (chat-harness.ts):
+ * each as publishing checks it (`checkFiles`), so the agent fixes what fails in
  * the same turn rather than when a builder publishes. Nothing when the turn wrote
  * none, its person may no longer build them, or they are where they were
  * at the check `checked` names: an answer that wrote nothing since its
@@ -1063,15 +1071,10 @@ export const turnCheck = async (
   turnId: string,
   checked?: string
 ): Promise<TurnCheck | undefined> => {
-  const chats = workspace(env, scope.workspaceId);
+  const chat = chatSession(env, scope);
   let shown = false;
   try {
-    const subjects = await turnSubjects(
-      env,
-      scope.personId,
-      scope.chatId,
-      turnId
-    );
+    const subjects = await chat.turnWorked(scope.personId, turnId);
     const written = subjects.flatMap(({ kind, id }) =>
       kind === "app" ? [id] : []
     );
@@ -1081,12 +1084,25 @@ export const turnCheck = async (
       return undefined;
     }
     const by = await buildingAs(env, scope, person);
-    const drafts = await Promise.all(
+    const buildable = await Promise.all(
       written.toSorted().map(async (named) => {
-        const { id } = await appFor(env, by, named, "builder");
-        return { id, draft: await draftOf(env, appKind, id) };
+        try {
+          const { id } = await appFor(env, by, named, "builder");
+          return [{ id, draft: await draftOf(env, appKind, id) }];
+        } catch (error) {
+          // No longer theirs to build (removed, or their role gone): left
+          // out, and the turn's other Apps checked.
+          if (isExpectedError(error)) {
+            return [];
+          }
+          throw error;
+        }
       })
     );
+    const drafts = buildable.flat();
+    if (drafts.length === 0) {
+      return undefined;
+    }
     const at = JSON.stringify(
       drafts.map(({ id, draft }) => [id, draft.revision])
     );
@@ -1097,7 +1113,7 @@ export const turnCheck = async (
     // answer, and a question sent meanwhile joins it (chat-harness.ts
     // `queueQuestion`).
     shown = true;
-    await chats.turnChecking(scope.chatId, true);
+    await chat.turnChecking(scope.personId, true);
     const found = await Promise.all(
       drafts.map(async ({ id, draft }): Promise<DraftTurnCheck[]> => {
         if (!changesAnything(draft)) {
@@ -1137,17 +1153,107 @@ export const turnCheck = async (
       ? { drafts: at }
       : { drafts: at, notice: `${turnCheckNote}\n${JSON.stringify(failed)}` };
   } catch (error) {
-    // Refused (restricted since, or no longer a builder), or the check
+    // Refused (no longer a builder), or the check
     // couldn't run: the turn answers as it is, and publishing checks again.
     log.warn("agent.turn_check_failed", errorFields(error));
     return undefined;
   } finally {
     if (shown) {
-      await chats.turnChecking(scope.chatId, false).catch((error: unknown) => {
+      await chat.turnChecking(scope.personId, false).catch((error: unknown) => {
         log.warn("agent.turn_check_unshown", errorFields(error));
       });
     }
   }
+};
+
+/** Most calls one `calls` takes. */
+const maxCalls = 20;
+
+/** Most of a `calls` list's calls under way at once. */
+const callsAtOnce = 4;
+
+/** What `calls` takes: each call's function path and its input. */
+const callsSchema = z
+  .array(
+    z.strictObject({
+      method: z.string().min(1).max(512),
+      args: z.unknown().optional(),
+    })
+  )
+  .min(1)
+  .max(maxCalls);
+
+/**
+ * Where a call of a `calls` list may start its function, by its place in
+ * the list (`turnOf`): a query once every mutation and action before it
+ * has ended, beside other queries; a mutation or action once every call
+ * before it has. So the calls change the store in the order they are
+ * listed, and a query reads what each change before it made. A call that
+ * ends before it starts its function (refused, or a draft that doesn't
+ * seal) changes nothing, and holds up none after it (`ended`). Once a
+ * call it waited for threw, a call starts no function (`function.cancelled`):
+ * nothing listed after a failure changes the store.
+ */
+const callOrder = (count: number) => {
+  const writes = Array.from({ length: count }, () =>
+    Promise.withResolvers<boolean>()
+  );
+  /** Each call's end: whether it threw. */
+  const ends = Array.from({ length: count }, () =>
+    Promise.withResolvers<boolean>()
+  );
+  return {
+    turnOf:
+      (at: number) =>
+      async (kind: "query" | "mutation" | "action"): Promise<void> => {
+        const writing = kind !== "query";
+        writes[at]?.resolve(writing);
+        const threw = await Promise.all(
+          writes
+            .slice(0, at)
+            .map(async (write, each) =>
+              writing || (await write.promise)
+                ? ((await ends[each]?.promise) ?? false)
+                : false
+            )
+        );
+        if (threw.includes(true)) {
+          throw functionErrors.create("function.cancelled");
+        }
+      },
+    ended: (at: number, threw: boolean): void => {
+      writes[at]?.resolve(false);
+      ends[at]?.resolve(threw);
+    },
+  };
+};
+
+/**
+ * Why a `calls` list failed: the error of its first call that threw
+ * (`failure`, at its place in the list), its code and details kept, its
+ * message naming the call, and in `details` which call it was and the
+ * answers of every call before it, which ran and whose changes stay.
+ */
+const failedList = (
+  { at, error }: { at: number; error: unknown },
+  method: string,
+  answers: readonly DraftCall[]
+): Error => {
+  const coded = isExpectedError(error) ? error : undefined;
+  return Object.assign(
+    new Error(
+      `Call ${at + 1} of the list (${method}) failed: ${messageOf(error)}`
+    ),
+    {
+      code: coded?.code ?? "internal.unexpected",
+      details: {
+        ...coded?.details,
+        call: at,
+        method,
+        answers: answers.slice(0, at),
+      },
+    }
+  );
 };
 
 /** Building Apps, as a chat's code does it. */
@@ -1165,8 +1271,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
 
   /**
    * Runs one build call as the chat's person, with the agent as the audit
-   * log's actor for what it changes: only from a chat that hasn't read
-   * restricted data.
+   * log's actor for what it changes.
    */
   async #build<T>(
     method: string,
@@ -1341,14 +1446,18 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, runId } = this.ctx.props;
-    const chats = workspace(env, workspaceId);
+    const { workspaceId, chatId, personId, runId } = this.ctx.props;
+    const chat = chatSession(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
-    // never what the run's code says.
-    const run = await chats.codeRunOf(chatId, runId);
+    // never what the run's code says. The chat keeps the App as its work
+    // as it answers (chat-work.ts).
+    const run = await chat.codeRunOf(personId, runId, {
+      kind: "app",
+      id: found.id,
+    });
     const { changed, revision } = await saveDraftChanges(
       env,
-      { by, chat: { chatId, ...run } },
+      { by, chat: { workspaceId, chatId, ...run } },
       found,
       {
         draft,
@@ -1360,7 +1469,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     );
     // The chat's thread shows what it worked on, the write among it: the
     // write landed whether or not that tells.
-    await chats.draftWritten(chatId).catch((error: unknown) => {
+    await chat.draftWritten(personId).catch((error: unknown) => {
       log.warn("agent.draft_written_untold", errorFields(error));
     });
     // The draft as saved, its files with the changes applied: its pages
@@ -1379,6 +1488,16 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
       base: draft.base,
       revision,
       changed,
+      saved: Object.fromEntries(
+        await Promise.all(
+          Object.keys(changes).flatMap((path) => {
+            const content = files.get(path);
+            return content === undefined
+              ? []
+              : [(async () => [path, await sha256Hex(content)] as const)()];
+          })
+        )
+      ),
       ...writtenDiagnostics({ pages }),
     };
   }
@@ -1487,6 +1606,79 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
     method: unknown,
     args?: unknown
   ): Promise<DraftCall> {
+    return await this.#call(app, method, args);
+  }
+
+  /**
+   * Makes several calls of the draft of `app` as `call` makes each
+   * (`calls`: each one's `method` and `args`), each its own call, checked,
+   * counted and audited as one, at most {@link callsAtOnce} under way at
+   * once: queries side by side, and each mutation or action alone, after
+   * every call listed before it and before any listed after it
+   * (`callOrder`). Each call's answer, in the order listed; rejected as
+   * the first call in that order that threw (`failedList`), after which
+   * no call starts and none that waited on it runs its function. A list
+   * that isn't one (past {@link maxCalls}, an item that names no
+   * function) is refused as a malformed `call` is: audited, once the
+   * run's check passed.
+   */
+  async calls(app: unknown, calls: unknown): Promise<DraftCall[]> {
+    const parsed = callsSchema.safeParse(calls);
+    if (!parsed.success) {
+      return await this.#build(
+        "build.calls",
+        // oxlint-disable-next-line require-await -- refused as it starts
+        async (): Promise<DraftCall[]> => {
+          throw appErrors.create("app.invalid", {
+            issues: issuesOf(parsed.error),
+          });
+        },
+        undefined,
+        app
+      );
+    }
+    const listed = parsed.data;
+    const order = callOrder(listed.length);
+    const answers: DraftCall[] = [];
+    const failures: { at: number; error: unknown }[] = [];
+    let next = 0;
+    const work = async (): Promise<void> => {
+      while (failures.length === 0 && next < listed.length) {
+        const at = next;
+        next += 1;
+        const { method, args } = listed[at] ?? {};
+        let threw = true;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- each worker makes one call at a time
+          answers[at] = await this.#call(app, method, args, order.turnOf(at));
+          threw = false;
+        } catch (error) {
+          failures.push({ at, error });
+        } finally {
+          order.ended(at, threw);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(callsAtOnce, listed.length) }, work)
+    );
+    const [first] = failures.toSorted((a, b) => a.at - b.at);
+    if (first !== undefined) {
+      throw failedList(first, listed[first.at]?.method ?? "", answers);
+    }
+    return answers;
+  }
+
+  /**
+   * `call`, its function started once `turn` lets it, given the function's
+   * kind (`calls`, `callOrder`).
+   */
+  async #call(
+    app: unknown,
+    method: unknown,
+    args: unknown,
+    turn?: (kind: "query" | "mutation" | "action") => Promise<void>
+  ): Promise<DraftCall> {
     return await this.#build(
       "build.call",
       async (by): Promise<DraftCall> => {
@@ -1508,7 +1700,14 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
         let run: DraftRun;
         let kind: "query" | "mutation" | "action";
         try {
-          run = await draftRunOf(this.env, by, id);
+          // A seal still under way past a call's own time is refused as
+          // such, to try again (`version.seal_slow`), and goes on.
+          run = await draftRunOf(
+            this.env,
+            by,
+            id,
+            Date.now() + platformLimits.serverInvocationWallMs
+          );
           const fn = Object.hasOwn(run.release.app.functions, method)
             ? run.release.app.functions[method]
             : undefined;
@@ -1526,6 +1725,7 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
           }
           return failed;
         }
+        await turn?.(kind);
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;
@@ -1560,7 +1760,10 @@ export class BuildApi extends WorkerEntrypoint<Env, AgentScope> {
 }
 
 /** The types `env.build` returns, as the model reads them. */
-const buildTypes = `/** One build's result: \`none\` when there's nothing of its kind. */
+const buildTypes = `/** One change of an App's definition, as a definition tool makes it: \`op\` is the tool's name, the rest its input but \`app\`. */
+type DefinitionChange = { op: string; [key: string]: unknown };
+
+/** One build's result: \`none\` when there's nothing of its kind. */
 interface Build {
   status: "ok" | "failed" | "none" | "error";
   diagnostics: {
@@ -1613,15 +1816,20 @@ const buildDeclaration = `/**
  * is \`/\`, \`tasks.$taskId.tsx\` is \`/tasks/$taskId\`), each
  * \`export const Route = createFileRoute("/tasks/$taskId")({ component })\`
  * and moving between them with TanStack's \`Link\` and \`useNavigate\`,
- * built on @grasp-os/app-kit: the stock default components on Base UI
- * (\`@grasp-os/app-kit/components/button\`, \`card\`, \`table\`, \`tabs\`,
- * \`dialog\`, …) with their default variants and sizes and the neutral
- * theme's tokens: no raw colours, arbitrary values or restyled components
- * (the lint names what to use instead). There are no layout components:
+ * built on @grasp-os/app-kit: every component of the registry's default
+ * style as its CLI installs them (\`@grasp-os/app-kit/components/button\`,
+ * \`card\`, \`table\`, \`tabs\`, \`dialog\`, \`chart\`, \`toast\`, …),
+ * used as their docs show them (charts import recharts' parts from
+ * \`recharts\`; \`message\`, \`bubble\`, \`attachment\`, \`trace\` and
+ * \`message-scroller\` for a conversation; \`code-block\` for code, whose
+ * copy button has no clipboard in a page's frame; \`questionnaire\`, whose
+ * last step calls its \`onSubmit\` with the answers as \`FormData\`, as the
+ * frame submits no form itself), with their variants and sizes and the
+ * neutral theme's tokens: no raw colours, arbitrary values or restyled
+ * components (the lint names what to use instead). There are no layout components:
  * lay a page out with Tailwind's layout classes on plain elements
  * (\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`.
- * Don't wire tables and forms by hand:
- * - A list of records is a \`DataGrid\` (\`@grasp-os/app-kit/components/data-grid\`)
+ * - A list of records is a \`DataTable\` (\`@grasp-os/app-kit/components/data-table\`)
  *   over a query that takes \`pagination\` and answers pages: it reads them
  *   page by page and hands the query what the person searched, sorted and
  *   filtered, so the query does it over every record. Each cell shows and
@@ -1635,8 +1843,19 @@ const buildDeclaration = `/**
  *   read-only. \`bulkActions\` (rows with an \`_id\`) make rows selectable,
  *   \`rowActions\` give each row a menu, and a failed action or edit is
  *   shown. It shows its own empty, loading and failed states.
- *   \`<DataGrid label="Tasks" query={api.tasks.list} args={({ search, sort, filters }) => ({ search, status: filters.status, titleOrder: sort?.field === "title" ? sort.direction : undefined })} columns={[{ field: "title", sortable: true, edit: async (task, title) => await rename({ id: task._id, title }) }, { field: "status", filter: { open: "Open", done: "Done" } }, { field: "due", day: true }, { field: "notes", cell: (task) => <RichText value={task.notes} /> }]} search="Search tasks" rowActions={[{ label: "Open", onSelect: async (task) => await navigate({ to: "/tasks/$taskId", params: { taskId: task._id } }) }]} />\`
+ *   \`<DataTable label="Tasks" query={api.tasks.list} args={({ search, sort, filters }) => ({ search, status: filters.status, titleOrder: sort?.field === "title" ? sort.direction : undefined })} columns={[{ field: "title", sortable: true, edit: async (task, title) => await rename({ id: task._id, title }) }, { field: "status", filter: { open: "Open", done: "Done" } }, { field: "due", day: true }]} search="Search tasks" rowActions={[{ label: "Open", onSelect: async (task) => await navigate({ to: "/tasks/$taskId", params: { taskId: task._id } }) }]} />\`
  *   (\`navigate\` is \`useNavigate()\` from \`@tanstack/react-router\`)
+ * - A model's answer (an action's \`ctx.ai.generate\`) is \`<Markdown>\`
+ *   (\`@grasp-os/app-kit/components/markdown\`) in a \`<Bubble variant="ghost">\`
+ *   inside a \`Message\`, the person's words in a plain \`Bubble\`, as the
+ *   registry's message-markdown example shows; text still growing takes
+ *   \`isAnimating\` while it does. HTML in the text shows as text, a link as
+ *   its words and address, and no image from another server loads.
+ * - A kit component takes layout classes alone where a page calls it
+ *   (margin, size, position, flex and grid placement, text alignment):
+ *   never a class of look, not even where the registry's docs show one
+ *   (\`<TableCell className="font-medium">\` is refused). Put the look on
+ *   a plain element inside it (\`<TableCell><span className="font-medium">\`).
  * - A form is \`useForm\` (a mutation's or action's arguments, or a
  *   \`v.object\`) with the fields of \`@grasp-os/app-kit/form\`, one per kind of
  *   value; each takes \`form\`, \`name\` and \`label\`, and its choices,
@@ -1648,15 +1867,11 @@ const buildDeclaration = `/**
  *   \`RelationField\` (\`v.id("table")\`: \`query\`, \`args={(search) => ({ search })}\`,
  *   \`optionLabel\`, and optionally \`lookup={{ query: api.people.get, args: (id) => ({ id }) }}\`,
  *   a query of one record that names the value it starts with, shown as
- *   its ID otherwise), \`FileField\` (\`v.file()\`: \`resource\`, the App's
+ *   its ID otherwise) and \`FileField\` (\`v.file()\`: \`resource\`, the App's
  *   files permission declaring \`upload\`, \`permissions.files\` from \`@server/_generated/api\`; the form doesn't submit while it
- *   uploads) and \`RichTextField\` (bold, italic and lists, kept as
- *   Markdown in a \`v.string()\`). Show Markdown with \`RichText\`
- *   (\`@grasp-os/app-kit/components/rich-text\`), which drops any HTML; given
- *   \`links={permissions.links}\` (the App's links permission, from \`@server/_generated/api\`), its
- *   links open through it; otherwise they show their address. Wrap the fields in \`Form\`, with
- *   \`FormError\` and \`SubmitButton\`.
- * - The grid's and the fields' own words follow the page's language
+ *   uploads). Wrap the fields in \`Form\`, with \`FormError\` and
+ *   \`SubmitButton\`: a page's frame submits no \`<form>\` itself.
+ * - The data table's and the fields' own words follow the page's language
  *   (English, German, Dutch, Spanish, French); pass \`text\` to say them
  *   otherwise.
  * What the App is, its definition (its name, its tables with their
@@ -1796,6 +2011,8 @@ build: {
     /** The draft's revision this write made: the next write's \`over\`. */
     revision: number;
     changed: string[];
+    /** The SHA-256 of each file it wrote, as saved (fixed and formatted). */
+    saved: Record<string, string>;
     errors: number;
     warnings: number;
     diagnostics: Build["diagnostics"];
@@ -1809,12 +2026,14 @@ build: {
    * \`renameField\`, \`renameTable\`, \`setAccess\`, \`addIndex\`, \`addPermission\`,
    * \`removeTable\`, \`removeField\`, \`removeIndex\`,
    * \`removePermission\`, \`bindWorkflow\`, \`moveField\`, \`renameFunction\`:
-   * \`operation\` is \`{ op, ...that tool's input but app }\`), and writes
-   * grasp.config.ts and server/schema.ts from it. \`ok: false\` with the
-   * problem saves nothing; otherwise the \`plan\` of what it does to the
-   * App's records, and what its pages compile to now, as \`write\`.
+   * \`operation\` is \`{ op, ...that tool's input but app }\`, or a list of
+   * up to ${maxDefinitionOperations} of them, as \`changeDefinition\` takes
+   * them: each applied in order, and all saved together or none), and
+   * writes grasp.config.ts and server/schema.ts from it. \`ok: false\` with
+   * the problem saves nothing; otherwise the \`plan\` of what it does to
+   * the App's records, and what its pages compile to now, as \`write\`.
    */
-  define(app: string, operation: { op: string; [key: string]: unknown }): Promise<
+  define(app: string, operation: DefinitionChange | DefinitionChange[]): Promise<
     | { ok: false; problem: string }
     | {
         ok: true;
@@ -1832,6 +2051,7 @@ build: {
         };
         base: number | null;
         changed: string[];
+        saved: Record<string, string>;
         errors: number;
         warnings: number;
         diagnostics: Build["diagnostics"];
@@ -1858,6 +2078,21 @@ build: {
   call(app: string, method: string, args?: unknown): Promise<
     | { ok: true; answer: unknown }
     | { ok: false; code: string; message: string }
+  >;
+  /**
+   * Makes up to ${maxCalls} \`call\`s in one go, each as \`call\` makes it:
+   * queries side by side, at most ${callsAtOnce} under way, and each
+   * mutation or action only after every call listed before it, and before
+   * any listed after it, so the store changes in the order listed and a
+   * query reads what came before it. Each call's answer, in the order
+   * listed; rejected as the first call in that order that threw: its
+   * \`code\`, a \`message\` that names the call, and \`details\` with \`call\`
+   * (its place in the list, from 0), \`method\` and \`answers\` (those of
+   * the calls before it, whose changes stay). Use it to try several
+   * functions, or to add example records, at once.
+   */
+  calls(app: string, calls: { method: string; args?: unknown }[]): Promise<
+    ({ ok: true; answer: unknown } | { ok: false; code: string; message: string })[]
   >;
   /**
    * Checks the draft as publishing it does, and waits for it: its builds

@@ -8,13 +8,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction, evaluateAppQuery } from "../src/app-functions.ts";
-import { appKind } from "../src/apps.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { rollback } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { boundIn } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
+import { makeLive } from "./live-version.ts";
 import { appWith, person, queryReference, seal } from "./sealed-apps.ts";
 import {
   codeOf,
@@ -55,7 +54,7 @@ describe("a sealed App's functions", { timeout: 120_000 }, () => {
     );
     const { app } = fixture;
     const release = await seal(fixture);
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const bob = await person("user");
     await env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
@@ -141,7 +140,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
     );
     const { app } = fixture;
     const release = await seal(fixture);
-    await rollback(env, appKind, owner, app, 1);
+    await makeLive(env, owner, app, 1);
     const [bob, carol] = await Promise.all([person("user"), person("user")]);
     for (const member of [bob, carol]) {
       // oxlint-disable-next-line no-await-in-loop -- two rows, one each
@@ -325,7 +324,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       app,
       files()
     );
-    await rollback(env, appKind, owner, app, unbinding);
+    await makeLive(env, owner, app, unbinding);
     expect(codeOf(await ask(bob, references.runs, { pagination: {} }))).toBe(
       "permission.unavailable"
     );
@@ -471,7 +470,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       first.app,
       boundIn(files(), { followUp: other.id })
     );
-    await rollback(env, appKind, owner, first.app, rebinding);
+    await makeLive(env, owner, first.app, rebinding);
     const rebound = {
       fresh: runIds(await ask({ pagination: {} })),
       oldCursor: runIds(await ask({ pagination: { cursor } })),

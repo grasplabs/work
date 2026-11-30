@@ -4,7 +4,8 @@ import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { packageKey } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
-import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { waitUntil } from "cloudflare:workers";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import {
@@ -13,6 +14,7 @@ import {
   storedEvent,
 } from "../audit-outbox.ts";
 import { dependencyRequests } from "../db/core/schema.ts";
+import { preparePreview } from "../drafts.ts";
 import { packageNoticed } from "../notifications.ts";
 import {
   inForce,
@@ -26,6 +28,8 @@ import { buildersOf } from "./subjects.ts";
 // Approvals in force (`inForce`: current, or replaced but still what an
 // older release runs on) scanned again on core's clock (clock.ts): each
 // at most every `rescanMs`, the longest unscanned first, a few a run.
+// A build asks neither source itself: it stands on the last clean scan
+// while that is at most `cleanScanMaxAgeMs` old (packages/build.ts).
 // What could go wrong, and what stops it:
 //
 // - Malware reported after approval running on: every row in force of a
@@ -39,11 +43,31 @@ import { buildersOf } from "./subjects.ts";
 //   source changes nothing, is logged, and ends the run; the next asks
 //   again.
 
-/** How long an approval goes between two scans. */
-export const rescanMs = 6 * 60 * 60 * 1000;
+/**
+ * How old an approval's last clean scan may be for a build to stand on
+ * it (`lastCleanScan`): Nick's decision of 2026-11-28, which replaced a
+ * scan at every build. Past it, builds are refused until a rescan finds
+ * the graph clean again.
+ */
+export const cleanScanMaxAgeMs = 6 * 60 * 60 * 1000;
 
-/** Most approvals one run scans, one after another. */
-export const rescanBatch = 20;
+/**
+ * How long an approval goes between two scans: half of what a build
+ * stands on, so sources out of reach for up to that long stop no build.
+ */
+export const rescanMs = cleanScanMaxAgeMs / 2;
+
+/**
+ * Most approvals one run scans, {@link rescanConcurrency} at a time. Each
+ * takes two calls of connect's and about three D1 queries, beside the
+ * other quarter-hour tasks of the clock's one alarm, well inside its
+ * 1,000 subrequests: 40 a run, every quarter hour, scan 480 approvals in
+ * force within `rescanMs`.
+ */
+export const rescanBatch = 40;
+
+/** Approvals one run scans at once: connect's registry reads stay few. */
+const rescanConcurrency = 4;
 
 /** Core itself, as the actor of what no person decided. */
 const coreActor: AuditActor = { type: "system" };
@@ -132,6 +156,13 @@ const revokeGraph = async (
   if (first !== undefined) {
     await auditedBatch(env, db, [first, ...rest]);
   }
+  // Each App's preview built with the graph is built anew at once
+  // (app-preview.ts `prepare`). Best effort: what hands a preview's build
+  // to a frame checks its graphs itself, so a lost one hands out nothing
+  // that bundles the graph either.
+  for (const app of new Set(sharing.map(({ subjectId }) => subjectId))) {
+    waitUntil(preparePreview(env, app, { packages: true }));
+  }
 };
 
 /**
@@ -153,11 +184,17 @@ const rescanApproval = async (
   try {
     scanned = await scanPackages(env, Object.values(lock.packages));
   } catch (error) {
-    log.warn("dependencies.rescan_unread", {
+    // Seen before its builds go overdue, and tried again only once the
+    // others due have been.
+    log.error("dependencies.rescan_unread", {
       request: row.id,
       errorCode: packageErrors.codeOf(error) ?? "internal.unexpected",
       ...errorFields(error),
     });
+    await drizzle(env.DB)
+      .update(dependencyRequests)
+      .set({ malwareAttemptedAt: at })
+      .where(eq(dependencyRequests.id, row.id));
     return false;
   }
   if (scanned.malware.length > 0) {
@@ -219,9 +256,18 @@ const rescanApproval = async (
 };
 
 /**
- * Scans the approvals due again (`rescanMs`), the longest unscanned
- * first, at most {@link rescanBatch} a run; one whose sources can't be
- * read ends the run, to be asked again by the next.
+ * When an approval was last found clean, as SQL: its last rescan, else
+ * its approval (`lastCleanScan`).
+ */
+const cleanScanSql = sql`coalesce(${dependencyRequests.malwareCheckedAt}, ${dependencyRequests.decidedAt}, 0)`;
+
+/**
+ * Scans the approvals due again (`rescanMs` since their last clean scan),
+ * the one longest untried first (a scan that failed counts as a try, so
+ * one that keeps failing goes behind the rest), at most
+ * {@link rescanBatch} a run, a few at once. A failed scan is passed over;
+ * a whole batch failing says the sources are out of reach, and ends the
+ * run, to be asked again by the next.
  */
 export const rescanPackages = async (
   env: Env,
@@ -236,20 +282,23 @@ export const rescanPackages = async (
         // never served again: nothing to rescan.
         eq(dependencyRequests.subjectType, "app"),
         inArray(dependencyRequests.status, [...inForce]),
-        or(
-          isNull(dependencyRequests.malwareCheckedAt),
-          lt(
-            dependencyRequests.malwareCheckedAt,
-            new Date(at.getTime() - rescanMs)
-          )
-        )
+        sql`${cleanScanSql} < ${at.getTime() - rescanMs}`
       )
     )
-    .orderBy(asc(sql`coalesce(${dependencyRequests.malwareCheckedAt}, 0)`))
+    .orderBy(
+      asc(
+        sql`max(${cleanScanSql}, coalesce(${dependencyRequests.malwareAttemptedAt}, 0))`
+      )
+    )
     .limit(rescanBatch);
-  for (const row of due) {
-    // oxlint-disable-next-line no-await-in-loop -- one at a time, bounded
-    if (!(await rescanApproval(env, row, at))) {
+  for (let first = 0; first < due.length; first += rescanConcurrency) {
+    // oxlint-disable-next-line no-await-in-loop -- a few at a time, bounded
+    const scanned = await Promise.all(
+      due
+        .slice(first, first + rescanConcurrency)
+        .map(async (row) => await rescanApproval(env, row, at))
+    );
+    if (!scanned.includes(true)) {
       return;
     }
   }

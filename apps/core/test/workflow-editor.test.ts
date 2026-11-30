@@ -2,16 +2,19 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { DiagramScope } from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf } from "../src/drafts.ts";
+import { draftWatch } from "../src/durable-objects.ts";
+import { draftOfObject } from "../src/object-drafts.ts";
 import { publish } from "../src/publish.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   editWorkflowDraft,
   editWorkflowStep,
   workflowDraft,
+  workflowDrafted,
   writeWorkflowDraft,
 } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -84,14 +87,19 @@ const waitStep = (id: string, more: Record<string, unknown> = {}) => ({
 });
 
 /** How many checkpoints of workflow `id`'s draft are stored. */
-const storedCheckpoints = async (id: string): Promise<number> => {
-  const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM draft_checkpoints WHERE subject_kind = 'workflow' AND subject_id = ?"
-  )
-    .bind(id)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
-};
+const storedCheckpoints = async (
+  id: string,
+  table: "checkpoints" | "blobs" = "checkpoints"
+): Promise<number> =>
+  await runInDurableObject(
+    draftWatch(env, { kind: "workflow", id }),
+    (_object, state) => {
+      const [row] = state.storage.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+        .toArray();
+      return row?.n ?? 0;
+    }
+  );
 
 /** Publishes workflow `id`'s draft at `revision`, as its builder `by` does. */
 const publishAt = async (by: Identity, id: string, revision: number) =>
@@ -149,13 +157,15 @@ describe("a workflow's draft", () => {
     const workflow = await workflowOf(ada);
     const definition = definitionOf();
     await publishDefinition(env, ada, workflow.id, definition);
-    const draft = await draftOf(env, workflowKind, workflow.id);
+    const draft = await draftOfObject(
+      await workflowDrafted(env, ada, workflow.id)
+    );
     await expect(workflowDraft(env, ada, workflow.id)).resolves.toMatchObject({
       revision: draft.revision,
       source: definition,
       problems: [],
     });
-    expect(draft.changes).toStrictEqual({});
+    expect(draft.changed).toStrictEqual([]);
   });
 
   it("keeps the first of two edits of the same revision, and refuses the second", async () => {
@@ -573,7 +583,7 @@ describe("a workflow's draft", () => {
       await editWorkflowDraft(env, ada, workflow.id, { revision, source });
     }
     const kept = await storedCheckpoints(workflow.id);
-    const events = await allEvents();
+    const events = await allEvents({ kind: "workflow", id: workflow.id });
     const audited = events.filter(
       (event) =>
         event.action === "draft.saved" && event.target?.id === workflow.id
@@ -583,7 +593,13 @@ describe("a workflow's draft", () => {
       audited: 4,
     });
     await deleteWorkflowResource(env, ada, workflow.id);
-    await expect(storedCheckpoints(workflow.id)).resolves.toBe(0);
+    await expect(
+      Promise.all([
+        storedCheckpoints(workflow.id),
+        storedCheckpoints(workflow.id, "blobs"),
+        outcome(workflowDraft(env, ada, workflow.id)),
+      ])
+    ).resolves.toStrictEqual([0, 0, "workflow.resource_unavailable"]);
   });
 });
 
@@ -646,7 +662,7 @@ describe("a step edited on the canvas", () => {
       },
     });
     const source: unknown = JSON.parse(changed.source);
-    const events = await allEvents();
+    const events = await allEvents({ kind: "workflow", id: workflow.id });
     const audited = events
       .filter(
         ({ action, target, detail }) =>

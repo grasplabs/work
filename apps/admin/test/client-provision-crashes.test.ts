@@ -9,8 +9,7 @@ import {
   runClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
-import { pinClient } from "../src/rollout/channels.ts";
-import { reconcile } from "../src/rollout/reconciler.ts";
+import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { currentRun } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import {
@@ -33,6 +32,7 @@ import {
   crashedAt,
 } from "./client-provision-harness.ts";
 import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { pin } from "./edge.ts";
 import { db, staff } from "./hosting.ts";
 import { ended, startsOf } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
@@ -182,17 +182,17 @@ describe("a release's runner crashing, and another action on the client after", 
       notes: "feat(core): later",
     });
     const hostname = `${clientId}.${domain}`;
-    // Pinned to a later release: the reconciler's next tick deploys it.
-    await pinClient(env, staff, { clientId, releaseId: later.releaseId });
-    using deploys = startsOf(adminWorkflows.deploy);
+    // Pinned to a later release: the rollout pass's next run deploys it.
+    await pin(env, staff, { clientId, releaseId: later.releaseId });
+    using deploys = startsOf(adminWorkflows.orgRollout);
     const [offboarded] = await Promise.all([
       codeOf(offboardPlacedClient(env, staff, clientId)),
-      reconcile(env),
+      rolloutPass(env),
     ]);
     const { started } = deploys;
     await Promise.all(
       started.map(async (id) => {
-        await ended(adminWorkflows.deploy, id);
+        await ended(adminWorkflows.orgRollout, id);
       })
     );
     const client = await db
@@ -215,21 +215,21 @@ describe("a release's runner crashing, and another action on the client after", 
     });
   });
 
-  it("holds the client while it offboards: a reconciler tick as its hostname is deleted can't claim it, and deploys nothing", async () => {
+  it("holds the client while it offboards: a rollout pass as its hostname is deleted can't claim it, and deploys nothing", async () => {
     const first = await importRelease();
     const { clientId } = await liveClient(first);
     const later = await importRelease({
       notes: "feat(core): later",
     });
-    await pinClient(env, staff, { clientId, releaseId: later.releaseId });
-    using deploys = startsOf(adminWorkflows.deploy);
+    await pin(env, staff, { clientId, releaseId: later.releaseId });
+    using deploys = startsOf(adminWorkflows.orgRollout);
     let ticked = false;
     const remove = env.ROUTER_HOSTS.delete.bind(env.ROUTER_HOSTS);
     const deleting = vi
       .spyOn(env.ROUTER_HOSTS, "delete")
       .mockImplementationOnce(async (key: string) => {
         // The cron's tick while offboarding deletes the route.
-        await reconcile(env);
+        await rolloutPass(env);
         ticked = true;
         await remove(key);
       });

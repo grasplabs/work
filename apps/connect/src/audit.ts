@@ -86,7 +86,7 @@ const eventText = (
  * `where`, as it runs in its batch (`recordEventsIf`): for a batch that
  * records some events whatever happens and this one only with its change.
  */
-export const guardedEvent = (
+const guardedEvent = (
   db: ReturnType<typeof drizzle>,
   entry: AuditEntry,
   { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">
@@ -264,6 +264,10 @@ const callerOf = (
     subjectType: authority.subject.type,
     subjectId: codeSubjectId(authority.subject),
     ...(context?.type === "workflowRun" ? { run: context.runId } : {}),
+    // Which chat an agent called from: its workspace and its ID there.
+    ...(context?.type === "chat"
+      ? { workspace: context.workspaceId, chat: context.chatId }
+      : {}),
   };
 };
 
@@ -340,13 +344,6 @@ export const auditCall = async (
   // Which of the App's versions made the call, for a call from App code.
   add("appVersion", claims?.authority.appVersion);
   add("sideEffect", sideEffect);
-  // Only when it is: from a context that had read restricted data.
-  add("restricted", claims?.restricted === true ? true : undefined);
-  // Which chat of its workspace an agent called from.
-  add(
-    "chat",
-    claims?.context?.type === "chat" ? claims.context.chatId : undefined
-  );
   add("reason", reason);
   // Only when it is: a repeat answered from the earlier call's outcome.
   add("replayed", record.replayed === true ? true : undefined);

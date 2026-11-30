@@ -17,11 +17,19 @@ import {
   tryEach,
   findApp,
 } from "./agent-builds-harness.ts";
-import { buildingApisIn, codeResults, codeStep, says } from "./agent-chat.ts";
+import {
+  buildingApisIn,
+  codeResults,
+  codeStep,
+  says,
+  toolResults,
+  toolStep,
+} from "./agent-chat.ts";
 import { definedWith, redefined } from "./app-definitions.ts";
 import { commitApp, published, release, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdpWith } from "./idp.ts";
+import { restoredAndPublished } from "./live-version.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -30,8 +38,7 @@ import { signedInApi } from "./sign-in.ts";
 // person in a draft of its own, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
-// doesn't build), or not at all for someone who does; a chat that read
-// restricted data writes it into code others read; the agent writes a
+// doesn't build), or not at all for someone who does; the agent writes a
 // workflow into an App, whose calls no admin approves binding by binding;
 // the agent's draft and a builder's commits overwrite each other; a draft
 // that doesn't pass reaches the App; and a repair loop that never ends.
@@ -170,6 +177,126 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
+  it("makes several definition changes in one call, each checked as its own tool would, and saves all of them or none", async () => {
+    const invoices = {
+      op: "addTable",
+      name: "invoices",
+      fields: { amount: "v.number()" },
+      access: { read: "appMembers", write: "appMembers" },
+    };
+    const due = {
+      op: "addField",
+      table: "invoices",
+      name: "due",
+      type: "v.timestamp().optional()",
+    };
+    // 36 characters each: six and the cut's mark fit in an identifier.
+    const ledgers = Array.from(
+      { length: 8 },
+      (_, index) => `quarterly_ledger_entries_of_region_${index}`
+    );
+    const { chat, existing } = await setUp((app) => [
+      // The last change names a table there isn't: none of them is made.
+      toolStep("changeDefinition", {
+        app,
+        changes: [
+          invoices,
+          due,
+          { op: "addPermission", permission: "people" },
+          {
+            op: "addField",
+            table: "payments",
+            name: "paid",
+            type: "v.boolean()",
+          },
+        ],
+      }),
+      toolStep("changeDefinition", {
+        app,
+        changes: [
+          invoices,
+          due,
+          {
+            op: "addIndex",
+            table: "invoices",
+            name: "by_due",
+            fields: ["due"],
+          },
+        ],
+      }),
+      // More names than an audit's list holds: none of these tables is there.
+      toolStep("changeDefinition", {
+        app,
+        changes: ledgers.map((table) => ({
+          op: "addField",
+          table,
+          name: "posted",
+          type: "v.boolean()",
+        })),
+      }),
+      says("Defined."),
+    ]);
+
+    await chat.ask("Track the invoices");
+
+    const [refused, made] = await toolResults(chat.stub, chat.chat.id);
+    const events = await allEvents();
+    const defined = events.filter(
+      ({ action, detail }) =>
+        action === "agent.call" &&
+        detail.chat === chat.chat.id &&
+        detail.method === "build.define"
+    );
+    const { tables } = await draftDefinitionOf(existing);
+    expect({
+      refused: [
+        refused?.text.includes('"ok":false'),
+        refused?.text.includes("payments"),
+      ],
+      made: made?.text.includes('"ok":true'),
+      tables: tables.map(({ name, fields }) => [
+        name,
+        fields.map((field) => field.name),
+      ]),
+      // One call each, of every change in it, in order.
+      audited: defined.map(({ detail }) => [
+        detail.changes,
+        detail.op,
+        detail.table,
+        detail.alias,
+        detail.ok,
+      ]),
+    }).toStrictEqual({
+      refused: [true, true],
+      made: true,
+      tables: [["invoices", ["amount", "due"]]],
+      audited: [
+        [
+          4,
+          "addTable,addField,addPermission,addField",
+          "invoices,invoices,,payments",
+          ",,people,",
+          false,
+        ],
+        [
+          3,
+          "addTable,addField,addIndex",
+          "invoices,invoices,invoices",
+          null,
+          true,
+        ],
+        // Whole names as far as they fit, the cut marked; `changes` says how many.
+        [
+          8,
+          Array.from({ length: 8 }, () => "addField").join(","),
+          `${ledgers.slice(0, 6).join(",")},…`,
+          null,
+          false,
+        ],
+      ],
+    });
+  });
+
   it("removes what the definition holds with the definition tools, recording each by its table or alias", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
@@ -302,7 +429,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     });
   });
 
-  it("renames a field a version that ran had, after a rollback to one without it too, by its stable ID", async () => {
+  it("renames a field a version that ran had, after an older one without it was restored and published, by its stable ID", async () => {
     const { builder, chat } = await setUp([
       codeStep(`export default async (self, env) => {
         const [app] = (await env.apps.list()).filter(({ name }) => name === "Notes");
@@ -312,7 +439,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     ]);
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
     // Version 2 ran with a nickname, which people may have filled in;
-    // then the App was rolled back to version 1, which has none.
+    // then version 1, which has none, was restored and published.
     await release(builder, app, notesFiles);
     await release(
       builder,
@@ -324,7 +451,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         type: "v.string().optional()",
       })
     );
-    await builder.api.versions.rollback({ kind: "app", id: app }, 1);
+    await restoredAndPublished(env, await builder.api.whoami(), app, 1);
     // A builder's draft over version 2 still: the agent changes what they
     // began.
     await draftOver(builder, app, 2);
@@ -332,7 +459,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     await chat.ask("Call the nickname a display name");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    // Its values, kept by the store since the rollback, follow its ID.
+    // Its values, kept by the store since, follow its ID.
     expect(returned(result?.text)).toMatchObject({
       ok: true,
       plan: { refused: [] },

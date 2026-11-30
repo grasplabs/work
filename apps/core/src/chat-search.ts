@@ -25,13 +25,6 @@ export const saidMax = 100_000;
 /** Characters around a match a snippet keeps, after it (a third before). */
 const snippetRoom = 70;
 
-/**
- * Characters a search reads of a message on each side of where it was
- * found: room enough for a snippet, and for the start of the word it
- * begins at.
- */
-export const snippetReach = 2 * snippetRoom;
-
 /** Markdown's own marks, which a person never reads as words. */
 const markdownMarks = /[*_`#>|]+/gu;
 
@@ -66,14 +59,11 @@ export const searchTermsOf = (search: string): string[] =>
 /**
  * Where in `text` a search is found: a short stretch around the whole
  * search as typed, else around its first word that is there, cut at a
- * word's start before it; null when none of its words is in it. `text`
- * may be a stretch of what was said: `cut` says which of its ends were
- * cut, so they carry an ellipsis too.
+ * word's start before it; null when none of its words is in it.
  */
 export const snippetOf = (
   text: string,
-  search: string,
-  cut?: { before: boolean; after: boolean }
+  search: string
 ): ChatSearchSnippet | null => {
   // Folding keeps each character where it was: a place in it is the same
   // place in `text`.
@@ -87,8 +77,8 @@ export const snippetOf = (
   const early = Math.max(0, at - Math.round(snippetRoom / 3));
   const from = early > 0 ? text.lastIndexOf(" ", early - 1) + 1 : 0;
   const to = Math.min(text.length, at + term.length + snippetRoom);
-  const cutBefore = from > 0 || cut?.before === true;
-  const cutAfter = to < text.length || cut?.after === true;
+  const cutBefore = from > 0;
+  const cutAfter = to < text.length;
   return {
     before: `${cutBefore ? "…" : ""}${text.slice(from, at).trimStart()}`,
     found: text.slice(at, at + term.length),

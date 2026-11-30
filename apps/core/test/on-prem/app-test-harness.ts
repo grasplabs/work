@@ -3,14 +3,14 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
-import { appKind, createApp, findApp } from "../../src/apps.ts";
+import { createApp, findApp } from "../../src/apps.ts";
 import type { Acting } from "../../src/auth/identity.ts";
-import { rollback } from "../../src/publish.ts";
 import { noPlaceOf, runInSession } from "../../src/sandbox-session.ts";
 import { SandboxUnavailableError } from "../../src/sandboxed.ts";
 import { appOf, withFiles } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
 import { commitDefined } from "../apps.ts";
+import { makeLive } from "../live-version.ts";
 import { notesFiles } from "../notes-client-app.ts";
 import { person } from "../sealed-apps.ts";
 
@@ -91,7 +91,7 @@ export const activation = async (
   on: Env = env
 ): Promise<unknown> => {
   try {
-    await rollback(on, appKind, owner, app, 1);
+    await makeLive(on, owner, app, 1);
     const found = await findApp(env, app);
     return found?.currentVersion;
   } catch (error) {

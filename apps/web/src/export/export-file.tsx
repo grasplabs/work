@@ -4,12 +4,12 @@ import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { UiWords } from "../frame/ui-words.tsx";
-import { PlainMarkdown } from "./plain-markdown.tsx";
 
 // What every export in Grasp can become, by the person's choice: a
 // Markdown file, or a PDF. A PDF is made by the browser's own print dialog
@@ -127,10 +127,11 @@ const withoutTitleLine = (body: string, title: string): string => {
  */
 const PrintPage = ({
   title,
-  markdown,
+  children,
 }: {
   title: string;
-  markdown: string;
+  /** Its Markdown, drawn. */
+  children: ReactNode;
 }) => (
   <main {...stylex.props(styles.page)}>
     <header {...stylex.props(styles.head)}>
@@ -138,9 +139,7 @@ const PrintPage = ({
       Grasp
     </header>
     <Heading level={1}>{title}</Heading>
-    <PlainMarkdown
-      text={withoutTitleLine(withoutFrontmatter(markdown).trimStart(), title)}
-    />
+    {children}
   </main>
 );
 
@@ -186,6 +185,9 @@ export const printAsPdf = async (
   file: ExportFile,
   locale: string
 ): Promise<void> => {
+  // Its Markdown parser (react-markdown, GFM) is loaded only now: every
+  // export menu is on a page that otherwise never parses Markdown so.
+  const { PlainMarkdown } = await import("./plain-markdown.tsx");
   printing?.remove();
   const returnFocus =
     document.activeElement instanceof HTMLElement
@@ -242,7 +244,14 @@ export const printAsPdf = async (
       // In the page's language: the words Damsko's parts say themselves too.
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <PrintPage markdown={file.markdown()} title={file.title} />
+          <PrintPage title={file.title}>
+            <PlainMarkdown
+              text={withoutTitleLine(
+                withoutFrontmatter(file.markdown()).trimStart(),
+                file.title
+              )}
+            />
+          </PrintPage>
         </UiWords>
       </I18nProvider>
     );

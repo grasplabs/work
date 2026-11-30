@@ -2,6 +2,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
 import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -256,8 +257,8 @@ const requireNativeOperations = async (
 };
 
 /** The platform's reply data, canonical, as an `email` type's must be. */
-const emailReplyText = canonicalJson(
-  z.json().parse(JSON.parse(emailReplyData))
+const emailReplyText = lazy(() =>
+  canonicalJson(z.json().parse(JSON.parse(emailReplyData)))
 );
 
 /**
@@ -279,7 +280,7 @@ const requireEmailReplies = (
     } catch {
       text = undefined;
     }
-    if (text !== emailReplyText) {
+    if (text !== emailReplyText()) {
       throw contractInvalid(
         `events.${type}: An email type's data is the platform's reply (${emailReplyContract}'s).`
       );

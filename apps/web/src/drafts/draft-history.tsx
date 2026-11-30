@@ -1,7 +1,6 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppRelease, FileDiff } from "@grasp-os/shared/apps";
 import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
-import { failureText } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -46,7 +45,6 @@ import {
   EyeIcon,
   GitCompareIcon,
   Icon,
-  RedoIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -66,6 +64,7 @@ import {
 } from "../apps/release-controls.tsx";
 import type { ReleaseAction } from "../apps/release-controls.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { readPeople } from "../directory.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatList, formatSince } from "../format.ts";
@@ -78,31 +77,39 @@ import { useCore } from "../use-core.ts";
 import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
 import { hasChanges, useDraft } from "./use-draft.ts";
 
-// The history of an App or a workflow, in its settings, as a deployments
-// list reads: on top, while its draft has some, the changes only its
-// builders see, each checkpoint core keeps of the draft (core's
-// drafts.ts): who, through Grasp's chat or by hand, when, and the files it
-// touched, each to restore (and, for an App, to preview read-only in its
-// workspace), and the draft to discard. Below, every published version,
-// newest first: its label, the live one marked, its note, who published
+// The history of an App or a workflow, in its settings, as two lists with
+// one action, Restore. On top, the draft's checkpoints since the last
+// publish or discard, the newest five and more on Show more, each change its
+// builders made to it (one per agent turn, one per person's edit): who,
+// through Grasp's chat or by hand, when, and the files it touched, each to
+// restore (and, for an App, to preview read-only in its workspace), and,
+// while it changes anything, all of the draft to discard. Below, every published version,
+// newest first: its label, the live one marked, who published
 // it and when, and a menu to see what it changed against the version
-// before it, preview an App's, or roll back to it (`versions.rollback`).
-// The draft is reset to the version rolled back to, so the dialog says
-// when that discards unpublished changes, and goes over the draft's
-// revision it read then: a draft changed meanwhile is refused rather than
-// lost. An admin revokes an App's release or holds it from the same menu
+// before it, preview an App's, or restore it as the draft
+// (`versions.restore`), to publish again: nothing but a publish changes
+// what is live. An admin revokes an App's release or holds it from the same menu
 // (release-controls.tsx). Restoring and discarding name the draft's
 // revision the person saw too. Apps and workflows have the one history.
 
 const styles = stylex.create({
   history: { display: "grid", gap: space[8] },
   list: { display: "grid", gap: space[3] },
-  // Show older versions as wide as its words, under the list.
+  // Show more and Show older versions as wide as their words, under a list.
   older: { justifySelf: "start" },
 });
 
 /** One more page of versions: core lists at most 100 at a time. */
 const pageSize = 100;
+
+/** One more page of checkpoints: core lists at most 50 at a time. */
+const checkpointPageSize = 50;
+
+/**
+ * The checkpoints shown at first, so Versions stays in view under a busy
+ * draft, and how many more each Show more adds.
+ */
+const checkpointsShown = 5;
 
 /** Most files a checkpoint's line names before it counts the rest. */
 const namedFiles = 3;
@@ -132,7 +139,10 @@ const parentOf = (version: Version): number | null => {
 // -- Changes only its builders see ----------------------------------------
 
 /** What changing the draft from here asks the person to confirm. */
-export type Asked = { kind: "restore"; number: number } | { kind: "discard" };
+export type Asked =
+  | { kind: "restore"; number: number }
+  | { kind: "version"; version: number }
+  | { kind: "discard" };
 
 /**
  * Restores checkpoint `number` of the draft, or discards the draft, over
@@ -152,16 +162,20 @@ export const useDraftChange = (
     setBusy(true);
     setFailure(undefined);
     const done = await settled(core, async (session) => {
-      await (asked.kind === "restore"
-        ? session.drafts.restore(subject, asked.number, revision)
-        : session.drafts.discard(subject, revision));
+      if (asked.kind === "restore") {
+        await session.drafts.restore(subject, asked.number, revision);
+      } else if (asked.kind === "version") {
+        await session.versions.restore(subject, asked.version, revision);
+      } else {
+        await session.drafts.discard(subject, revision);
+      }
     });
     setBusy(false);
     if (!done.ok) {
       setFailure(
         isConflict(done.error)
           ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : failureText(done.error)
+          : changeFailureText(done.error)
       );
       return;
     }
@@ -182,6 +196,7 @@ export const ConfirmChange = ({
 }) => {
   const { t } = useLingui();
   const discards = asked?.kind === "discard";
+  const version = asked?.kind === "version";
   return (
     <AlertDialog
       onOpenChange={(open) => {
@@ -194,14 +209,20 @@ export const ConfirmChange = ({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {discards
-              ? t`Undo the changes only you see?`
-              : t`Restore this earlier state?`}
+            {discards ? t`Discard all unpublished changes?` : null}
+            {version ? t`Make this version your draft?` : null}
+            {!discards && !version ? t`Restore this earlier state?` : null}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {discards
               ? t`They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back.`
-              : t`Your changes go back to how they were then, for everyone who builds it. What came after stays in its history.`}
+              : null}
+            {version
+              ? t`Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish.`
+              : null}
+            {!discards && !version
+              ? t`Your changes go back to how they were then, for everyone who builds it. What came after stays in its history.`
+              : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -214,7 +235,7 @@ export const ConfirmChange = ({
             }}
             variant={discards ? "destructive" : "default"}
           >
-            {discards ? t`Undo changes` : t`Restore`}
+            {discards ? t`Discard changes` : t`Restore`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -240,6 +261,16 @@ const CheckpointTitle = ({
   );
 };
 
+/**
+ * Who a checkpoint names, by their name when it is read: Grasp, a
+ * product name, for one following a version a release before made live.
+ */
+const nameOf = (
+  personId: string | null,
+  people: ReadonlyMap<string, string> | undefined
+): string =>
+  personId === null ? "Grasp" : (people?.get(personId) ?? personId);
+
 /** The files a checkpoint touched, a few by name and a count of the rest. */
 const touchedText = (touched: readonly string[]): string => {
   const more = touched.length - namedFiles;
@@ -254,56 +285,177 @@ const touchedText = (touched: readonly string[]): string => {
 };
 
 /**
- * The checkpoints of the draft's unpublished changes, newest first: those
- * after the last a publish or roll back left (which changes nothing over
- * the version it is over).
+ * The draft's checkpoints History lists, newest first, of those read: those
+ * since the last publish or discard, which left one that changes nothing
+ * (the draft as the version live, nothing to restore); each of them changes
+ * something over it. `complete` once that one is read: no older page adds
+ * to the list then.
  */
-const unpublishedCheckpoints = (
+const listedCheckpoints = (
   checkpoints: readonly DraftCheckpoint[]
-): DraftCheckpoint[] => {
-  const published = checkpoints.findIndex(({ changes }) => changes === 0);
-  return published === -1 ? [...checkpoints] : checkpoints.slice(0, published);
+): { listed: DraftCheckpoint[]; complete: boolean } => {
+  const since = checkpoints.findIndex(({ changes }) => changes === 0);
+  return since === -1
+    ? { listed: [...checkpoints], complete: false }
+    : { listed: checkpoints.slice(0, since), complete: true };
 };
 
-/** The checkpoints and people's names, as read at the draft's revision. */
+/** The checkpoints read so far, newest first, and people's names. */
 interface CheckpointsRead {
   checkpoints: DraftCheckpoint[];
   people: ReadonlyMap<string, string>;
+  /** Whether core holds older checkpoints than these, a page away. */
+  older: boolean;
 }
 
-/** The draft's checkpoints, read again at each of its revisions. */
-const useCheckpoints = (
-  subject: Subject,
-  revision: number
-): CheckpointsRead | undefined | "failed" => {
+/**
+ * Whether `older` goes on right after `newer`, with no checkpoint between:
+ * a draft's checkpoints are numbered one after another.
+ */
+const follows = (
+  newer: readonly DraftCheckpoint[],
+  older: readonly DraftCheckpoint[]
+): boolean =>
+  older[0] === undefined || older[0].number === (newer.at(-1)?.number ?? 0) - 1;
+
+/**
+ * `read`'s checkpoints with `page`, the newest page read again, in place
+ * of those it holds: a checkpoint never changes once written, so those
+ * older than the page stay as read, and with them whether more are older,
+ * while they go on right after it. Past a gap (more written since than a
+ * page holds) they go, and Show more reads on from the page.
+ */
+const withNewest = (
+  read: CheckpointsRead | undefined,
+  page: readonly DraftCheckpoint[]
+): Pick<CheckpointsRead, "checkpoints" | "older"> => {
+  const full = page.length === checkpointPageSize;
+  const oldest = page.at(-1)?.number ?? 0;
+  const tail = full
+    ? (read?.checkpoints ?? []).filter(({ number }) => number < oldest)
+    : [];
+  const kept = follows(page, tail) ? tail : [];
+  return {
+    checkpoints: [...page, ...kept],
+    older: kept.length > 0 ? (read?.older ?? full) : full,
+  };
+};
+
+/**
+ * The draft's checkpoints: the newest page, read again at each of its
+ * revisions, and older pages as the person asks for them (`readOlder`).
+ */
+const useCheckpoints = (subject: Subject, revision: number) => {
   const core = useCore();
   const { kind, id } = subject;
+  const key = `${kind}:${id}`;
   const [read, setRead] = useState<{
     key: string;
     read: CheckpointsRead | "failed";
   }>();
-  const key = `${kind}:${id}:${revision}`;
+  // Each of the subject it is of (`key`): an older page being read; one
+  // that couldn't be read, which Show more reads again; and the newest
+  // page that couldn't be read again, the checkpoints read before kept,
+  // which Try again reads (`tried`).
+  const [reading, setReading] = useState<string>();
+  const [olderFailed, setOlderFailed] = useState<string>();
+  const [newestFailed, setNewestFailed] = useState<string>();
+  const [tried, setTried] = useState(0);
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
       const found = await settled(core, async (session) => {
-        const [checkpoints, people] = await Promise.all([
+        const [page, people] = await Promise.all([
           session.drafts.checkpoints({ kind, id }),
           readPeople(session),
         ]);
-        return { checkpoints, people };
+        return { page, people };
       });
-      if (current) {
-        setRead({ key, read: found.ok ? found.value : "failed" });
+      if (!current) {
+        return;
       }
+      if (!found.ok) {
+        setNewestFailed(key);
+        setRead((held) =>
+          held?.key === key && typeof held.read === "object"
+            ? held
+            : { key, read: "failed" }
+        );
+        return;
+      }
+      setNewestFailed(undefined);
+      setOlderFailed(undefined);
+      const { page, people } = found.value;
+      setRead((held) => ({
+        key,
+        read: {
+          ...withNewest(
+            held?.key === key && typeof held.read === "object"
+              ? held.read
+              : undefined,
+            page
+          ),
+          people,
+        },
+      }));
     };
     void load();
     return () => {
       current = false;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` says when to read again
-  }, [core, kind, id, key, revision]);
-  return read?.key === key ? read.read : undefined;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `revision` and `tried` say when to read again
+  }, [core, kind, id, key, revision, tried]);
+  const shown = read?.key === key ? read.read : undefined;
+  const readOlder = async (): Promise<void> => {
+    const oldest =
+      typeof shown === "object" ? shown.checkpoints.at(-1)?.number : undefined;
+    // One older page at a time: a second ask would read the same one.
+    if (oldest === undefined || reading === key) {
+      return;
+    }
+    setReading(key);
+    const found = await settled(
+      core,
+      async (session) => await session.drafts.checkpoints({ kind, id }, oldest)
+    );
+    setReading(undefined);
+    setOlderFailed(found.ok ? undefined : key);
+    if (!found.ok) {
+      return;
+    }
+    setRead((held) => {
+      if (held?.key !== key || typeof held.read !== "object") {
+        return held;
+      }
+      // Whatever the newest page brought meanwhile stays; this page adds
+      // only what is older than every checkpoint held, and only right
+      // after them: one read past a gap the newest page left is dropped,
+      // and the next Show more reads on from the checkpoints held.
+      const last = held.read.checkpoints.at(-1)?.number ?? 0;
+      const page = found.value.filter(({ number }) => number < last);
+      if (!follows(held.read.checkpoints, page)) {
+        return held;
+      }
+      return {
+        key,
+        read: {
+          ...held.read,
+          checkpoints: [...held.read.checkpoints, ...page],
+          older: found.value.length === checkpointPageSize,
+        },
+      };
+    });
+  };
+  return {
+    read: shown,
+    reading: reading === key,
+    olderFailed: olderFailed === key,
+    newestFailed: newestFailed === key,
+    readOlder,
+    again: () => {
+      setTried((count) => count + 1);
+    },
+  };
 };
 
 /** One checkpoint: who, when and what; restored (an App's, seen) from here. */
@@ -326,19 +478,23 @@ const CheckpointItem = ({
   return (
     <Item size="sm">
       <ItemContent>
-        <ItemTitle>
+        {/* Who and what on one line, as its title: a line of the content
+            itself, so it is cut to the room the buttons leave, whole in
+            its tooltip. */}
+        <Text as="span" color="default" size="sm" truncate weight="medium">
           <CheckpointTitle checkpoint={checkpoint} name={name} />
-        </ItemTitle>
+          {checkpoint.touched.length === 0 ? null : (
+            <Text as="span" color="muted" size="sm">
+              {" · "}
+              {touchedText(checkpoint.touched)}
+            </Text>
+          )}
+        </Text>
         <ItemDescription>
           <time dateTime={checkpoint.createdAt}>
             {formatSince(checkpoint.createdAt)}
           </time>
         </ItemDescription>
-        {checkpoint.touched.length === 0 ? null : (
-          <Text as="span" color="muted" size="xs" truncate>
-            {touchedText(checkpoint.touched)}
-          </Text>
-        )}
       </ItemContent>
       <ItemActions>
         {latest ? (
@@ -374,9 +530,9 @@ const CheckpointItem = ({
 };
 
 /**
- * The draft's unpublished changes, its checkpoints, and discarding it;
- * once they were undone (the draft changes nothing), the checkpoints they
- * left, to restore, while there are any.
+ * The draft's checkpoints, the newest few and more on Show more, each to
+ * restore, and, while it changes anything, discarding all of it; none
+ * while it has neither.
  */
 const DraftCheckpoints = ({
   draft,
@@ -387,17 +543,31 @@ const DraftCheckpoints = ({
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
-  const read = useCheckpoints(subject, draft.revision);
+  const { read, reading, olderFailed, newestFailed, readOlder, again } =
+    useCheckpoints(subject, draft.revision);
+  const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
   const { busy, failure, change } = useDraftChange(
     subject,
     draft.revision,
     onChanged
   );
-  const checkpoints =
-    typeof read === "object" ? unpublishedCheckpoints(read.checkpoints) : [];
+  const { listed: checkpoints, complete } =
+    typeof read === "object"
+      ? listedCheckpoints(read.checkpoints)
+      : { listed: [], complete: true };
+  // An older page may add to the list: core has one, and the list goes on.
+  const older = typeof read === "object" && read.older && !complete;
+  const showMore = (): void => {
+    const next = shown + checkpointsShown;
+    setShown(next);
+    // Too few read to show that many: the next page, while core has one.
+    if (checkpoints.length < next && older) {
+      void readOlder();
+    }
+  };
   const changing = hasChanges(draft);
-  // Undone, the draft is none of its checkpoints: each is one to restore.
+  // While it changes something, the newest is the draft as it is.
   const [newest] = changing ? checkpoints : [];
   if (!changing && checkpoints.length === 0) {
     return null;
@@ -416,35 +586,43 @@ const DraftCheckpoints = ({
               variant="outline"
             >
               <Icon icon={UndoIcon} />
-              {t`Undo changes`}
+              {t`Discard all unpublished changes`}
             </Button>
           ) : null
         }
         headingLevel={3}
         id="draft-unpublished"
         size="sm"
-        title={changing ? t`Changes only you see` : t`Undone changes`}
+        title={t`Checkpoints`}
       />
       <ErrorText>{failure}</ErrorText>
       {read === undefined ? <LoadingLines lines={2} /> : null}
-      {read === "failed" ? (
-        <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+      {newestFailed ? (
+        <>
+          <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+          <Button
+            onClick={again}
+            size="sm"
+            style={styles.older}
+            variant="outline"
+          >
+            {t`Try again`}
+          </Button>
+        </>
       ) : null}
       {checkpoints.length === 0 ? null : (
         <Card padding="none">
           <ItemGroup separated>
-            {checkpoints.map((checkpoint) => (
+            {checkpoints.slice(0, shown).map((checkpoint) => (
               <CheckpointItem
                 key={String(checkpoint.number)}
                 busy={busy}
                 checkpoint={checkpoint}
                 latest={checkpoint.number === newest?.number}
-                name={
-                  typeof read === "object"
-                    ? (read.people.get(checkpoint.personId) ??
-                      checkpoint.personId)
-                    : checkpoint.personId
-                }
+                name={nameOf(
+                  checkpoint.personId,
+                  typeof read === "object" ? read.people : undefined
+                )}
                 onRestore={() => {
                   setAsked({ kind: "restore", number: checkpoint.number });
                 }}
@@ -454,6 +632,20 @@ const DraftCheckpoints = ({
           </ItemGroup>
         </Card>
       )}
+      {olderFailed ? (
+        <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+      ) : null}
+      {checkpoints.length > shown || older ? (
+        <Button
+          disabled={reading}
+          onClick={showMore}
+          size="sm"
+          style={styles.older}
+          variant="outline"
+        >
+          {t`Show more`}
+        </Button>
+      ) : null}
       <ConfirmChange
         asked={asked}
         onCancel={() => {
@@ -468,104 +660,20 @@ const DraftCheckpoints = ({
   );
 };
 
-/**
- * The draft's unpublished changes, followed as it is written, or the
- * checkpoints of those undone; none without either.
- */
+/** The draft's checkpoints, followed as it is written. */
 const Unpublished = ({ subject }: { subject: Subject }) => {
   const { draft, reread } = useDraft(subject, 0);
   return draft === undefined ? null : (
-    <DraftCheckpoints draft={draft} onChanged={reread} />
+    // Its own list, what it shows included, for each subject.
+    <DraftCheckpoints
+      key={`${subject.kind}:${subject.id}`}
+      draft={draft}
+      onChanged={reread}
+    />
   );
 };
 
 // -- Published versions ----------------------------------------------------
-
-/** Making `version` live again, against the live one. */
-interface Move {
-  version: Version;
-  rollback: boolean;
-}
-
-/** A move, with the draft as read when it was asked for. */
-interface AskedMove extends Move {
-  /** The draft's revision then, which the roll back goes over. */
-  revision: number;
-  /** Whether it discards the draft's unpublished changes. */
-  discards: boolean;
-}
-
-/** The move's question, naming the version by its label while it has one. */
-const MoveTitle = ({
-  rollback,
-  label,
-}: {
-  rollback: boolean;
-  label: string | null;
-}) => {
-  if (!rollback) {
-    return <Trans>Give your team this version?</Trans>;
-  }
-  return label === null ? (
-    <Trans>Go back to this version?</Trans>
-  ) : (
-    <Trans>Go back to {label}?</Trans>
-  );
-};
-
-/**
- * The confirmation of a move: what it does (an App's pages and workflows
- * run on it; a workflow's triggers start it, while runs going keep their
- * version), and what it drops.
- */
-const MoveDialog = ({
-  kind,
-  move,
-  onConfirm,
-  onOpenChange,
-}: {
-  kind: Subject["kind"];
-  move: AskedMove | null;
-  onConfirm: (move: AskedMove) => void;
-  onOpenChange: (open: boolean) => void;
-}) => {
-  const { t } = useLingui();
-  const label = move === null ? null : labelOf(move.version);
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={move !== null}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            <MoveTitle label={label} rollback={move?.rollback === true} />
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {move?.discards === true ? (
-              <>
-                <strong>{t`The changes only you see are dropped, and you go on from this version.`}</strong>{" "}
-              </>
-            ) : null}
-            {kind === "workflow"
-              ? t`Its triggers start it from now on; runs already going keep their version. Grasp checks it first.`
-              : t`Its pages and workflows run on it from now on. Grasp checks and builds it first.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel />
-          <AlertDialogAction
-            onClick={() => {
-              if (move !== null) {
-                onConfirm(move);
-              }
-            }}
-            variant={move?.discards === true ? "destructive" : "default"}
-          >
-            {move?.rollback === true ? t`Go back` : t`Give it to your team`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
 
 /** What a version changed against the one it was made from, in a sheet. */
 const VersionChanges = ({
@@ -647,34 +755,29 @@ const VersionChanges = ({
   );
 };
 
-/** A version's menu: its changes, its preview, rolling back, its release. */
+/** A version's menu: its changes, its preview, restoring it, its release. */
 const VersionMenu = ({
   subject,
   version,
-  live,
   builds,
   release,
   disabled,
   onShowChanges,
-  onMove,
+  onRestore,
   onAsk,
 }: {
   subject: Subject;
   version: Version;
-  live: number | null;
   builds: boolean;
   /** Its sealed release, for an admin; none for anyone else. */
   release: AppRelease | undefined;
   disabled: boolean;
   onShowChanges: () => void;
-  onMove: (move: Move) => void;
+  /** Makes it the draft again, to publish as a new version. */
+  onRestore: () => void;
   onAsk: (action: ReleaseAction) => void;
 }) => {
   const { t } = useLingui();
-  // A revoked version can't be made live again: core refuses it.
-  const moves =
-    builds && version.version !== live && (release?.revokedAt ?? null) === null;
-  const rollback = live !== null && version.version < live;
   const label = labelOf(version);
   return (
     <DropdownMenu>
@@ -709,16 +812,9 @@ const VersionMenu = ({
             </Link>
           </DropdownMenuItem>
         ) : null}
-        {moves ? (
-          <DropdownMenuItem
-            icon={rollback ? UndoIcon : RedoIcon}
-            onSelect={() => {
-              onMove({ version, rollback });
-            }}
-          >
-            {rollback
-              ? t`Go back to this version`
-              : t`Give your team this version`}
+        {builds && (release?.revokedAt ?? null) === null ? (
+          <DropdownMenuItem icon={UndoIcon} onSelect={onRestore}>
+            {t`Restore`}
           </DropdownMenuItem>
         ) : null}
         {release === undefined ? null : (
@@ -789,10 +885,10 @@ interface VersionsOf {
   subject: Subject;
   /** The version live now; null before the first. */
   live: number | null;
-  /** Whether the reader builds it: rolls back, previews, restores. */
+  /** Whether the reader builds it: previews, restores. */
   builds: boolean;
   identity: Pick<Identity, "userId" | "role" | "staff">;
-  /** What its kind says of a version besides, under its note. */
+  /** What its kind says of a version besides, under its line. */
   renderDetails?: ((version: Version) => ReactNode) | undefined;
 }
 
@@ -836,44 +932,44 @@ const VersionsView = ({
   const [moveFailure, setMoveFailure] = useState<string>();
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
-  const [move, setMove] = useState<AskedMove | null>(null);
+  /** A version to restore as the draft, over the draft's revision then. */
+  const [restoring, setRestoring] = useState<{
+    version: number;
+    revision: number;
+  }>();
   const [asked, setAsked] = useState<ReleaseAction | null>(null);
   const [showing, setShowing] = useState<Version>();
   // An App's admins revoke and hold its releases from the menu too.
   const acts = builds || (subject.kind === "app" && decidesRequests(identity));
-  // The draft is read as the move is asked for: the dialog says whether it
-  // discards changes, and the roll back goes over that revision.
-  const askMove = (wanted: Move): void => {
+  const askRestore = (version: number): void => {
     void run(async (session) => {
       const draft = await session.drafts.get(subject);
-      setMove({
-        ...wanted,
-        revision: draft.revision,
-        discards: hasChanges(draft),
-      });
+      setRestoring({ version, revision: draft.revision });
     });
   };
-  const confirm = async ({ version, revision }: AskedMove): Promise<void> => {
-    setMove(null);
+  const restore = async ({
+    version,
+    revision,
+  }: {
+    version: number;
+    revision: number;
+  }): Promise<void> => {
+    setRestoring(undefined);
     setMoving(true);
     setMoveFailure(undefined);
-    // Only over the version this page shows live: one a colleague
-    // published since stays, and the page reads it again.
-    const moved = await settled(
+    const restored = await settled(
       core,
       async (session) =>
-        await session.versions.rollback(
-          subject,
-          version.version,
-          revision,
-          live
-        )
+        await session.versions.restore(subject, version, revision)
     );
     setMoving(false);
-    // Read again whatever core answered, so the list shows what is live.
     await router.invalidate({ sync: true });
-    if (!moved.ok) {
-      setMoveFailure(publishFailureText(moved.error));
+    if (!restored.ok) {
+      setMoveFailure(
+        isConflict(restored.error)
+          ? t`Someone changed it meanwhile. Look at its history again, then try again.`
+          : publishFailureText(restored.error)
+      );
     }
   };
   if (versions.length === 0) {
@@ -902,9 +998,10 @@ const VersionsView = ({
                 <VersionMenu
                   builds={builds}
                   disabled={busy}
-                  live={live}
                   onAsk={setAsked}
-                  onMove={askMove}
+                  onRestore={() => {
+                    askRestore(each.version);
+                  }}
                   onShowChanges={() => {
                     setShowing(each);
                   }}
@@ -930,15 +1027,18 @@ const VersionsView = ({
           {t`Show older versions`}
         </Button>
       )}
-      <MoveDialog
-        kind={subject.kind}
-        move={move}
-        onConfirm={(confirmed) => {
-          void confirm(confirmed);
+      <ConfirmChange
+        asked={
+          restoring === undefined
+            ? undefined
+            : { kind: "version", version: restoring.version }
+        }
+        onCancel={() => {
+          setRestoring(undefined);
         }}
-        onOpenChange={(open) => {
-          if (!open) {
-            setMove(null);
+        onConfirm={() => {
+          if (restoring !== undefined) {
+            void restore(restoring);
           }
         }}
       />
@@ -954,6 +1054,11 @@ const VersionsView = ({
       {asked === null || subject.kind !== "app" ? null : (
         <ReleaseDialog
           action={asked}
+          alike={(releases.get(asked.version)?.alike ?? []).map(
+            (version) =>
+              versions.find((each) => each.version === version)?.label ??
+              i18n._(msg`version ${version}`)
+          )}
           app={subject.id}
           label={
             versions.find(({ version }) => version === asked.version)?.label ??
@@ -1115,6 +1220,10 @@ const Published = (of: VersionsOf) => {
       }}
       onRelease={(release) => {
         keep([release]);
+        // Others holding the same code were revoked with it: read again.
+        if ((releases.get(release.version)?.alike.length ?? 0) > 0) {
+          setTried(tried + 1);
+        }
       }}
       people={people}
       releases={releases}
