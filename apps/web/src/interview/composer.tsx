@@ -20,6 +20,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
+import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { Heard } from "./heard.tsx";
 import { useProgress, useSaveState } from "./kept.ts";
 import type { LoopState, Said } from "./loop.ts";
@@ -195,6 +196,7 @@ export const Composer = ({
       <PromptInput
         compact
         style={styles.card}
+        voiceField={loadVoiceHill}
         maxLength={turnAnswerMax}
         onSubmit={({ text }) => {
           const trimmed = text.trim();

@@ -1,10 +1,9 @@
-// How a spoken word gets from the voice to the page (the interview's heard.tsx, a dictation's
-// prompt-input-heard.tsx): a
+// How a spoken word gets from the voice to the page in a dictation (dictation-heard.tsx): a
 // handful of small squares, the same pixels as the dither the voice is
 // drawn in, leave the composer's field one after another, bend the same
 // way as one stream, and close in on the word's place. Each comes out of
 // nothing as it leaves, shrinks on the way, and is gone as it lands, which
-// is when the word's letters fade in (heard.tsx), so nothing is ever left
+// is when the word's letters fade in, so nothing is ever left
 // lying on the text. Drawn on one canvas that lies over the words and the
 // composer; it draws only while something is in the air. Free of React.
 

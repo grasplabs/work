@@ -1,5 +1,6 @@
-// What a dictation hears, written in the prompt input's text as it is heard. Each word leaves the
-// voice's field in the bar as a few small squares (lib/word-flight.ts) and its letters fade in
+// What a dictation hears, written in the prompt input's text as it is heard: Grasp's own drawing,
+// given to Damsko's PromptInput as `heard`. Each word leaves the
+// voice's field in the bar as a few small squares (word-flight.ts) and its letters fade in
 // where it lands: after the words that were there, on their line, wrapping as they would.
 //
 // The editor is the product's text and takes no foreign node, so the words are drawn on a layer
@@ -7,15 +8,14 @@
 // its height and its wrapping right; the layer starts where the text ends and is set in the
 // editor's own type, so each word stands exactly where the editor would put it, and where it
 // stays once the product writes it in. With reduced motion nothing flies; a word fades in.
-"use client";
-
+import type { PromptInputHeardProps } from "@grasp-os/ui/components/prompt-input";
+import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import { colors, media } from "../lib/tokens.stylex";
-import { flightMs, landsAt, startFlight } from "../lib/word-flight";
-import type { Flight, Place } from "../lib/word-flight";
+import { flightMs, landsAt, startFlight } from "./word-flight.ts";
+import type { Flight, Place } from "./word-flight.ts";
 
 /** How far apart words that come together leave, in ms. */
 const apartMs = 80;
@@ -202,13 +202,7 @@ const arrive = (
  * What a dictation hears so far (`interim`), drawn over `editor` after its text. A sibling of the
  * editor, in the same positioned box.
  */
-export const PromptInputHeard = ({
-  editor,
-  interim,
-}: {
-  editor: HTMLElement | null;
-  interim: string;
-}) => {
+export const DictationHeard = ({ editor, interim }: PromptInputHeardProps) => {
   const heard = wordsIn(interim);
   const count = heard.length;
   const layer = useRef<HTMLDivElement>(null);
@@ -246,7 +240,7 @@ export const PromptInputHeard = ({
       <div
         ref={layer}
         aria-hidden="true"
-        data-slot="prompt-input-heard"
+        data-slot="dictation-heard"
         {...stylex.props(styles.layer)}
       >
         <p ref={words} {...stylex.props(styles.words)}>

@@ -101,6 +101,7 @@ import {
 } from "react";
 import type {
   ClipboardEvent,
+  ComponentType,
   DragEvent,
   FocusEvent,
   KeyboardEvent,
@@ -189,9 +190,12 @@ import type {
   DropdownMenuItemProps,
   DropdownMenuProps,
 } from "./dropdown-menu";
-import { PromptInputHeard } from "./prompt-input-heard";
 import { refitOf, stageOf } from "./prompt-input-limit";
-import type { VoiceField, VoiceFieldMode } from "./prompt-input-voice-field";
+import type {
+  VoiceField,
+  VoiceFieldMode,
+  VoiceFieldOptions,
+} from "./prompt-input-voice-field";
 import type { VoiceReading } from "./prompt-input-voice-motion";
 import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
@@ -329,10 +333,35 @@ export interface PromptInputProps {
    * @default false
    */
   compact?: boolean;
+  /**
+   * A product's own drawing of a voice's sound, in the field's place (prompt-input-voice-field.ts):
+   * fetched as the first voice starts, never with the prompt input itself, and given a canvas that
+   * reaches from the bar's foot to its top, so what it draws can rise from the card's edge.
+   */
+  voiceField?: () => Promise<StartVoiceField>;
+  /**
+   * A product's own drawing of what a dictation hears, over the text, in place of the lighter
+   * words after it. The editor still holds those words, unseen, for the room they take.
+   */
+  heard?: ComponentType<PromptInputHeardProps>;
   /** The form's name, said as the person enters it ("Message the assistant"). */
   "aria-label"?: string;
   /** Layout only: where it sits and how wide it is. It stands at most `prompt-input-width` wide. */
   style?: LayoutStyle;
+}
+
+/** Starts a drawing of a voice's sound on its canvas, as the field does. */
+export type StartVoiceField = (
+  canvas: HTMLCanvasElement,
+  options: VoiceFieldOptions
+) => VoiceField;
+
+/** What a product's drawing of a dictation's words is given. */
+export interface PromptInputHeardProps {
+  /** The text's own element, which the words are drawn over. */
+  editor: HTMLDivElement | null;
+  /** What the dictation has heard but not settled on. */
+  interim: string;
 }
 
 /** Every prop a PromptInputHeader takes. */
@@ -1230,9 +1259,8 @@ const styles = stylex.create({
   typedQuiet: {
     "::highlight(prompt-input-typed)": { color: colors.mutedForeground },
   },
-  // What a dictation has heard but not yet settled on: after the words, never part of them, and
-  // after it the mark of where the next word lands. Held here unseen, for the room it takes; it is
-  // drawn over the text word by word as it is heard (prompt-input-heard.tsx).
+  // What a dictation has heard but not yet settled on: lighter, after the words, never part of
+  // them, and after it the mark of where the next word lands.
   interim: {
     "::after": {
       content: "' ' attr(data-interim)",
@@ -1240,9 +1268,11 @@ const styles = stylex.create({
       borderInlineEndWidth: "2px",
       borderInlineEndStyle: "solid",
       borderInlineEndColor: colors.foreground,
-      color: "transparent",
+      color: `color-mix(in oklch, ${colors.mutedForeground} 60%, transparent)`,
     },
   },
+  // Drawn over the text by the product (`heard`): held here unseen, for the room it takes.
+  interimUnder: { "::after": { color: "transparent" } },
   // The resting row is one line at every width: a placeholder too long for it ends in an ellipsis.
   compactPlaceholder: {
     overflow: "hidden",
@@ -1560,8 +1590,8 @@ const styles = stylex.create({
   // The voice's field, on the bar's centre line between the time and the controls: one canvas
   // (prompt-input-voice-field.ts). Its colour is the ink, which the field reads to know the
   // ground it draws on, and draws in where colours are forced.
-  // The hill's canvas (prompt-input-voice-hill.ts) is taller than its row: it reaches down to the
-  // bar's foot and up to its top, so the hill rises from the card's edge and has room to stand.
+  // A product's own drawing (`voiceField`) has a canvas taller than its row: it reaches down to the
+  // bar's foot and up to its top, so what it draws can rise from the card's edge.
   level: {
     position: "relative",
     display: "grid",
@@ -1571,7 +1601,8 @@ const styles = stylex.create({
     height: size.controlSm,
     color: { default: colors.foreground, [FORCED]: "CanvasText" },
   },
-  canvas: {
+  canvas: { display: "block", width: "100%", height: size.controlSm },
+  tallCanvas: {
     position: "absolute",
     insetInline: 0,
     bottom: `calc(-1 * ${space["2"]})`,
@@ -1781,6 +1812,9 @@ interface PromptInputContextValue {
   setDictating: (dictating: boolean) => void;
   /** Tells the light over the card how loud the voice is now, 0 to 1 (at each frame, no render). */
   heardAt: (level: number) => void;
+  /** The product's own drawing of a voice, and of a dictation's words, when it has them. */
+  voiceField: (() => Promise<StartVoiceField>) | undefined;
+  heard: ComponentType<PromptInputHeardProps> | undefined;
   /** Sets what cancels the dictation that listens now: Escape anywhere in the form runs it. */
   setCancelDictation: (cancel: (() => void) | null) => void;
   /** The text's length now, a token as its label, and the most it may be. */
@@ -3080,6 +3114,8 @@ export const PromptInput = ({
   maxLength,
   disabled = false,
   compact = false,
+  voiceField,
+  heard,
   "aria-label": label,
   style,
 }: PromptInputProps) => {
@@ -3344,6 +3380,8 @@ export const PromptInput = ({
           dictating,
           setDictating,
           heardAt,
+          voiceField,
+          heard,
           setCancelDictation,
           length,
           maxLength,
@@ -3606,8 +3644,9 @@ export const PromptInputTextarea = ({
   const controller = form?.controller;
   const compact = form?.compact === true;
   const interim = form?.interim ?? "";
-  // The text's own element, for what a dictation hears to be drawn over it.
+  // The text's own element, for a product's drawing of what a dictation hears, over it.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const Heard = form?.heard;
   // Here, the text stands in the body; gone, a takeover does.
   useEffect(() => {
     setShown?.(true);
@@ -3651,6 +3690,9 @@ export const PromptInputTextarea = ({
             state.empty && compact && styles.compactPlaceholder,
             styles.typedQuiet,
             form?.dictating === true && styles.interim,
+            form?.dictating === true &&
+              Heard !== undefined &&
+              styles.interimUnder,
             scrollbarHidden,
             style
           )}
@@ -3662,8 +3704,8 @@ export const PromptInputTextarea = ({
     return (
       <>
         {editor}
-        {form?.dictating === true ? (
-          <PromptInputHeard editor={box} interim={interim} />
+        {form?.dictating === true && Heard !== undefined ? (
+          <Heard editor={box} interim={interim} />
         ) : null}
       </>
     );
@@ -4061,8 +4103,14 @@ const useSeconds = (running: boolean) => {
   return seconds;
 };
 
+/** Damsko's own field, fetched as the first voice starts. */
+const loadField = async (): Promise<StartVoiceField> => {
+  const { startVoiceField } = await import("./prompt-input-voice-field");
+  return startVoiceField;
+};
+
 /**
- * Fetches the field and draws it on `canvas` while the canvas is in view and the page is shown,
+ * Fetches the field (or the product's own drawing, `own`) and draws it on `canvas` while the canvas is in view and the page is shown,
  * and holds otherwise (out of view, under `display: none`, in a hidden tab). It is started again
  * as reduced motion is turned on or off, so that is followed while a voice runs. What it returns
  * sets how the field stands, and stops it, whether or not it had arrived.
@@ -4070,7 +4118,8 @@ const useSeconds = (running: boolean) => {
 const drawVoice = (
   canvas: HTMLCanvasElement,
   sample: () => VoiceReading | undefined,
-  onLevel: (level: number) => void
+  onLevel: (level: number) => void,
+  own: (() => Promise<StartVoiceField>) | undefined
 ) => {
   const held: {
     field: VoiceField | null;
@@ -4083,12 +4132,12 @@ const drawVoice = (
     held.field?.run(held.seen && document.visibilityState === "visible");
   };
   const start = async () => {
-    const { startVoiceHill } = await import("./prompt-input-voice-hill");
+    const startField = await (own ?? loadField)();
     if (held.gone) {
       return;
     }
     held.field?.stop();
-    held.field = startVoiceHill(canvas, {
+    held.field = startField(canvas, {
       sample,
       still: reduced.matches,
       onLevel,
@@ -4152,6 +4201,7 @@ const Level = ({
   );
   const form = usePromptInput();
   const heardAt = form?.heardAt;
+  const own = form?.voiceField;
   // The newest sampler and level, read at each frame.
   const now = useRef({ level, sample, heardAt });
   useEffect(() => {
@@ -4164,11 +4214,12 @@ const Level = ({
     const started = drawVoice(
       canvas,
       () => now.current.sample?.() ?? { level: now.current.level },
-      (heard) => now.current.heardAt?.(heard)
+      (heard) => now.current.heardAt?.(heard),
+      own
     );
     setDrawing(started);
     return started.stop;
-  }, [canvas]);
+  }, [canvas, own]);
   useEffect(() => {
     drawing?.mode(mode);
   }, [drawing, mode]);
@@ -4186,8 +4237,8 @@ const Level = ({
         ref={setCanvas}
         aria-hidden="true"
         {...stylex.props(
-          styles.canvas,
-          form?.compact === true && styles.compactCanvas,
+          own === undefined ? styles.canvas : styles.tallCanvas,
+          own !== undefined && form?.compact === true && styles.compactCanvas,
           noted && styles.canvasUnder
         )}
       />
