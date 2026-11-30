@@ -368,8 +368,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       .object({ numbers: z.array(z.record(z.string(), z.unknown())) })
       .loose()
       .parse(JSON.parse(reply.text));
+    // Max didn't say whose count it is: taken as his own.
     const numbers = [
-      { person: ids.max, quiet: 10, busy: 20, minutes: [20, 30, 40] },
+      { person: ids.max, quiet: 10, busy: 20, minutes: [20, 30, 40], of: "" },
       { person: ids.mia, quiet: 300, busy: 400, minutes: [20, 30, 40] },
     ].map((given) => ({ of: "me", per: "week", wrong: -1, ...given }));
     await answering(

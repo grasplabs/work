@@ -649,6 +649,39 @@ const agreementsKey = (agreements: Agreements | null): string =>
 const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
+/** Whether a person gave no count of their own in a drawing. */
+const gaveNothing = (told: Told): boolean =>
+  told.gave === undefined ||
+  (told.gave.quiet === null && told.gave.busy === null);
+
+/** As much of a drawing as keeping a person's numbers from the one before needs (`#withNumbersKept`). */
+const keptNumbersSchema = z.object({
+  drawn: z.object({
+    per: z.enum(["week", "month"]),
+    told: z.record(
+      z.string(),
+      z.object({
+        volumeOf: z.enum(["me", "team", "unknown"]).optional(),
+        volume: z.tuple([z.number(), z.number()]).nullable(),
+        takes: z.tuple([z.number(), z.number(), z.number()]).nullable(),
+        gave: z
+          .object({
+            quiet: z.number().nullable(),
+            busy: z.number().nullable(),
+            per: z.enum(["week", "month"]).nullable(),
+            takes: z.tuple([
+              z.number().nullable(),
+              z.number().nullable(),
+              z.number().nullable(),
+            ]),
+          })
+          .optional(),
+      })
+    ),
+  }),
+  agreed: z.record(z.string(), z.string()),
+});
+
 /** As much of a drawn work as its people's own counts need (`ownCountsOfWorkflows`). */
 const drawnCountsSchema = z.object({
   per: z.enum(["week", "month"]),
@@ -8030,6 +8063,56 @@ export class Onboarding extends DurableObject<Env> {
   }
 
   /**
+   * A new drawing, with the numbers each person gave in the one before kept where this one has
+   * none of theirs and they agreed to nothing new since: what they said is still what they said,
+   * and a drawing that missed it (the model leaves out a count now and then: two of three
+   * people's at Lumen on a redraw, 2026-11-30) never takes it from the size.
+   */
+  #withNumbersKept(due: WorkToDraw, drawn: DrawnWork): DrawnWork {
+    const [old] = this.#db
+      .select({ drawn: drawnWorks.drawn, agreed: drawnWorks.agreed })
+      .from(drawnWorks)
+      .where(eq(drawnWorks.work, due.id))
+      .all();
+    if (old?.drawn === null || old?.drawn === undefined) {
+      return drawn;
+    }
+    const oldDrawn: unknown = JSON.parse(old.drawn);
+    const oldAgreed: unknown = JSON.parse(old.agreed);
+    const before = keptNumbersSchema.safeParse({
+      drawn: oldDrawn,
+      agreed: oldAgreed,
+    });
+    if (!before.success || before.data.drawn.per !== drawn.per) {
+      return drawn;
+    }
+    const told = Object.fromEntries(
+      Object.entries(drawn.told).map(([person, now]) => {
+        const was = before.data.drawn.told[person];
+        if (
+          was?.gave === undefined ||
+          (was.gave.quiet === null && was.gave.busy === null) ||
+          !gaveNothing(now) ||
+          before.data.agreed[person] !== due.agreed[person]
+        ) {
+          return [person, now];
+        }
+        return [
+          person,
+          {
+            ...now,
+            gave: was.gave,
+            volume: was.volume ?? now.volume,
+            takes: was.takes ?? now.takes,
+            ...(was.volumeOf === undefined ? {} : { volumeOf: was.volumeOf }),
+          },
+        ];
+      })
+    );
+    return { ...drawn, told };
+  }
+
+  /**
    * Keeps a piece of work as drawn, from whose agreements, or as it was
    * when `drawn` is null; and notes as drawn whoever it was drawn for
    * that has nothing else waiting to be drawn. A new drawing replaces the
@@ -8053,18 +8136,19 @@ export class Onboarding extends DurableObject<Env> {
         .run();
     }
     const agreed = JSON.stringify(due.agreed);
+    const kept = drawn === null ? null : this.#withNumbersKept(due, drawn);
     this.#db
       .insert(drawnWorks)
       .values({
         work: due.id,
-        drawn: drawn === null ? null : JSON.stringify(drawn),
+        drawn: kept === null ? null : JSON.stringify(kept),
         agreed,
         at,
       })
       .onConflictDoUpdate({
         target: drawnWorks.work,
         set: {
-          ...(drawn === null ? {} : { drawn: JSON.stringify(drawn) }),
+          ...(kept === null ? {} : { drawn: JSON.stringify(kept) }),
           agreed,
           at,
         },
@@ -9582,7 +9666,9 @@ export class Onboarding extends DurableObject<Env> {
       }
       const counts = Object.values(parsed.data.told).flatMap(
         ({ gave, volumeOf }) => {
-          if (gave === undefined || volumeOf !== "me") {
+          // Not said whose: taken as their own, the smaller reading, so as much as can be is
+          // sized (Lumen's delay notifications stood unsized on one, 2026-11-30).
+          if (gave === undefined || volumeOf === "team") {
             return [];
           }
           const given = [gave.quiet, gave.busy].filter(
