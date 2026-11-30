@@ -209,8 +209,12 @@ describe("what a check counts", () => {
   });
 });
 
-/** What reading a run of `exitCode` that replied `diagnostics` says, as `rule severity`. */
-const read = (exitCode: number, diagnostics?: unknown[]): string[] =>
+/** What reading a run of `exitCode` that replied `diagnostics` and said `stderr` says, as `rule severity`. */
+const read = (
+  exitCode: number,
+  diagnostics?: unknown[],
+  stderr = ""
+): string[] =>
   diagnosticsOfRun(
     {
       exitCode,
@@ -218,7 +222,7 @@ const read = (exitCode: number, diagnostics?: unknown[]): string[] =>
         diagnostics === undefined
           ? new Uint8Array()
           : new TextEncoder().encode(JSON.stringify(diagnostics)),
-      stderr: "",
+      stderr,
     },
     { files: { "a.ts": new Uint8Array() }, root: "/.kit/node_modules/" }
   ).map(({ rule, severity }) => `${rule} ${severity}`);
@@ -233,13 +237,35 @@ describe("a run of tsc", () => {
     text: "Cannot find name 'Missing'.",
   };
 
-  it("passes only a clean exit, or a failure some error explains, the kit's included", () => {
+  it("passes only a clean exit, or a failure some error explains, the kit's included, and says a run out of room is the App's limit", () => {
     expect({
       clean: read(0),
       failedEmpty: read(1),
       failedWarned: read(2, [{ ...kitError, category: 0 }]),
       failedOnTheKit: read(2, [kitError]),
       crashed: read(5),
+      // tsrs's host's words for a trap (`@tsrs/wasm/core`), after Rust's
+      // allocator's for memory past the module's ceiling.
+      outOfMemory: read(
+        5,
+        undefined,
+        "memory allocation of 4194304 bytes failed\nerror: tsrs.wasm trapped (RuntimeError: unreachable); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
+      ),
+      outOfItsStack: read(
+        5,
+        undefined,
+        "error: tsrs.wasm trapped (RuntimeError: memory access out of bounds); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
+      ),
+      outOfTheEnginesStack: read(
+        5,
+        undefined,
+        "error: tsrs.wasm trapped (RangeError: Maximum call stack size exceeded); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
+      ),
+      trappedOtherwise: read(
+        5,
+        undefined,
+        "error: tsrs.wasm trapped (RuntimeError: unreachable); a stack overflow on deeply nested code or running out of memory are the usual causes\n"
+      ),
       invalidProject: read(3, [kitError]),
       unreadable: diagnosticsOfRun(
         { exitCode: 0, reply: new TextEncoder().encode("{"), stderr: "" },
@@ -252,6 +278,10 @@ describe("a run of tsc", () => {
       // The kit's own error is never the App's; the failure has its cause.
       failedOnTheKit: [],
       crashed: ["check error"],
+      outOfMemory: ["limits error"],
+      outOfItsStack: ["limits error"],
+      outOfTheEnginesStack: ["limits error"],
+      trappedOtherwise: ["check error"],
       invalidProject: ["check error"],
       unreadable: ["check error"],
     });

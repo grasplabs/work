@@ -14,6 +14,8 @@ import type { PlatformCode, Diagnostic } from "@grasp-os/compiler";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { withStages } from "../src/build-stages.ts";
+import type { StageFields } from "../src/build-stages.ts";
 import { buildPages } from "../src/pages.ts";
 import { sandbox } from "../src/sandbox.ts";
 import { callStub } from "../src/sandboxed.ts";
@@ -144,6 +146,64 @@ export const classes = ["mt-7","${"(".repeat(400)}"];`
     );
 
     expect(built.ok && built.css).toContain(".mt-7");
+  });
+
+  it("stops a check whose types need more memory than one may use with the App's limit, and checks the next build in the same isolate", async () => {
+    // Eight modules, each a map from 90,000 keys of its own to themselves
+    // (just under TypeScript's 100,000 members of a union): about 17 MiB
+    // of the checker's memory each, past its 94 MiB.
+    const keys = Object.fromEntries(
+      Array.from({ length: 8 }, (_, at) => [
+        `src/lib/keys-${at}.ts`,
+        `type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+export type Key${at} = \`k${at}_\${Digit}\${Digit}\${Digit}\${Digit}\${Exclude<Digit, "0">}\`;
+export type Keys${at} = { [K in Key${at}]: K };
+export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
+`,
+      ])
+    );
+    const heavy = {
+      ...keys,
+      ...page(
+        Object.keys(keys)
+          .map(
+            (file, at) =>
+              `import { first${at} } from "../${file.slice("src/".length, -".ts".length)}"; export const read${at} = first${at};`
+          )
+          .join(" ")
+      ),
+    };
+    const stages: StageFields = {};
+    const stopped = await withStages(
+      stages,
+      async () => await buildPages(env, heavy, crypto.randomUUID())
+    );
+    const next: StageFields = {};
+    const built = await withStages(
+      next,
+      async () =>
+        await buildPages(
+          env,
+          page(`export const seed = "${crypto.randomUUID()}";`),
+          crypto.randomUUID()
+        )
+    );
+
+    expect(stopped).toStrictEqual({
+      ok: false,
+      diagnostics: [
+        {
+          rule: "limits",
+          severity: "error",
+          // The page, its eight modules and the root page the build adds.
+          message:
+            "The type check of src/ (10 files and what they import) needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. Split the pages, or simplify the types they share.",
+        },
+      ],
+    });
+    expect(stages.pagesTypeCheckMb).toBeLessThanOrEqual(94);
+    expect(built.ok).toBeTruthy();
+    expect(next.pagesChecker).toBe("warm");
   });
 });
 

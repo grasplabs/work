@@ -1,0 +1,39 @@
+Sets the most memory tsrs's module may grow to, 94 MiB, with a link
+argument beside its stack's (crates/tsrs_wasm/build.rs). This file is
+the notice that the line was added (Apache-2.0, section 4): build.sh
+applies it to tsrs's source at the pinned commit, after tsrs's own
+module has been built unchanged and compared with npm's, and before
+ours is built. The release ships it beside tsrs.wasm.
+
+Why: an isolate has 128 MB for its heap and its WebAssembly memory
+together, and Cloudflare counts a WebAssembly memory at its whole size.
+Without a maximum, a check that needs more memory grows until Cloudflare
+ends the isolate, somewhere between 128 and about 280 MB (measured,
+November 2026), with every check in it. With one, memory.grow fails
+past it, Rust's allocator says "memory allocation of <n> bytes failed"
+and the module traps; tsrs's JavaScript host catches the trap, the
+isolate goes on, and the check answers a plain finding
+(src/type-check.ts). The same on Cloudflare, on-prem and locally.
+
+94 MiB (98.6 MB) is 128 MB less the most the checker's JavaScript side
+was measured to take on Cloudflare (29 MB), rounded down to whole MiB.
+With the other patches and the 4 MiB stack, measured in workerd: a
+200-file App takes 59.8 MB, the largest part of a 2,000-file App 67.4 MB
+and the same part of a type-heavy one 93.8 MB (89.5 MiB), so all fit; a
+2,000-file App checked whole, 124.1 MB, doesn't, which only checks in
+parts will take.
+
+On a new tsrs: if this no longer applies, see how build.rs passes the
+stack's size to the linker now, and add this line beside it again.
+
+diff --git a/crates/tsrs_wasm/build.rs b/crates/tsrs_wasm/build.rs
+index 17ed07c4..234dbabe 100644
+--- a/crates/tsrs_wasm/build.rs
++++ b/crates/tsrs_wasm/build.rs
+@@ -14,5 +14,6 @@ fn main() {
+             .and_then(|v| v.parse::<u64>().ok())
+             .unwrap_or(STACK_SIZE);
+         println!("cargo:rustc-cdylib-link-arg=-zstack-size={size}");
++        println!("cargo:rustc-cdylib-link-arg=--max-memory={}", 94 << 20);
+     }
+ }

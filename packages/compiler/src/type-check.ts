@@ -37,7 +37,7 @@ import type {
 
 import { generatedModules, serverSdkImports, testExpect } from "./app-code.ts";
 import type { Diagnostic } from "./diagnostic.ts";
-import { hostGeneratedFolder } from "./inputs.ts";
+import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
 
 /** A tsconfig's `compilerOptions`, as JSON. */
@@ -383,6 +383,52 @@ const stopped = (message: string): Diagnostic[] => [
   { rule: "check", severity: "error", message },
 ];
 
+/**
+ * What tsrs's host says of a run that needed more room than a check has:
+ * memory past the module's ceiling (tsrs-wasm/patches/max-memory.patch),
+ * where Rust's allocator says so before the module traps, or a stack run
+ * out, the module's own (it is first in memory, so running past it is an
+ * access out of bounds) or the engine's.
+ */
+const outOfRoom =
+  /^(?:memory allocation of \d+ bytes failed|error: tsrs\.wasm trapped \((?:RuntimeError: memory access out of bounds|RangeError: Maximum call stack size exceeded)\))/mu;
+
+/** The folder `paths` share, `src/routes/` for `src/routes/a.tsx` and `src/routes/b/c.tsx`: empty when none. */
+const sharedFolder = (paths: readonly string[]): string => {
+  const [first, ...rest] = paths.map((path) => path.split("/").slice(0, -1));
+  let shared = first ?? [];
+  for (const folders of rest) {
+    const differs = shared.findIndex((name, at) => folders[at] !== name);
+    shared = differs === -1 ? shared : shared.slice(0, differs);
+  }
+  return shared.map((name) => `${name}/`).join("");
+};
+
+/**
+ * The one finding of a check that needed more room than a check has: an
+ * App's limit, as its files' sizes are (inputs.ts `limitErrors`), so the
+ * build fails, the App runs its last build that passed and publishing
+ * waits, and the same files with the same release need as much again,
+ * so it is a verdict, kept like any. It names what was checked: the
+ * App's own files whose diagnostics this check reports, by the folder
+ * they share.
+ */
+const tooHeavy = (checked: readonly string[]): Diagnostic[] => {
+  const folder = sharedFolder(checked);
+  const files = `${checked.length.toLocaleString("en-US")} ${checked.length === 1 ? "file" : "files"}`;
+  const what =
+    folder === ""
+      ? `the App's ${files} and what they import`
+      : `${folder} (${files} and what they import)`;
+  return [
+    {
+      rule: "limits",
+      severity: "error",
+      message: `The type check of ${what} needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause. Split the pages, or simplify the types they share.`,
+    },
+  ];
+};
+
 /** Where JavaScript ends a line, as TypeScript counts lines. */
 const lineBreak = /\r\n?|[\n\u2028\u2029]/u;
 
@@ -418,9 +464,10 @@ export interface TscRun {
 
 /**
  * What a run of tsc says of the App's `files`, the kit's files under
- * `root` left out. A run that crashed (a type that recurses past the
- * stack), ended otherwise than tsc ends, or failed without one error to
- * say why is a refused check, never a pass.
+ * `root` left out. A run that needed more memory or stack than a check
+ * has is the App's limit (`tooHeavy`); one that crashed otherwise, ended
+ * otherwise than tsc ends, or failed without one error to say why is a
+ * refused check, never a pass.
  */
 export const diagnosticsOfRun = (
   { exitCode, reply, stderr }: TscRun,
@@ -436,9 +483,17 @@ export const diagnosticsOfRun = (
 ): Diagnostic[] => {
   const said = stderr.trim().split("\n")[0] ?? "";
   const because = said === "" ? "" : `: ${said}`;
+  const others = new Set(unreported.map((path) => `/${path}`));
+  if (exitCode === EXIT_CRASHED && outOfRoom.test(stderr)) {
+    return tooHeavy(
+      Object.keys(files).filter(
+        (path) => !others.has(`/${path}`) && !isGeneratedPath(path)
+      )
+    );
+  }
   if (exitCode === EXIT_CRASHED) {
     return stopped(
-      `The type check stopped before it finished${because}. Simplify the App's types (a type that recurses without end overflows the type checker).`
+      `The type check stopped before it finished${because}. Simplify the App's types.`
     );
   }
   let all: TscDiagnostic[];
@@ -459,7 +514,6 @@ export const diagnosticsOfRun = (
     );
   }
   const own = new Set(Object.keys(files).map((path) => `/${path}`));
-  const others = new Set(unreported.map((path) => `/${path}`));
   return all.flatMap((diagnostic): Diagnostic[] => {
     const severity = severities[diagnostic.category];
     const { fileName } = diagnostic;
@@ -501,7 +555,7 @@ export interface TypeCheckRun {
   readonly diagnostics: Diagnostic[];
   /** How many files it read: the App's, the kit's it reached, its tsconfig. */
   readonly files: number;
-  /** tsrs's peak WebAssembly memory, in bytes, its 8 MiB shadow stack included (tsrs-wasm/build.sh). */
+  /** tsrs's peak WebAssembly memory, in bytes, its 4 MiB shadow stack included (tsrs-wasm/build.sh): at most its ceiling, 94 MiB (tsrs-wasm/patches/max-memory.patch). */
   readonly memoryBytes: number;
 }
 
@@ -510,8 +564,9 @@ export interface TypeCheckRun {
  * `src/routes/index.tsx`) against `kit`, with tsrs's `module`, and the App's
  * own declaration files among them, which are checked too. Only the App
  * files' diagnostics and the program's own count, never the kit's. A run
- * that crashed (a type that recurses past the stack) or ended otherwise
- * than tsc ends is a failed check, never a pass.
+ * that needed more memory or stack than a check has, crashed or ended
+ * otherwise than tsc ends is a failed check, never a pass
+ * (`diagnosticsOfRun`).
  */
 export const typeCheck = (
   module: WebAssembly.Module,
