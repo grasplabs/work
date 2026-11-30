@@ -18022,6 +18022,10 @@ msgstr "Las estadísticas de la plataforma"
 msgid "The preview didn't start"
 msgstr "La vista previa no se inició"
 
+#: src/pages/page-frame.tsx
+msgid "The preview started again to stay fast after many changes."
+msgstr "La vista previa se reinició para seguir siendo rápida tras muchos cambios."
+
 #: src/inbox/items.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "El proveedor ha denegado el acceso, así que tus disparadores ahí no inician nada nuevo. Vuelve a iniciar sesión en la conexión o pide a quien la gestiona que devuelva el acceso. Grasp vuelve a preguntar una vez al día."

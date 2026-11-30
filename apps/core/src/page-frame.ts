@@ -25,6 +25,8 @@ import {
   pageKitPath,
   pageLanguageOf,
   pageModulePath,
+  pageModuleTokenParameter,
+  pageAccessTokenPattern,
   pageNestedDocuments,
   pageNestedInterfaces,
   pagePeerInterfaces,
@@ -177,7 +179,15 @@ export interface FrameCode {
 // exactly one scope of modules (`moduleAccess`), short-lived and bound to
 // that scope and to modules (no other token of core's passes for it).
 // The page gets the frame's token with the build
-// (`PageBundle.frameToken`), the frame's document the modules'. A hash
+// (`PageBundle.frameToken`), the frame's document the modules'. A
+// preview's page also gets its modules' token with each update of the
+// draft it asks for (`previewModuleToken`), the same token made for the
+// same scope, through the same checks as its open (app-preview-rpc.ts,
+// a builder of the App), and hands it to its frame over the frame's
+// bridge, never in a path, to import that update under: a frame open past
+// one token's life takes the update in place. A frame no update reaches
+// keeps the token it opened with, and once that expires its modules are
+// refused, as before. A hash
 // alone, from an audit entry say, reads nothing. Only a person's call
 // mints one, and Grasp staff's calls are refused and audited
 // (staff-audit.ts). Every answer on these paths sends no referrer, so no
@@ -232,8 +242,8 @@ const frameAccessMs = 10 * minute;
  * window, so every frame in one window names a file at the same address,
  * which the browser caches, and one open for a while can still load one
  * late: between one window and two. A preview's module tokens hold
- * at most an hour, whose frame the page opens again with a fresh token
- * when one expires (@grasp-os/runtime's preview-runtime.ts); a published
+ * at most an hour, and its page hands the frame a fresh one with each
+ * update (`previewModuleToken`); a published
  * build's at most six, which a person keeps
  * open through a stretch of a working day.
  */
@@ -356,19 +366,26 @@ const moduleAccess = async (
     preview ? accessWindowsMs.preview : accessWindowsMs.published
   );
 
-/**
- * The query parameter a page module's address carries its token in:
- * never its path (see above).
- */
-export const accessTokenParameter = "token";
-
-/** The query of an address with `token`. */
+/** The query of an address with `token` (`pageModuleTokenParameter`): never its path (see above). */
 export const accessQuery = (token: string): string =>
-  `?${new URLSearchParams({ [accessTokenParameter]: token }).toString()}`;
+  `?${new URLSearchParams({ [pageModuleTokenParameter]: token }).toString()}`;
 
-/** What a token looks like. */
-export const accessTokenPattern =
-  /^(?<expires>\d{1,16})\.(?<mac>[\w-]{1,64})$/u;
+/**
+ * A token for the modules of App `app`'s preview that takes its draft's
+ * updates (`previewFrame`), as its frame's document names them with:
+ * handed with each update its page is entitled to (app-preview-rpc.ts),
+ * so a frame open past one token's life imports the next update under a
+ * fresh one, in place, rather than start afresh. The same for every ask
+ * in one window (`windowedAccess`), so the frame's module addresses
+ * change only as a window turns.
+ */
+export const previewModuleToken = async (
+  env: Env,
+  app: string
+): Promise<string> => {
+  const { scope } = await previewFrame(app, "", { updates: true });
+  return await moduleAccess(env, scope, { now: Date.now(), preview: true });
+};
 
 /** Whether `token` is core's for `subject`, and hasn't expired. */
 export const hasFrameAccess = async (
@@ -376,7 +393,7 @@ export const hasFrameAccess = async (
   subject: string,
   token: string | null
 ): Promise<boolean> => {
-  const groups = accessTokenPattern.exec(token ?? "")?.groups;
+  const groups = pageAccessTokenPattern.exec(token ?? "")?.groups;
   const expires = Number(groups?.expires);
   if (groups?.mac === undefined || !(expires > Date.now())) {
     return false;
@@ -1331,7 +1348,7 @@ export const pageModuleResponse = async (
       ? refused(404, [], "no-store")
       : null;
   }
-  const token = url.searchParams.get(accessTokenParameter);
+  const token = url.searchParams.get(pageModuleTokenParameter);
   if (!(await hasFrameAccess(env, `modules:${scope}`, token))) {
     return refused(403);
   }

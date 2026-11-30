@@ -30,6 +30,7 @@ const rendered = new Map(renders.map((what) => [address(what), what]));
 const load = (what: string, visit = 0): PreviewLoad => ({
   entry: address(what),
   visit,
+  token: "1800000000000.modules",
   css: `.${what}{}`,
 });
 
@@ -109,11 +110,14 @@ describe("a preview's frame taking its draft's updates", () => {
         { ...honest, visit: -1 },
         { ...honest, visit: 1.5 },
         { ...honest, css: undefined },
+        // A token that would carry more than one into the address.
+        { ...honest, token: "1.a&scope=other" },
+        { ...honest, token: undefined },
         null,
       ].map(async (asked) => await receive(asked))
     );
     expect({ answers, imported: seen.imported }).toStrictEqual({
-      answers: Array.from({ length: 7 }, () => "refused"),
+      answers: Array.from({ length: 9 }, () => "refused"),
       imported: [],
     });
   });
@@ -159,7 +163,7 @@ describe("a preview's frame taking its draft's updates", () => {
     const { frame, seen } = fakeFrame();
     const receive = previewReceiver({
       ...frame,
-      // As after hours open: core refuses the frame's expired token.
+      // As when core refuses or loses the module, or the network fails.
       evaluate: async () => {
         await Promise.resolve();
         throw new ModuleNotLoadedError("The page's module didn't load.");

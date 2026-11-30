@@ -37,7 +37,11 @@ import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
-import { frameAccess, updatingFrameAccess } from "./page-frame.ts";
+import {
+  frameAccess,
+  previewModuleToken,
+  updatingFrameAccess,
+} from "./page-frame.ts";
 import { previewBuild, stagedPreview } from "./preview-build.ts";
 import type { PreviewResult } from "./preview-results.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -68,12 +72,14 @@ const codeOf = (error: unknown): string =>
  * another version, or a version in place of a draft with no page left
  * (`fallback`), is opened afresh (`restart`); anything else is swapped
  * in (`refresh`), the draft's changes, or the version a draft that
- * changes nothing shows.
+ * changes nothing shows, under `moduleToken`, made for the preview's
+ * modules (`previewModuleToken`) as the asker was found to build the App.
  */
 const updateOf = (
   app: AppId,
   { refresh, fallback }: PreviewResult,
-  shown: PreviewShown
+  shown: PreviewShown,
+  moduleToken: string
 ): PreviewUpdate => {
   if (refresh.appVersion !== undefined) {
     if (shown.appVersion === refresh.appVersion) {
@@ -83,7 +89,7 @@ const updateOf = (
       return { app, restart: true };
     }
   }
-  return { app, refresh };
+  return { app, refresh, moduleToken };
 };
 
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
@@ -225,6 +231,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       artifact,
       frameToken: await updatingFrameAccess(this.#env, artifact),
       refresh,
+      moduleToken: await previewModuleToken(this.#env, id),
       lease: await leaseFor(this.#env, by.userId, id, {
         kind: "draft",
         artifact,
@@ -264,11 +271,19 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   ): Promise<PreviewUpdate> {
     return await withPerson(this.#check, async (by) => {
       const { id } = await editableApp(this.#env, by, app);
+      // Made as the person is found to build the App: never after the wait
+      // for the build, on a check that may no longer hold by then.
+      const moduleToken = await previewModuleToken(this.#env, id);
       if (!Number.isSafeInteger(revision)) {
         throw pageErrors.create("page.invalid");
       }
       const frame = pageErrors.parse("page.invalid", previewShownSchema, shown);
-      return updateOf(id, await this.#prepared(id, revision), frame);
+      return updateOf(
+        id,
+        await this.#prepared(id, revision),
+        frame,
+        moduleToken
+      );
     });
   }
 

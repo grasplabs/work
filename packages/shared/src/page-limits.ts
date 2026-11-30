@@ -58,6 +58,20 @@ export const pagePersonHeader = "x-grasp-page-person";
 /** Where core serves a page's modules to its frame, each by its hash. */
 export const pageModulePath = "/page-modules";
 
+/**
+ * The query parameter a page module's address carries its token in
+ * (core's page-frame.ts `moduleAccess`): never its path.
+ */
+export const pageModuleTokenParameter = "token";
+
+/**
+ * What a token core makes for a page's frame or modules looks like: when
+ * it expires, in ms since the epoch, and core's MAC (core's page-frame.ts
+ * `accessToken`).
+ */
+export const pageAccessTokenPattern =
+  /^(?<expires>\d{1,16})\.(?<mac>[\w-]{1,64})$/u;
+
 /** Where core serves the kit's files to a page's frame, each by the hash of its bytes. */
 export const pageKitPath = "/_kit";
 

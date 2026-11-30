@@ -87,8 +87,10 @@ export {
   pageLanguageOf,
   pageLanguages,
   pageLeaseHeader,
+  pageAccessTokenPattern,
   pageLimits,
   pageModulePath,
+  pageModuleTokenParameter,
   pagePersonHeader,
   streamCallActions,
 } from "./page-limits.ts";

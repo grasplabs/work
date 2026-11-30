@@ -893,6 +893,7 @@ const deskOfVersion1: PreviewBundle = {
   revision: 0,
   artifact: "a".repeat(64),
   frameToken: "token",
+  moduleToken: "1800000000000.modules",
   refresh: {
     revision: 0,
     entry: "b".repeat(64),
