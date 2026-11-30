@@ -135,25 +135,57 @@ const dataOfAdded = (
 /** A table name as SQL may write it: bare, or in backticks, quotes or brackets. */
 const NAME = String.raw`[\x60"\[]?(\w+)[\x60"\]]?`;
 
+/** A string literal, a quoted name, or a comment, each read whole. */
+const TOKEN =
+  /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/gu;
+
 /**
- * The tables `sql` itself deletes from, updates, or drops a column of:
- * what it changes of their rows is what it asks for. A table it drops
- * whole has no rows left to compare.
+ * The statements of `sql`, without its comments and with each string
+ * literal emptied: a trigger's body stays one statement with its trigger.
+ */
+const statementsOf = (sql: string): string[] => {
+  const code = sql.replaceAll(TOKEN, (token) => {
+    if (token.startsWith("'")) {
+      return "''";
+    }
+    return token.startsWith("-") || token.startsWith("/") ? " " : token;
+  });
+  const statements: string[] = [];
+  let trigger: string | undefined;
+  for (const piece of code.split(";")) {
+    if (trigger !== undefined) {
+      trigger += `;${piece}`;
+      if (/^\s*end\b/iu.test(piece)) {
+        statements.push(trigger);
+        trigger = undefined;
+      }
+    } else if (/^\s*create\s+(?:temp\w*\s+)?trigger\b/iu.test(piece)) {
+      trigger = piece;
+    } else {
+      statements.push(piece);
+    }
+  }
+  return statements.map((statement) => statement.trim());
+};
+
+/**
+ * The tables `sql` itself deletes from, updates, or drops a column of, by
+ * its statements: what it changes of their rows is what it asks for. A
+ * table it drops whole has no rows left to compare; one it drops and
+ * makes again (a rebuild) is not named, so what the rebuild loses shows.
  */
 export const namedTables = (sql: string): Set<string> => {
-  const code = sql
-    .replaceAll(/\/\*[\s\S]*?\*\//gu, " ")
-    .replaceAll(/--[^\n]*/gu, " ");
   const patterns = [
-    new RegExp(String.raw`\bdelete\s+from\s+${NAME}`, "giu"),
-    new RegExp(String.raw`\bupdate\s+(?:or\s+\w+\s+)?${NAME}`, "giu"),
-    new RegExp(String.raw`\balter\s+table\s+${NAME}\s+drop\b`, "giu"),
+    new RegExp(String.raw`^delete\s+from\s+${NAME}`, "iu"),
+    new RegExp(String.raw`^update\s+(?:or\s+\w+\s+)?${NAME}`, "iu"),
+    new RegExp(String.raw`^alter\s+table\s+${NAME}\s+drop\b`, "iu"),
   ];
   return new Set(
-    patterns.flatMap((pattern) =>
-      [...code.matchAll(pattern)].flatMap(([, name]) =>
-        name === undefined ? [] : [name.toLowerCase()]
-      )
+    statementsOf(sql).flatMap((statement) =>
+      patterns.flatMap((pattern) => {
+        const name = pattern.exec(statement)?.[1];
+        return name === undefined ? [] : [name.toLowerCase()];
+      })
     )
   );
 };

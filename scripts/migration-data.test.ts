@@ -172,15 +172,50 @@ ALTER TABLE \`__new_tags\` RENAME TO \`tags\`;`,
 });
 
 describe(namedTables, () => {
-  it("reads the tables a migration deletes from, updates or drops a column of, quoted or not, outside comments", () => {
+  it("reads the tables a migration's statements delete from, update or drop a column of, quoted or not", () => {
     expect([
-      ...namedTables(`-- DELETE FROM \`commented\`;
-DELETE FROM \`a\` WHERE 1;--> statement-breakpoint
+      ...namedTables(`DELETE FROM \`a\` WHERE 1;--> statement-breakpoint
 UPDATE OR IGNORE "b" SET x = 1;
 ALTER TABLE [c] DROP COLUMN \`x\`;
 ALTER TABLE d ADD e text;
 CREATE TABLE f (g text REFERENCES h(i) ON DELETE CASCADE);`),
     ]).toStrictEqual(["a", "b", "c"]);
+  });
+
+  it("names no table a string, a comment or a trigger's body mentions", () => {
+    expect([
+      ...namedTables(`SELECT 'DELETE FROM notes';
+-- DELETE FROM notes;
+/* DELETE FROM notes; */
+CREATE TRIGGER \`t\` AFTER INSERT ON \`people\` BEGIN DELETE FROM \`notes\`; UPDATE \`chats\` SET title = ';'; END;`),
+    ]).toStrictEqual([]);
+  });
+});
+
+describe("a delete a migration only mentions", () => {
+  it("refuses a rebuild whose cascade empties a table a string names", () => {
+    expect(
+      found(`SELECT 'DELETE FROM notes';--> statement-breakpoint
+${rebuildPeople}`)
+    ).toStrictEqual([loses, "delete rows notes"]);
+  });
+
+  it("refuses it when a line or block comment names the table", () => {
+    expect(found(`-- DELETE FROM notes;\n${rebuildPeople}`)).toStrictEqual([
+      loses,
+      "delete rows notes",
+    ]);
+    expect(found(`/* DELETE FROM notes; */\n${rebuildPeople}`)).toStrictEqual([
+      loses,
+      "delete rows notes",
+    ]);
+  });
+
+  it("passes it when the migration deletes from the table itself", () => {
+    expect(
+      found(`DELETE FROM \`notes\`;--> statement-breakpoint
+${rebuildPeople}`)
+    ).toStrictEqual([]);
   });
 });
 
