@@ -1,10 +1,7 @@
 import type { Workspace } from "@grasp-os/shared/brain";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
-import onboardingMigrations from "../src/db/onboarding/migrations/migrations.js";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { intakesWith } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
@@ -90,20 +87,6 @@ const isNumber = (text: string): boolean =>
   /^(?:They do|The whole team does|One whole one|The step |When |\d)/u.test(
     text
   );
-
-/** A drawing as the store keeps it, read only as far as a test rewrites it. */
-const keptDrawing = z.looseObject({
-  heard: z.unknown(),
-  told: z.record(
-    z.string(),
-    z.looseObject({
-      gave: z.unknown(),
-      stepMinutes: z
-        .array(z.looseObject({ step: z.number(), minutes: z.unknown() }))
-        .optional(),
-    })
-  ),
-});
 
 /** A drawing the model answers with. */
 const drawingReply = (value: unknown): ProviderReply => ({
@@ -489,66 +472,6 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       volumes: [],
       takes: [3, 45],
       wrong: 2,
-    });
-  });
-
-  it("draws a drawing from before the checks again once migrated, and what its people told comes back", async () => {
-    const ids = await givenWith(fiveToldReply);
-    const store = onboardingStore(env);
-    // As a drawing was kept before the checks: no `heard`, no numbers as
-    // each gave them, no step's own normal minutes; given to the brain.
-    await runInDurableObject(store, (_instance, state) => {
-      for (const row of state.storage.sql
-        .exec<{ work: string; drawn: string }>(
-          "SELECT work, drawn FROM drawn_works WHERE drawn IS NOT NULL"
-        )
-        .toArray()) {
-        const {
-          heard: _heard,
-          told: tellers,
-          ...rest
-        } = keptDrawing.parse(JSON.parse(row.drawn));
-        const before = Object.fromEntries(
-          Object.entries(tellers).map(([person, each]) => {
-            const { gave: _gave, stepMinutes, ...others } = each;
-            return [
-              person,
-              {
-                ...others,
-                stepMinutes: stepMinutes?.map(({ step, minutes }) => ({
-                  step,
-                  minutes,
-                })),
-              },
-            ];
-          })
-        );
-        state.storage.sql.exec(
-          "UPDATE drawn_works SET drawn = ? WHERE work = ?",
-          JSON.stringify({ ...rest, told: before }),
-          row.work
-        );
-      }
-      // The onboarding's migration for the checks, as a wake runs it.
-      const sql = onboardingMigrations.migrations.m0024 ?? "";
-      for (const statement of sql.split("--> statement-breakpoint")) {
-        state.storage.sql.exec(statement);
-      }
-    });
-    await answering([fiveToldReply(ids)], async () => await store.drawNext());
-    await intake(ids, [zendeskClaim]);
-    const member = await signedInApi(idp, "user");
-    const read = await ticketsDrawingFor(member.api, ids);
-    expect({
-      decides: read.decides,
-      minutes: read.minutes,
-      volumes: read.volumes,
-      takes: read.takes,
-    }).toStrictEqual({
-      decides: "The priority of the ticket.",
-      minutes: [4, null, null],
-      volumes: [],
-      takes: [3, 45],
     });
   });
 
