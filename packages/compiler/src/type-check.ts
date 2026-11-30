@@ -211,7 +211,9 @@ export interface TypeCheckRequest {
   readonly allowed?: readonly string[];
   /**
    * The files among `files` read for their types alone, whose own
-   * diagnostics another check reports: a pages check's server code.
+   * diagnostics another check reports: a pages check's server code. None
+   * is a root of the check: one is read only should a file it checks
+   * import it, as TypeScript reads a project's dependencies.
    */
   readonly unreported?: readonly string[];
 }
@@ -548,6 +550,8 @@ export const typeCheck = (
   if (Object.hasOwn(paths, testExpect.module)) {
     paths[testExpect.specifier] = paths[testExpect.module];
   }
+  // Read only as far as the files checked import them (`unreported`).
+  const typesOnly = new Set(unreported);
   const given = options.paths;
   Object.assign(paths, typeof given === "object" ? given : {});
   for (const [path, bytes] of Object.entries(files)) {
@@ -570,7 +574,9 @@ export const typeCheck = (
           path.endsWith(".d.ts") && !path.startsWith(hostGeneratedFolder)
       ),
     },
-    files: app.map((path) => `./${path}`),
+    files: app
+      .filter((path) => !typesOnly.has(path))
+      .map((path) => `./${path}`),
   });
   const errors: string[] = [];
   const decoder = new TextDecoder();

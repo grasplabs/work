@@ -9,13 +9,14 @@ import type {
 
 import config from "../../grasp.config.ts";
 import schema from "../schema.ts";
-import type { DataModel } from "./dataModel.ts";
 
 export type { CallerCtx } from "@grasp-os/sdk/server";
 export type { Doc, Id, TableNames } from "./dataModel.ts";
 
 const server = serverModule(schema, config);
 
+/** The App's tables, by name, as `schema.ts` declares them. */
+type Tables = (typeof schema)["tables"];
 /** What the App's permissions grant its functions. */
 type Grants = NonNullable<(typeof config)["~grants"]>;
 
@@ -27,6 +28,6 @@ export const action = server.action;
 export const internalAction = server.internalAction;
 export const doc = server.doc;
 
-export type QueryCtx = SdkQueryCtx<DataModel>;
-export type MutationCtx = SdkMutationCtx<DataModel, Grants>;
+export type QueryCtx = SdkQueryCtx<Tables>;
+export type MutationCtx = SdkMutationCtx<Tables, Grants>;
 export type ActionCtx = SdkActionCtx<Grants>;

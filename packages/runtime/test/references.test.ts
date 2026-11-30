@@ -121,6 +121,15 @@ const changed = (change: (data: unknown) => void): string => {
   return textOf(data);
 };
 
+/** The references' data in an `api.ts`: what follows the `api` tree's type. */
+const namesOf = (text = ""): string => text.slice(text.indexOf("} = frozen("));
+
+const createType = /readonly create: (?<type>.*);$/mu;
+
+/** The type an `api.ts` gives `notes.create`. */
+const createOf = (text = ""): string | undefined =>
+  createType.exec(text)?.groups?.type;
+
 describe("generated modules", () => {
   test("are what the host generates for the fixture, byte for byte", async () => {
     const files = await generateModules(
@@ -236,11 +245,12 @@ describe("generated modules", () => {
     });
   });
 
-  test("name functions the same whatever version, contract or pin they are generated for", async () => {
+  test("name functions the same whatever version, contract or pin they are generated for, and type each as its version declares it", async () => {
     const manifest = notesManifest();
-    // Another version, whose functions take and answer other values, and
-    // whose workflows were bound to other versions: the references are
-    // the code's names, and their types the code's own.
+    // Another version, whose `notes.create` takes another value and
+    // declares no `returns`, and whose workflows were bound to other
+    // versions: the references are the code's names, and their types what
+    // each version declares.
     const create = manifest.functions["notes.create"];
     if (create === undefined) {
       throw new Error("No notes.create");
@@ -265,13 +275,22 @@ describe("generated modules", () => {
         },
       ]),
     ]);
+    const apiPath = "server/_generated/api.ts";
     expect({
-      api:
-        other["server/_generated/api.ts"] === one["server/_generated/api.ts"],
+      names: namesOf(other[apiPath]) === namesOf(one[apiPath]),
       internal:
         other["server/_generated/internal.ts"] ===
         one["server/_generated/internal.ts"],
-    }).toStrictEqual({ api: true, internal: true });
+      declared: createOf(one[apiPath]),
+      changed: createOf(other[apiPath]),
+    }).toStrictEqual({
+      names: true,
+      internal: true,
+      declared:
+        'FunctionReference<"mutation", "public", { body?: string; title: string }, Id<"notes">>',
+      changed:
+        'FunctionReferenceFromExport<typeof import("../notes.ts").create>',
+    });
   });
 
   test("keep internal functions out of the browser's api", () => {
