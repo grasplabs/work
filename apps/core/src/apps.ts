@@ -77,6 +77,7 @@ import {
 } from "./audit-outbox.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import {
+  appOrigins,
   appVersions,
   apps,
   auditOutbox,
@@ -1371,10 +1372,29 @@ export const requireUnrevoked = async (
 };
 
 /**
+ * That `version` of `app` holds nothing a version whose release an admin
+ * revoked holds, its files and its definition alike, as SQL: held as the
+ * version goes live, in the statement that makes it live, so a revocation
+ * landing at any time before refuses it.
+ */
+const contentUnrevokedSql = (app: AppId, version: number) =>
+  sql`NOT EXISTS (SELECT 1 FROM app_versions AS this
+    JOIN app_versions AS revoked
+      ON revoked.app_id = this.app_id
+      AND revoked.tree = this.tree
+      AND revoked.definition_hash IS this.definition_hash
+    JOIN sdk_release_manifests AS manifest
+      ON manifest.app_id = revoked.app_id
+      AND manifest.version = revoked.version
+    WHERE this.app_id = ${app} AND this.version = ${version}
+      AND manifest.revoked_at IS NOT NULL)`;
+
+/**
  * Refuses `version` of `app` when it holds what a version whose release an
- * admin revoked holds, its files and its definition alike
- * (`version.revoked`): revoked code never goes live again as a new
- * version, from a checkpoint restored, a version restored or written anew.
+ * admin revoked holds (`version.revoked`, `contentUnrevokedSql`): revoked
+ * code never goes live again as a new version, from a checkpoint
+ * restored, a version restored or written anew. Checked before its build
+ * for a clear refusal, and held again as it goes live.
  */
 export const requireContentUnrevoked = async (
   env: Env,
@@ -1382,22 +1402,9 @@ export const requireContentUnrevoked = async (
   version: number
 ): Promise<void> => {
   const row = await drizzle(env.DB)
-    .select({ version: appVersions.version })
-    .from(appVersions)
-    .where(
-      and(
-        eq(appVersions.appId, app),
-        eq(appVersions.version, version),
-        sql`EXISTS (SELECT 1 FROM app_versions AS revoked
-          JOIN sdk_release_manifests AS manifest
-            ON manifest.app_id = revoked.app_id
-            AND manifest.version = revoked.version
-          WHERE revoked.app_id = ${app}
-            AND revoked.tree = ${appVersions.tree}
-            AND revoked.definition_hash IS ${appVersions.definitionHash}
-            AND manifest.revoked_at IS NOT NULL)`
-      )
-    )
+    .select({ id: apps.id })
+    .from(apps)
+    .where(and(eq(apps.id, app), sql`NOT ${contentUnrevokedSql(app, version)}`))
     .get();
   if (row !== undefined) {
     throw versionErrors.create("version.revoked");
@@ -1563,6 +1570,7 @@ export const activateVersion = async (
   // a clear refusal, and again as the version is made current, so neither
   // a revocation nor the retention sweep's deletion lands in between.
   await requireRunnableRelease(env, appId, number);
+  await requireContentUnrevoked(env, appId, number);
   // Imported here, not at the top: releases reach back into this module.
   const { readBackRelease } = await import("./app-releases.ts");
   const { applyVersionSchema, unfinishedPublish } =
@@ -1666,6 +1674,8 @@ export const activateVersion = async (
                 // Archived since `editableApp` let it in: read-only now.
                 isNull(apps.archivedAt),
                 runnableReleaseSql(appId, number),
+                // What a release revoked since its build held, too.
+                contentUnrevokedSql(appId, number),
                 publishedSql(appId, number),
                 // Never live before: the label taken below is its own.
                 sql`(SELECT ${appVersions.label} FROM ${appVersions} WHERE ${appVersions.appId} = ${appId} AND ${appVersions.version} = ${number}) IS NULL`,
@@ -1742,8 +1752,10 @@ export const activateVersion = async (
       await unfinishedPublish(env, by, appId, number, applied.appliedAt);
     }
     requireNotArchived(await findApp(env, appId));
-    // Revoked or deleted since it was checked: refused as such.
+    // Revoked or deleted since it was checked: refused as such, its own
+    // release or another holding the same.
     await requireRunnableRelease(env, appId, number);
+    await requireContentUnrevoked(env, appId, number);
     // Unpublished since it was checked: its release deleted by the sweep.
     if (!(await isPublished(env, appId, number))) {
       throw versionErrors.create("version.unpublished");
@@ -1766,8 +1778,10 @@ export const activateVersion = async (
 
 /**
  * App `app`'s live version, or while none is live its latest that was
- * built and passed, or its first while nothing built it yet (that of an
- * App made from a blueprint): what a
+ * built and passed, or its first while no build failed it; for an App made
+ * from a blueprint its first whatever its build did, the blueprint's code,
+ * so a failed first publish leaves it as it was, to fix or publish again:
+ * what a
  * draft with no changes is over, and the only base a draft is published
  * over (publish.ts). Never simply the latest: a draft whose publish failed
  * leaves its version behind, which a discard must not bring back, and one
@@ -1784,9 +1798,11 @@ const liveBase = async (env: Env, app: string): Promise<number | null> => {
     .where(
       and(
         eq(appVersions.appId, id),
-        // Built and passed, or the first version, never built yet (an App
-        // made from a blueprint): never one a publish is still building.
-        sql`(${appVersions.status} = 'published' OR (${appVersions.parent} IS NULL AND ${appVersions.status} IS NULL))`
+        // Built and passed, or the first version while no build failed it,
+        // or, of an App made from a blueprint (`app_origins`), the first
+        // whatever its build did: the code it starts from. Never a later
+        // one a publish is still building, nor one a failed publish left.
+        sql`(${appVersions.status} = 'published' OR (${appVersions.parent} IS NULL AND (${appVersions.status} IS NULL OR EXISTS (SELECT 1 FROM ${appOrigins} WHERE ${appOrigins.appId} = ${id}))))`
       )
     )
     .orderBy(desc(appVersions.version))

@@ -489,6 +489,89 @@ describe("An App's History", () => {
     });
   });
 
+  it("reads on from the newest page once more were written than a page holds, never skipping the checkpoints between", async () => {
+    // Numbered by the file each touched.
+    const numbered = (from: number, count: number) =>
+      Array.from({ length: count }, (_, at) =>
+        point(from - at, { touched: [`f${String(from - at)}.md`] })
+      );
+    const many = numbered(100, 100);
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    await shown(session, person("user-owner", "builder"));
+    // On to the fifty-fifth: both pages of the hundred read.
+    for (let pressed = 0; pressed < 10; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    await settled();
+    // Sixty written since, and the draft read again at its new revision.
+    many.unshift(...numbered(160, 60));
+    const unpublished = section("draft-unpublished") ?? document;
+    await press(button("Restore", unpublished));
+    await press(
+      button(
+        "Restore",
+        document.querySelector('[role="alertdialog"]') ?? document
+      )
+    );
+    await settled();
+    await press(button("Show more"));
+    await settled();
+    const files = titles("draft-unpublished").map((title) =>
+      Number(/f(?<number>\d+)\.md/u.exec(title)?.groups?.number)
+    );
+
+    expect(files).toStrictEqual(
+      Array.from({ length: 60 }, (_, at) => 160 - at)
+    );
+  });
+
+  it("keeps the checkpoints read when an older page can't be read, says so, and reads it on the next Show more", async () => {
+    const many = Array.from({ length: 60 }, (_, at) =>
+      point(60 - at, { touched: ["notes.md"] })
+    );
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: many,
+    });
+    const read = session.drafts.checkpoints;
+    let refused = 1;
+    session.drafts.checkpoints = async (subject, before) => {
+      if (before !== undefined && refused > 0) {
+        refused -= 1;
+        throw new Error("Core is unreachable");
+      }
+      return await read(subject, before);
+    };
+    await shown(session, person("user-owner", "builder"));
+    for (let pressed = 0; pressed < 10; pressed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await press(button("Show more"));
+    }
+    await settled();
+    const failed = {
+      shown: titles("draft-unpublished").length,
+      said: section("draft-unpublished")?.textContent.includes(
+        "couldn't be read"
+      ),
+      more: button("Show more") !== undefined,
+    };
+    await press(button("Show more"));
+    await settled();
+
+    expect({ failed, shown: titles("draft-unpublished").length }).toStrictEqual(
+      {
+        failed: { shown: 50, said: true, more: true },
+        shown: 60,
+      }
+    );
+  });
+
   it("restores an earlier state over the revision seen, and discards the draft, each only once the person confirms", async () => {
     const { session, asked } = fakeApps({
       role: "builder",

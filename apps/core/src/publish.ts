@@ -342,18 +342,21 @@ const publishCentral = async (
     if (!changesAnything(read)) {
       throw draftErrors.create("draft.empty");
     }
-    // What it holds is live already: nothing is left to publish, and its
-    // changes over the older version go.
+    // What it holds is live already, or, nothing live yet, the version it
+    // is published over (`liveBase`, which it then makes live as it is):
+    // nothing is left to commit, and its changes over the older version go.
     await emptyDraft(env, kind, id, { revision, base: liveBase, by });
-    if (basedOn === null) {
+    const version = basedOn ?? liveBase;
+    if (version === null) {
       throw draftErrors.create("draft.empty");
     }
     const label = await kinds[kind.kind].activate(env, by, id, {
-      version: basedOn,
+      version,
       basedOn,
       alongside: nothing,
     });
-    return { subject, version: basedOn, label };
+    draftRevised(env, subject);
+    return { subject, version, label };
   }
   const files = await filesOf(env, kind, id, draft);
   const version = await kinds[kind.kind].build(env, by, id, {

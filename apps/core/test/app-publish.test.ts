@@ -9,6 +9,7 @@ import { appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { readDraft } from "../src/drafts.ts";
 import { publish } from "../src/publish.ts";
+import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined, failingDb, markPublished, racingDb } from "./apps.ts";
@@ -367,6 +368,31 @@ export const hello = query({
         ["app.version.built", 2],
       ],
     });
+  });
+
+  it("refuses a version holding what a release revoked as it went live held, its build passed before the revocation", async () => {
+    const { owner, app } = await appWith(helloFiles("one"));
+    await makeLive(env, owner, app, 1);
+    await makeLive(
+      env,
+      owner,
+      app,
+      await committed(owner, app, helloFiles("two"))
+    );
+    // Version 1's code again, as a checkpoint from before restores it.
+    const again = await committed(owner, app, helloFiles("one"));
+    const admin = await person("admin");
+    // Revoked once the copy is built, as it goes live.
+    const racing = racingDb(async () => {
+      await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
+    }, /update "apps"/iu);
+
+    expect({
+      refused: await failure(
+        async () => await makeLive({ ...env, DB: racing }, owner, app, again)
+      ),
+      current: await currentOf(app),
+    }).toStrictEqual({ refused: "version.revoked", current: 2 });
   });
 
   it("records a failure no code names as an unexpected one, and leaves the current version", async () => {

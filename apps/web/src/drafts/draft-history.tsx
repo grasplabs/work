@@ -309,9 +309,21 @@ interface CheckpointsRead {
 }
 
 /**
+ * Whether `older` goes on right after `newer`, with no checkpoint between:
+ * a draft's checkpoints are numbered one after another.
+ */
+const follows = (
+  newer: readonly DraftCheckpoint[],
+  older: readonly DraftCheckpoint[]
+): boolean =>
+  older[0] === undefined || older[0].number === (newer.at(-1)?.number ?? 0) - 1;
+
+/**
  * `read`'s checkpoints with `page`, the newest page read again, in place
  * of those it holds: a checkpoint never changes once written, so those
- * older than the page stay as read, and with them whether more are older.
+ * older than the page stay as read, and with them whether more are older,
+ * while they go on right after it. Past a gap (more written since than a
+ * page holds) they go, and Show more reads on from the page.
  */
 const withNewest = (
   read: CheckpointsRead | undefined,
@@ -319,9 +331,10 @@ const withNewest = (
 ): Pick<CheckpointsRead, "checkpoints" | "older"> => {
   const full = page.length === checkpointPageSize;
   const oldest = page.at(-1)?.number ?? 0;
-  const kept = full
+  const tail = full
     ? (read?.checkpoints ?? []).filter(({ number }) => number < oldest)
     : [];
+  const kept = follows(page, tail) ? tail : [];
   return {
     checkpoints: [...page, ...kept],
     older: kept.length > 0 ? (read?.older ?? full) : full,
@@ -341,6 +354,9 @@ const useCheckpoints = (subject: Subject, revision: number) => {
     read: CheckpointsRead | "failed";
   }>();
   const [reading, setReading] = useState(false);
+  // An older page that couldn't be read: the pages read stay, and Show
+  // more reads it again.
+  const [olderFailed, setOlderFailed] = useState(false);
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
@@ -392,8 +408,8 @@ const useCheckpoints = (subject: Subject, revision: number) => {
       async (session) => await session.drafts.checkpoints({ kind, id }, oldest)
     );
     setReading(false);
+    setOlderFailed(!found.ok);
     if (!found.ok) {
-      setRead({ key, read: "failed" });
       return;
     }
     setRead((held) => {
@@ -401,22 +417,25 @@ const useCheckpoints = (subject: Subject, revision: number) => {
         return held;
       }
       // Whatever the newest page brought meanwhile stays; this page adds
-      // only what is older than every checkpoint held.
+      // only what is older than every checkpoint held, and only right
+      // after them: one read past a gap the newest page left is dropped,
+      // and the next Show more reads on from the checkpoints held.
       const last = held.read.checkpoints.at(-1)?.number ?? 0;
+      const page = found.value.filter(({ number }) => number < last);
+      if (!follows(held.read.checkpoints, page)) {
+        return held;
+      }
       return {
         key,
         read: {
           ...held.read,
-          checkpoints: [
-            ...held.read.checkpoints,
-            ...found.value.filter(({ number }) => number < last),
-          ],
+          checkpoints: [...held.read.checkpoints, ...page],
           older: found.value.length === checkpointPageSize,
         },
       };
     });
   };
-  return { read: shown, reading, readOlder };
+  return { read: shown, reading, olderFailed, readOlder };
 };
 
 /** One checkpoint: who, when and what; restored (an App's, seen) from here. */
@@ -504,7 +523,10 @@ const DraftCheckpoints = ({
 }) => {
   const { t } = useLingui();
   const { subject } = draft;
-  const { read, reading, readOlder } = useCheckpoints(subject, draft.revision);
+  const { read, reading, olderFailed, readOlder } = useCheckpoints(
+    subject,
+    draft.revision
+  );
   const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
   const { busy, failure, change } = useDraftChange(
@@ -582,6 +604,9 @@ const DraftCheckpoints = ({
           </ItemGroup>
         </Card>
       )}
+      {olderFailed ? (
+        <ErrorText>{t`The history of your changes couldn't be read. Try again in a moment.`}</ErrorText>
+      ) : null}
       {checkpoints.length > shown || older ? (
         <Button
           disabled={reading}

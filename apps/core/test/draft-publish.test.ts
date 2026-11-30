@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { appKind } from "../src/apps.ts";
 import { readDraft, saveDraft } from "../src/drafts.ts";
-import { check as checkDraft } from "../src/publish.ts";
+import { check as checkDraft, publish } from "../src/publish.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { appVersionOf, appVersionsOf, commitApp } from "./apps.ts";
@@ -100,6 +100,20 @@ const writeDraft = async (
 const publishing = async (builder: Person, app: AppId, changes: TestSource) => {
   const revision = await writeDraft(builder, app, changes);
   return await builder.api.drafts.publish({ kind: "app", id: app }, revision);
+};
+
+/**
+ * An App made by `builder` from a blueprint of another App of theirs:
+ * its first version, the blueprint's code, committed and never live.
+ */
+const fromBlueprint = async (builder: Person): Promise<AppId> => {
+  const source = await appOf(builder);
+  await publishing(builder, source, deskSaying("Approve"));
+  const { id: blueprint } = await builder.api.apps.blueprints.mark(source, 1);
+  const { app } = await builder.api.apps.blueprints.create(blueprint, {
+    name: `Copy ${unique()}`,
+  });
+  return appIdSchema.parse(app.id);
 };
 
 /** The version of `app` live now. */
@@ -306,9 +320,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
 
   it("makes a version never live live as it is, from a draft that changes nothing while nothing is live, then publishes nothing more", async () => {
     const builder = await signedInApi(idp, "builder");
-    const app = await appOf(builder);
-    // Committed and never live, as an App made from a blueprint starts.
-    await commitApp(builder.api, app, deskSaying("Approve"));
+    const app = await fromBlueprint(builder);
     const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
 
     const made = await builder.api.drafts.publish(
@@ -339,8 +351,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
 
   it("makes the version never live live from a draft that changes nothing, never a later one a publish is still building", async () => {
     const builder = await signedInApi(idp, "builder");
-    const app = await appOf(builder);
-    await commitApp(builder.api, app, deskSaying("Approve"));
+    const app = await fromBlueprint(builder);
     // Committed by a publish that is building it still: not built yet.
     await commitApp(builder.api, app, deskSaying("Sign"));
     const { revision } = await builder.api.drafts.get({ kind: "app", id: app });
@@ -354,6 +365,69 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       made: made.version,
       live: await liveOf(builder, app),
     }).toStrictEqual({ made: 1, live: 1 });
+  });
+
+  it("keeps a blueprint App whose first publish failed as it was: its files and preview, and publishing again makes it live", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await fromBlueprint(builder);
+    const subject = { kind: "app", id: app } as const;
+    const files = await builder.api.drafts.files(subject);
+    const { revision } = await builder.api.drafts.get(subject);
+    // A transient failure as it builds: storage refusing its release.
+    const put = env.FILES.put.bind(env.FILES);
+    Reflect.set(env.FILES, "put", async () => {
+      await Promise.resolve();
+      throw new Error("R2 is unavailable");
+    });
+    let failed: string;
+    try {
+      failed = await outcome(
+        publish(env, appKind, await builder.api.whoami(), app, revision)
+      );
+    } finally {
+      Reflect.set(env.FILES, "put", put);
+    }
+    const after = {
+      files: await builder.api.drafts.files(subject),
+      preview: await outcome(builder.api.apps.preview.open(app)),
+    };
+    const { revision: now } = await builder.api.drafts.get(subject);
+
+    const made = await builder.api.drafts.publish(subject, now);
+
+    expect({
+      failed: failed !== "ok",
+      after,
+      made: made.version,
+    }).toStrictEqual({
+      failed: true,
+      after: { files, preview: "ok" },
+      made: 1,
+    });
+  });
+
+  it("publishes a fix of a blueprint App whose first publish failed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await fromBlueprint(builder);
+    const subject = { kind: "app", id: app } as const;
+    // As a failed build of its first version leaves it.
+    await env.DB.prepare(
+      "UPDATE app_versions SET status = 'failed' WHERE app_id = ? AND version = 1"
+    )
+      .bind(app)
+      .run();
+    const written = await writeDraft(builder, app, deskSaying("Fixed"));
+
+    const made = await builder.api.drafts.publish(subject, written);
+    const live = await builder.api.versions.files(subject, made.version);
+
+    expect({
+      made: made.version,
+      desk: live["src/routes/index.tsx"],
+    }).toStrictEqual({
+      made: 2,
+      desk: deskSaying("Fixed")["src/routes/index.tsx"],
+    });
   });
 
   it("publishes nothing over a revision the draft moved past", async () => {
