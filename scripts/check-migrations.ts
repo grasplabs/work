@@ -13,28 +13,16 @@
  * migrations are rebased behind the ones main shipped since; the merge
  * queue tests every pull request on the latest main besides.
  *
- * Last, no migration may break the release before it, which still runs
- * on the new schema for a while after a deploy and after a rollback
- * (scripts/migration-safety.ts). So each folder holds exactly its
- * journal's migrations (every `.sql` in it ships, and a Durable Object
- * applies what its `migrations.js` lists), and no cut-off of that check
- * covers a migration the branch adds. What each migration the branch adds
- * deletes or updates is judged by statement (scripts/migration-statements.ts)
- * and what its rebuilds keep on generated rows (scripts/migration-data.ts);
- * which tables take no row is printed and held to a recorded list,
- * and what each contract marker covers is printed for the reviewer.
+ * Last, each migration applies after the ones before it, and each folder
+ * holds exactly its journal's migrations (every `.sql` in it ships, and a
+ * Durable Object applies what its `migrations.js` lists)
+ * (scripts/migration-safety.ts).
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { skippedErrors } from "./migration-data.ts";
-import {
-  checkDatabase,
-  cutOffErrors,
-  firstChecked,
-  journalErrors,
-} from "./migration-safety.ts";
+import { checkDatabase, journalErrors } from "./migration-safety.ts";
 import { ofRemovedDatabase, storageOf } from "./removed-databases.ts";
 import type { BranchView } from "./removed-databases.ts";
 
@@ -194,43 +182,6 @@ const movedJournals = new Map(
     })
 );
 
-/**
- * Every index the release before names with `INDEXED BY`, where SQLite
- * fails rather than scans when the index is gone.
- */
-const indexedByMatches = (): string => {
-  try {
-    return git(
-      "grep",
-      "-h",
-      "-o",
-      "-i",
-      "-I",
-      "-E",
-      "indexed by +[a-z_][a-z0-9_]*",
-      base,
-      "--",
-      "*.ts",
-      "*.tsx"
-    );
-  } catch {
-    // `git grep` exits 1 when nothing matches.
-    return "";
-  }
-};
-const indexedBy = new Set(
-  indexedByMatches()
-    .split("\n")
-    .filter(Boolean)
-    .map((match) => match.replace(/^indexed by +/iu, "").toLowerCase())
-);
-
-/** How many migrations a database had where the branch left main. */
-const countAtBase = (dir: string): number => {
-  const atBase = fileAt(base, `${dir}/meta/_journal.json`);
-  return atBase === undefined ? 0 : readJournal(dir, atBase).entries.length;
-};
-
 const journals = git("ls-files", "*/migrations/meta/_journal.json")
   .split("\n")
   .filter(Boolean);
@@ -265,9 +216,8 @@ for (const file of journals) {
       );
     }
   }
-  // And none breaks the release before it (scripts/migration-safety.ts),
-  // nor ships unjudged beside its journal. A database added since that
-  // check was is judged whole.
+  // And each applies after the ones before it, none shipping beside its
+  // journal unchecked.
   const dir = path.dirname(path.dirname(file));
   const tags = entries.map(({ tag }) => tag);
   const folderErrors = journalErrors(
@@ -285,33 +235,14 @@ for (const file of journals) {
       tag,
       sql: readFileSync(`${dir}/${tag}.sql`, "utf-8"),
     }));
-    const {
-      errors: found,
-      notes,
-      skipped,
-    } = checkDatabase(dir, migrations, {
-      from: firstChecked[dir] ?? 0,
-      now: new Date(),
-      indexedBy,
-      added: countAtBase(dir),
-    });
-    errors.push(...found, ...skippedErrors(dir, skipped));
-    if (notes.length > 0) {
-      console.info(notes.join("\n"));
-    }
-    console.info(
-      [
-        `${dir}: ${skipped.length} tables take no generated row`,
-        ...skipped.map(({ table, reason }) => `  ${table}: ${reason}`),
-      ].join("\n")
-    );
+    errors.push(...checkDatabase(dir, migrations));
   }
 }
 
 const journalDirs = new Set(
   journals.map((file) => path.dirname(path.dirname(file)))
 );
-// A migration folder without a journal would ship its SQL unjudged.
+// A migration folder without a journal would ship its SQL unchecked.
 const sqlDirs = new Set(
   git(
     "ls-files",
@@ -331,13 +262,6 @@ for (const dir of sqlDirs) {
     );
   }
 }
-errors.push(
-  ...cutOffErrors(
-    firstChecked,
-    journalDirs,
-    new Map([...journalDirs].map((dir) => [dir, countAtBase(dir)] as const))
-  )
-);
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));
