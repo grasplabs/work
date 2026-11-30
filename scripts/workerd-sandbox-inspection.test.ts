@@ -248,6 +248,21 @@ describe("a seal's inspection and a migration's transform on plain workerd", () 
     expect(outcome.message).toContain("a broken registration");
   });
 
+  it("refuses an App whose code throws at the module's own line when its source map doesn't read", async () => {
+    const outcome = await inspect("throwsWithStack", coreUrl, "&brokenMap");
+    expect({
+      status: outcome.status,
+      code: outcome.code,
+      at: z
+        .object({ file: z.string(), line: z.number() })
+        .safeParse(JSON.parse(outcome.message ?? "{}")).data,
+    }).toMatchObject({
+      status: "refused",
+      code: "version.inspection_failed",
+      at: { file: ".grasp/app.ts", line: 1 },
+    });
+  });
+
   it("refuses an App whose inspection answers nothing, as the App's failure and not an outage", async () => {
     const outcome = await inspect("notText");
     expect(outcome).toMatchObject({
