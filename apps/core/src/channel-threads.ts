@@ -143,11 +143,13 @@ export const channelThreadsOf = async (
  * write that marks it (`agent.conversation_answering`, once the others
  * went); one that only waits on its person is forgotten, its step stopped
  * and what waits declined. One still being forgotten is the call before's
- * to answer for, and one it already erased is counted again by nothing,
- * only its row goes; asked again while that is all there is, refused
- * (`agent.delete_under_way`), and nothing is audited. Audited once, as
- * `by`'s, with how many went and how many didn't. Nothing is forgotten
- * when Teams is turned off, or after a while unused. How many it forgot.
+ * to answer for: asked again while that is all there is, refused
+ * (`agent.delete_under_way`), with nothing changed. One already erased
+ * whose row is left (a call before erased it, then failed to record it)
+ * is counted here, as its row goes with this call's event: no row goes
+ * unrecorded. Audited once, as `by`'s, with how many went and how many
+ * didn't. Nothing is forgotten when Teams is turned off, or after a while
+ * unused. How many it forgot.
  */
 export const forgetChatApps = async (
   env: Env,
@@ -180,25 +182,11 @@ export const forgetChatApps = async (
       }
     }
   }
-  const db = drizzle(env.DB);
-  const rowsOf = (chatIds: readonly ChatId[]) =>
-    db
-      .delete(channelThreads)
-      .where(
-        and(
-          eq(channelThreads.userId, userId),
-          inArray(channelThreads.chatId, [...chatIds])
-        )
-      );
-  if (going.length === 0 && answering === 0 && (underWay || gone.length > 0)) {
-    if (gone.length > 0) {
-      await rowsOf(gone);
-    }
-    if (underWay) {
-      throw agentErrors.create("agent.delete_under_way");
-    }
-    return 0;
+  if (going.length === 0 && answering === 0 && underWay) {
+    throw agentErrors.create("agent.delete_under_way");
   }
+  const forgotten = [...going, ...gone];
+  const db = drizzle(env.DB);
   await db.batch([
     outboxed(db, {
       actor: by,
@@ -206,14 +194,21 @@ export const forgetChatApps = async (
       target: { type: "person", id: userId },
       detail: {
         workspace: channelWorkspaceId(userId),
-        deleted: going.length,
+        deleted: forgotten.length,
         failed: answering,
       },
     }),
-    rowsOf([...going, ...gone]),
+    db
+      .delete(channelThreads)
+      .where(
+        and(
+          eq(channelThreads.userId, userId),
+          inArray(channelThreads.chatId, forgotten)
+        )
+      ),
   ]);
   if (answering > 0) {
     throw agentErrors.create("agent.conversation_answering");
   }
-  return going.length;
+  return forgotten.length;
 };
