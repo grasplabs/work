@@ -17,9 +17,11 @@
  *   vp test run --project @grasp-os/connect test/microsoft-365.live.test.ts
  *
  * Add M365_SMOKE_WRITES=1 to also create a draft in the mailbox, try to
- * move it to a folder of another mailbox and to Deleted Items, by its
- * well-known name and by the folder ID a message in it gives (all refused),
- * and move it to the archive; Deleted Items must hold a message. A move works only in the user's own mailbox, so for the writes
+ * move it to a folder of another mailbox, and to Deleted Items and Junk
+ * Email by their well-known names and by the folder ID a message in each
+ * gives (all refused), and move it to the archive. Deleted Items must
+ * hold a message; Junk Email's ID is tried only while it holds one. A
+ * move works only in the user's own mailbox, so for the writes
  * M365_SMOKE_MAILBOX must be the user's own. M365_SMOKE_FOREIGN_FOLDER
  * names that other folder: say, a shared mailbox's Inbox's ID. Never point
  * it at a client's tenant.
@@ -35,6 +37,7 @@ import { z } from "zod";
 
 import { outcome } from "./connect.ts";
 import { smokeConnection, smokeRun as run } from "./smoke.ts";
+import { toolError } from "./tool-calls.ts";
 
 const smoke = z
   .object({
@@ -140,54 +143,59 @@ describe.runIf(smoke.success)("Microsoft 365, live", () => {
           )
         )
       ).resolves.toBe("connect.action_failed");
-      // Deleted Items deletes what is moved there: refused.
-      await expect(
-        outcome(
-          run(
-            id,
-            "users.messages.move.create",
-            {
-              mailbox,
-              message: String(draft.id),
-              destinationId: "deleteditems",
-            },
-            mailbox,
-            `${key}:move-deleted`
+      // The ID the first message of `folder` gives as its folder, which may
+      // be in another form than a well-known lookup's: none if it is empty.
+      const folderIdIn = async (folder: string) =>
+        z
+          .object({
+            items: z.array(z.object({ parentFolderId: z.string() })),
+          })
+          .parse(
+            await run(
+              id,
+              "users.mailFolders.messages.list",
+              { mailbox, folder, top: 1 },
+              mailbox
+            )
           )
+          .items.map(({ parentFolderId }) => parentFolderId);
+      // Deleted Items and Junk Email delete what is moved there: refused,
+      // by their well-known names, and by the folder ID a message in each
+      // gives. Deleted Items must hold a message; Junk Email is tried by
+      // its ID only while it holds one.
+      const inDeleted = await folderIdIn("deleteditems");
+      if (inDeleted.length === 0) {
+        throw new Error("Deleted Items holds no message to take its ID from");
+      }
+      const destinations = [
+        "deleteditems",
+        "junkemail",
+        ...inDeleted,
+        ...(await folderIdIn("junkemail")),
+      ];
+      const refusals = await Promise.all(
+        destinations.map(
+          async (destinationId, at) =>
+            await toolError(
+              run(
+                id,
+                "users.messages.move.create",
+                { mailbox, message: String(draft.id), destinationId },
+                mailbox,
+                `${key}:move-deleting-${at}`
+              )
+            )
         )
-      ).resolves.toBe("connect.action_failed");
-      // Deleted Items by the ID a message in it gives as its folder, which
-      // may be in another form than a well-known lookup's: refused all the
-      // same. Deleted Items must hold a message to read it from.
-      const [inDeleted] = z
-        .object({
-          items: z
-            .array(z.object({ parentFolderId: z.string() }))
-            .min(1, "Deleted Items holds no message to take its ID from"),
-        })
-        .parse(
-          await run(
-            id,
-            "users.mailFolders.messages.list",
-            { mailbox, folder: "deleteditems", top: 1 },
-            mailbox
-          )
-        ).items;
-      await expect(
-        outcome(
-          run(
-            id,
-            "users.messages.move.create",
-            {
-              mailbox,
-              message: String(draft.id),
-              destinationId: inDeleted?.parentFolderId ?? "",
-            },
-            mailbox,
-            `${key}:move-deleted-by-id`
-          )
-        )
-      ).resolves.toBe("connect.action_failed");
+      );
+      expect(refusals).toStrictEqual(
+        destinations.map(() => ({
+          error: {
+            code: "invalid",
+            message:
+              "An email is moved only to a folder that keeps it: never to Deleted Items, Junk Email or a folder in them, nor to one that can't be found among the mailbox's mail folders",
+          },
+        }))
+      );
       // Still where it was: the move below starts from the same ID.
       await expect(
         run(

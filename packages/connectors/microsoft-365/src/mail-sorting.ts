@@ -88,13 +88,6 @@ const Folder = v.object({
 
 type MailFolder = Infer<typeof Folder>;
 
-/**
- * Graph gives one folder's ID in more than one form (a well-known lookup's
- * and a message's can differ), so a move asks for one form throughout:
- * folders compared by ID are compared in the same form.
- */
-const oneIdForm = { prefer: 'IdType="ImmutableId"' };
-
 /** `inMailbox`'s folder `folder` names: a well-known name or an ID. */
 const folderOf = async (
   api: Api,
@@ -104,9 +97,27 @@ const folderOf = async (
   await api.get(folderRoute, {
     path: { mailbox: inMailbox, folder },
     query: { $select: "id,displayName,parentFolderId" },
-    headers: oneIdForm,
     returns: Folder,
   });
+
+/** A folder's name as Outlook compares it: in any case, spaces aside. */
+const nameOf = ({ displayName }: MailFolder): string =>
+  (displayName ?? "").trim().toLowerCase();
+
+/**
+ * Whether `folder` is one of `these`: by its ID, or, as Graph gives one
+ * folder's ID in more than one form (a well-known lookup's and a
+ * message's can differ), by its name in the same parent, which no two
+ * folders share.
+ */
+const isOneOf = (folder: MailFolder, these: readonly MailFolder[]): boolean =>
+  these.some(
+    (each) =>
+      each.id === folder.id ||
+      (typeof folder.parentFolderId === "string" &&
+        folder.parentFolderId === each.parentFolderId &&
+        nameOf(folder) === nameOf(each))
+  );
 
 /**
  * How many folders above the destination are read at most, to find it
@@ -135,19 +146,22 @@ const requireKeeps = async (
   inMailbox: string,
   destination: MailFolder
 ): Promise<void> => {
-  const wellKnown = await Promise.all(
+  const [root, ...deleting] = await Promise.all(
     ["msgfolderroot", "deleteditems", "junkemail"].map(
       async (name) => await folderOf(api, inMailbox, name)
     )
   );
-  const [root, ...deleting] = wellKnown.map(({ id }) => id);
   let folder = destination;
   for (let read = 0; ; read += 1) {
-    if (deleting.includes(folder.id)) {
+    if (isOneOf(folder, deleting)) {
       throw keepsNothing();
     }
-    // The root is neither of them: under it, the folder keeps its mail.
-    if (folder.parentFolderId === root) {
+    // Right under the root, and neither of them: it keeps its mail. A
+    // parent named in another form than the root's fails closed.
+    if (
+      typeof folder.parentFolderId === "string" &&
+      folder.parentFolderId === root?.id
+    ) {
       return;
     }
     const parent = folder.parentFolderId;
@@ -280,12 +294,9 @@ export const mailSortingTools = {
         });
       }
       await requireKeeps(api, inMailbox, folder);
-      // The folder's ID in the form the move asked for throughout, which
-      // the move takes in that form too.
       return await api.post(moveRoute, {
         path: { mailbox: inMailbox, message },
         body: { destinationId: folder.id },
-        headers: oneIdForm,
         returns: Moved,
       });
     },

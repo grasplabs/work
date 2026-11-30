@@ -699,11 +699,11 @@ const mailSortingRoutes: ProviderRoute<Part>[] = [
         patched(mailbox, numberOf(id), patchSchema.parse(await request.json()))
       )
   ),
-  route("GET", `${users}/mailFolders/(?<id>[^/]+)`, ({ id, request }) => {
+  route("GET", `${users}/mailFolders/(?<id>[^/]+)`, ({ id }) => {
     if (refusedFolders.has(id)) {
       return json(graphAccessDenied, 403);
     }
-    const folder = mailFolder(id, request.headers.get("prefer"));
+    const folder = mailFolder(id);
     return folder === null ? json(notFound, 404) : json(folder);
   }),
   route("POST", `${users}/messages/(?<id>[^/]+)/move`, ({ mailbox, id }) =>

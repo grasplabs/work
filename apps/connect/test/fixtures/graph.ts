@@ -374,22 +374,24 @@ export const folderIds = {
   /** The recoverable items, under the mailbox's own root: not mail. */
   recoverableItems: folderId("RecoverableRoot"),
   deletions: folderId("Recoverable"),
+  /** A folder in Deleted Items that names it in the long form. */
+  inDeletedItemsByLongId: folderId("OldInvoices"),
+  /** A folder of the person's own, right under the root. */
+  projects: folderId("Projects"),
+  /** A folder of the person's own named "Deleted Items", in the Inbox. */
+  deletedItemsInInbox: folderId("InboxDeleted"),
+  /** Eight folders deep under the Inbox: the deepest the walk places. */
+  deep: folderId("Deep8"),
   /** Nine folders deep under the Inbox: past the walk's limit. */
   deepest: folderId("Deep9"),
 } as const;
 
 /**
- * The other forms Graph gives a folder's ID in: the long form a message's
- * `parentFolderId` may hold, and the one `Prefer: IdType="ImmutableId"`
- * asks for. Each names the same folder.
+ * The long form Graph may give a folder's ID in, as a message's
+ * `parentFolderId` may hold it: it names the same folder.
  */
-export const folderIdForms = {
-  long: (id: string): string => id.replace(/^AQMk/u, "AAMk"),
-  immutable: (id: string): string => id.replace(/^AQMk/u, "AAkA"),
-};
-
-/** The `Prefer` that asks Graph for immutable IDs. */
-const immutablePreferred = /\bIdType="ImmutableId"/u;
+export const longFolderId = (id: string): string =>
+  id.replace(/^AQMk/u, "AAMk");
 
 /** The Archive folder's ID. */
 export const archiveFolderId = folderIds.archive;
@@ -449,6 +451,21 @@ const folders: readonly {
     parentFolderId: folderIds.deletedItems,
   },
   {
+    id: folderIds.inDeletedItemsByLongId,
+    displayName: "Old invoices",
+    parentFolderId: longFolderId(folderIds.deletedItems),
+  },
+  {
+    id: folderIds.projects,
+    displayName: "Projects",
+    parentFolderId: folderIds.root,
+  },
+  {
+    id: folderIds.deletedItemsInInbox,
+    displayName: "Deleted Items",
+    parentFolderId: folderIds.inbox,
+  },
+  {
     name: "junkemail",
     id: folderIds.junkEmail,
     displayName: "Junk Email",
@@ -481,33 +498,27 @@ const folders: readonly {
 /**
  * `GET /mailFolders/{id}`: one of the mailbox's folders, by its
  * well-known name (in any case, spaces around, as Graph reads one) or its
- * ID in any of its forms, else null. Asked with `prefer` for immutable
- * IDs, its IDs are in that form; else its own is in the form it was asked
- * by, and its parent's in the short form, as Graph's forms can differ.
+ * ID in either form, else null. Its own ID is in the form it was asked
+ * by, and its parent's as the folder holds it, as Graph's forms can
+ * differ; a `Prefer` for immutable IDs changes neither, as a folder has
+ * none.
  */
-export const mailFolder = (id: string, prefer: string | null) => {
+export const mailFolder = (id: string) => {
   const found = folders.find(
     (each) =>
       each.name === id.trim().toLowerCase() ||
-      [
-        each.id,
-        folderIdForms.long(each.id),
-        folderIdForms.immutable(each.id),
-      ].includes(id)
+      each.id === id ||
+      longFolderId(each.id) === id
   );
   if (found === undefined) {
     return null;
   }
-  const immutable = immutablePreferred.test(prefer ?? "");
-  const asked = (form: string | null) =>
-    form !== null && immutable ? folderIdForms.immutable(form) : form;
   return {
     "@odata.context":
       "https://graph.microsoft.com/v1.0/$metadata#users('invoices%40example.com')/mailFolders(id,displayName,parentFolderId)/$entity",
-    id:
-      !immutable && id === folderIdForms.long(found.id) ? id : asked(found.id),
+    id: id === longFolderId(found.id) ? id : found.id,
     displayName: found.displayName,
-    parentFolderId: asked(found.parentFolderId),
+    parentFolderId: found.parentFolderId,
   };
 };
 

@@ -7,7 +7,6 @@ import { outcome } from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
-  folderIdForms,
   folderIds,
   categoriesSkipToken,
   endlessAttachments,
@@ -21,6 +20,7 @@ import {
   invoicePdf,
   longBody,
   longConversationId,
+  longFolderId,
   longThreadLength,
   threadConversationId,
   invoices,
@@ -69,6 +69,19 @@ import type { Input } from "./tool-calls.ts";
 // egress (which adds the token and holds each call to its routes), and
 // back. Scoping comes first: a call for one mailbox or drive reaches only
 // that one, by construction.
+
+/**
+ * A move's requests with the three well-known folder reads, which it makes
+ * at once after the destination's, in order of their paths: they reach
+ * Graph in any order.
+ */
+const wellKnownSorted = <Sent extends { path: string }>(
+  sent: readonly Sent[]
+): Sent[] => [
+  ...sent.slice(0, 1),
+  ...sent.slice(1, 4).toSorted((a, b) => a.path.localeCompare(b.path)),
+  ...sent.slice(4),
+];
 
 /**
  * Where the tools that name no resource reach under /me: me.drive.root.content.upload
@@ -644,30 +657,24 @@ describe("the Microsoft 365 connector's mail tools", () => {
     await expect(move("archive", "run-7:move-invoice")).resolves.toStrictEqual(
       first
     );
-    // The destination is looked up in the person's own mailbox, with the
+    // The destination is looked up in the person's own mailbox, then the
     // root of its mail folders and the folders that delete what is moved
-    // there, each ID in one form; the Archive is right under the root, so
-    // no more is read, and the message is moved to the folder it names, by
-    // its ID in that form.
-    const oneForm = { headers: { prefer: 'IdType="ImmutableId"' } };
-    const folder = {
-      query: { $select: "id,displayName,parentFolderId" },
-      ...oneForm,
-    };
-    expect(requests()).toMatchObject([
+    // there, at once; the Archive is right under the root, so no more is
+    // read, and the message is moved to the folder it names.
+    const folder = { query: { $select: "id,displayName,parentFolderId" } };
+    expect(wellKnownSorted(requests())).toMatchObject([
       { method: "GET", path: `${ownPath}/mailFolders/archive`, ...folder },
+      { method: "GET", path: `${ownPath}/mailFolders/deleteditems`, ...folder },
+      { method: "GET", path: `${ownPath}/mailFolders/junkemail`, ...folder },
       {
         method: "GET",
         path: `${ownPath}/mailFolders/msgfolderroot`,
         ...folder,
       },
-      { method: "GET", path: `${ownPath}/mailFolders/deleteditems`, ...folder },
-      { method: "GET", path: `${ownPath}/mailFolders/junkemail`, ...folder },
       {
         method: "POST",
         path: `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
-        body: { destinationId: folderIdForms.immutable(archiveFolderId) },
-        ...oneForm,
+        body: { destinationId: archiveFolderId },
       },
     ]);
     // Another mailbox's folder isn't one of this mailbox's: nothing moves.
@@ -688,7 +695,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
           { resource: own, idempotencyKey: crypto.randomUUID() }
         )
       );
-    const { long } = folderIdForms;
+    const long = longFolderId;
     const destinations = [
       "deleteditems",
       "DeletedItems",
@@ -697,13 +704,17 @@ describe("the Microsoft 365 connector's mail tools", () => {
       folderIds.deletedItems,
       folderIds.junkEmail,
       // By the other form of their IDs, as a message's parentFolderId may
-      // hold it: Graph answers in the form asked by, unless asked for one.
+      // hold it: Graph answers in the form asked by, so only their name in
+      // their parent tells them.
       long(folderIds.deletedItems),
       long(folderIds.junkEmail),
-      // A folder deleted in Outlook, and one in Junk Email.
+      // A folder deleted in Outlook, and one in Junk Email, in either form.
       folderIds.inDeletedItems,
       long(folderIds.inDeletedItems),
       folderIds.inJunkEmail,
+      long(folderIds.inJunkEmail),
+      // One whose parent is Deleted Items in the long form.
+      folderIds.inDeletedItemsByLongId,
       // Outside the mailbox's mail folders: the recoverable items.
       "recoverableitemsdeletions",
       folderIds.deletions,
@@ -761,23 +772,32 @@ describe("the Microsoft 365 connector's mail tools", () => {
       );
     await expect(move(folderIds.invoices2026)).resolves.toBe("ok");
     // Inbox, then Invoices, then 2026: the folders above it are read one by
-    // one, by the IDs in the one form asked for, up to the Inbox, which is
-    // right under the root.
+    // one, up to the Inbox, which is right under the root.
     const folder = (id: string) =>
       `${ownPath}/mailFolders/${encodeURIComponent(id)}`;
-    expect(requests().map(({ path }) => path)).toStrictEqual([
+    expect(wellKnownSorted(requests()).map(({ path }) => path)).toStrictEqual([
       folder(folderIds.invoices2026),
-      folder("msgfolderroot"),
       folder("deleteditems"),
       folder("junkemail"),
-      folder(folderIdForms.immutable(folderIds.invoices)),
-      folder(folderIdForms.immutable(folderIds.inbox)),
+      folder("msgfolderroot"),
+      folder(folderIds.invoices),
+      folder(folderIds.inbox),
       `${ownPath}/messages/${encodeURIComponent(messageId(own, 1))}/move`,
     ]);
-    await expect(
-      Promise.all(["inbox", "Archive"].map(move))
-    ).resolves.toStrictEqual(["ok", "ok"]);
-    expect(writesOf("POST")).toHaveLength(3);
+    const allowed = [
+      "inbox",
+      "Archive",
+      // One of the person's own, right under the root.
+      folderIds.projects,
+      // Named "Deleted Items", but in the Inbox: not the one Outlook empties.
+      folderIds.deletedItemsInInbox,
+      // The deepest the walk places, eight under the Inbox.
+      folderIds.deep,
+    ];
+    await expect(Promise.all(allowed.map(move))).resolves.toStrictEqual(
+      allowed.map(() => "ok")
+    );
+    expect(writesOf("POST")).toHaveLength(allowed.length + 1);
   });
 
   it("move an email only when it and its folder are the ones the card shows", async () => {
