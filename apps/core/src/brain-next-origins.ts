@@ -1,3 +1,8 @@
+import { auditEventSchema } from "@grasp-os/shared/audit";
+import type { AuditEvent } from "@grasp-os/shared/audit";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+
+import { uuidFromHash } from "./audit-outbox.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./brain-next.ts";
 import type { SourceReaders, SourceRef } from "./brain-next.ts";
 
@@ -106,6 +111,41 @@ export const chatTurnSource = (
   producer,
   id: `${chatSource(personId, chatId).id}/${answerId}`,
 });
+
+/**
+ * The event that hands turn `answerId` of `personId`'s conversation
+ * `chatId` to their own Brain (brain-hand-overs.ts, by `producer`), kept
+ * once by its ID: made from the turn's source, with the answer's time, so
+ * every delivery of the same capture makes the same event.
+ */
+export const turnNotedEvent = async ({
+  producer,
+  personId,
+  chatId,
+  answerId,
+  answeredAt,
+  workspace,
+}: {
+  producer: OwnProducer;
+  personId: string;
+  chatId: string;
+  answerId: number;
+  answeredAt: number;
+  workspace: string | null;
+}): Promise<AuditEvent> => {
+  const source = chatTurnSource(personId, chatId, answerId, producer).id;
+  const action =
+    producer === "chat" ? "chat.turn_noted" : "chat.channel_turn_noted";
+  return auditEventSchema.parse({
+    actor: { type: "system" },
+    action,
+    target: { type: `${producer}_turn`, id: source },
+    detail: { workspace },
+    id: uuidFromHash(await sha256Hex(`${action}:${source}`)),
+    at: new Date(answeredAt).toISOString(),
+    source: "core",
+  });
+};
 
 /** A chat turn's source, read back into its parts: undefined for any other id. */
 export const chatTurnOf = (

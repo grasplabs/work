@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { auditEventSchema, createAuditEvent } from "@grasp-os/shared/audit";
+import { createAuditEvent } from "@grasp-os/shared/audit";
 import type {
   AuditActor,
   AuditDetailValue,
@@ -14,7 +14,6 @@ import type {
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors } from "@grasp-os/shared/errors";
 import {
   chatIdSchema,
@@ -45,9 +44,9 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { deleteOutside } from "./agent-conversation.ts";
-import { drainObjectOutbox, uuidFromHash } from "./audit-outbox.ts";
+import { drainObjectOutbox } from "./audit-outbox.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { chatTurnSource } from "./brain-next-origins.ts";
+import { turnNotedEvent } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -749,8 +748,14 @@ export class Workspace extends DurableObject<Env> {
     if (personId === undefined) {
       return;
     }
-    const source = chatTurnSource(personId, chatId, answerId).id;
-    const id = uuidFromHash(await sha256Hex(`chat.turn_noted:${source}`));
+    const event = await turnNotedEvent({
+      producer: "chat",
+      personId,
+      chatId,
+      answerId,
+      answeredAt: capture.answeredAt,
+      workspace: this.ctx.id.name ?? null,
+    });
     // Read again after the hash: the chat may have gone or changed since.
     const chat = this.#db
       .select({
@@ -768,18 +773,13 @@ export class Workspace extends DurableObject<Env> {
     ) {
       return;
     }
-    const event = auditEventSchema.parse({
-      actor: { type: "system" },
-      action: "chat.turn_noted",
-      target: { type: "chat_turn", id: source },
-      detail: { workspace: this.ctx.id.name ?? null },
-      id,
-      at: new Date(capture.answeredAt).toISOString(),
-      source: "core",
-    });
     this.#db
       .insert(auditOutbox)
-      .values({ id, event: JSON.stringify(event), createdAt: new Date() })
+      .values({
+        id: event.id,
+        event: JSON.stringify(event),
+        createdAt: new Date(),
+      })
       .onConflictDoNothing({ target: auditOutbox.id })
       .run();
     this.#deliverAudit();

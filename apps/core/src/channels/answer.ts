@@ -8,16 +8,25 @@ import { z } from "zod";
 
 import { channelThreadOf } from "../channel-threads.ts";
 import { keepAudience } from "../chat-audiences.ts";
+import type { ToolCall } from "../chat-tool-events.ts";
 import { channelConversation } from "../durable-objects.ts";
-import { heldWritesCards } from "./cards.tsx";
+import { draftCard, heldWritesCards } from "./cards.tsx";
 import { ownMicrosoftNeed, takeKeptAsk } from "./connect-own.ts";
 import type { Conversation } from "./connect-own.ts";
 import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
-import { countSignal } from "./signals.ts";
+import { inTeams } from "./inert.ts";
+import { sortRequest } from "./request-sorting.ts";
+import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
 import { slackAdapter } from "./slack.ts";
-import { keepCardsOf } from "./stephen-requests.ts";
+import {
+  answerDecides,
+  heardFrom,
+  heardRequest,
+  keepCardsOf,
+  settleRequest,
+} from "./stephen-requests.ts";
 import type { TurnCheck } from "./stephen-rules.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
@@ -141,6 +150,61 @@ export const postHeld = async (
   }
 };
 
+/** What a refused post's error says, as the Chat SDK's adapters throw it. */
+const refusedSchema = z.looseObject({
+  name: z.string(),
+  retryAfter: z.number().optional(),
+  originalError: z
+    .looseObject({
+      status: z.number().optional(),
+      response: z.looseObject({ status: z.number() }).optional(),
+    })
+    .optional(),
+});
+
+/**
+ * How to take a post the platform refused, by the Chat SDK's error
+ * (`@chat-adapter/shared`): a rate limit (`AdapterRateLimitError`) is
+ * waited out, after its `retryAfter` when it names one, as is anything
+ * that may pass (a network error, a 5xx); a bot no longer in the
+ * conversation (`PermissionError`, Teams' 403) is `gone`, as nobody can
+ * read what it would post; a message or conversation that no longer
+ * exists (404, which Teams' adapter throws as a `NetworkError` holding
+ * its HTTP error) is `missing`; any other 4xx is `refused` for what it
+ * says.
+ */
+export const refusalOf = (
+  error: unknown
+): "gone" | "missing" | "refused" | { afterMs: number | undefined } => {
+  const refused = refusedSchema.safeParse(error).data;
+  if (refused?.name === "PermissionError") {
+    return "gone";
+  }
+  if (refused?.name === "AdapterRateLimitError") {
+    return {
+      afterMs:
+        refused.retryAfter === undefined
+          ? undefined
+          : refused.retryAfter * 1000,
+    };
+  }
+  const status =
+    refused?.originalError?.status ?? refused?.originalError?.response?.status;
+  if (status === 404) {
+    return "missing";
+  }
+  if (
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 429
+  ) {
+    return "refused";
+  }
+  return { afterMs: undefined };
+};
+
 /** The adapter that posts to `platform`'s conversations, if Grasp has one. */
 const adapterFor = async (env: Env, platform: string) => {
   if (platform === "teams") {
@@ -201,6 +265,176 @@ export const channelPoster = async (
   };
 };
 
+/** How often typing is shown again while a turn runs. */
+const typingEveryMs = 3000;
+
+/** Shows typing in `thread` until the function it answers is called. */
+export const typingIn = (
+  thread: Pick<Conversation, "startTyping">
+): (() => void) => {
+  const show = async () => {
+    try {
+      await thread.startTyping();
+    } catch (error) {
+      log.warn("channel.typing_failed", errorFields(error));
+    }
+  };
+  void show();
+  const timer = setInterval(() => {
+    void show();
+  }, typingEveryMs);
+  return () => {
+    clearInterval(timer);
+  };
+};
+
+/** The Chat SDK's own interval for streaming by edits. */
+const updateEveryMs = 500;
+
+/** The longest a refused update holds back the next one, doubling to it. */
+const updateRefusedMostMs = 8000;
+
+/**
+ * Writes an answer into one card as the model writes it, in a Teams direct
+ * message, as the Chat SDK can't: its stream posts Markdown, which Teams
+ * renders as HTML, and keeps the message's ID in memory alone. Posted at
+ * the first words, its ID handed to `card.kept` right after Teams took it,
+ * then edited with the latest words at most every {@link updateEveryMs}; an
+ * update Teams refuses holds the next one back, longer each time. Nothing
+ * more is sent once `card.id()` says `false` (the turn ended or waits).
+ */
+export class CardWriter {
+  #pending: string | undefined;
+
+  #updating: Promise<void> | undefined;
+
+  #shown = "";
+
+  #nextAt = 0;
+
+  #backOff = updateEveryMs;
+
+  readonly #poster: () => ReturnType<typeof channelPoster>;
+
+  readonly #card: {
+    id: () => string | undefined | false;
+    kept: (id: string) => void;
+  };
+
+  constructor(
+    poster: () => ReturnType<typeof channelPoster>,
+    card: { id: () => string | undefined | false; kept: (id: string) => void }
+  ) {
+    this.#poster = poster;
+    this.#card = card;
+  }
+
+  /** Shows `text`, the answer so far, as soon as the card may change. */
+  write(text: string): void {
+    this.#pending = text;
+    this.#updating ??= this.#update();
+  }
+
+  /** Once the last update went: the card is done, and the next starts anew. */
+  async done(): Promise<void> {
+    await this.#updating;
+    this.#shown = "";
+  }
+
+  async #update(): Promise<void> {
+    try {
+      const poster = await this.#poster();
+      while (this.#pending !== undefined) {
+        const wait = this.#nextAt - Date.now();
+        if (wait > 0) {
+          // oxlint-disable-next-line no-await-in-loop -- one update at a time
+          await scheduler.wait(wait);
+        }
+        const draft = draftCard(inTeams(this.#pending));
+        this.#pending = undefined;
+        const id = this.#card.id();
+        if (id === false) {
+          return;
+        }
+        if (draft.shown === this.#shown) {
+          continue;
+        }
+        try {
+          if (id === undefined) {
+            // oxlint-disable-next-line no-await-in-loop -- one update at a time
+            this.#card.kept(await poster.post(draft.posted));
+          } else {
+            // oxlint-disable-next-line no-await-in-loop -- one update at a time
+            await poster.edit(id, draft.posted);
+          }
+          this.#shown = draft.shown;
+          this.#backOff = updateEveryMs;
+        } catch (error) {
+          log.warn("channel.card_update_refused", errorFields(error));
+          this.#backOff = Math.min(this.#backOff * 2, updateRefusedMostMs);
+        }
+        this.#nextAt = Date.now() + this.#backOff;
+      }
+    } finally {
+      this.#updating = undefined;
+    }
+  }
+}
+
+/**
+ * Counts how a turn in `platform` ended (answered in `ms`, or `line` for
+ * why not) and settles each of its `requests` (stephen-requests.ts) with
+ * what its code did (`calls`): heard, and, when it answered `answer` to
+ * `message`, sorted first. Never throws.
+ */
+export const settleTurn = async (
+  env: Env,
+  {
+    platform,
+    userId,
+    requests,
+    line,
+    ms,
+    calls,
+    message,
+    answer,
+  }: {
+    platform: string;
+    userId: string;
+    requests: readonly string[];
+    line: RefusedLine | undefined;
+    ms: number;
+    calls: readonly ToolCall[];
+    message: string;
+    answer: string;
+  }
+): Promise<void> => {
+  const signal = line === undefined ? null : signalOfLine[line];
+  if (line === undefined) {
+    await countAnswered(env, platform, ms);
+  } else if (signal !== null) {
+    await countSignal(env, platform, signal);
+  }
+  const ended = line === undefined ? "answered" : endOfLine[line];
+  for (const id of requests) {
+    // oxlint-disable-next-line no-await-in-loop -- few, in order
+    await heardRequest(env, id, { calls });
+    const sorted =
+      line !== undefined || answer === ""
+        ? null
+        : // oxlint-disable-next-line no-await-in-loop -- few, in order
+          await sortRequest(env, {
+            userId,
+            platform,
+            message,
+            answer,
+            judge: answerDecides(ended, heardFrom(calls)),
+          });
+    // oxlint-disable-next-line no-await-in-loop -- few, in order
+    await settleRequest(env, id, { ended, calls, sorted });
+  }
+};
+
 /**
  * Hands each member's message to their own conversation for its thread
  * (channel-conversation.ts `receive`), once it is kept there: the answer,
@@ -239,13 +473,7 @@ export const answerInChat =
         await keepAudience(env, ref, userId, place.audience);
       }
       const into = channelConversation(env, ref);
-      const handed = {
-        personId: userId,
-        platform,
-        threadId: thread.id,
-        direct: place.kind === "direct",
-        request: true,
-      };
+      const handed = { personId: userId, request: true };
       if (kept !== undefined) {
         // What they asked before Grasp knew them: a message of its own.
         await into.receive({
@@ -296,9 +524,6 @@ export const carryOnAfterConnecting = async (
     });
     await channelConversation(env, ref).receive({
       personId: userId,
-      platform: "teams",
-      threadId: kept.threadId,
-      direct: true,
       // Asked again, never one of Stephen's requests of its own.
       messageId: `connected:${crypto.randomUUID()}`,
       request: false,

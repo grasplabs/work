@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
 import type {
   ChatChannel,
@@ -28,6 +29,7 @@ import { questionText } from "./chat-agent.ts";
 import {
   chatMessageOf,
   planNameOf,
+  savedOf,
   shownBuiltSchema,
 } from "./chat-messages.ts";
 import type { ShownBuilt } from "./chat-messages.ts";
@@ -257,30 +259,61 @@ export class ChatTranscript {
   }
 
   /**
-   * The words the chat's agent last said after message `after`, up to
-   * message `upTo` when given, trimmed: empty when it said nothing since.
+   * What the chat's agent answered after message `after`, up to message
+   * `upTo` when given: the last words it said before each question after
+   * it, and at the end, so a question queued into a turn has its own
+   * answer too; joined by a blank line, empty when it said nothing.
    */
   saidSince(after: number, upTo?: number): string {
-    const answers = this.#db
+    const kept = this.#db
+      .select({ role: messages.role, message: messages.message })
+      .from(messages)
+      .where(
+        and(
+          gt(messages.id, after),
+          upTo === undefined ? undefined : lte(messages.id, upTo),
+          inArray(messages.role, ["assistant", "user"])
+        )
+      )
+      .orderBy(asc(messages.id))
+      .all();
+    const answers: string[] = [];
+    let last = "";
+    for (const { role, message } of [...kept, { role: "user", message: "" }]) {
+      if (role === "user") {
+        if (last !== "") {
+          answers.push(last);
+        }
+        last = "";
+        continue;
+      }
+      const said = storedMessageSchema.parse(JSON.parse(message));
+      const text = said.role === "assistant" ? textOf(said).trim() : "";
+      last = text === "" ? last : text;
+    }
+    return answers.join("\n\n");
+  }
+
+  /** The memories the chat's agent saved after message `after`, up to `upTo`. */
+  savedAfter(after: number, upTo?: number): ChatSavedMemory[] {
+    return this.#db
       .select({ message: messages.message })
       .from(messages)
       .where(
         and(
           gt(messages.id, after),
           upTo === undefined ? undefined : lte(messages.id, upTo),
-          eq(messages.role, "assistant")
+          eq(messages.role, "toolResult")
         )
       )
-      .orderBy(desc(messages.id))
-      .all();
-    for (const { message } of answers) {
-      const said = storedMessageSchema.parse(JSON.parse(message));
-      const text = said.role === "assistant" ? textOf(said).trim() : "";
-      if (text !== "") {
-        return text;
-      }
-    }
-    return "";
+      .orderBy(asc(messages.id))
+      .all()
+      .flatMap(({ message }) => {
+        const result = storedMessageSchema.parse(JSON.parse(message));
+        const saved =
+          result.role === "toolResult" ? savedOf(result) : undefined;
+        return saved === undefined ? [] : [saved];
+      });
   }
 
   /** The ID of the last message the transcript holds, 0 for none. */

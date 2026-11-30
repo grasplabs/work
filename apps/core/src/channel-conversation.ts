@@ -1,11 +1,6 @@
-import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
-import { chatChannelSchema } from "@grasp-os/shared/chat";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { DurableObject } from "cloudflare:workers";
@@ -13,34 +8,26 @@ import { z } from "zod";
 
 import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type { ConversationSurface } from "./agent-conversation.ts";
-import { uuidFromHash } from "./audit-outbox.ts";
-import { chatTurnSource } from "./brain-next-origins.ts";
+import { turnNotedEvent } from "./brain-next-origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
-import type { ChannelThread } from "./channel-threads.ts";
 import {
+  CardWriter,
   channelPoster,
-  endOfLine,
   lineFor,
   postHeld,
-  signalOfLine,
+  refusalOf,
+  settleTurn,
+  typingIn,
 } from "./channels/answer.ts";
-import { answerCards, draftCard, lineCard } from "./channels/cards.tsx";
+import type { RefusedLine } from "./channels/answer.ts";
+import { answerCards, lineCard } from "./channels/cards.tsx";
 import { offerConnectOwn } from "./channels/connect-own.ts";
-import { inTeams } from "./channels/inert.ts";
 import { postRemembered } from "./channels/remembered.ts";
-import { sortRequest } from "./channels/request-sorting.ts";
-import { countAnswered, countSignal } from "./channels/signals.ts";
-import {
-  answerDecides,
-  heardFrom,
-  heardRequest,
-  settleRequest,
-  takeRequest,
-} from "./channels/stephen-requests.ts";
+import { takeRequest } from "./channels/stephen-requests.ts";
 import { turnCheckOf } from "./channels/stephen-rules.ts";
 import { channelLocales, say } from "./channels/words.ts";
-import { savedOf } from "./chat-messages.ts";
-import { answersAlone, mayTakeTurn } from "./chat-turn.ts";
+import { answersAlone } from "./chat-turn.ts";
+import type { TurnChat } from "./chat-turn.ts";
 import { modelSettings } from "./models.ts";
 import { personOfChannel } from "./personal-workspace.ts";
 import { retireUnseen } from "./unseen-memories.ts";
@@ -48,117 +35,37 @@ import { retireUnseen } from "./unseen-memories.ts";
 // A person's conversation with the platform's assistant in a chat app
 // thread (Teams today; any channel of the Chat SDK later): their direct
 // message, or their own one for a group chat or channel thread, never a
-// chat in Grasp (no list, search or address shows it). It runs the same
-// assistant on pi as a chat does (agent-conversation.ts), and adds only
-// how it is reached and answered: the messages the door hands it
-// (`receive`), one turn at a time, and what it posts back, through the
-// Chat SDK's adapter for the platform.
+// chat in Grasp. It runs the same assistant on pi as a chat does, and a
+// message sent while a turn works joins that turn (`takeQuestion`), so two
+// quick messages get one answer. One that comes while an answer is being
+// posted waits in the inbox for the next turn.
 //
-// What it keeps beside the conversation's own tables, in its key-value
-// store: one record per message (`turn:<the platform's message ID>`, which
-// is its turn's ID and pi's request ID), the messages waiting behind the
-// turn under way (`queue`, first in first out), the message whose turn is
-// under way or being posted (`current`), and the last message of the
-// transcript posted (`postedThrough`). Whose and where it is, is its row's
-// (channel-threads.ts).
-//
-// Posting, at least once per post:
-// - In a direct message on Teams the answer is written into one card as
-//   the model writes it: posted at the first words, its ID kept right
-//   after Teams took it, then edited in place at most every 500 ms, and
-//   last made the answer. Elsewhere the answer is posted once, whole.
-// - A step that waits on its person: what the turn said since the last
-//   post, then the card of the writes it held.
-// - The turn's end: the answer (or a line), the notices of the memories
-//   it saved, the card of the writes it held, its offers, and the offer to
-//   connect their own Microsoft 365; then the request is settled.
-// Each is marked posted right after the platform took it; a post that
-// fails is tried again by the alarm. A post can go twice only when the
-// object stops between the platform taking it and that mark: a partial
-// card in a direct message (later edits go to the one kept), or in a
-// group chat the post itself.
+// Posting is ours: the Chat SDK keeps no message's ID past a request and
+// retries no post. What a turn said since the last post (in a Teams direct
+// message, into the card written as the model writes) and the card of the
+// writes it holds are tracked: the last message posted, the card's ID and
+// the parts posted are stored right after the platform took each, so a
+// post can go twice only when the object stops in between. Notices,
+// offers and the request's settling go once, best effort, as before.
 
-/** What a chat app conversation's turn shows the model of a picture: none. */
-const noPicture = undefined;
+/**
+ * A post refused for a while (a rate limit, a network error, a 5xx) is
+ * tried again after 2 s, doubling to 60 s, for ten minutes: Teams refusing
+ * that long is the one way its person hears nothing back.
+ */
+const retryFirstMs = 2000;
+const retryMostMs = 60_000;
+const retryWindowMs = 10 * 60_000;
 
-/** How often typing is shown again while the turn runs. */
-const typingEveryMs = 3000;
-
-/** The Chat SDK's own interval for streaming by edits. */
-const updateEveryMs = 500;
-
-/** The longest a refused update holds back the next one, doubling to it. */
-const longestBackOffMs = 8000;
-
-/** How often a post is tried before what it would say is given up. */
-const postTriesMost = 5;
-
-/** The first pause before a post is tried again, doubling. */
-const postRetryMs = 2000;
-
-const turnKey = (id: string): string => `turn:${id}`;
-const queueKey = "queue";
-const currentKey = "current";
+const turnKey = "turn";
+const inboxKey = "inbox";
 const postedKey = "postedThrough";
-/** When the alarm goes on with what waits: a post to try again, a message to take. */
-const wakeKey = "wakeAt";
-/** Kept once its person forgot it (`forget`): the steps still to finish. */
 const forgetKey = "forget";
-
-const endSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("answer"),
-    /** The last transcript message the answer runs to. */
-    through: z.int(),
-  }),
-  z.strictObject({
-    kind: z.literal("line"),
-    line: z.enum(["busy", "removed", "failed"]),
-    through: z.int(),
-  }),
-]);
-
-/** One message, and its turn while it is under way or being posted. */
-const turnSchema = z.strictObject({
-  id: z.string(),
-  text: z.string(),
-  locale: z.enum(channelLocales),
-  /** Whether it is one of Stephen's requests (stephen-requests.ts). */
-  request: z.boolean(),
-  state: z.enum(["queued", "running", "ending", "done", "joined"]),
-  /** Its request, once taken; and those of the messages queued into its turn. */
-  requests: z.array(z.string()),
-  /** When its turn began: writes held from then on are its. */
-  since: z.number().optional(),
-  /** The card its answer is written into, in a Teams direct message. */
-  card: z.string().optional(),
-  /** The memories its turn saved, for their notices after its answer. */
-  saved: z.array(chatSavedMemorySchema),
-  /** The steps whose card was posted. */
-  parked: z.array(z.string()),
-  /** A step whose card is still to post. */
-  park: z.string().optional(),
-  end: endSchema.optional(),
-  /** How far the end was posted, in order (`#finish`). */
-  posted: z.int(),
-  tries: z.int(),
-});
-type ChannelTurn = z.infer<typeof turnSchema>;
-
-const queueSchema = z.array(z.string());
-
-const forgetSchema = z.strictObject({
-  person: z.custom<ConnectionPerson>(),
-  by: z.custom<AuditActor>(),
-});
 
 /** A member's message as the door hands it over (channels/answer.ts). */
 export const channelMessageSchema = z.strictObject({
   personId: z.string().min(1),
-  platform: chatChannelSchema,
-  threadId: z.string().min(1),
-  direct: z.boolean(),
-  /** The platform's ID for it: its turn's ID, so a repeat is the same. */
+  /** The platform's ID for it: its question's ID in its turn. */
   messageId: z.string().min(1).max(512),
   text: z.string().min(1),
   locale: z.enum(channelLocales),
@@ -167,107 +74,149 @@ export const channelMessageSchema = z.strictObject({
 });
 export type ChannelMessage = z.infer<typeof channelMessageSchema>;
 
+/** The turn under way or being posted, as its first message began it. */
+const turnSchema = z.strictObject({
+  id: z.string(),
+  text: z.string(),
+  locale: z.enum(channelLocales),
+  /** Its first message's request, and those of the messages that joined it. */
+  requests: z.array(z.string()),
+  /** The transcript's last message as it began: what it saved comes after. */
+  from: z.int(),
+  since: z.number(),
+  /** The card it is written into, in a Teams direct message. */
+  card: z.string().optional(),
+  /** How many parts of what is being posted the platform took. */
+  sent: z.int().optional(),
+  /** A step that waits on its person, whose card is still to post. */
+  park: z.string().optional(),
+  /** The step whose card was posted last, or `end`. */
+  heldPosted: z.string().optional(),
+  end: z
+    .strictObject({
+      through: z.int(),
+      line: z.enum(["busy", "removed", "failed"]).optional(),
+      posted: z.literal(true).optional(),
+    })
+    .optional(),
+  retry: z
+    .strictObject({ since: z.number(), tries: z.int(), at: z.number() })
+    .optional(),
+});
+type ChannelTurn = z.infer<typeof turnSchema>;
+
+const forgetSchema = z.strictObject({
+  person: z.custom<ConnectionPerson>(),
+  by: z.custom<AuditActor>(),
+});
+
+type Row = NonNullable<Awaited<ReturnType<typeof channelThreadAt>>>;
+type Poster = Awaited<ReturnType<typeof channelPoster>>;
+
+/** `post`, best effort: what it couldn't is logged as `what`. */
+const quietly = async (
+  what: string,
+  post: () => Promise<unknown>
+): Promise<void> => {
+  try {
+    await post();
+  } catch (error) {
+    log.warn("channel.post_failed", { what, ...errorFields(error) });
+  }
+};
+
 export class ChannelConversation extends DurableObject<Env> {
-  /** Where it is, as its row says (channel-threads.ts), once read. */
-  #where: ChannelThread | undefined;
+  #row: Row | undefined;
 
   /** The run of `#advanceNow` under way, which the next waits for. */
   #advancing: Promise<void> = Promise.resolve();
 
-  /** Stops typing, while it shows. */
   #typing: (() => void) | undefined;
 
-  /** The card being written as the model writes (`#stream`). */
-  readonly #writer: {
-    pending: string | undefined;
-    updating: Promise<void> | undefined;
-    shown: string;
-    nextAt: number;
-    backOff: number;
-  } = {
-    pending: undefined,
-    updating: undefined,
-    shown: "",
-    nextAt: 0,
-    backOff: updateEveryMs,
-  };
+  /** The answer being written, into its card (`#stream`). */
+  readonly #writer = new CardWriter(async () => await this.#poster(), {
+    id: () => {
+      const turn = this.#turn();
+      return turn?.end === undefined && turn?.park === undefined
+        ? turn?.card
+        : false;
+    },
+    kept: (card) => {
+      this.#change({ card });
+      this.#typing?.();
+    },
+  });
 
   readonly #surface: ConversationSurface = {
     changed: () => {
       this.#stream();
     },
-    tellList: async () => {
-      await Promise.resolve();
-    },
-    kept: () => {
-      // Nobody follows it: what it keeps is posted as its turn goes.
-    },
     settled: () => {
-      // A turn nobody here waits on (one a step's decision or a restart
-      // left going) ended: posted from what the transcript holds.
+      // A turn nobody here waits on (a step's decision or a restart left it
+      // going) ended; `#run` marks its own.
       if (this.#conversation.live === undefined) {
-        this.#decide();
+        this.#ended();
         void this.#advance();
       }
     },
     parked: (step) => {
       this.#parked(step);
     },
-    said: (messages) => {
-      this.#said(messages);
-    },
-    carried: () => {
-      // A chat app's message carries no files.
-    },
-    picture: async () => {
-      await Promise.resolve();
-      return noPicture;
-    },
-    // A chat app's message carries no files.
-    admitQuestion: async (_personId, fileIds) => {
-      this.#conversation.requireRoom();
-      if (fileIds.length > 0) {
-        throw agentErrors.create("agent.file_not_found");
-      }
-      return await Promise.resolve([]);
-    },
-    toolShown: () => {
-      // Nobody follows its code's calls.
-    },
-    resend: () => {
-      // Nothing it posted is posted again.
-    },
-    turnStarted: () => {
-      // Named by nothing: no list shows it.
-    },
     factsOf: async (ref) => {
-      const row = await channelThreadAt(this.env, ref);
-      return row?.facts;
+      this.#row = await channelThreadAt(this.env, ref);
+      return this.#row?.facts;
     },
-    captured: async (capture) => {
-      await this.#captured(capture);
+    captured: async ({ outcome, answerId, answeredAt }) => {
+      // Only a direct message's, for its person's own Brain.
+      const facts = await this.#conversation.factsOrNone();
+      if (
+        facts === undefined ||
+        !answersAlone(facts) ||
+        outcome !== "answered" ||
+        answerId === null
+      ) {
+        return;
+      }
+      const { chatId, workspaceId } = this.#conversation.ref();
+      this.#conversation.keepEvent(
+        await turnNotedEvent({
+          producer: "channel",
+          personId: facts.personId,
+          chatId,
+          answerId,
+          answeredAt,
+          workspace: workspaceId,
+        })
+      );
     },
     turnLost: async () => {
-      this.#decide({ line: "failed" });
+      this.#ended("failed");
       await this.#advance();
     },
-    choresAt: () =>
-      z.number().optional().parse(this.ctx.storage.kv.get(wakeKey)),
-    chores: async () => {
-      const at = z.number().optional().parse(this.ctx.storage.kv.get(wakeKey));
-      if (at !== undefined && at <= Date.now()) {
-        this.ctx.storage.kv.delete(wakeKey);
+    // At once while something waits to be posted or taken; a refused post
+    // when it is tried again.
+    choresAt: () => {
+      const turn = this.#turn();
+      if (turn?.end !== undefined || turn?.park !== undefined) {
+        return turn.retry?.at ?? 0;
       }
+      return this.#inbox().length > 0 ? 0 : undefined;
+    },
+    chores: async () => {
       await this.#advance();
     },
     erasing: async () => {
-      // Memories whose notice nobody will see now: retired, as unseen.
+      // What a turn not yet posted saved: nobody will see its notice now.
+      const turn = this.#turn();
       const personId = personOfChannel(this.#conversation.ref().workspaceId);
-      const unposted = this.#turns().flatMap(({ saved }) =>
-        saved.map(({ memory }) => memory)
-      );
-      if (personId !== undefined && unposted.length > 0) {
-        await retireUnseen(this.env, personId, "no_asker", unposted);
+      if (turn !== undefined && personId !== undefined) {
+        const saved = this.#conversation.transcript.savedAfter(turn.from);
+        await retireUnseen(
+          this.env,
+          personId,
+          "no_asker",
+          saved.map(({ memory }) => memory)
+        );
       }
     },
     ended: () => {
@@ -281,61 +230,28 @@ export class ChannelConversation extends DurableObject<Env> {
     this.#surface
   );
 
-  // What the door and core ask of it.
-
   /**
    * Keeps `message`, from the person this conversation is (the door
-   * verified who wrote and where), and returns: a turn takes it as soon
-   * as none works, in order (`#advance`). One the conversation has had
-   * already does nothing. Refused as no such chat for anyone else's, for
-   * another thread's, and once forgotten or erased.
+   * verified who wrote and where), for its turn, and returns. Refused as
+   * no such chat for anyone else, and once forgotten or erased.
    */
   async receive(sent: unknown): Promise<void> {
     const message = channelMessageSchema.parse(sent);
-    const where = await this.#place(message.personId);
-    // What it is, kept, and its tables made, before anything of it is.
+    this.#requireOf(message.personId);
+    // Its facts kept, and its tables made, before anything of it is.
     if ((await this.#conversation.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    if (
-      where.platform !== message.platform ||
-      where.threadId !== message.threadId ||
-      where.direct !== message.direct
-    ) {
-      throw agentErrors.create("agent.chat_not_found");
-    }
-    // Nothing awaited from here: of two at once, one keeps it.
     this.#conversation.stillHere();
-    const { kv } = this.ctx.storage;
-    if (kv.get(turnKey(message.messageId)) !== undefined) {
-      return;
-    }
-    const turn: ChannelTurn = {
-      id: message.messageId,
-      text: message.text,
-      locale: message.locale,
-      request: message.request,
-      state: "queued",
-      requests: [],
-      saved: [],
-      parked: [],
-      posted: 0,
-      tries: 0,
-    };
-    this.ctx.storage.transactionSync(() => {
-      kv.put(turnKey(turn.id), turn);
-      kv.put(queueKey, [...this.#queue(), turn.id]);
-      kv.put(wakeKey, Date.now());
-    });
+    this.ctx.storage.kv.put(inboxKey, [...this.#inbox(), message]);
     await this.#conversation.armChores();
     this.ctx.waitUntil(this.#advance());
   }
 
   /**
    * What `personId` asked in the turn that ended with answer `answerId`,
-   * for their own Brain (brain-sources.ts): their words alone, as the
-   * transcript holds them; skipped as `deleted` for anyone else's, or a
-   * conversation gone.
+   * for their own Brain (brain-sources.ts): skipped as `deleted` for
+   * anyone else's, or a conversation gone.
    */
   async turnForBrain(
     personId: string,
@@ -345,19 +261,16 @@ export class ChannelConversation extends DurableObject<Env> {
     | { kind: "skipped"; reason: "deleted" | "no_text" }
   > {
     const facts = await this.#conversation.factsOrNone();
-    if (facts?.personId !== personId || !this.#isOf(personId)) {
-      return { kind: "skipped", reason: "deleted" };
-    }
-    return this.#conversation.transcript.questionBefore(answerId);
+    return facts?.personId === personId
+      ? this.#conversation.transcript.questionBefore(answerId)
+      : { kind: "skipped", reason: "deleted" };
   }
 
   /**
    * Forgets the conversation for `personId`, its person, as `by` asked
    * (Settings › Forget chat apps, channel-threads.ts): refused while its
-   * turn works (`agent.conversation_answering`), checked in the write that
-   * marks it gone, so no turn starts after; one that waits on its person
-   * stops, declining what waits. It then erases by itself, again by the
-   * alarm until it has (`#forgetSteps`). Asked again, it says yes.
+   * turn works (`agent.conversation_answering`); one that waits on its
+   * person stops. It then deletes itself, again by the alarm until done.
    */
   async forget(
     personId: string,
@@ -376,9 +289,9 @@ export class ChannelConversation extends DurableObject<Env> {
   }
 
   /**
-   * Erases the conversation for its person's erasure (person-erasure.ts):
-   * refused while its turn works (`agent.busy`); one that waits on its
-   * person stops. Asking again erases again.
+   * Erases the conversation for its person's erasure (person-erasure.ts,
+   * whose own steps take what lives outside it): refused while its turn
+   * works (`agent.busy`); one that waits on its person stops.
    */
   async eraseFor(personId: string): Promise<void> {
     this.#requireOf(personId);
@@ -391,14 +304,10 @@ export class ChannelConversation extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    if (this.ctx.storage.kv.get(forgetKey) !== undefined) {
-      await this.#forgetSteps();
-      return;
-    }
-    await this.#conversation.alarm();
+    await (this.ctx.storage.kv.get(forgetKey) === undefined
+      ? this.#conversation.alarm()
+      : this.#forgetSteps());
   }
-
-  // Turns, one at a time, in the order their messages came.
 
   /** Goes on with what waits, one run after the other. Never rejects. */
   async #advance(): Promise<void> {
@@ -412,145 +321,81 @@ export class ChannelConversation extends DurableObject<Env> {
           channelConversation: this.ctx.id.name,
           ...errorFields(error),
         });
+        // Woken again later, never at once over and over; past the window,
+        // what the turn had to post is given up.
+        if (!this.#later()) {
+          this.ctx.storage.kv.delete(turnKey);
+        }
+        await this.#conversation.armChores();
       }
     })();
     this.#advancing = run;
     await run;
   }
 
-  /**
-   * Posts what a turn ended in, and starts the next message's turn once
-   * none works. A message that comes while the turn's step waits on its
-   * person is queued into that turn, which declines what waits and
-   * answers it (chat-harness.ts `queueQuestion`).
-   */
+  /** Posts what the turn has to post, then takes what waits, in order. */
   async #advanceNow(): Promise<void> {
     for (;;) {
       if (this.#conversation.erased()) {
         return;
       }
-      const current = this.#current();
-      if (current?.park !== undefined) {
+      const turn = this.#turn();
+      const [next] = this.#inbox();
+      if (turn?.end !== undefined || turn?.park !== undefined) {
         // oxlint-disable-next-line no-await-in-loop -- one post at a time
-        if (!(await this.#postParked(current))) {
+        if (!(await this.#deliver(turn))) {
           return;
         }
-        continue;
-      }
-      if (current?.state === "ending") {
-        // oxlint-disable-next-line no-await-in-loop -- one post at a time
-        if (!(await this.#finish(current))) {
-          return;
-        }
-        continue;
-      }
-      if (current !== undefined) {
-        // oxlint-disable-next-line no-await-in-loop -- once a pass
-        if (!(await this.#joinWaiting(current))) {
-          return;
-        }
-        continue;
-      }
-      const [head, ...rest] = this.#queue();
-      const turn = head === undefined ? undefined : this.#turn(head);
-      if (turn === undefined) {
+      } else if (next === undefined) {
         return;
+      } else {
+        // oxlint-disable-next-line no-await-in-loop -- in the order they came
+        if (!(await this.#take(next))) {
+          return;
+        }
       }
-      const started: ChannelTurn = {
-        ...turn,
-        state: "running",
+    }
+  }
+
+  /**
+   * Takes `message` into the conversation's turn as a chat takes a
+   * question sent while it works (`takeQuestion`): joined to the turn
+   * under way, or to one that waits on its person, which declines what
+   * waits; else asked in a turn of its own, once the last one's answer is
+   * posted (false till then). One refused ends in Stephen's line for why,
+   * as a turn does; behind a turn, in that turn's answer. Never throws.
+   */
+  async #take(message: ChannelMessage): Promise<boolean> {
+    const begin = (requests: string[], end?: ChannelTurn["end"]) => {
+      const turn: ChannelTurn = {
+        id: message.messageId,
+        text: message.text,
+        locale: message.locale,
+        requests,
+        from: this.#conversation.transcript.lastId,
         since: Date.now(),
+        ...(end === undefined ? {} : { end }),
       };
       this.ctx.storage.transactionSync(() => {
-        this.#keep(started);
-        this.ctx.storage.kv.put(queueKey, rest);
-        this.ctx.storage.kv.put(currentKey, started.id);
+        this.ctx.storage.kv.put(turnKey, turn);
+        this.#taken(message.messageId);
       });
-      this.ctx.waitUntil(this.#run(started));
-      return;
-    }
-  }
-
-  /**
-   * With turn `current` under way, nobody here waiting on it: the next
-   * message is queued into it while its step waits on its person; it is
-   * posted when it settled meanwhile. Whether to look again.
-   */
-  async #joinWaiting(current: ChannelTurn): Promise<boolean> {
-    if (this.#conversation.live !== undefined) {
-      return false;
-    }
-    const state = await this.#conversation.work((harness) => {
-      const active = harness.activeTurn();
-      if (active === undefined) {
-        return { kind: "settled" } as const;
-      }
-      return harness.waitsOnPerson()
-        ? ({ kind: "waits", active } as const)
-        : ({ kind: "works" } as const);
-    });
-    if (state.kind === "settled") {
-      this.#decide();
-      return true;
-    }
-    const [head, ...rest] = this.#queue();
-    const next = head === undefined ? undefined : this.#turn(head);
-    if (state.kind === "works" || next === undefined) {
-      return false;
-    }
-    const where = await this.#place();
-    await mayTakeTurn(this.env, where.userId);
-    this.#conversation.requireRoom();
-    const joined = await this.#conversation.queueQuestion(state.active, {
-      id: next.id,
-      text: next.text,
-      files: [],
-    });
-    if (!joined) {
-      return false;
-    }
-    const requestId = next.request
-      ? await takeRequest(this.env, {
-          platform: where.platform,
-          messageId: next.id,
-          userId: where.userId,
-        })
-      : null;
-    this.ctx.storage.transactionSync(() => {
-      this.#keep({ ...next, state: "joined" });
-      this.#keep({
-        ...current,
-        requests:
-          requestId === null
-            ? current.requests
-            : [...current.requests, requestId],
-      });
-      this.ctx.storage.kv.put(queueKey, rest);
-    });
-    return true;
-  }
-
-  /**
-   * Runs `turn`'s question to its end, or until its step waits on its
-   * person, which posts its card (`#parked`); then what it ended in is
-   * posted. One refused before it began ends in Stephen's line for why.
-   */
-  async #run(turn: ChannelTurn): Promise<void> {
-    this.#startTyping();
-    let end: { line: "busy" | "removed" | "failed" } | undefined;
+      return turn;
+    };
+    // Taken once the message is: a repeat makes no second.
+    const requests = async (where: Row) => {
+      const id = message.request
+        ? await takeRequest(this.env, {
+            platform: where.platform,
+            messageId: message.messageId,
+            userId: where.userId,
+          })
+        : null;
+      return id === null ? [] : [id];
+    };
+    let waits = false;
     try {
       const where = await this.#place();
-      if (turn.request) {
-        const requestId = await takeRequest(this.env, {
-          platform: where.platform,
-          messageId: turn.id,
-          userId: where.userId,
-        });
-        if (requestId !== null) {
-          const now = this.#turn(turn.id) ?? turn;
-          this.#keep({ ...now, requests: [requestId, ...now.requests] });
-        }
-      }
       const {
         models: [model],
       } = await modelSettings(this.env);
@@ -558,541 +403,358 @@ export class ChannelConversation extends DurableObject<Env> {
         throw modelErrors.create("model.no_provider");
       }
       const chat = await this.#conversation.turnChat(where.userId);
-      const over = await this.#conversation.turn(
+      const question = { text: message.text, model };
+      await this.#conversation.takeQuestion(
         chat,
-        { title: "", make: null },
-        { text: turn.text, model },
-        { turnId: turn.id }
+        { id: message.messageId, key: undefined },
+        question,
+        () => {
+          waits = this.#turn() !== undefined;
+          if (!waits) {
+            this.ctx.waitUntil(this.#run(begin([]), chat, question));
+          }
+        }
       );
-      if (over.end.outcome === "waiting") {
-        return;
-      }
-      if (over.end.outcome !== "answered") {
-        end = { line: "failed" };
+      if (!waits) {
+        this.#joined(message.messageId, await requests(where));
       }
     } catch (error) {
       const line = lineFor(error);
       log.warn("channel.turn_refused", { line, ...errorFields(error) });
-      end = { line };
+      const taken = this.#row === undefined ? [] : await requests(this.#row);
+      if (this.#turn() === undefined) {
+        begin(taken, { through: this.#conversation.transcript.lastId, line });
+      } else {
+        this.#joined(message.messageId, taken);
+      }
+    }
+    return !waits;
+  }
+
+  /** Message `id` is in the turn under way now, with its `requests`. */
+  #joined(id: string, requests: string[]): void {
+    this.ctx.storage.transactionSync(() => {
+      const turn = this.#turn();
+      if (turn !== undefined) {
+        this.#change({ requests: [...turn.requests, ...requests] });
+      }
+      this.#taken(id);
+    });
+  }
+
+  /**
+   * Runs `turn`'s question to its end, or until its step waits on its
+   * person (`#parked`). It claims the conversation before its first
+   * await, as `takeQuestion` requires.
+   */
+  async #run(
+    turn: ChannelTurn,
+    chat: TurnChat,
+    question: { text: string; model: string }
+  ): Promise<void> {
+    let line: RefusedLine | undefined;
+    try {
+      const over = this.#conversation.turn(
+        chat,
+        { title: "", make: null },
+        question,
+        { turnId: turn.id }
+      );
+      this.#typing?.();
+      this.#typing = typingIn({
+        startTyping: async () => {
+          const poster = await this.#poster();
+          await poster.conversation.startTyping();
+        },
+      });
+      const { end } = await over;
+      if (end.outcome === "waiting") {
+        return;
+      }
+      line = end.outcome === "answered" ? undefined : "failed";
+    } catch (error) {
+      line = lineFor(error);
+      log.warn("channel.turn_refused", { line, ...errorFields(error) });
     } finally {
       this.#typing?.();
     }
-    this.#decide(end);
+    this.#ended(line);
     await this.#advance();
   }
 
   /**
-   * Decides what the turn under way ended in, once: `end`'s line, or the
-   * answer the transcript holds since the last post, or the line that
-   * something went wrong when it holds none. Posted next (`#finish`).
+   * Marks the turn under way ended, once: in `line`, or in the answer the
+   * transcript holds since the last post, or else the line that something
+   * went wrong.
    */
-  #decide(end?: { line: "busy" | "removed" | "failed" }): void {
-    const current = this.#current();
-    if (
-      current === undefined ||
-      current.state !== "running" ||
-      this.#conversation.erased()
-    ) {
+  #ended(line?: RefusedLine): void {
+    const turn = this.#turn();
+    if (turn?.end !== undefined || this.#conversation.erased()) {
       return;
     }
     const { transcript } = this.#conversation;
     const through = transcript.lastId;
-    const said = transcript.saidSince(this.#postedThrough(), through).trim();
-    this.#keep({
-      ...current,
-      state: "ending",
-      end:
-        end === undefined && said !== ""
-          ? { kind: "answer", through }
-          : { kind: "line", line: end?.line ?? "failed", through },
+    const answered =
+      line === undefined &&
+      transcript.saidSince(this.#postedThrough(), through) !== "";
+    this.#change({
+      park: undefined,
+      end: answered ? { through } : { through, line: line ?? "failed" },
     });
   }
 
-  /**
-   * Posts what turn `turn` ended in, each part once it is the next one
-   * (`posted`), marked right after the platform took it; the turn is done
-   * then. Whether it is: a post that failed is tried again by the alarm,
-   * at most `postTriesMost` times, after which what it would say is given
-   * up, so the conversation goes on.
-   */
-  async #finish(turn: ChannelTurn): Promise<boolean> {
-    const { end } = turn;
-    if (end === undefined) {
-      return false;
+  /** The turn's step `step` waits on its person (`ChatHost.parked`). */
+  #parked(step: string): void {
+    const turn = this.#turn();
+    if (turn?.end === undefined && turn?.heldPosted !== step) {
+      this.#typing?.();
+      this.#change({ park: step });
+      void this.#advance();
     }
-    // The card's last update goes before its end.
-    await this.#writer.updating;
+  }
+
+  /**
+   * Posts what `turn`, ended or waiting on its person, has to post: what
+   * it said since the last post (or its line), then the card of the writes
+   * it holds, each tracked (`#tracked`); at its end then the rest
+   * (`#finish`). False while a refused post waits for the alarm.
+   */
+  async #deliver(turn: ChannelTurn): Promise<boolean> {
+    // The card's last update goes before what ends it.
+    await this.#writer.done();
     const where = await this.#place();
-    const poster = await channelPoster(
-      this.env,
-      where.platform,
-      where.threadId
-    );
-    const ref = this.#conversation.ref();
-    const answered = end.kind === "answer";
-    const requestId = turn.requests[0] ?? null;
-    const said = answered
-      ? this.#conversation.transcript
-          .saidSince(this.#postedThrough(), end.through)
-          .trim()
-      : "";
-    const steps: (() => Promise<void>)[] = [
-      // The answer, or the line, as the card it was written into where
-      // there is one.
-      async () => {
-        if (answered) {
-          await this.#postSaid(turn, said, {
-            rate:
-              requestId !== null && where.platform === "teams"
-                ? requestId
-                : undefined,
-          });
-          return;
-        }
-        const line = say(end.line, turn.locale);
-        await this.#postSaid(turn, "", { line });
-      },
-      // The memories it saved, each on its notice with Undo, however it
-      // ended: one the platform refuses is retired (remembered.ts).
-      async () => {
-        await postRemembered(
-          this.env,
-          {
-            platform: where.platform,
-            userId: where.userId,
-            locale: turn.locale,
-            remembered: turn.saved,
-          },
-          async (notice) => {
-            await poster.post(notice);
-          }
-        );
-        this.#keep({ ...(this.#turn(turn.id) ?? turn), saved: [] });
-      },
-      // The writes it held and still wait, on one card.
-      async () => {
+    const poster = await this.#poster();
+    const { end, locale } = turn;
+    let reached = true;
+    if (end?.posted !== true) {
+      const through = end?.through ?? this.#conversation.transcript.lastId;
+      const sent = await this.#tracked(locale, poster, async () => {
+        await this.#postSaid(poster, where, through);
+      });
+      if (sent === "later") {
+        return false;
+      }
+      reached = sent !== "gone";
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.kv.put(postedKey, through);
+        this.#change({
+          card: undefined,
+          sent: undefined,
+          retry: undefined,
+          end:
+            end === undefined
+              ? undefined
+              : {
+                  ...end,
+                  posted: true,
+                  ...(sent === "sent" ? {} : { line: "failed" }),
+                },
+        });
+      });
+    }
+    const heldFor = end === undefined ? turn.park : "end";
+    if (reached && turn.heldPosted !== heldFor) {
+      const sent = await this.#tracked(locale, poster, async () => {
+        const { reads } = this.#conversation.runs.gathered(turn.id);
         await postHeld(
           this.env,
           {
-            chat: ref,
+            chat: this.#conversation.ref(),
             userId: where.userId,
             platform: where.platform,
-            locale: turn.locale,
-            requestId,
-            check: turnCheckOf(this.#conversation.runs.gathered(turn.id).reads),
+            locale,
+            requestId: turn.requests[0] ?? null,
+            check: turnCheckOf(reads),
           },
           poster.conversation,
-          turn.since ?? 0
+          turn.since
         );
-      },
-      // The starts it offered, and, in their direct message alone, the
-      // offer to connect their own Microsoft 365, once a day.
-      async () => {
-        if (!answered) {
-          return;
+      });
+      if (sent === "later") {
+        return false;
+      }
+      reached = sent !== "gone";
+    }
+    this.#change({ park: undefined, retry: undefined, heldPosted: heldFor });
+    if (end !== undefined) {
+      await this.#finish(this.#turn() ?? turn, where, poster, reached);
+    }
+    return true;
+  }
+
+  /**
+   * Posts what the transcript said since the last post up to `through`,
+   * or the turn's line, whole and inert on as many cards as it takes: the
+   * first into the card it was written into, where there is one. Each part
+   * is marked once taken, so none goes twice when a later one is refused.
+   */
+  async #postSaid(poster: Poster, where: Row, through: number): Promise<void> {
+    const turn = this.#turn();
+    if (turn === undefined) {
+      return;
+    }
+    const { card, end, locale } = turn;
+    const said =
+      end?.line === undefined
+        ? this.#conversation.transcript.saidSince(
+            this.#postedThrough(),
+            through
+          )
+        : say(end.line, locale);
+    const rate = end !== undefined && where.platform === "teams";
+    let parts: Parameters<Poster["post"]>[0][] = [];
+    if (end?.line !== undefined) {
+      parts = [card === undefined ? said : lineCard(said)];
+    } else if (said !== "") {
+      parts = answerCards({
+        locale,
+        text: said,
+        platform: where.platform,
+        rate: rate ? turn.requests[0] : undefined,
+      });
+    }
+    for (const [at, part] of parts.entries()) {
+      if (at < (turn.sent ?? 0)) {
+        continue;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        await (at === 0 && card !== undefined
+          ? poster.edit(card, part)
+          : poster.post(part));
+      } catch (error) {
+        // A card gone meanwhile: posted anew.
+        if (at !== 0 || card === undefined || refusalOf(error) !== "missing") {
+          throw error;
         }
-        const { postOffers } = await import("./channels/workflow-offers.ts");
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        await poster.post(part);
+      }
+      this.#conversation.stillHere();
+      this.#change({ sent: at + 1 });
+    }
+  }
+
+  /**
+   * Makes the tracked post `post`, as far as the platform takes it
+   * (`refusalOf`). One refused for a while is tried again by the alarm,
+   * later each time, within `retryWindowMs`; one refused for what it
+   * says, or past the window, gets Stephen's line that something went
+   * wrong instead, tried once; where nobody can read it, nothing more.
+   */
+  async #tracked(
+    locale: ChannelTurn["locale"],
+    poster: Poster,
+    post: () => Promise<void>
+  ): Promise<"sent" | "line" | "gone" | "later"> {
+    try {
+      await post();
+      return "sent";
+    } catch (error) {
+      const refusal = refusalOf(error);
+      log.warn("channel.post_refused", {
+        channelConversation: this.ctx.id.name,
+        ...errorFields(error),
+      });
+      if (refusal === "gone" || refusal === "missing") {
+        return "gone";
+      }
+      if (typeof refusal === "object" && this.#later(refusal.afterMs)) {
+        await this.#conversation.armChores();
+        return "later";
+      }
+      await quietly("failed_line", async () => {
+        await poster.post(say("failed", locale));
+      });
+      return "line";
+    }
+  }
+
+  /**
+   * After `turn`'s answer, or line, and its card: the notices of the
+   * memories it saved, each with Undo (one refused is retired: all of
+   * them, where nobody can read the conversation, `reached` false), its
+   * offers and the offer to connect their own Microsoft 365; then its
+   * requests settled, and the turn is done.
+   */
+  async #finish(
+    turn: ChannelTurn,
+    where: Row,
+    poster: Poster,
+    reached: boolean
+  ): Promise<void> {
+    const through = turn.end?.through ?? turn.from;
+    const saved = this.#conversation.transcript.savedAfter(turn.from, through);
+    const line = reached ? turn.end?.line : "failed";
+    const { platform, userId, direct } = where;
+    await (reached
+      ? postRemembered(
+          this.env,
+          { platform, userId, locale: turn.locale, remembered: saved },
+          async (notice) => {
+            await poster.post(notice);
+          }
+        )
+      : retireUnseen(
+          this.env,
+          userId,
+          "card_refused",
+          saved.map(({ memory }) => memory)
+        ));
+    const requestId = turn.requests[0] ?? null;
+    if (line === undefined) {
+      const { postOffers } = await import("./channels/workflow-offers.ts");
+      const chat = this.#conversation.ref();
+      await quietly("offers", async () => {
         await postOffers(
           this.env,
           poster.conversation,
-          { chat: ref, requestId, platform: where.platform },
+          { chat, requestId, platform },
           turn.locale
         );
-        if (where.direct) {
-          await offerConnectOwn(this.env, poster.conversation, {
-            userId: where.userId,
-            platform: where.platform,
-            question: turn.text,
-            locale: turn.locale,
-          });
-        }
-      },
-      // Its requests settled, sorted first when it answered.
-      async () => {
-        const { calls } = this.#conversation.runs.gathered(turn.id);
-        const ended = answered
-          ? "answered"
-          : endOfLine[end.kind === "line" ? end.line : "failed"];
-        if (answered) {
-          await countAnswered(
-            this.env,
-            where.platform,
-            Date.now() - (turn.since ?? Date.now())
-          );
-        } else {
-          const signal =
-            signalOfLine[end.kind === "line" ? end.line : "failed"];
-          if (signal !== null) {
-            await countSignal(this.env, where.platform, signal);
-          }
-        }
-        for (const id of turn.requests) {
-          // oxlint-disable-next-line no-await-in-loop -- few, in order
-          await heardRequest(this.env, id, { calls });
-          const sorted =
-            answered && said !== ""
-              ? // oxlint-disable-next-line no-await-in-loop -- few, in order
-                await sortRequest(this.env, {
-                  userId: where.userId,
-                  platform: where.platform,
-                  message: turn.text,
-                  answer: said,
-                  judge: answerDecides(ended, heardFrom(calls)),
-                })
-              : null;
-          // oxlint-disable-next-line no-await-in-loop -- few, in order
-          await settleRequest(this.env, id, { ended, calls, sorted });
-        }
-      },
-    ];
-    for (let at = turn.posted; at < steps.length; at += 1) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        await steps[at]?.();
-      } catch (error) {
-        log.warn("channel.post_failed", {
-          channelConversation: this.ctx.id.name,
-          step: at,
-          ...errorFields(error),
-        });
-        // oxlint-disable-next-line no-await-in-loop -- once, then the alarm
-        if (await this.#later(turn.id)) {
-          return false;
-        }
-      }
-      this.#conversation.stillHere();
-      const now = this.#turn(turn.id) ?? turn;
-      this.#keep({ ...now, posted: at + 1, tries: 0 });
-    }
-    this.ctx.storage.transactionSync(() => {
-      // Kept as done, so a repeat of its message does nothing; its words
-      // are the transcript's.
-      this.#keep({ ...(this.#turn(turn.id) ?? turn), state: "done", text: "" });
-      this.ctx.storage.kv.delete(currentKey);
-    });
-    return true;
-  }
-
-  /**
-   * Posts `said`, what the turn said since the last post, whole and inert
-   * on as many cards as it takes (or `line`), the first as the card it was
-   * written into where there is one, and moves the cursor past it.
-   */
-  async #postSaid(
-    turn: ChannelTurn,
-    said: string,
-    { rate, line }: { rate?: string | undefined; line?: string }
-  ): Promise<void> {
-    const where = await this.#place();
-    const poster = await channelPoster(
-      this.env,
-      where.platform,
-      where.threadId
-    );
-    // A line goes on a card only where it ends the card written into.
-    const card = this.#turn(turn.id)?.card;
-    let parts: Parameters<typeof poster.post>[0][] = [];
-    if (line !== undefined) {
-      parts = [card === undefined ? line : lineCard(line)];
-    }
-    if (line === undefined && said !== "") {
-      parts = answerCards({
-        locale: turn.locale,
-        text: said,
-        platform: where.platform,
-        rate,
       });
-    }
-    const [first, ...rest] = parts;
-    if (first !== undefined) {
-      let edited = false;
-      if (card !== undefined) {
-        try {
-          await poster.edit(card, first);
-          edited = true;
-        } catch (error) {
-          // Posted whole instead: never a card left half written.
-          log.warn("channel.card_update_refused", errorFields(error));
-        }
-      }
-      if (!edited) {
-        await poster.post(first);
-      }
-    }
-    for (const part of rest) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      await poster.post(part);
-    }
-    this.#conversation.stillHere();
-    const now = this.#turn(turn.id) ?? turn;
-    const { card: _done, ...without } = now;
-    this.ctx.storage.transactionSync(() => {
-      this.#keep(without);
-      this.ctx.storage.kv.put(
-        postedKey,
-        now.end?.through ?? this.#conversation.transcript.lastId
-      );
-    });
-    this.#writer.shown = "";
-  }
-
-  /**
-   * The step `step` of the turn under way waits on its person
-   * (`ChatHost.parked`): what it said since the last post, then the card
-   * of the writes it held, once a step (`#postParked`).
-   */
-  #parked(step: string): void {
-    const current = this.#current();
-    if (current === undefined || current.parked.includes(step)) {
-      return;
-    }
-    this.#typing?.();
-    this.#keep({ ...current, park: step });
-    void this.#advance();
-  }
-
-  /** Posts the card of `turn`'s step that waits. Whether it went up. */
-  async #postParked(turn: ChannelTurn): Promise<boolean> {
-    const step = turn.park;
-    if (step === undefined) {
-      return true;
-    }
-    try {
-      await this.#writer.updating;
-      const where = await this.#place();
-      const poster = await channelPoster(
-        this.env,
-        where.platform,
-        where.threadId
-      );
-      const { transcript } = this.#conversation;
-      await this.#postSaid(
-        turn,
-        transcript.saidSince(this.#postedThrough(), transcript.lastId).trim(),
-        {}
-      );
-      // The card whatever became of the words: the step waits on it.
-      await postHeld(
-        this.env,
-        {
-          chat: this.#conversation.ref(),
-          userId: where.userId,
-          platform: where.platform,
+      if (direct) {
+        const ask = {
+          userId,
+          platform,
+          question: turn.text,
           locale: turn.locale,
-          requestId: turn.requests[0] ?? null,
-          check: turnCheckOf(this.#conversation.runs.gathered(turn.id).reads),
-        },
-        poster.conversation,
-        turn.since ?? 0
-      );
-    } catch (error) {
-      log.warn("channel.parked_unposted", errorFields(error));
-      if (await this.#later(turn.id)) {
-        return false;
+        };
+        await quietly("connect_own", async () => {
+          await offerConnectOwn(this.env, poster.conversation, ask);
+        });
       }
     }
-    this.#conversation.stillHere();
-    const now = this.#turn(turn.id) ?? turn;
-    const { park: _posted, ...without } = now;
-    this.#keep({ ...without, parked: [...now.parked, step], tries: 0 });
-    return true;
-  }
-
-  /**
-   * Has the alarm try turn `id`'s post again, later each time: false once
-   * it was tried its most, and what it would say is given up.
-   */
-  async #later(id: string): Promise<boolean> {
-    const turn = this.#turn(id);
-    if (turn === undefined || this.#conversation.erased()) {
-      return true;
-    }
-    const tries = turn.tries + 1;
-    if (tries >= postTriesMost) {
-      return false;
-    }
-    this.ctx.storage.transactionSync(() => {
-      this.#keep({ ...turn, tries });
-      this.ctx.storage.kv.put(
-        wakeKey,
-        Date.now() + postRetryMs * 2 ** (tries - 1)
-      );
+    await settleTurn(this.env, {
+      platform,
+      userId,
+      requests: turn.requests,
+      line,
+      ms: Date.now() - turn.since,
+      calls: this.#conversation.runs.gathered(turn.id).calls,
+      message: turn.text,
+      answer:
+        line === undefined
+          ? this.#conversation.transcript.saidSince(turn.from, through)
+          : "",
     });
-    await this.#conversation.armChores();
-    return true;
+    this.ctx.storage.kv.delete(turnKey);
   }
 
-  /**
-   * The answer being written, as the turn shows it now: in a Teams direct
-   * message, into the turn's card, posted at the first words, its ID kept
-   * right after Teams took it, and edited with the latest words at most
-   * every {@link updateEveryMs}; an update Teams refuses holds the next
-   * one back, longer each time.
-   */
+  /** The answer being written, into its card in a Teams direct message. */
   #stream(): void {
     const text = this.#conversation.shown.partial?.text ?? "";
-    const current = this.#current();
-    const where = this.#where;
+    const turn = this.#turn();
     if (
-      text === "" ||
-      current?.state !== "running" ||
-      current.park !== undefined ||
-      where === undefined ||
-      where.platform !== "teams" ||
-      !where.direct
+      text !== "" &&
+      turn?.end === undefined &&
+      turn?.park === undefined &&
+      this.#row?.platform === "teams" &&
+      this.#row.direct
     ) {
-      return;
-    }
-    this.#writer.pending = text;
-    this.#writer.updating ??= this.#update(current.id, where);
-  }
-
-  /** Sends the card's updates, one at a time, while words wait. */
-  async #update(id: string, where: ChannelThread): Promise<void> {
-    const writer = this.#writer;
-    try {
-      const poster = await channelPoster(
-        this.env,
-        where.platform,
-        where.threadId
-      );
-      while (writer.pending !== undefined) {
-        const wait = writer.nextAt - Date.now();
-        if (wait > 0) {
-          // oxlint-disable-next-line no-await-in-loop -- one update at a time
-          await scheduler.wait(wait);
-        }
-        const text = writer.pending;
-        writer.pending = undefined;
-        const turn = this.#turn(id);
-        if (turn?.state !== "running" || turn.park !== undefined) {
-          return;
-        }
-        const draft = draftCard(inTeams(text));
-        if (draft.shown === writer.shown) {
-          continue;
-        }
-        try {
-          if (turn.card === undefined) {
-            // oxlint-disable-next-line no-await-in-loop -- one update at a time
-            const card = await poster.post(draft.posted);
-            this.#keep({ ...(this.#turn(id) ?? turn), card });
-            this.#typing?.();
-          } else {
-            // oxlint-disable-next-line no-await-in-loop -- one update at a time
-            await poster.edit(turn.card, draft.posted);
-          }
-          writer.shown = draft.shown;
-          writer.backOff = updateEveryMs;
-          writer.nextAt = Date.now() + updateEveryMs;
-        } catch (error) {
-          log.warn("channel.card_update_refused", errorFields(error));
-          writer.nextAt = Date.now() + writer.backOff;
-          writer.backOff = Math.min(writer.backOff * 2, longestBackOffMs);
-        }
-      }
-    } finally {
-      writer.updating = undefined;
+      this.#writer.write(text);
     }
   }
-
-  /** Shows typing while the turn under way runs, until stopped. */
-  #startTyping(): void {
-    this.#typing?.();
-    const show = async () => {
-      try {
-        const where = await this.#place();
-        const poster = await channelPoster(
-          this.env,
-          where.platform,
-          where.threadId
-        );
-        await poster.conversation.startTyping();
-      } catch (error) {
-        log.warn("channel.typing_failed", errorFields(error));
-      }
-    };
-    void show();
-    const timer = setInterval(() => {
-      void show();
-    }, typingEveryMs);
-    this.#typing = () => {
-      clearInterval(timer);
-      this.#typing = undefined;
-    };
-  }
-
-  /** The memories the turn under way saved, kept for their notices after its answer. */
-  #said(messages: readonly Message[]): void {
-    const saved = messages.flatMap((message) => {
-      const memory =
-        message.role === "toolResult" ? savedOf(message) : undefined;
-      return memory === undefined ? [] : [memory];
-    });
-    if (saved.length === 0) {
-      return;
-    }
-    const current = this.#current();
-    if (current === undefined || this.#conversation.erased()) {
-      const personId = personOfChannel(this.#conversation.ref().workspaceId);
-      if (personId !== undefined) {
-        this.ctx.waitUntil(
-          retireUnseen(
-            this.env,
-            personId,
-            "no_asker",
-            saved.map(({ memory }) => memory)
-          )
-        );
-      }
-      return;
-    }
-    this.#keep({ ...current, saved: [...current.saved, ...saved] });
-  }
-
-  /**
-   * Notes an answered turn of a direct message for its person's own Brain
-   * (the `channel` producer, brain-sources.ts), once by its source:
-   * never a thread others read.
-   */
-  async #captured(capture: {
-    outcome: string;
-    answerId: number | null;
-    answeredAt: number;
-  }): Promise<void> {
-    const facts = await this.#conversation.factsOrNone();
-    if (
-      facts === undefined ||
-      !answersAlone(facts) ||
-      capture.outcome !== "answered" ||
-      capture.answerId === null
-    ) {
-      return;
-    }
-    const { chatId } = this.#conversation.ref();
-    const source = chatTurnSource(
-      facts.personId,
-      chatId,
-      capture.answerId,
-      "channel"
-    ).id;
-    const id = uuidFromHash(
-      await sha256Hex(`chat.channel_turn_noted:${source}`)
-    );
-    this.#conversation.keepEvent(
-      auditEventSchema.parse({
-        actor: { type: "system" },
-        action: "chat.channel_turn_noted",
-        target: { type: "channel_turn", id: source },
-        detail: { workspace: this.#conversation.ref().workspaceId },
-        id,
-        at: new Date(capture.answeredAt).toISOString(),
-        source: "core",
-      })
-    );
-  }
-
-  // Forgetting and erasing.
 
   /**
    * Marks the conversation gone, unless its turn works (`refusal`), with
@@ -1122,89 +784,86 @@ export class ChannelConversation extends DurableObject<Env> {
   }
 
   /**
-   * Each step of forgetting the conversation, every one safe to repeat:
-   * its turns erased from its person's own Brain, the writes held in it
-   * declined at connect, what was granted or asked for in it revoked,
-   * then everything it kept. The alarm tries again until it has.
+   * Forgetting's steps, each safe to repeat: what lives outside the
+   * conversation (`deleteOutside`), then everything it kept.
    */
   async #forgetSteps(): Promise<void> {
     const kept = forgetSchema.safeParse(this.ctx.storage.kv.get(forgetKey));
     if (!kept.success) {
       return;
     }
-    const { person, by } = kept.data;
-    const ref = this.#conversation.ref();
     try {
-      await deleteOutside(this.env, { ref, person, by, producer: "channel" });
+      const ref = this.#conversation.ref();
+      await deleteOutside(this.env, { ref, ...kept.data, producer: "channel" });
       await this.#conversation.erase();
     } catch (error) {
       log.warn("channel.forget_failed", {
         channelConversation: this.ctx.id.name,
         ...errorFields(error),
       });
-      await this.ctx.storage.setAlarm(Date.now() + postRetryMs * 30);
+      await this.ctx.storage.setAlarm(Date.now() + retryMostMs);
     }
   }
 
-  // What it keeps.
-
-  /** Whether this conversation is `personId`'s, by its name. */
-  #isOf(personId: string): boolean {
-    return personOfChannel(this.#conversation.ref().workspaceId) === personId;
-  }
-
-  /** Refuses anyone but the conversation's person, as no such chat. */
+  /** Refuses anyone but the conversation's person, by its name. */
   #requireOf(personId: string): void {
-    if (!this.#isOf(personId)) {
+    if (personOfChannel(this.#conversation.ref().workspaceId) !== personId) {
       throw agentErrors.create("agent.chat_not_found");
     }
   }
 
+  /** Its row, read once a life: refused as no such chat once it has none. */
+  async #place(): Promise<Row> {
+    this.#row ??= await channelThreadAt(this.env, this.#conversation.ref());
+    if (this.#row === undefined) {
+      throw agentErrors.create("agent.chat_not_found");
+    }
+    return this.#row;
+  }
+
+  /** What posts in its thread. */
+  async #poster(): Promise<Poster> {
+    const where = await this.#place();
+    return await channelPoster(this.env, where.platform, where.threadId);
+  }
+
   /**
-   * Where the conversation is, as its row says, read once a life;
-   * refused as no such chat once it has none, or for anyone but its
-   * person, when given.
+   * Has the alarm go on with the turn later: after `afterMs`, or else 2 s
+   * doubling to 60 s. False, and nothing set, once the first try is
+   * `retryWindowMs` behind.
    */
-  async #place(personId?: string): Promise<ChannelThread> {
-    if (personId !== undefined) {
-      this.#requireOf(personId);
+  #later(afterMs?: number): boolean {
+    const now = Date.now();
+    const { since = now, tries = 0 } = this.#turn()?.retry ?? {};
+    if (now - since >= retryWindowMs) {
+      return false;
     }
-    if (this.#where === undefined) {
-      const row = await channelThreadAt(this.env, this.#conversation.ref());
-      if (row === undefined) {
-        throw agentErrors.create("agent.chat_not_found");
-      }
-      const { facts: _facts, ...where } = row;
-      this.#where = where;
+    const pause = afterMs ?? Math.min(retryFirstMs * 2 ** tries, retryMostMs);
+    this.#change({ retry: { since, tries: tries + 1, at: now + pause } });
+    return true;
+  }
+
+  #turn(): ChannelTurn | undefined {
+    return turnSchema.safeParse(this.ctx.storage.kv.get(turnKey)).data;
+  }
+
+  /** Changes the turn under way; a field set to `undefined` is dropped. */
+  #change(change: { [K in keyof ChannelTurn]?: ChannelTurn[K] | undefined }) {
+    const turn = this.#turn();
+    if (turn !== undefined) {
+      this.ctx.storage.kv.put(turnKey, { ...turn, ...change });
     }
-    return this.#where;
   }
 
-  #turn(id: string): ChannelTurn | undefined {
-    const kept = turnSchema.safeParse(this.ctx.storage.kv.get(turnKey(id)));
-    return kept.success ? kept.data : undefined;
+  #inbox(): ChannelMessage[] {
+    const kept = this.ctx.storage.kv.get(inboxKey);
+    return z.array(channelMessageSchema).safeParse(kept).data ?? [];
   }
 
-  #turns(): ChannelTurn[] {
-    return [...this.ctx.storage.kv.list({ prefix: "turn:" })].flatMap(
-      ([, value]) => {
-        const kept = turnSchema.safeParse(value);
-        return kept.success ? [kept.data] : [];
-      }
-    );
-  }
-
-  #keep(turn: ChannelTurn): void {
-    this.ctx.storage.kv.put(turnKey(turn.id), turn);
-  }
-
-  #queue(): string[] {
-    return queueSchema.safeParse(this.ctx.storage.kv.get(queueKey)).data ?? [];
-  }
-
-  #current(): ChannelTurn | undefined {
-    const id = z.string().safeParse(this.ctx.storage.kv.get(currentKey)).data;
-    return id === undefined ? undefined : this.#turn(id);
+  /** Takes message `id` out of the inbox. */
+  #taken(id: string): void {
+    const left = this.#inbox().filter(({ messageId }) => messageId !== id);
+    this.ctx.storage.kv.put(inboxKey, left);
   }
 
   #postedThrough(): number {
