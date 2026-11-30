@@ -2903,10 +2903,6 @@ export const workflowKind: DraftKind = {
     const workflow = await liveWorkflow(env, id);
     return workflow?.currentVersion ?? null;
   },
-  liveBase: async (env, id) => {
-    const workflow = await liveWorkflow(env, id);
-    return workflow?.currentVersion ?? null;
-  },
   versionFiles: async (env, id, version) =>
     new Map([[workflowFile, await publishedDefinition(env, id, version)]]),
   versionDefinition: async () => await Promise.resolve(null),

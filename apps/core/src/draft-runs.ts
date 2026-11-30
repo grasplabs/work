@@ -53,8 +53,8 @@ import {
   sealedEntry,
 } from "./draft-seals.ts";
 import type { DraftSeal, DraftSource } from "./draft-seals.ts";
+import type { DraftState } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import type { DraftState } from "./drafts.ts";
 import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink } from "./function-host.ts";

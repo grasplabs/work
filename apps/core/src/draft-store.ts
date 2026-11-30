@@ -98,6 +98,18 @@ export interface Writer extends Who {
   detail: Record<string, AuditDetailValue>;
 }
 
+/**
+ * A draft as its kind builds and checks it: the version it is over (null
+ * for none), its changes by path (null deletes a file), its own
+ * definition (an App's; null for its base's) and its revision.
+ */
+export interface DraftState {
+  base: number | null;
+  changes: Record<string, string | null>;
+  definition: string | null;
+  revision: number;
+}
+
 /** What a restore brings back: a checkpoint's content, or a version's. */
 export type Restored = { checkpoint: number } | { version: number };
 
@@ -158,6 +170,9 @@ const maxRowBytes = 7_000_000;
 
 /** Where the store keeps that it was erased: never cleared. */
 const erasedKey = "draft.erased";
+
+/** Whether `key` is where a store keeps that it was erased (`erase`). */
+export const isDraftErasure = (key: string): boolean => key === erasedKey;
 
 /** How often `#follow` reads the draft again after a change meanwhile. */
 const followTries = 3;
@@ -668,6 +683,118 @@ export class DraftStore {
   }
 
   /**
+   * Claims the draft for a publish of it as it is, over `over`, which the
+   * publisher read: it moves on a revision, an empty checkpoint of theirs,
+   * nothing audited (the publish is). True when this call claimed it (or
+   * did before, under `key`); false when another change moved it since,
+   * a publish of the same draft at once among them.
+   */
+  async claim(
+    live: Live,
+    by: Who,
+    { over, key }: { over: number; key: string }
+  ): Promise<boolean> {
+    await this.#follow(live);
+    const asked = await askedHash("claim", { over, key }, by);
+    const claimed = this.#commit(() => {
+      const row = this.#rowAt(live);
+      const landed = this.#landedAs(key, asked);
+      if (landed !== undefined) {
+        return true;
+      }
+      if (row.revision !== over) {
+        return false;
+      }
+      this.#keep({
+        live,
+        number: row.head + 1,
+        revision: over + 1,
+        base: row.base,
+        staged: emptyStaged(),
+        by: { ...by, chat: null },
+        restoredFrom: null,
+        asked: { key, hash: asked },
+      });
+      return true;
+    });
+    if (claimed) {
+      this.#landed();
+    }
+    return claimed;
+  }
+
+  /**
+   * Starts the draft over `version` (an App made from a blueprint, over
+   * the first version it was made with): only a draft never written yet,
+   * over no version; any other is left as it is. The draft's base is then
+   * that version until a change of the draft moves it.
+   */
+  async begin(live: Live, version: number): Promise<void> {
+    await this.#follow(live);
+    const begun = this.#commit(() => {
+      const row = this.#rowAt(live);
+      if (row.revision !== 0 || row.head !== 0 || row.base !== null) {
+        return false;
+      }
+      this.#db.update(draft).set({ base: version }).run();
+      return true;
+    });
+    if (begun) {
+      this.#landed();
+    }
+  }
+
+  /**
+   * The draft as its kind builds and checks it: its base, revision, own
+   * definition and changes by path (null deletes), read at one revision.
+   */
+  async state(live: Live): Promise<DraftState> {
+    await this.#follow(live);
+    return this.#state();
+  }
+
+  /**
+   * The draft as stored now, with no fence (`state`): what its own object
+   * previews between calls of core. Over no version and at revision 0
+   * while nothing was kept yet.
+   */
+  stored(): DraftState {
+    return this.#state();
+  }
+
+  /**
+   * What checkpoint `number` held, as its kind builds it: its base,
+   * revision, own definition and changes (`draft.checkpoint_not_found`
+   * for none).
+   */
+  async checkpointState(live: Live, number: number): Promise<DraftState> {
+    await this.#follow(live);
+    const held = this.#checkpoint(number);
+    if (held === undefined) {
+      throw draftErrors.create("draft.checkpoint_not_found");
+    }
+    const { changes, definition } = this.#held(held);
+    return {
+      base: held.base,
+      revision: held.revision,
+      definition,
+      changes: Object.fromEntries(changes),
+    };
+  }
+
+  /** The draft as stored now: its row and head checkpoint's contents. */
+  #state(): DraftState {
+    const row = this.#row();
+    const { changes, definition } = this.#held(this.#head(row));
+    return {
+      base: row?.base ?? null,
+      revision: row?.revision ?? 0,
+      definition,
+      changes: Object.fromEntries(changes),
+    };
+  }
+
+  /**
    * Deletes the draft, its checkpoints and contents, for good: the
    * subject was deleted. Marked erased in the same transaction, so no
    * call after, nor one under way, writes anything again. What it audited
@@ -1064,23 +1191,24 @@ export class DraftStore {
     if (row.generation > live.generation) {
       throw conflict();
     }
+    // What the draft is over now: the version live, or, while none is,
+    // the base it keeps, which only a change of the draft moves.
+    const onto = live.version ?? row.base;
     const head = this.#head(row);
     const changed =
       head !== undefined &&
       (Object.keys(head.files).length > 0 || head.definition !== null);
     const carried =
-      row.base !== live.version &&
-      changed &&
-      live.fromRevision !== row.revision;
+      row.base !== onto && changed && live.fromRevision !== row.revision;
     const staged = carried
-      ? await stagedOf(await this.#over(head, live.version))
+      ? await stagedOf(await this.#over(head, onto))
       : emptyStaged();
     const followed = this.#commit(() => {
       const now = this.#row();
       if (now?.revision !== row.revision || now.generation !== row.generation) {
         return false;
       }
-      if (row.base === live.version) {
+      if (row.base === onto) {
         this.#db.update(draft).set({ generation: live.generation }).run();
         return true;
       }
@@ -1089,7 +1217,7 @@ export class DraftStore {
         live,
         number: row.head + 1,
         revision,
-        base: live.version,
+        base: onto,
         staged,
         by: { personId: live.by?.personId ?? null, chat: null },
         restoredFrom: null,
@@ -1098,13 +1226,13 @@ export class DraftStore {
       if (carried) {
         this.#audit(live.by?.actor ?? systemActor, "draft.saved", {
           revision,
-          base: live.version,
+          base: onto,
         });
       }
       this.#dropUnheld();
       return true;
     });
-    if (followed && row.base !== live.version) {
+    if (followed && row.base !== onto) {
       this.#landed();
     }
     return followed;

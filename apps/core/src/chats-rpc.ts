@@ -48,14 +48,14 @@ import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
 import { createFromBlueprint } from "./app-blueprints.ts";
-import { appKind, createApp, editableApp } from "./apps.ts";
+import { appDraftedAt } from "./app-drafted.ts";
+import { createApp, editableApp } from "./apps.ts";
 import { chatRequests, decideInChat } from "./chat-connections.ts";
 import { deleteChatFile, putChatFile } from "./chat-file-store.ts";
 import { readChatFile, readChatPicture } from "./chat-files.ts";
 import { mentionablePeople, mentionsOf } from "./chat-mentions.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
-import { chatsWorkedOn, keepMadeInChat } from "./drafts.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
   confirmHeldAppCall,
@@ -251,8 +251,8 @@ const subjectOfBuilt = ({ app, workflow }: ChatBuilt) => {
 /**
  * Keeps what Build it made, `subject`, as the chat's work: in the chat's
  * own object (`ChatSession.keepMade`), so the chat lists it at once, and
- * as made there (`keep`: an App's drafts.ts `keepMadeInChat`, a
- * workflow's object-drafts.ts `keepMadeInObject`), so its page finds the
+ * as made there (`keep`: its draft object's, object-drafts.ts
+ * `keepMadeInObject`), so its page finds the
  * chat. Each apart, so one failing leaves the other; the chat's is made
  * again should a restart break it (`callObject`). A failure is logged for
  * Grasp and never fails the build, which made it all the same; the
@@ -483,15 +483,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         parsed.data.kind,
         parsed.data.id
       );
-      const { kind, id } =
-        drafted?.subject ?? (await this.#subjectOf(person, parsed.data));
       const workspaceId = personalWorkspaceId(person.userId);
       return await this.#chatsOf(person.userId).subjectChat(
         person.userId,
-        { kind, id },
-        drafted === undefined
-          ? await chatsWorkedOn(this.#env, { kind, id }, workspaceId)
-          : await chatsOfObject(drafted, workspaceId)
+        drafted.subject,
+        await chatsOfObject(drafted, workspaceId)
       );
     });
   }
@@ -843,16 +839,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
                 madeIn,
                 { kind: "app", id: app.id },
                 async () => {
-                  await keepMadeInChat(
-                    this.#env,
-                    appKind,
-                    app.id,
-                    person.userId,
-                    {
-                      ...chat,
-                      turnId: null,
-                      callId,
-                    }
+                  await keepMadeInObject(
+                    await appDraftedAt(this.#env, app.id),
+                    person,
+                    { ...chat, turnId: null, callId }
                   );
                 }
               );
@@ -889,13 +879,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
                     "workflow",
                     workflow.id
                   );
-                  if (drafted !== undefined) {
-                    await keepMadeInObject(drafted, person, {
-                      ...chat,
-                      turnId: null,
-                      callId,
-                    });
-                  }
+                  await keepMadeInObject(drafted, person, {
+                    ...chat,
+                    turnId: null,
+                    callId,
+                  });
                 }
               );
               return workflow;

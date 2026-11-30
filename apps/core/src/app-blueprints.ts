@@ -36,6 +36,7 @@ import type { BuiltinBlueprint } from "#blueprints";
 import { versionMadeCurrent } from "./access-revocations.ts";
 import { appsFoundBy, stillOpenTo } from "./app-access.ts";
 import { generatedPaths, withGeneratedCode } from "./app-definition.ts";
+import { appDraftedAt } from "./app-drafted.ts";
 import { refuseAppWorkflows } from "./app-no-workflows.ts";
 import type { AppRow, StoredDefinition, VersionRow } from "./apps.ts";
 import {
@@ -75,6 +76,7 @@ import {
   blueprints,
   permissions,
 } from "./db/core/schema.ts";
+import { callDraft } from "./object-drafts.ts";
 import {
   declarableOf,
   declaredRequests,
@@ -484,6 +486,28 @@ const readBlueprintCode = async (
 };
 
 /**
+ * Starts App `app`'s draft, in its own object, over `version`, the first
+ * it was made with: the draft's base until a change of the draft moves
+ * it. Never thrown: the App was made, and a draft that didn't start is
+ * over no version, which its builders fill by restoring that version from
+ * History.
+ */
+const beginDraft = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  try {
+    const drafted = await appDraftedAt(env, app);
+    await callDraft(async () => {
+      await drafted.object().begin(drafted.live, version);
+    });
+  } catch (error) {
+    log.warn("draft.unbegun", { app, version, ...errorFields(error) });
+  }
+};
+
+/**
  * Creates an App of `by`'s own from the blueprint `id`: its code as the
  * App's first version, and requests for what it
  * declares. All of it lands in one batch, or none of it (the files,
@@ -764,6 +788,7 @@ export const createFromBlueprint = async (
     }
     throw error;
   }
+  await beginDraft(env, appIdSchema.parse(appRow.id), versionRow.version);
   return {
     app: toApp(appRow),
     version: toVersion(versionRow),

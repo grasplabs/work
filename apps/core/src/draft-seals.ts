@@ -21,8 +21,8 @@ import {
   readCache,
   writeCache,
 } from "./build-cache.ts";
+import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
-import type { DraftState } from "./drafts.ts";
 import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import { appCodeAndTestFiles } from "./pages.ts";
 

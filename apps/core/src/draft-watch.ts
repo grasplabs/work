@@ -9,6 +9,7 @@ import type {
   DraftChange,
   DraftFiles,
   DraftMeta,
+  DraftState,
   Live,
   Restored,
   Who,
@@ -123,6 +124,26 @@ export class DraftWatch extends DurableObject<Env> {
 
   async files(live: Live): Promise<DraftFiles> {
     return await this.#store().files(live);
+  }
+
+  async state(live: Live): Promise<DraftState> {
+    return await this.#store().state(live);
+  }
+
+  async checkpointState(live: Live, number: number): Promise<DraftState> {
+    return await this.#store().checkpointState(live, number);
+  }
+
+  async begin(live: Live, version: number): Promise<void> {
+    await this.#store().begin(live, version);
+  }
+
+  async claim(
+    live: Live,
+    by: Who,
+    claimed: { over: number; key: string }
+  ): Promise<boolean> {
+    return await this.#store().claim(live, by, claimed);
   }
 
   async write(
