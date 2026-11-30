@@ -334,7 +334,7 @@ export interface OnboardingDirectoryAccount {
   status: "active" | "needs_reauth";
 }
 
-/** A domain as the admin names another account by: `acme.de`. */
+/** A domain as the admin names another account by: `acme.example`. */
 export const accountDomainSchema = z
   .string()
   .trim()

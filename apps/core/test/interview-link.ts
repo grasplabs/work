@@ -52,6 +52,29 @@ export const codeOf = async (response: Response) => {
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
+ * The day an onboarding test runs on (`onTestDay`), and the moment it
+ * starts at, nine in the morning (UTC): what it seeds and what core reads
+ * as today then never fall on two sides of midnight, as they could on the
+ * real clock. Tomorrow's, not a calendar day of its own: the tests' staff
+ * window (sign-in-config.ts) is open from a day before the real clock
+ * until three days after it.
+ */
+export const testDay = isoDay(Date.now() + dayMs);
+export const testDayStartsAt = Date.parse(`${testDay}T09:00:00.000Z`);
+
+/**
+ * The clock, core's too (its objects run in the tests' isolate), at
+ * `testDayStartsAt`, running on from it. Undone with `vi.useRealTimers()`.
+ */
+export const onTestDay = (): void => {
+  vi.useFakeTimers({
+    toFake: ["Date"],
+    now: testDayStartsAt,
+    shouldAdvanceTime: true,
+  });
+};
+
+/**
  * A link as the page holds it: its secret, and the session cookie of the
  * person signed in with the company's sign-in, which the browser sends with
  * each of its calls (GRA-1790).

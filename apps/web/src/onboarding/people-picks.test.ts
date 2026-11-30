@@ -112,12 +112,12 @@ describe("addresses pasted", () => {
   it("reads them as a mail program copies them, each once, and names what is no address", () => {
     expect(
       typedOf(
-        "Anna de Vries <Anna@acme.nl>; tom.bakker@acme.nl\nanna@acme.nl, nope"
+        "Anna de Vries <Anna@acme.test>; tom.bakker@acme.test\nanna@acme.test, nope"
       )
     ).toStrictEqual({
       typed: [
-        { name: "Anna de Vries", email: "anna@acme.nl" },
-        { name: "Tom Bakker", email: "tom.bakker@acme.nl" },
+        { name: "Anna de Vries", email: "anna@acme.test" },
+        { name: "Tom Bakker", email: "tom.bakker@acme.test" },
       ],
       wrong: ["nope"],
     });

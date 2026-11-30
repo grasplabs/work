@@ -1,3 +1,4 @@
+import { addDays } from "@grasp-os/shared/admin/org-record";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import type {
   InterviewFact,
@@ -13,13 +14,25 @@ import {
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
-import { signedInAs } from "./interview-link.ts";
+import {
+  onTestDay,
+  signedInAs,
+  testDay,
+  testDayStartsAt,
+} from "./interview-link.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -77,7 +90,6 @@ const idp = mockIdp();
 const sentinel = "Quillfeather ledger seventeen";
 
 const dayMs = 24 * 60 * 60 * 1000;
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Where someone's interview is, with what they said. */
 const progress = (text = sentinel): InterviewProgress => ({
@@ -135,7 +147,7 @@ const running = async () => {
   const by = { type: "system" } as const;
   await store.setPaused(false, by);
   await store.saveRoster(roster, by);
-  await store.savePlan({ start: isoDay(Date.now() - dayMs), days: 14 }, by);
+  await store.savePlan({ start: addDays(testDay, -1), days: 14 }, by);
   await store.setAgreements(
     { processing: true, assessment: true, council: "none" },
     by
@@ -350,6 +362,11 @@ const randomSecret = () =>
     .replace(/[=]+$/u, "");
 
 describe("a made-up link", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("opens nothing, and the store keeps no secret or session as it is (L1, L2)", async () => {
     const { secrets, me } = await running();
     const warned = vi.spyOn(console, "warn");
@@ -386,6 +403,11 @@ describe("a made-up link", () => {
 });
 
 describe("someone's own link", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("opens for the account its address signs in, keeps what they say, and gives it back on another device they sign in on", async () => {
     const { ids, secrets, me } = await running();
     const first = await opened(secrets.oli, me);
@@ -526,7 +548,7 @@ describe("someone's own link", () => {
       },
       { type: "system" }
     );
-    await store.remindDue(new Date(Date.now() + 10 * dayMs).toISOString());
+    await store.remindDue(new Date(testDayStartsAt + 10 * dayMs).toISOString());
     const taker = await signedInAs(theirs);
     const taken = await session(secrets.oli, taker);
     const mine = await opened(secrets.oli, me);
@@ -848,6 +870,11 @@ describe("someone's own link", () => {
 });
 
 describe("when a link opens", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   // No link goes out before the agreements are in, and once one did they
   // stay as agreed (onboarding.test.ts): a link out without them can't be.
   it("opens nothing before it went out (L5)", async () => {
@@ -884,7 +911,7 @@ describe("when a link opens", () => {
     await opened(secrets.oli, me);
     await save(secrets.oli, me, 0);
     await store.savePlan(
-      { start: isoDay(Date.now() - 20 * dayMs), days: 14 },
+      { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
     const closed = await opened(secrets.oli, me);
@@ -968,7 +995,7 @@ describe("when a link opens", () => {
     const { sha256Hex } = await import("@grasp-os/shared/encoding");
     const oli = await sha256Hex(secrets.oli);
     const lead = await sha256Hex(secrets.lead);
-    const now = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const now = new Date(testDayStartsAt + 60 * 60 * 1000).toISOString();
     const caller = (person: string) => ({
       account: `account-${person}`,
       address: emailOf(person),
@@ -994,7 +1021,7 @@ describe("when a link opens", () => {
     const { store, ids, secrets } = await running();
     const { sha256Hex } = await import("@grasp-os/shared/encoding");
     const oli = await sha256Hex(secrets.oli);
-    const now = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const now = new Date(testDayStartsAt + 2 * 60 * 60 * 1000).toISOString();
     const account = `account-${ids.oli}`;
     // Opened once: one call.
     await store.openLink(oli, { account, address: emailOf(ids.oli) }, now);
@@ -1081,6 +1108,11 @@ describe("when a link opens", () => {
 });
 
 describe("deleting and starting again", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("deletes at once, and no copy from before, saved or not, can save it back after a new start (D3)", async () => {
     const { secrets, me } = await running();
     await opened(secrets.oli, me);
@@ -1156,6 +1188,11 @@ describe("deleting and starting again", () => {
 });
 
 describe("taking part, approving and withdrawing", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("keeps who took part, to which notice, for what and whom, and answers the same when asked again (T1, T7)", async () => {
     const { ids, secrets, me } = await running();
     await opened(secrets.oli, me);
@@ -1317,7 +1354,7 @@ describe("taking part, approving and withdrawing", () => {
     await takePart(secrets.oli, me);
     await save(secrets.oli, me, 0);
     await store.savePlan(
-      { start: isoDay(Date.now() - 20 * dayMs), days: 14 },
+      { start: addDays(testDay, -20), days: 14 },
       { type: "system" }
     );
     expect({
@@ -1545,6 +1582,11 @@ describe("taking part, approving and withdrawing", () => {
 });
 
 describe("what the company learns", () => {
+  beforeEach(onTestDay);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("finds nothing of what anyone did on their link in the audit log; only staff's log has it (W7)", async () => {
     const { ids, secrets, me } = await running();
     const { userId } = await whoami(me);

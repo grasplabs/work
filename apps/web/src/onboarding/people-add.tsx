@@ -173,7 +173,7 @@ export const PeopleAdd = ({
               <FieldLabel>{t`Email addresses`}</FieldLabel>
               <Textarea
                 onValueChange={setText}
-                placeholder={t`anna@company.com, tom@company.com`}
+                placeholder={t`anna@example.com, tom@example.com`}
                 rows={3}
                 value={text}
               />

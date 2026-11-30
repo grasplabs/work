@@ -3088,8 +3088,8 @@ msgid "And with this one, you mute your microphone for a moment, whenever you ne
 msgstr "Y con este silencias tu micrófono un momento, siempre que lo necesites."
 
 #: src/onboarding/people-add.tsx
-msgid "anna@company.com, tom@company.com"
-msgstr "ana@empresa.es, tomas@empresa.es"
+msgid "anna@example.com, tom@example.com"
+msgstr "ana@example.com, tomas@example.com"
 
 #: src/onboarding/company-step.tsx
 msgid "Another {signIn} account"
