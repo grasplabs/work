@@ -46,6 +46,7 @@ const input: MapInput = {
       casesPerWeek: 120,
       hoursPerWeek: 31,
       hoursRange: { low: 17, high: 58 },
+      countFrom: 14,
       form: "workflow",
       setup: ["Exact"],
       personApproves: [3],
@@ -267,7 +268,7 @@ describe("the opportunity map's checks", () => {
     expect(problems[0]).toContain("Legal");
   });
 
-  it("refuses a figure no input holds, and keeps rounded large figures, the range, small counts and years", () => {
+  it("refuses a figure no input holds, and keeps rounded large figures, the range, how many people it rests on, small counts and years", () => {
     const made = slide({
       points: [
         {
@@ -293,6 +294,10 @@ describe("the opportunity map's checks", () => {
         { text: "About 120 invoices a week.", sources: ["kickoff:goals"] },
         {
           text: "People's own counts put it at 17 to 58 hours a week.",
+          sources: ["opportunity:invoices"],
+        },
+        {
+          text: "That rests on the counts of 14 people.",
           sources: ["opportunity:invoices"],
         },
       ],

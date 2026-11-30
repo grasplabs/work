@@ -104,6 +104,7 @@ const rules = (language: string): string => `Rules no answer may break:
 - Use only what you are given. Never invent a figure, a system, a team, a step or a quote.
 - Every figure you write must be one you were given. Never add, multiply, average or estimate figures yourself.
 - Where a routine has an hoursRange, give it beside its hours the first time you name them ("about 146 hours a week, 79 to 387").
+- Where a routine's countFrom is 1, say its hours rest on one person's count the first time you name them ("150 hours a week, based on 1 person").
 - Never name a person who works at the company. Leadership may be quoted only in the kickoff's own words.
 - Never name a team that isn't in the list of teams you were given.
 - A quote is copied word for word from where you say it comes from: the kickoff transcript, or one of the company's opinions.
@@ -140,6 +141,7 @@ const themesOf = (
                     low: mapHours(each.hoursRange.low),
                     high: mapHours(each.hoursRange.high),
                   },
+            countFrom: each.countFrom,
             effort: efforts.get(id) ?? "medium",
             form: each.form,
           },
@@ -203,6 +205,16 @@ const totalsOf = (input: MapInput) => {
 };
 
 const asJson = (value: unknown): string => JSON.stringify(value, null, 1);
+
+/**
+ * How many people's own counts an opportunity's hours rest on, as
+ * `listOpportunities` gives it; null for a team lead's count of the whole
+ * team, and while the list doesn't give it yet.
+ */
+const countFromOf = (each: object): number | null =>
+  "countFrom" in each && typeof each.countFrom === "number"
+    ? each.countFrom
+    : null;
 
 /** The inputs as the analyst and the writer read them: each with its id. */
 const brief = (input: MapInput, analysis?: MapAnalysis): string => {
@@ -327,6 +339,7 @@ export const mapInputOf = async (
       casesPerWeek: each.casesPerWeek,
       hoursPerWeek: each.hoursPerWeek,
       hoursRange: null,
+      countFrom: countFromOf(each),
       form: each.form,
       setup: each.setup,
       personApproves: each.personApproves,

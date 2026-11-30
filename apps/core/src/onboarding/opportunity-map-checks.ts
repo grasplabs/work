@@ -63,6 +63,11 @@ export interface MapInputOpportunity {
    * people's own counts, sized the same way. Null with it.
    */
   hoursRange: { low: number; high: number } | null;
+  /**
+   * How many people's own counts `hoursPerWeek` rests on; null where a team
+   * lead's count of the whole team was used, or there are no hours.
+   */
+  countFrom: number | null;
   form: OpportunityForm | null;
   /** Systems not yet connected. */
   setup: string[];
@@ -246,6 +251,9 @@ export const allowedNumbers = (
     }
     if (each.casesPerWeek !== null) {
       held.push(each.casesPerWeek, Math.round(each.casesPerWeek));
+    }
+    if (each.countFrom !== null) {
+      held.push(each.countFrom);
     }
     held.push(each.steps.length, ...each.personApproves);
   }
