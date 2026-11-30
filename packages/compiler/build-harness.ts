@@ -193,6 +193,8 @@ export const releaseFiles = [
   compilerAssets.workflowSdkModules,
   compilerAssets.serverSdkModules,
   compilerAssets.packageBuilder,
+  compilerAssets.platformPackages,
+  compilerAssets.platformTarballs,
   compilerAssets.ultracite,
   compilerAssets.oxcWasm,
   compilerAssets.esbuildWasm,

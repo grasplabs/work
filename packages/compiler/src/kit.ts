@@ -116,6 +116,8 @@ export const compilerAssets = {
   packageBuilder: "package-builder.js",
   /** What every App's pages may import of npm without an approval (`PlatformPackages`). */
   platformPackages: "platform-packages.json",
+  /** Where each platform package's tarball is (`platformTarballPath`). */
+  platformTarballs: "platform-packages",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
   ultracite: "ultracite.js",
   /**
@@ -166,7 +168,7 @@ export interface PlatformPackages {
 
 /** Where a release keeps the tarball of platform package `key` (`name@version`), in its directory. */
 export const platformTarballPath = (key: string): string =>
-  `platform-packages/${key.replaceAll("/", "~")}.bin`;
+  `${compilerAssets.platformTarballs}/${key.replaceAll("/", "~")}.bin`;
 
 /**
  * The lock a build of the compiler into the assets directory `assets`
