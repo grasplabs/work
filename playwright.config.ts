@@ -297,6 +297,11 @@ export default defineConfig({
               "vp run --filter @grasp-os/core dev",
             ]),
         `--local --port ${corePort} --inspector-port ${coreInspectorPort}`,
+        // Core as a release builds it, from its source too: none of the
+        // local stack's shortcuts behind `import.meta.env.DEV`
+        // (apps/core/src/env.d.ts), which the release's bundle doesn't
+        // hold, so a journey that passes here passes in CI.
+        "--define 'import.meta.env.DEV:false'",
         devVar("BETTER_AUTH_SECRET", testAuthSecret),
         ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
           devVar(

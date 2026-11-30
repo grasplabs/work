@@ -1509,7 +1509,7 @@ export class Onboarding extends DurableObject<Env> {
    * the same day. Anywhere else it does nothing.
    */
   clearVoiceUseLocally(): boolean {
-    if (this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
+    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
       return false;
     }
     this.#db.delete(voiceUse).run();
@@ -1525,7 +1525,7 @@ export class Onboarding extends DurableObject<Env> {
    * finds it as new. Anywhere else it does nothing.
    */
   async startOverLocally(): Promise<boolean> {
-    if (this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
+    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
       return false;
     }
     await this.ctx.storage.deleteAlarm();
@@ -2306,7 +2306,7 @@ export class Onboarding extends DurableObject<Env> {
     address: string,
     now: string = new Date().toISOString()
   ): Promise<string | null> {
-    if (this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
+    if (!import.meta.env.DEV || this.env.DEV_SKIP_ROUTER_SECRET !== "true") {
       return null;
     }
     const listed = this.#roster()?.people ?? [];
@@ -2432,7 +2432,8 @@ export class Onboarding extends DurableObject<Env> {
       }
       const { person, link, roster } = opened.value;
       // On a local stack, the account that opened it last (`#heldAt`).
-      const local = this.env.DEV_SKIP_ROUTER_SECRET === "true";
+      const local =
+        import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true";
       const takenOver = local && link.account !== caller.account;
       if (link.account === null || link.openedAt === null || takenOver) {
         // An account has one interview. One it still holds under someone
@@ -11296,7 +11297,7 @@ export class Onboarding extends DurableObject<Env> {
     // On a local stack only (`vp run dev`): whoever is signed in holds
     // every link, so whoever works on the interview opens it under any
     // account (`devLinkFor`). Never set anywhere else.
-    if (this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
       return link.sentTo ?? foldedAddress(listed);
     }
     if (link.account !== null) {
@@ -11326,7 +11327,7 @@ export class Onboarding extends DurableObject<Env> {
   /** Counts a call on someone's link; false past `linkCallsPerMinute`. */
   #withinLimit(person: string, now: string): boolean {
     // A local stack (`vp run dev`) has no limit: whoever tests clicks fast.
-    if (this.env.DEV_SKIP_ROUTER_SECRET === "true") {
+    if (import.meta.env.DEV && this.env.DEV_SKIP_ROUTER_SECRET === "true") {
       return true;
     }
     const minute = now.slice(0, 16);
