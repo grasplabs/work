@@ -51,11 +51,11 @@ set -euo pipefail
 # apps/web 243 KB (17 times under it), the deepest code an isolate lets
 # through 809 KB (a ternary nested 2,000 deep; 5 times under it). Past
 # that depth V8's own stack, about 1 MB, runs out first, and the check
-# stops with its plain "too heavy" error (src/type-check.ts), as it does
-# should this one run out. Upstream's 80 MiB matches native tsrs on
-# 100,000-term expressions, which only run on a 256 MB engine stack (its
-# notes/wasm-build.md); an isolate is charged for all of it, untouched or
-# not.
+# stops with a plain build error that isn't kept, so the next build
+# checks again (src/type-check.ts), as it does should this one run out.
+# Upstream's 80 MiB matches native tsrs on 100,000-term expressions,
+# which only run on a 256 MB engine stack (its notes/wasm-build.md); an
+# isolate is charged for all of it, untouched or not.
 stack_size=$((4 << 20))
 
 here="$(cd "$(dirname "$0")" && pwd)"

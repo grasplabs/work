@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { NodeModule } from "../pinned-wasm.ts";
 import {
+  checkMemoryCeiling,
   diagnosticsOfRun,
   kitTypesOf,
   typeCheck,
@@ -269,10 +270,10 @@ describe("tsrs.wasm", () => {
     );
   });
 
-  it("grows its memory to 94 MiB and no further, where tsrs's own grows on", () => {
+  it("grows its memory to the checker's ceiling, 94 MiB, and no further, where tsrs's own grows on", () => {
     expect({
-      ours: growth(oursModule, 94 * mib),
-      theirs: growth(theirsModule, 94 * mib),
+      ours: growth(oursModule, checkMemoryCeiling),
+      theirs: growth(theirsModule, checkMemoryCeiling),
     }).toStrictEqual({
       ours: { to: true, past: false },
       theirs: { to: true, past: true },
@@ -366,7 +367,7 @@ describe("tsrs.wasm", () => {
     expect(stopped.diagnostics).toStrictEqual([
       tooHeavyFinding("src/routes/", "8 files and what they import"),
     ]);
-    expect(stopped.memoryBytes).toBeLessThanOrEqual(94 * mib);
+    expect(stopped.memoryBytes).toBeLessThanOrEqual(checkMemoryCeiling);
     // tsrs's own module, which grows on, passes the same pages.
     expect(checked(theirsModule, heavy)).toStrictEqual([]);
     // The same module checks the next as ever.
@@ -381,13 +382,16 @@ describe("tsrs.wasm", () => {
     expect(stackUsed(oursModule, deepest)).toBeLessThan(mib);
   });
 
-  it("stops past V8's stack with the App's limit, never a pass", () => {
-    expect(checked(oursModule, { "src/sum.ts": sum(5000) })).toStrictEqual([
-      tooHeavyFinding("src/", "1 file and what it imports"),
-    ]);
+  it("stops past V8's stack with the plain build error, never a pass", () => {
+    const [stopped, ...rest] = checked(oursModule, { "src/sum.ts": sum(5000) });
+    expect(rest).toStrictEqual([]);
+    expect(stopped?.rule).toBe("check");
+    expect(stopped?.message).toMatch(
+      /^The type check stopped before it finished: error: tsrs\.wasm trapped \(RangeError: Maximum call stack size exceeded\).*Simplify the App's types/u
+    );
   });
 
-  it("stops past its own stack with the App's limit, never a pass", async () => {
+  it("stops past its own stack with the plain build error, never a pass", async () => {
     // Only an engine stack far deeper than an isolate's reaches the
     // module's own: a worker of 256 MB, as tsrs's own tests run it. 20,000
     // terms take about 16 MB of it, past the module's 4 MiB.
@@ -403,13 +407,13 @@ describe("tsrs.wasm", () => {
       import(workerData.core).then(({ makeRequest, memoryFileSystem, runTsc }) => {
         const decoder = new TextDecoder();
         let stderr = "";
-        const { exitCode, reply } = runTsc(
+        const { exitCode, reply, memoryBytes } = runTsc(
           new WebAssembly.Module(workerData.bytes),
           makeRequest(["-p", "/tsconfig.json"], { cwd: "/", json: true }),
           memoryFileSystem(workerData.files),
           { stderr: (chunk) => { stderr += decoder.decode(chunk); } }
         );
-        parentPort.postMessage({ exitCode, reply, stderr });
+        parentPort.postMessage({ exitCode, reply, stderr, memoryBytes });
       });`,
       {
         eval: true,
@@ -428,17 +432,21 @@ describe("tsrs.wasm", () => {
         exitCode: z.number(),
         reply: z.instanceof(Uint8Array),
         stderr: z.string(),
+        memoryBytes: z.number(),
       })
       .parse(z.tuple([z.unknown()]).parse(received)[0]);
     expect(run.stderr).toContain(
       "tsrs.wasm trapped (RuntimeError: memory access out of bounds)"
     );
     expect(parseReply(run.reply)).toStrictEqual([]);
-    expect(
-      diagnosticsOfRun(run, {
-        files: { "src/sum.ts": new Uint8Array() },
-        root: "/node_modules/",
-      })
-    ).toStrictEqual([tooHeavyFinding("src/", "1 file and what it imports")]);
+    const [stopped, ...rest] = diagnosticsOfRun(run, {
+      files: { "src/sum.ts": new Uint8Array() },
+      root: "/node_modules/",
+    });
+    expect(rest).toStrictEqual([]);
+    expect(stopped?.rule).toBe("check");
+    expect(stopped?.message).toMatch(
+      /^The type check stopped before it finished: error: tsrs\.wasm trapped \(RuntimeError: memory access out of bounds\).*Simplify the App's types/u
+    );
   });
 });
