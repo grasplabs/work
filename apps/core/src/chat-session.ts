@@ -12,7 +12,6 @@ import type {
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { DurableObject } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -47,7 +46,12 @@ import { proposedTitle, stopReason } from "./chat-turn.ts";
 import type { Question, TurnChat, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
+<<<<<<< HEAD
 import { callObject, withOwnChat, workspace } from "./durable-objects.ts";
+=======
+import { ConversationObject, holding } from "./conversation-object.ts";
+import { callObject, workspace } from "./durable-objects.ts";
+>>>>>>> 6442192db (refactor(core): share the conversation methods both objects take over RPC in one base class)
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
@@ -131,7 +135,7 @@ const toolsShown = (events: readonly ChatToolEvent[]): ChatToolEvent[] => {
   return kept.toReversed();
 };
 
-export class ChatSession extends DurableObject<Env> {
+export class ChatSession extends ConversationObject {
   readonly #db = drizzle(this.ctx.storage);
 
   /**
@@ -202,10 +206,16 @@ export class ChatSession extends DurableObject<Env> {
   };
 
   /** The chat's agent and what it keeps (agent-conversation.ts). */
+<<<<<<< HEAD
   readonly #conversation = new AgentConversation(
     this.ctx,
     this.#env,
     this.#surface
+=======
+  readonly #conversation = holding(
+    this,
+    new AgentConversation(this.ctx, this.env, this.#surface)
+>>>>>>> 6442192db (refactor(core): share the conversation methods both objects take over RPC in one base class)
   );
 
   /**
@@ -1248,26 +1258,6 @@ export class ChatSession extends DurableObject<Env> {
   // over RPC is what this class declares, never the conversation's other
   // members.
 
-  async holdAppCall(...args: Parameters<AgentConversation["holdAppCall"]>) {
-    return await this.#conversation.holdAppCall(...args);
-  }
-
-  async heldAppCalls(...args: Parameters<AgentConversation["heldAppCalls"]>) {
-    return await this.#conversation.heldAppCalls(...args);
-  }
-
-  async decideHeldAppCall(
-    ...args: Parameters<AgentConversation["decideHeldAppCall"]>
-  ) {
-    return await this.#conversation.decideHeldAppCall(...args);
-  }
-
-  async heldAppCallDecided(
-    ...args: Parameters<AgentConversation["heldAppCallDecided"]>
-  ) {
-    await this.#conversation.heldAppCallDecided(...args);
-  }
-
   async openCodeRun(...args: Parameters<AgentConversation["openCodeRun"]>) {
     return await this.#conversation.openCodeRun(...args);
   }
@@ -1280,10 +1270,6 @@ export class ChatSession extends DurableObject<Env> {
     return await this.#conversation.endTurnRun(...args);
   }
 
-  async keepHeld(...args: Parameters<AgentConversation["keepHeld"]>) {
-    return await this.#conversation.keepHeld(...args);
-  }
-
   async codeRunOutput(...args: Parameters<AgentConversation["codeRunOutput"]>) {
     await this.#conversation.codeRunOutput(...args);
   }
@@ -1292,62 +1278,8 @@ export class ChatSession extends DurableObject<Env> {
     return await this.#conversation.runOutput(...args);
   }
 
-  async revokeCodeRun(...args: Parameters<AgentConversation["revokeCodeRun"]>) {
-    return await this.#conversation.revokeCodeRun(...args);
-  }
-
-  async recordToolCall(
-    ...args: Parameters<AgentConversation["recordToolCall"]>
-  ) {
-    await this.#conversation.recordToolCall(...args);
-  }
-
-  async admitFromCodeRun(
-    ...args: Parameters<AgentConversation["admitFromCodeRun"]>
-  ) {
-    return await this.#conversation.admitFromCodeRun(...args);
-  }
-
-  async callFromCodeRun(
-    ...args: Parameters<AgentConversation["callFromCodeRun"]>
-  ) {
-    return await this.#conversation.callFromCodeRun(...args);
-  }
-
-  async recordSources(...args: Parameters<AgentConversation["recordSources"]>) {
-    return await this.#conversation.recordSources(...args);
-  }
-
-  async recordRunReads(
-    ...args: Parameters<AgentConversation["recordRunReads"]>
-  ) {
-    return await this.#conversation.recordRunReads(...args);
-  }
-
-  async noteOutsideText(
-    ...args: Parameters<AgentConversation["noteOutsideText"]>
-  ) {
-    return await this.#conversation.noteOutsideText(...args);
-  }
-
-  async codeRunOf(...args: Parameters<AgentConversation["codeRunOf"]>) {
-    return await this.#conversation.codeRunOf(...args);
-  }
-
   async keepMade(...args: Parameters<AgentConversation["keepMade"]>) {
     await this.#conversation.keepMade(...args);
-  }
-
-  async worked(...args: Parameters<AgentConversation["worked"]>) {
-    return await this.#conversation.worked(...args);
-  }
-
-  async turnWorked(...args: Parameters<AgentConversation["turnWorked"]>) {
-    return await this.#conversation.turnWorked(...args);
-  }
-
-  async heldSourcesOf(...args: Parameters<AgentConversation["heldSourcesOf"]>) {
-    return await this.#conversation.heldSourcesOf(...args);
   }
 
   codeRunRetention(...args: Parameters<AgentConversation["codeRunRetention"]>) {
@@ -1356,26 +1288,6 @@ export class ChatSession extends DurableObject<Env> {
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {
     return await this.#conversation.turnGuard(...args);
-  }
-
-  async typedAddresses(
-    ...args: Parameters<AgentConversation["typedAddresses"]>
-  ) {
-    return await this.#conversation.typedAddresses(...args);
-  }
-
-  async holdsChat(...args: Parameters<AgentConversation["holdsChat"]>) {
-    return await this.#conversation.holdsChat(...args);
-  }
-
-  async isPrivateRead(...args: Parameters<AgentConversation["isPrivateRead"]>) {
-    return await this.#conversation.isPrivateRead(...args);
-  }
-
-  async markPrivateRead(
-    ...args: Parameters<AgentConversation["markPrivateRead"]>
-  ) {
-    return await this.#conversation.markPrivateRead(...args);
   }
 
   markDeleting(...args: Parameters<AgentConversation["markDeleting"]>) {
@@ -1396,10 +1308,6 @@ export class ChatSession extends DurableObject<Env> {
 
   async decide(...args: Parameters<AgentConversation["decide"]>) {
     return await this.#conversation.decide(...args);
-  }
-
-  async heldDecided(...args: Parameters<AgentConversation["heldDecided"]>) {
-    await this.#conversation.heldDecided(...args);
   }
 
   async heldStep(...args: Parameters<AgentConversation["heldStep"]>) {
@@ -1424,14 +1332,6 @@ export class ChatSession extends DurableObject<Env> {
 
   async heldChanged(...args: Parameters<AgentConversation["heldChanged"]>) {
     await this.#conversation.heldChanged(...args);
-  }
-
-  async draftWritten(...args: Parameters<AgentConversation["draftWritten"]>) {
-    await this.#conversation.draftWritten(...args);
-  }
-
-  async turnChecking(...args: Parameters<AgentConversation["turnChecking"]>) {
-    await this.#conversation.turnChecking(...args);
   }
 
   override async alarm(): Promise<void> {
