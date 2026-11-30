@@ -3,11 +3,13 @@ import { draftErrors } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import { check as checkDraft, publish } from "../src/publish.ts";
 import { sourceParts, testApp } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -403,6 +405,75 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
       failed: true,
       after: { files, preview: "ok" },
       made: 1,
+    });
+  });
+
+  it("reads a blueprint App's draft over its first version with nothing kept in its object, made while that object was unreachable, and its first publish makes it live", async () => {
+    const builder = await signedInApi(idp, "builder");
+    // Its object out of reach while the App is made: making it never
+    // calls it.
+    const previews = env.APP_PREVIEWS;
+    const unreachable = {
+      jurisdiction: () => unreachable,
+      getByName: () => {
+        throw new Error("The App's object is unreachable");
+      },
+      idFromName: () => {
+        throw new Error("The App's object is unreachable");
+      },
+      get: () => {
+        throw new Error("The App's object is unreachable");
+      },
+    };
+    const source = await appOf(builder);
+    await publishing(builder, source, deskSaying("Approve"));
+    const { id: blueprint } = await builder.api.apps.blueprints.mark(source, 1);
+    Reflect.set(env, "APP_PREVIEWS", unreachable);
+    let made: { app: { id: string } };
+    try {
+      made = await builder.api.apps.blueprints.create(blueprint, {
+        name: `Copy ${unique()}`,
+      });
+    } finally {
+      Reflect.set(env, "APP_PREVIEWS", previews);
+    }
+    const app = appIdSchema.parse(made.app.id);
+    const subject = { kind: "app", id: app } as const;
+    // Nothing of the draft kept: as an App made before its object held
+    // its draft.
+    const kept = await runInDurableObject(
+      appPreview(env, app),
+      (_instance, state) => {
+        const { sql } = state.storage;
+        const { tables } = sql
+          .exec<{ tables: number }>(
+            "SELECT count(*) AS tables FROM sqlite_master WHERE name = 'draft'"
+          )
+          .one();
+        return tables === 0
+          ? 0
+          : sql
+              .exec<{ rows: number }>("SELECT count(*) AS rows FROM draft")
+              .one().rows;
+      }
+    );
+    const draft = await builder.api.drafts.get(subject);
+    const files = await builder.api.drafts.files(subject);
+
+    const published = await builder.api.drafts.publish(subject, draft.revision);
+
+    expect({
+      kept,
+      draft: { base: draft.base, changed: draft.changed },
+      files,
+      made: published.version,
+      live: await liveOf(builder, app),
+    }).toStrictEqual({
+      kept: 0,
+      draft: { base: 1, changed: [] },
+      files: await builder.api.versions.files(subject, 1),
+      made: 1,
+      live: 1,
     });
   });
 

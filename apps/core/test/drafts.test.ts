@@ -1,4 +1,5 @@
 import { readOnlyRevision } from "@grasp-os/shared/chat";
+import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -532,6 +533,46 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       restored: 2,
       back: { changed: ["src/routes/index.tsx"], revision: revision + 2 },
       audited: [builder.userId],
+    });
+  });
+
+  it("lists in History the checkpoints from before a discard, each restoring its content, until a publish", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await deskOf(builder);
+    const subject = { kind: "app", id: app } as const;
+    const { drafts } = builder.api;
+    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
+    await drafts.write(subject, await revisionOf(app), page("One"));
+    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.discard(subject, await revisionOf(app));
+    const listed = listedCheckpoints(await drafts.checkpoints(subject));
+    const [two, one] = listed.listed;
+    if (one === undefined || two === undefined) {
+      throw new Error("A checkpoint before the discard isn't listed");
+    }
+
+    await drafts.restore(subject, one.number, await revisionOf(app));
+    const restored = await drafts.files(subject);
+    const published = await drafts.publish(subject, await revisionOf(app));
+    const after = listedCheckpoints(await drafts.checkpoints(subject));
+
+    expect({
+      listed: listed.listed.map(({ changes, discarded }) => ({
+        changes,
+        discarded,
+      })),
+      // The first write's page, as the write formatted it.
+      restored: restored["src/routes/index.tsx"]?.includes("<main>One:"),
+      published: published.version,
+      after,
+    }).toStrictEqual({
+      listed: [
+        { changes: 1, discarded: false },
+        { changes: 1, discarded: false },
+      ],
+      restored: true,
+      published: 2,
+      after: { listed: [], complete: true },
     });
   });
 

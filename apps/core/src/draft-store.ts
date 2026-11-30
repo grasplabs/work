@@ -10,7 +10,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
-import { and, desc, eq, isNotNull, lt, lte, max, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, max, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 
 import migrations from "./db/draft-store/migrations/migrations.js";
@@ -66,12 +66,18 @@ import { ObjectOutbox } from "./object-outbox.ts";
 /**
  * What core read live of the subject for this call, in the batch that
  * let the caller in: the version a draft with no changes is over (null
- * for none), the subject's generation, the draft revision the live
- * version was published from, and who published it (both null when a
- * release before made it live, which didn't say).
+ * for none), the version the subject was made with (an App made from a
+ * blueprint: its first; null for none), the subject's generation, the
+ * draft revision the live version was published from, and who published
+ * it (both null when a release before made it live, which didn't say).
+ *
+ * A draft never written is over the version live, or, while none is,
+ * the version its subject was made with: read so, never begun, so a
+ * subject made before the store held its draft reads the same.
  */
 export interface Live {
   version: number | null;
+  madeWith: number | null;
   generation: number;
   fromRevision: number | null;
   by: Who | null;
@@ -347,6 +353,7 @@ const describedOf = async (
   chatId: row.chatId,
   callId: row.callId,
   restoredFrom: row.restoredFrom,
+  discarded: row.discard,
   createdAt: row.createdAt.toISOString(),
   touched: touchedPaths(
     before === undefined
@@ -589,6 +596,7 @@ export class DraftStore {
         by: { ...by, chat: null },
         restoredFrom: null,
         asked: { key, hash: asked },
+        discard: true,
       });
       this.#audit(by.actor, "draft.discarded", { revision: over + 1 });
       this.#dropUnheld();
@@ -599,7 +607,10 @@ export class DraftStore {
 
   /**
    * The draft's checkpoints, newest first, each with the paths it
-   * touched: the newest page, or those before checkpoint `before`.
+   * touched against the one before it that isn't a discard's (History
+   * lists the checkpoints before a discard on, so a change after it
+   * reads against them): the newest page, or those before checkpoint
+   * `before`.
    */
   async checkpoints(live: Live, before?: number): Promise<DraftCheckpoint[]> {
     await this.#follow(live);
@@ -608,13 +619,17 @@ export class DraftStore {
       .from(checkpoints)
       .where(before === undefined ? undefined : lt(checkpoints.number, before))
       .orderBy(desc(checkpoints.number))
-      // One more than the page: what its oldest touched is against it.
-      .limit(checkpointsPerPage + 1)
+      .limit(checkpointsPerPage)
       .all();
     return await Promise.all(
-      rows
-        .slice(0, checkpointsPerPage)
-        .map(async (row, at) => await describedOf(row, rows[at + 1]))
+      rows.map(
+        async (row, at) =>
+          await describedOf(
+            row,
+            rows.slice(at + 1).find(({ discard }) => !discard) ??
+              this.#keptBefore(rows.at(-1)?.number ?? row.number)
+          )
+      )
     );
   }
 
@@ -724,27 +739,6 @@ export class DraftStore {
   }
 
   /**
-   * Starts the draft over `version` (an App made from a blueprint, over
-   * the first version it was made with): only a draft never written yet,
-   * over no version; any other is left as it is. The draft's base is then
-   * that version until a change of the draft moves it.
-   */
-  async begin(live: Live, version: number): Promise<void> {
-    await this.#follow(live);
-    const begun = this.#commit(() => {
-      const row = this.#rowAt(live);
-      if (row.revision !== 0 || row.head !== 0 || row.base !== null) {
-        return false;
-      }
-      this.#db.update(draft).set({ base: version }).run();
-      return true;
-    });
-    if (begun) {
-      this.#landed();
-    }
-  }
-
-  /**
    * The draft as its kind builds and checks it: its base, revision, own
    * definition and changes by path (null deletes), read at one revision.
    */
@@ -755,8 +749,9 @@ export class DraftStore {
 
   /**
    * The draft as stored now, with no fence (`state`): what its own object
-   * previews between calls of core. Over no version and at revision 0
-   * while nothing was kept yet.
+   * previews between calls of core. At revision 0, never written, its
+   * base is what its caller reads live (`Live`): it may have moved since
+   * the store last followed it.
    */
   stored(): DraftState {
     return this.#state();
@@ -945,6 +940,7 @@ export class DraftStore {
     by,
     restoredFrom,
     asked,
+    discard = false,
   }: {
     live: Live;
     number: number;
@@ -954,6 +950,7 @@ export class DraftStore {
     by: Author;
     restoredFrom: number | null;
     asked: { key: string; hash: string } | null;
+    discard?: boolean;
   }): void {
     const files = Object.fromEntries(staged.files);
     withinRow(JSON.stringify(files));
@@ -976,6 +973,7 @@ export class DraftStore {
       turnId: by.chat?.turnId ?? null,
       callId: by.chat?.callId ?? null,
       restoredFrom,
+      discard,
       createdAt: now,
       changeKey: asked?.key ?? null,
       changeHash: asked?.hash ?? null,
@@ -1147,8 +1145,11 @@ export class DraftStore {
    *    audited as saved.
    *
    * Either move is a checkpoint of whoever made the version live (the
-   * system, when a release before did, which didn't say). The first call
-   * keeps the draft's row, at `live`. Read again after a change
+   * system, when a release before did, which didn't say). A draft never
+   * written is over the version live, or, while none is, the one its
+   * subject was made with (`Live`), whatever call reads it first; at the
+   * generation it follows, it moves to another with nothing kept. Read
+   * again after a change
    * meanwhile, a few times.
    */
   async #follow(live: Live): Promise<void> {
@@ -1169,13 +1170,15 @@ export class DraftStore {
       throw conflict();
     }
     const row = this.#row();
+    // A draft never written is over what `live` says it reads as.
+    const unwritten = live.version ?? live.madeWith;
     if (row === undefined) {
       this.#commit(() => {
         this.#db
           .insert(draft)
           .values({
             id: 1,
-            base: live.version,
+            base: unwritten,
             revision: 0,
             head: 0,
             generation: live.generation,
@@ -1185,15 +1188,37 @@ export class DraftStore {
       });
       return this.#row()?.generation === live.generation;
     }
-    if (row.generation === live.generation) {
-      return true;
-    }
     if (row.generation > live.generation) {
       throw conflict();
     }
+    // Never written, at the generation it follows: over the version it
+    // reads as, which the version it was made with may have changed
+    // (committed after the store kept its row); nothing to keep.
+    const never = row.head === 0 && row.revision === 0;
+    if (never && row.generation === live.generation) {
+      if (row.base === unwritten) {
+        return true;
+      }
+      return this.#commit(() => {
+        const now = this.#row();
+        if (
+          now?.head !== 0 ||
+          now.revision !== 0 ||
+          now.generation !== row.generation
+        ) {
+          return false;
+        }
+        this.#db.update(draft).set({ base: unwritten }).run();
+        return true;
+      });
+    }
+    if (row.generation === live.generation) {
+      return true;
+    }
     // What the draft is over now: the version live, or, while none is,
-    // the base it keeps, which only a change of the draft moves.
-    const onto = live.version ?? row.base;
+    // the base it keeps, which only a change of the draft moves (never
+    // written, the version it was made with).
+    const onto = live.version ?? (never ? unwritten : row.base);
     const head = this.#head(row);
     const changed =
       head !== undefined &&
@@ -1240,16 +1265,23 @@ export class DraftStore {
 
   /** Checkpoint `number` as its builders read it, with what it touched. */
   async #described(number: number): Promise<DraftCheckpoint> {
-    const [row, before] = this.#db
-      .select()
-      .from(checkpoints)
-      .where(lte(checkpoints.number, number))
-      .orderBy(desc(checkpoints.number))
-      .limit(2)
-      .all();
-    if (row?.number !== number) {
+    const row = this.#checkpoint(number);
+    if (row === undefined) {
       throw new Error("A checkpoint is gone as it was kept.");
     }
-    return await describedOf(row, before);
+    return await describedOf(row, this.#keptBefore(number));
+  }
+
+  /** The newest checkpoint before checkpoint `number` that isn't a discard's. */
+  #keptBefore(number: number): Checkpoint | undefined {
+    return this.#db
+      .select()
+      .from(checkpoints)
+      .where(
+        and(lt(checkpoints.number, number), eq(checkpoints.discard, false))
+      )
+      .orderBy(desc(checkpoints.number))
+      .limit(1)
+      .get();
   }
 }

@@ -58,6 +58,7 @@ const point = (
   chatId: null,
   callId: null,
   restoredFrom: null,
+  discarded: false,
   createdAt: "2026-11-09T10:00:00.000Z",
   touched: [],
   changes: 1,
@@ -412,6 +413,51 @@ describe("An App's History", () => {
       unpublished: null,
       published: ["26.10.3", "26.10.2Your team has this one", "26.10.1"],
     });
+  });
+
+  it("lists the checkpoints from before a discard on, each to see and restore, and never the discard's own", async () => {
+    // Discarded: the draft changes nothing, its empty point a discard's.
+    const discarded = point(5, { changes: 0, discarded: true });
+    const { session } = fakeApps({
+      role: "builder",
+      history: [discarded, ...points],
+    });
+    await shown(session, person("user-owner", "builder"));
+    const unpublished = section("draft-unpublished") ?? document;
+
+    expect({
+      lines: titles("draft-unpublished"),
+      restore: [...unpublished.querySelectorAll("button")].filter(
+        (each) => each.textContent.trim() === "Restore"
+      ).length,
+      undo: button("Discard all unpublished changes", unpublished),
+    }).toStrictEqual({
+      lines: [
+        "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.ts",
+        "Ben edited it · src/routes/index.tsx",
+      ],
+      restore: 2,
+      undo: undefined,
+    });
+  });
+
+  it("lists a change after a discard as the draft now, the checkpoints before the discard after it", async () => {
+    const { session } = fakeApps({
+      role: "builder",
+      changed: ["notes.md"],
+      history: [
+        point(6, { personId: "person-ben", touched: ["notes.md"] }),
+        point(5, { changes: 0, discarded: true }),
+        ...points,
+      ],
+    });
+    await shown(session, person("user-owner", "builder"));
+
+    expect(titles("draft-unpublished")).toStrictEqual([
+      "Ben edited it · notes.mdNow",
+      "Grasp, in Ann's chat · src/routes/index.tsx and server/notes.ts",
+      "Ben edited it · src/routes/index.tsx",
+    ]);
   });
 
   it("keeps the checkpoints of changes undone, each to see and restore, as Undo changes promised", async () => {

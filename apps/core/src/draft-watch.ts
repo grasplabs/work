@@ -134,10 +134,6 @@ export class DraftWatch extends DurableObject<Env> {
     return await this.#store().checkpointState(live, number);
   }
 
-  async begin(live: Live, version: number): Promise<void> {
-    await this.#store().begin(live, version);
-  }
-
   async claim(
     live: Live,
     by: Who,

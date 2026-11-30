@@ -88,7 +88,11 @@ const starterDefinition = `${JSON.stringify(
   2
 )}\n`;
 
-/** A workflow as its draft's object follows it (draft-store.ts `Live`). */
+/**
+ * A workflow as its draft's object follows it (draft-store.ts `Live`):
+ * made with no version, so a draft never written is over the version
+ * live, if any.
+ */
 export const liveOf = (workflow: {
   currentVersion: number | null;
   draftGeneration: number;
@@ -96,6 +100,7 @@ export const liveOf = (workflow: {
   draftMadeLiveBy: Who | null;
 }): Live => ({
   version: workflow.currentVersion,
+  madeWith: null,
   generation: workflow.draftGeneration,
   fromRevision: workflow.draftFromRevision,
   by: workflow.draftMadeLiveBy,

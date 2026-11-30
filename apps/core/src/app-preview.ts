@@ -11,7 +11,8 @@ import { dataErrors } from "@grasp-os/shared/stores";
 import { DurableObject } from "cloudflare:workers";
 
 import { wakeFor } from "./alarms.ts";
-import { appKind, findApp } from "./apps.ts";
+import { liveOf } from "./app-drafted.ts";
+import { appKind } from "./apps.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
@@ -228,16 +229,16 @@ export class AppPreview extends DurableObject<Env> {
   }
 
   /**
-   * The version `draft`, as stored here, is over: its own base, or, while
-   * nothing was kept yet (no call of core reached the store), the version
-   * live, which its first call will set it over.
+   * The version `draft`, as stored here, is over: its own base, or, never
+   * written (revision 0), what it reads as now, the version live or,
+   * while none is, the one the App was made with (draft-store.ts `Live`).
    */
   async #base(draft: DraftState): Promise<number | null> {
-    if (draft.base !== null || draft.revision > 0) {
+    if (draft.revision > 0) {
       return draft.base;
     }
-    const { currentVersion } = await findApp(this.env, this.#app);
-    return currentVersion;
+    const live = await liveOf(this.env, this.#app);
+    return live.version ?? live.madeWith;
   }
 
   async draftMeta(live: Live): Promise<DraftMeta> {
@@ -297,10 +298,6 @@ export class AppPreview extends DurableObject<Env> {
 
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
-  }
-
-  async begin(live: Live, version: number): Promise<void> {
-    await this.#store().begin(live, version);
   }
 
   async claim(

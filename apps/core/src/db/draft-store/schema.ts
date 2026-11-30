@@ -46,6 +46,11 @@ export const checkpoints = sqliteTable(
     turnId: text("turn_id"),
     callId: text("call_id"),
     restoredFrom: integer("restored_from"),
+    /**
+     * Whether a discard kept it: the draft emptied, the checkpoints before
+     * it kept to restore, so History goes on listing them past it.
+     */
+    discard: integer({ mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     /**
      * The key of the change that kept it, and the SHA-256 of what that
